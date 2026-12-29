@@ -41,7 +41,7 @@ it('leaves the tokens on the device as they are, whatever the engine saves besid
   await mine.save(login('A', 'something new'))
   expect(await there()).toBe(text(login('B', 'something new')))
   expect(await before(), 'it stays with its login').toMatchObject({of: 'B'})
-  mine.gave('B', 'x')
+  mine.gave('B', {account: 'x'})
   await renewed('B', 'C')
   await mine.save(login('B', 'and more'))
   expect(await there()).toBe(text(login('C', 'and more')))
@@ -70,7 +70,7 @@ it('knows new tokens that were saved although the browser never said so', async 
 it('says whose tokens they are, once they’re on the device', async () => {
   const mine = session()
   const saving = mine.save(login('A'))
-  expect(await mine.accountOf('A')).toBe('x')
+  expect(await mine.accountOf('A')).toMatchObject({account: 'x'})
   await saving
   await expect(mine.accountOf('B')).rejects.toThrow('isn’t on the device')
   await mine.clear()
@@ -89,6 +89,20 @@ it('puts back what the browser has lost, but over nothing, and not after signing
   expect(await there()).toBe(text(login('B')))
   await mine.clear()
   expect(await mine.putBack()).toBe(false)
+})
+
+it('tries again when it can’t be read just now whether new tokens were saved and renewed already', async () => {
+  const mine = session()
+  await mine.save(login())
+  await renewed('A', 'B') // A was saved by this, without the browser saying so
+  const get = IDBObjectStore.prototype.get
+  let fails = 2
+  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    return key === 'before' && fails-- > 0 ? this.add('in the way', 'current') : get.call(this, key)
+  } as typeof get)
+  await mine.save(login('A', 'more'))
+  vi.restoreAllMocks()
+  expect(await there()).toBe(text(login('B', 'more')))
 })
 
 it('saves a login also when the one before it can’t be read', async () => {

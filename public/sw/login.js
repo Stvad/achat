@@ -101,7 +101,13 @@
   /** For the refresh token. Unencrypted only to this computer, as in the tests. */
   const isSafe = address => typeof address === 'string' && URL.canParse(address) && (new URL(address).protocol === 'https:' || new URL(address).hostname === 'localhost')
 
-  const isHeld = async name => (await navigator.locks.query()).held.some(one => one.name === name)
+  const locks = async () => (await navigator.locks.query()).held
+  /** Whether the engine that has the place is one from before this. A page of this version that lost its place while it slept still has KEEPS. */
+  const isOlderThere = async () => {
+    const held = await locks()
+    const engine = held.find(({name}) => name === ENGINE)
+    return !!engine && !held.some(({name, clientId}) => name === KEEPS && clientId === engine.clientId)
+  }
   const alone = act => {
     let isIn = false
     const enter = () => {
@@ -118,8 +124,8 @@
     ({homeserver: homeserverOf(session), token, refresh, account, store, userId, deviceId})
   const [OPEN, GONE, NOT, OVER, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed'}, {why: 'not renewed', isOver: true}, {why: 'achat first'}]
 
-  /** `send` asks the server, and `withinMs` is for one renewal. `isOther` says whether somebody has the login who doesn't get it from here. */
-  self.keepLogin = ({send, withinMs, isOther = async () => false}) => {
+  /** `send` asks the server, and `withinMs` is for one renewal. */
+  self.keepLogin = ({send, withinMs}) => {
     /** `{fresh}` with the new tokens. Otherwise `isRefused` says whether the server surely won't ever take this one again. */
     const ask = async (signal, {session}, refresh, endpoint) => {
       if (!endpoint) {
@@ -132,8 +138,10 @@
       if (response.ok && typeof access_token === 'string' && access_token && typeof refresh_token === 'string' && refresh_token) return {fresh: {access_token, refresh_token, lasts: seconds * 1000 || 0}}
       return {isRefused: response.status === 400 && error === 'invalid_grant'}
     }
-    const renew = async (signal, {account, had, endpoint, needsBefore}) => {
+    const renew = async (signal, {account, userId, deviceId, had, endpoint, needsBefore}) => {
       let login = await load(signal, account)
+      // The engine counts its accounts from one again, so after signing out and in it can be somebody else's.
+      if (login?.tokens && (login.tokens.user_id !== userId || login.tokens.device_id !== deviceId)) return GONE
       const isNewer = () => login?.tokens?.refresh_token !== had
       if (!login?.tokens?.access_token) return GONE
       if (isNewer()) {
@@ -143,14 +151,14 @@
       const before = login.before?.of === had ? login.before.refresh_token : undefined
       const isUnsure = login.before === null
       if (needsBefore && !before) return isUnsure ? NOT : OLD
-      if (await isOther()) return OPEN
+      if (await isOlderThere()) return OPEN
       for (const refresh of before ? [had, before] : [had]) {
         const {fresh, isRefused} = await ask(signal, login, refresh, endpoint)
         if (fresh) {
           await replace(signal, account, had, fresh, refresh)
           login = await load(signal, account) // or another one was quicker
           if (!login?.tokens?.access_token) return GONE
-          return await isOther() ? OPEN : {...known(login), isRenewed: true}
+          return await isOlderThere() ? OPEN : {...known(login), isRenewed: true}
         }
         if (!isRefused) return NOT
       }
@@ -163,7 +171,7 @@
         const login = await load(AbortSignal.timeout(withinMs))
         return login?.tokens?.access_token ? known(login) : GONE
       },
-      /** A newer login of this `account` than the one with the refresh token `had`, once it's on the device. Or `{why}` there's none: `isOver` if
+      /** A newer login of this `account`, which is this person's on this device, than the one with the refresh token `had`, once it's on the device. Or `{why}` there's none: `isOver` if
        *  the server has refused both that and the one before it. Rejects if nobody can say now. */
       newer: about => {
         const limit = AbortSignal.timeout(TAKES_OVER_MS + withinMs) // also if the browser never answers about the lock
@@ -177,10 +185,9 @@
   }
 
   // For the service worker.
-  const isOlderThere = async () => await isHeld(ENGINE) && !await isHeld(KEEPS)
-  const keeper = self.keepLogin({send: (...given) => fetch(...given), withinMs: 8000, isOther: isOlderThere})
+  const keeper = self.keepLogin({send: (...given) => fetch(...given), withinMs: 8000})
   /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there. */
-  self.borrowLogin = async ({besideEngine}) => (await isOlderThere() || (!besideEngine && await isHeld(ENGINE)) ? OPEN : keeper.current())
+  self.borrowLogin = async ({besideEngine}) => (await isOlderThere() || (!besideEngine && (await locks()).some(({name}) => name === ENGINE)) ? OPEN : keeper.current())
   /** For when the server doesn't take a borrowed one any more. */
-  self.renewLogin = async ({account, refresh}) => (refresh ? keeper.newer({account, had: refresh, needsBefore: true}) : NOT)
+  self.renewLogin = async ({account, userId, deviceId, refresh}) => (refresh ? keeper.newer({account, userId, deviceId, had: refresh, needsBefore: true}) : NOT)
 }

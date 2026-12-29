@@ -15,6 +15,8 @@ const FIRST_TRY_MS = 3000
 /** For saving, so that it's done soon after the storage works again. Reading has nothing to be in time for. */
 const LONGEST_TRY_MS = 15_000
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
+/** So often it's worth trying again to read the login from before. If that never works, a new login still has to be saved. */
+const READS = 4
 
 type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
 
@@ -79,7 +81,8 @@ const inTime = async <T>(work: Promise<T>): Promise<T> => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
-interface Tokens { access_token?: string; refresh_token?: string }
+interface Tokens { access_token?: string; refresh_token?: string; user_id?: string; device_id?: string }
+export interface Whose { account: string; userId?: string; deviceId?: string }
 interface Account { account_id: string; session?: {credentials?: Tokens & {user?: Tokens}} }
 interface Stored { accounts?: Account[] }
 const tokensOf = (account?: Account): Tokens | undefined => account?.session?.credentials?.user ?? account?.session?.credentials
@@ -94,9 +97,9 @@ export interface SavedSession {
   /** Resolves once the newest change is on disk, however long that takes. */
   settled(): Promise<void>
   /** Whose refresh token that is, once it's on the device. Rejects if it isn't in time, or nobody's. */
-  accountOf(refresh: string): Promise<string>
+  accountOf(refresh: string): Promise<Whose>
   /** The engine has these tokens from the device. */
-  gave(refresh: string, account: string): void
+  gave(refresh: string, whose: Whose): void
   /** For when the browser has lost it while the engine still has it. Resolves to whether there's something to put back. */
   putBack(): Promise<boolean>
 }
@@ -104,8 +107,8 @@ export interface SavedSession {
 export const createSavedSession = (isMine: IsMine): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
-  /** By refresh token, the account. One that isn't in here comes from signing in. */
-  const given = new Map<string, string>()
+  /** By refresh token. One that isn't in here comes from signing in. */
+  const given = new Map<string, Whose>()
   let last: Uint8Array | null = null
   const change = <T>(act: Act<T>): Promise<void> => {
     // First, so that the one before can neither hold this one up nor come after it.
@@ -117,12 +120,12 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
   const know = (bytes: Uint8Array) => {
     last = bytes
     read(bytes).accounts?.forEach(account => {
-      const {refresh_token: refresh} = tokensOf(account) ?? {}
-      if (refresh) given.set(refresh, account.account_id)
+      const {refresh_token: refresh, user_id: userId, device_id: deviceId} = tokensOf(account) ?? {}
+      if (refresh) given.set(refresh, {account: account.account_id, userId, deviceId})
     })
   }
-  /** What the engine has, with the tokens of what's `there`, unless its own are new. */
-  const withTokensOf = (bytes: Uint8Array, there?: Uint8Array, before?: Before) => {
+  /** What the engine has, with the tokens of what's `there`, unless its own are new. Null if somebody else has signed in there since. */
+  const withTokensOf = (bytes: Uint8Array, there?: Uint8Array, before?: Before): Stored | null => {
     const [mine, theirs] = [read(bytes), read(there)]
     for (const account of mine.accounts ?? []) {
       const tokens = tokensOf(account)
@@ -130,6 +133,7 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
       if (!tokens?.refresh_token || !kept?.refresh_token) continue
       // Or new ones were on the device already, without the browser saying so, and somebody has renewed them since.
       const isFromHere = given.has(tokens.refresh_token) || (before?.of === kept.refresh_token && before.refresh_token === tokens.refresh_token)
+      if (isFromHere && (kept.user_id !== tokens.user_id || kept.device_id !== tokens.device_id)) return null
       if (isFromHere) Object.assign(tokens, {access_token: kept.access_token, refresh_token: kept.refresh_token})
     }
     return mine
@@ -142,6 +146,7 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
     } while (seen !== saving)
   }
   const save = (bytes: Uint8Array, isLost = false) => {
+    let reads = 0
     const told = change(store => {
       const before = store.get(BEFORE) as IDBRequest<Before | undefined>
       // Without it, the login still has to be saved.
@@ -153,7 +158,14 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
       now.onsuccess = () => {
         if (isLost && now.result) return
         const kept = before.error ? undefined : before.result
+        const isNew = read(bytes).accounts?.some(account => {
+          const refresh = tokensOf(account)?.refresh_token
+          return refresh && !given.has(refresh)
+        })
+        // Or they aren't new, and somebody has renewed them since (`withTokensOf`).
+        if (before.error && isNew && now.result && ++reads < READS) return now.transaction!.abort()
         const next = withTokensOf(bytes, now.result, kept)
+        if (!next) return
         store.put(new TextEncoder().encode(JSON.stringify(next)), KEY)
         // It could still be used, so it doesn't outlive its login.
         if (kept && !next.accounts?.some(account => tokensOf(account)?.refresh_token === kept.of)) store.delete(BEFORE)
@@ -181,11 +193,11 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
     settled,
     accountOf: async refresh => {
       if (!given.has(refresh)) await inTime(settled())
-      const account = given.get(refresh)
-      if (account === undefined) throw new TypeError('This login isn’t on the device.')
-      return account
+      const whose = given.get(refresh)
+      if (!whose) throw new TypeError('This login isn’t on the device.')
+      return whose
     },
-    gave: (refresh, account) => void given.set(refresh, account),
+    gave: (refresh, whose) => void given.set(refresh, whose),
     putBack: async () => {
       if (!last) return false
       await save(last, true)

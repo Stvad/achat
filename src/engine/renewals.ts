@@ -1,9 +1,9 @@
-import type {SavedSession} from './savedSession'
+import type {SavedSession, Whose} from './savedSession'
 
 /** From public/sw/login.js, which the service worker runs, too. */
 interface Newer {token: string; refresh: string; why?: undefined}
 export interface Keeper {
-  newer(about: {account: string; had: string; endpoint: string}): Promise<Newer | {why: string; isOver?: boolean}>
+  newer(about: Whose & {had: string; endpoint: string}): Promise<Newer | {why: string; isOver?: boolean}>
 }
 export type KeepLogin = (about: {send: typeof fetch; withinMs: number}) => Keeper
 
@@ -28,12 +28,12 @@ export const renewFromDevice = (send: typeof fetch, keepLogin: KeepLogin, saved:
   }
   const renew = async (request: Request, had: string) => {
     const session = await saved
-    const account = await session.accountOf(had)
-    const about = {account, had, endpoint: request.url}
+    const whose = await session.accountOf(had)
+    const about = {...whose, had, endpoint: request.url}
     let newer = await keeper.newer(about)
     if (newer.why === 'signed out' && await session.putBack()) newer = await keeper.newer(about)
     if (newer.why === undefined) {
-      session.gave(newer.refresh, account)
+      session.gave(newer.refresh, whose)
       return answer(request, {access_token: newer.token, refresh_token: newer.refresh, token_type: 'Bearer'})
     }
     if (newer.isOver) return answer(request, {error: 'invalid_grant'}, 400)

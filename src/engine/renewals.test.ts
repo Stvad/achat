@@ -5,6 +5,7 @@ import type {SavedSession} from './savedSession'
 const ENDPOINT = 'https://auth.example/oauth2/token'
 const form = (fields: Record<string, string>) => new Request(ENDPOINT, {method: 'POST', body: new URLSearchParams(fields)})
 const renewal = (token: string) => form({grant_type: 'refresh_token', refresh_token: token, client_id: 'achat'})
+const WHOSE = {account: 'x', userId: '@me:x', deviceId: 'D1'}
 type Answer = Awaited<ReturnType<Keeper['newer']>>
 /** `answers` are the keeper's, one after the other. */
 const start = (answers: (Answer | Error)[] = [], over: Partial<SavedSession> = {}) => {
@@ -13,7 +14,7 @@ const start = (answers: (Answer | Error)[] = [], over: Partial<SavedSession> = {
     if (next instanceof Error) throw next
     return next
   })
-  const saved = {accountOf: async () => 'x', gave: vi.fn(), putBack: vi.fn(async () => true), ...over}
+  const saved = {accountOf: async () => WHOSE, gave: vi.fn(), putBack: vi.fn(async () => true), ...over}
   const send = vi.fn<typeof fetch>(async () => Response.json({}))
   const keepLogin = vi.fn(() => ({newer}))
   return {send, newer, saved, keepLogin, fetch: renewFromDevice(send, keepLogin, Promise.resolve(saved as unknown as SavedSession))}
@@ -24,8 +25,8 @@ it('gives the engine the login that’s on the device as the answer to its renew
   const answer = await fetch(renewal('A'))
   expect([answer.status, answer.url]).toEqual([200, ENDPOINT])
   expect(await answer.json()).toEqual({access_token: 'access', refresh_token: 'B', token_type: 'Bearer'})
-  expect(newer).toHaveBeenCalledExactlyOnceWith({account: 'x', had: 'A', endpoint: ENDPOINT})
-  expect(saved.gave).toHaveBeenCalledExactlyOnceWith('B', 'x')
+  expect(newer).toHaveBeenCalledExactlyOnceWith({...WHOSE, had: 'A', endpoint: ENDPOINT})
+  expect(saved.gave).toHaveBeenCalledExactlyOnceWith('B', WHOSE)
   expect(keepLogin).toHaveBeenCalledExactlyOnceWith({send, withinMs: expect.any(Number) as number})
   expect(send, 'only the keeper asks the server').not.toHaveBeenCalled()
 })

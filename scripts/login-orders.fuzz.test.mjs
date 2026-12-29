@@ -44,15 +44,19 @@ const loginServer = () => {
     one.isUsed ||= isActive
     return isActive
   }
-  const hasRunOut = token => access.get(token).until <= Date.now()
-  return {issue, renew, use, hasRunOut}
+  /** In its time, so that a device can know. */
+  const hasRunOut = token => access.get(token).until > 0 && access.get(token).until <= Date.now()
+  /** Before its time. */
+  const expireAll = () => access.forEach(one => { one.until = 0 })
+  return {issue, renew, use, hasRunOut, expireAll}
 }
 /** `more` is what the engine saves besides. */
 const stored = (tokens, more = 0) => new TextEncoder().encode(JSON.stringify({active_account_id: 'x', more, accounts: [{account_id: 'x', store_id: 's', session: {homeserver: 'https://hs.x', credentials: {client_id: 'c', user: tokens}}}]}))
 const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts[0].session.credentials.user
 
-/** `storageMs`, `thereMs` and `backMs` say how long the next one takes, for `achat` or the `worker`. `fails` whether the storage does. */
-const device = async ({tokens, before, server, storageMs = () => 0, thereMs = () => 0, backMs = () => 0, fails = () => false, locks = {hang: false}}) => {
+/** `storageMs`, `thereMs` and `backMs` say how long the next one takes, for `achat` or the `worker`. `fails` whether the storage does. `busy`
+ *  what the login server says instead of an answer, as `[status, text]`. */
+const device = async ({tokens, before, server, storageMs = () => 0, thereMs = () => 0, backMs = () => 0, fails = () => false, busy = () => null, locks = {hang: false}}) => {
   /** What went to the login server, and what was used before it was on the device. */
   const [renewals, tooSoon, dead] = [[], [], []]
   const databases = new IDBFactory()
@@ -69,7 +73,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   const queue = []
   const letNextIn = () => {
     for (const one of [...queue]) {
-      if (held.some(({name}) => name === one.name)) continue
+      if (held.some(({name, isShared}) => name === one.name && !(isShared && one.isShared))) continue
       queue.splice(queue.indexOf(one), 1)
       one.enter()
     }
@@ -88,9 +92,10 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     }
     const request = (name, ...rest) => new Promise((resolve, reject) => {
       if (locks.hang) return
-      const [act, {steal, signal} = {}] = rest.toReversed()
+      const [act, {steal, signal, mode} = {}] = rest.toReversed()
+      const isShared = mode === 'shared'
       const enter = () => {
-        const lock = {name, me, reject}
+        const lock = {name, me, reject, isShared}
         held.push(lock)
         void me.awake.then(act).then(resolve, reject).finally(() => letGo(lock))
       }
@@ -101,7 +106,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         })
         return enter()
       }
-      const waiting = {name, me, enter}
+      const waiting = {name, me, enter, isShared}
       queue.push(waiting)
       signal?.addEventListener('abort', () => {
         if (queue.includes(waiting)) queue.splice(queue.indexOf(waiting), 1)
@@ -134,6 +139,8 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         if (input.url?.startsWith('https://hs.x/')) return unlessOver(new Response(null, {status: await use(input.headers.get('authorization').slice(7)) ? 200 : 401}))
         const token = new URLSearchParams(body ?? await input.text()).get('refresh_token')
         renewals.push(token)
+        const no = busy(token)
+        if (no) return unlessOver(new Response(no[1], {status: no[0]}))
         // The server gets it, whatever became of who sent it.
         const answer = later(thereMs(who)).then(() => server.renew(token)).then(async fresh => {
           await later(backMs(who))
@@ -165,18 +172,27 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   const openAchat = ({isOlder = false} = {}) => {
     const {load, end, fetch, me, unlessOver, locks} = start('achat')
     let [wake, naps] = [null, 0]
-    const achat = {end, state: undefined, sleep: () => {
+    const achat = {end, isOlder, state: undefined, sleep: () => {
       naps++
       if (!wake) me.awake = new Promise(resolve => { wake = resolve })
     }, wake: () => {
       wake?.()
       wake = null
     }}
+    /** As it was live before this: it asks the server itself, tries the one before once the newest is refused, and saves over whatever is there. */
     const older = async tokens => {
-      const answer = await fetch(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})})).catch(() => null)
-      const fresh = answer?.ok ? await answer.json() : null
-      if (fresh) await unlessOver(putOnDisk(fresh, undefined, tokens))
-      return fresh ?? (answer ? 'refused' : null)
+      const ask = refresh => fetch(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: refresh})})).catch(() => null)
+      const before = await beforeOnDisk()
+      for (const refresh of [tokens.refresh_token, ...(before?.of === tokens.refresh_token ? [before.refresh_token] : [])]) {
+        const answer = await ask(refresh)
+        if (answer?.ok) {
+          const fresh = await answer.json()
+          await unlessOver(putOnDisk(fresh, undefined, {refresh_token: refresh}))
+          return fresh
+        }
+        if (answer?.status !== 400) return null
+      }
+      return 'refused'
     }
     void (async () => {
       const {replaceWorker, sayThatItKeeps} = load(SOLE_TAB)
@@ -186,6 +202,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       const session = load(SAVED_SESSION).createSavedSession(isMine)
       const renew = load(RENEWALS).renewFromDevice(fetch, load(LOGIN).keepLogin, Promise.resolve(session))
       let [tokens, saves] = [tokensIn(await session.load()), 0]
+      achat.has = tokens
       const save = () => { if (!isOlder) void session.save(stored(tokens, ++saves)).catch(() => {}) }
       save() // as the real one does, whatever it has by then
       while (!me.isOver) {
@@ -203,7 +220,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         if (fresh === 'refused') return void (achat.state = 'signed out')
         if (fresh) {
           if (before === naps && server.hasRunOut?.(fresh.access_token)) dead.push(fresh.access_token)
-          tokens = fresh
+          achat.has = tokens = {...tokens, ...fresh}
           save()
         } else await unlessOver(later(1000))
       }
@@ -237,6 +254,16 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       }
     }
   })
+  const beforeOnDisk = () => new Promise(resolve => {
+    const opening = databases.open('achat-session', 1)
+    opening.onsuccess = () => {
+      const reading = opening.result.transaction('session').objectStore('session').getAll('before')
+      reading.onsuccess = () => {
+        opening.result.close()
+        resolve(reading.result[0])
+      }
+    }
+  })
   /** Without `over`, whatever is there, as an older achat does. */
   const putOnDisk = (login, over, before = over, at = Date.now()) => new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
@@ -245,6 +272,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       const store = writing.objectStore('session')
       store.get('current').onsuccess = ({target: {result}}) => {
         if (over && tokensIn(result).refresh_token !== over.refresh_token) return
+        if (!before) return void store.put(stored(login), 'current')
         store.put(stored(login), 'current')
         store.put({of: login.refresh_token, refresh_token: before.refresh_token, ...(over && {at, lasts: 300_000})}, 'before')
       }
@@ -257,7 +285,11 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     if (numberOf((await tokensOnDisk()).access_token) < numberOf(token)) tooSoon.push(token)
     return server.use(token)
   }
-  return {openAchat, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
+  const renewNow = login => {
+    const renewing = start('worker').load(LOGIN).renewLogin(login)
+    return pass(20_000).then(() => renewing)
+  }
+  return {openAchat, renewNow, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -511,6 +543,32 @@ it('uses no login that isn’t on the device, however long saving takes, and los
   }
 })
 
+it.each([[502, ''], [429, '{}'], [400, '{'], [400, '{"error":"invalid_client"}'], [502, '{"error":"invalid_grant"}']])('counts nobody as signed out when the login server says %i with “%s”, for the newest or the one before', async (status, text) => {
+  for (const isOnlyBefore of [false, true]) {
+    const {server, ...login} = endedLate()
+    let isBusy = true
+    const {openAchat, wakeWorker} = await device({...login, server, busy: token => (isBusy && (!isOnlyBefore || token !== login.tokens.refresh_token) ? [status, text] : null)})
+    const achat = openAchat()
+    const worker = wakeWorker()
+    await pass(30_000)
+    expect([achat.state, worker.hasRead]).toEqual([undefined, false])
+    isBusy = false
+    await pass(30_000)
+    expect(achat.state).toBe('works')
+  }
+})
+
+it('gives nobody the login of somebody else who has signed in since, though the engine counts its accounts from one again', async () => {
+  const server = loginServer()
+  const [mine, theirs] = ['me', 'you'].map(who => ({...server.issue(), user_id: who, device_id: `${who}'s`}))
+  const {openAchat, putOnDisk, renewals, onDisk} = await device({tokens: mine, server})
+  const achat = openAchat()
+  await pass(1000)
+  await putOnDisk(theirs)
+  await pass(400_000) // it saves something, and wants a newer login
+  expect([renewals, await onDisk(), achat.has.refresh_token]).toEqual([[], theirs.refresh_token, mine.refresh_token])
+})
+
 it('waits for no lock for ever, or the engine would wait with it until achat is loaded again', async () => {
   const server = loginServer()
   const locks = {hang: false}
@@ -554,6 +612,29 @@ describe('an achat from before there was one keeper of the login', () => {
     expect([achat.state, renewals.length]).toEqual(['works', 1])
   })
 
+  it('is left alone, too, when it has taken the place of this one, which sleeps', async () => {
+    for (const wakes of [false, true]) {
+      const server = loginServer()
+      const {openAchat, wakeWorker, renewals, renewNow, onDisk} = await device({...renewedOnce(server), server})
+      const sleeping = openAchat()
+      await pass(1000)
+      sleeping.sleep()
+      const achat = openAchat({isOlder: true})
+      await pass(1000)
+      expect(achat.state).toBe('works')
+      const before = renewals.length
+      await pass(50_000)
+      server.expireAll()
+      if (wakes) sleeping.wake()
+      const worker = wakeWorker()
+      await pass(20_000)
+      const {why} = await renewNow({account: 'x', refresh: await onDisk()}) // as if it had opened just after the login was borrowed
+      expect([worker.why, why, renewals.length - before], 'nobody else renews it').toEqual(['achat is open', 'achat is open', 0])
+      await pass(400_000)
+      expect(achat.state).toBe('works')
+    }
+  })
+
   it('opens while the service worker renews the login, and doesn’t wait: the new one isn’t used', async () => {
     const server = loginServer()
     // The service worker's answer takes four seconds. That achat waits for three, and then its own request takes two.
@@ -586,15 +667,19 @@ const times = arbitrary => fc.infiniteStream(arbitrary).map(stream => () => stre
 /** Often about as long as somebody waits before taking over, because what comes just after that is where a login could be lost. */
 const delays = usual => times(fc.oneof({weight: 6, arbitrary: fc.nat(usual)}, {weight: 1, arbitrary: fc.integer({min: 7000, max: 11_000})}, {weight: 1, arbitrary: fc.nat(25_000)}))
 const steps = fc.array(fc.record({
-  does: fc.constantFrom('push', 'push', 'push', 'sleep', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'expire', 'stop', 'renewed', 'renewed and ended'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000)),
+  does: fc.constantFrom('push', 'push', 'push', 'sleep', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'run out', 'run out', 'stop', 'renewed', 'renewed and ended', 'older'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000)),
 }), {minLength: 1, maxLength: 16})
 fuzz('nobody is signed out, and nothing is used before it’s on the device, whoever sleeps, ends or fails when', 30, fc.asyncProperty(
-  times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), times(fc.nat(3).map(one => !one)), steps, async (storageMs, thereMs, backMs, fails, beforeFails, steps) => {
-    const broken = breakBefore(beforeFails)
+  times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), times(fc.nat(3).map(one => !one)), times(fc.nat(9).map(one => (one ? null : [502, '']))), steps, async (storageMs, thereMs, backMs, fails, beforeFails, busy, steps) => {
+    let isCalm = false
+    const unlessCalm = (trouble, usual) => () => (isCalm ? usual : trouble())
+    const broken = breakBefore(unlessCalm(beforeFails, false))
     try {
       const server = loginServer()
-      const {openAchat, wakeWorker, tooSoon, tokensOnDisk, putOnDisk, dead} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, fails})
+      const {openAchat, wakeWorker, tooSoon, tokensOnDisk, putOnDisk, dead} = await device({...renewedOnce(server), server,
+        storageMs: unlessCalm(storageMs, 0), thereMs: unlessCalm(thereMs, 0), backMs: unlessCalm(backMs, 0), fails: unlessCalm(fails, false), busy: unlessCalm(busy, null)})
       const workers = []
+      const sleeping = []
       let achat
       const check = () => {
         expect(achat?.state).not.toBe('signed out')
@@ -606,12 +691,22 @@ fuzz('nobody is signed out, and nothing is used before it’s on the device, who
         else if (does === 'stop') workers.at(-1)?.end()
         else if (does === 'renewed' || does === 'renewed and ended') { // by a service worker that's ended after saving, before it uses that
           const now = await tokensOnDisk()
+          if (achat?.isOlder) continue // it would leave that alone
           const next = server.renew(now.refresh_token)
           if (next) await putOnDisk(next, now)
           if (next && does === 'renewed and ended') server.renew(now.refresh_token) // one that was given up before gets to the server only now
         }
         else if (does === 'expire') await pass(300_000)
+        else if (does === 'run out') server.expireAll()
         else if (does === 'open') achat ??= openAchat()
+        else if (does === 'older') { // it takes the place of the one that's there, which may sleep
+          // Not while a renewal of somebody else is on its way: that's the one case in which it can still be signed out (decision 25).
+          workers.forEach(({end}) => end())
+          await pass(60_000)
+          sleeping.push(achat)
+          achat = openAchat({isOlder: true})
+          await pass(5000)
+        } else if (does === 'wake') [achat, ...sleeping].forEach(one => one?.wake())
         else if (does === 'close') {
           achat?.end()
           achat = undefined
@@ -624,9 +719,11 @@ fuzz('nobody is signed out, and nothing is used before it’s on the device, who
       check()
       achat?.end()
       achat = openAchat()
-      await pass(300_000)
+      await pass(30_000)
+      isCalm = true
+      await pass(60_000)
       check()
-      expect(achat.state).toBe('works')
+      expect(achat.state, 'a minute after the trouble is over').toBe('works')
     } finally {
       broken.mockRestore()
     }
