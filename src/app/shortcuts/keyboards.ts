@@ -3,24 +3,24 @@ import {isWrittenIn} from './typing'
 
 const mice = matchMedia('(any-hover: hover)')
 const fingers = '(pointer: coarse)'
-/** What was used so far, for the stylesheets too. A page can't ask whether a tablet has a keyboard. `keyboard` stays once there was one,
+/** What was used so far, for the stylesheets too. A page can't ask whether a tablet has a keyboard. `hasKeyboard` stays once there was one,
  *  and `mouse` is there while a mouse or a touchpad was used last, rather than a finger. */
 const used = document.documentElement.dataset
 
 /** Whether there's likely a real keyboard: something other than a finger points here, or one was used. A phone hardly ever has either. */
 export const keyboards = {
-  get matches() { return mice.matches || 'keyboard' in used },
+  get matches() { return mice.matches || 'hasKeyboard' in used },
 }
 /** Whether a text box that takes the focus would bring up a keyboard on the screen, as far as anyone can tell: a real one that's taken off
  *  again isn't noticed. */
-export const isOnlyTouched = () => matchMedia(fingers).matches && !('keyboard' in used)
+export const isOnlyTouched = () => matchMedia(fingers).matches && !('hasKeyboard' in used)
 
 /** For every key that a person presses, before anything is done with it. Hardly any keyboard on the screen has ⌘, Ctrl or Alt, and it's there
  *  only for a field, so what's pressed outside of one is on a real one. Not Enter with the focus nowhere: the field may just have gone. Escape doesn't count, because nothing says that only a real one sends it. */
 export const noteKeyboard = (event: KeyboardEvent) => {
   const {key, metaKey, ctrlKey, altKey, target} = event
   const isOutside = !isComposing(event) && !isWrittenIn(target) && (key.length === 1 || (key === 'Enter' && target !== document.body) || key.startsWith('Arrow'))
-  if (metaKey || ctrlKey || altKey || isOutside) used.keyboard = ''
+  if (metaKey || ctrlKey || altKey || isOutside) used.hasKeyboard = ''
 }
 /** For every pointer that moves or presses. A finger on a button may be on one that's there only for the mouse. If that went now, the tap
  *  would hit what's under it. */

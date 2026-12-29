@@ -129,9 +129,9 @@ it('doesn’t take the second half of a double tap on a sheet’s “Send” for
 it.each([['takes', 'once a keyboard was used', true], ['leaves', 'while there may be none', false]])('on a tablet, the box of a thread beside its room %s the focus %s', async (_, __, hasKeyboard) => {
   vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
   vi.spyOn(beside, 'hasRoomBeside').mockReturnValue(true)
-  if (hasKeyboard) document.documentElement.dataset.keyboard = ''
+  if (hasKeyboard) document.documentElement.dataset.hasKeyboard = ''
   onTestFinished(() => {
-    delete document.documentElement.dataset.keyboard
+    delete document.documentElement.dataset.hasKeyboard
     vi.restoreAllMocks()
   })
   const inThread = standIn({threads: {here: '$t'}})

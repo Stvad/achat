@@ -48,7 +48,7 @@ export const run = async ({browserName, context, page, gate, app, alice, bob, ro
   await send.click()
   await until('the mistake to arrive', () => page.locator('.message[data-status=sent]', {hasText: 'sent by mistake'}).count())
   const menu = await menuOf(page, 'sent by mistake')
-  assert.equal((await menu.locator('ul button').allInnerTexts()).at(-1), 'Delete for everyone', 'what can’t be undone comes last')
+  assert.equal((await menu.locator('ul button').allInnerTexts()).at(-1).split('\n')[0], 'Delete for everyone', 'what can’t be undone comes last')
   await menu.locator('.quote', {hasText: 'sent by mistake'}).getByText('You', {exact: true}).waitFor()
   await shot('menu')
   page.once('dialog', dialog => dialog.accept())

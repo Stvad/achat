@@ -28,7 +28,7 @@ export const run = async ({page, gate, app, alice, bob, roomId, signIn, unlock, 
   const {event_id: planId} = await bob.sendTextMessage(roomId, 'the plan: meet at the lake')
   await inConversation(page, 'the plan: meet at the lake').waitFor()
   const menu = await menuOf(page, 'the plan: meet at the lake')
-  assert.deepEqual((await menu.locator('ul button').allInnerTexts()).filter(label => label.startsWith('Copy')), ['Copy text', 'Copy link'])
+  assert.deepEqual((await menu.locator('ul button').allInnerTexts()).map(entry => entry.split('\n')[0]).filter(label => label.startsWith('Copy')), ['Copy text', 'Copy link'])
   await shot('menu')
   await menu.getByRole('button', {name: 'Copy link'}).click()
   const link = await until('the link to be copied', () => page.evaluate(() => window.copied))

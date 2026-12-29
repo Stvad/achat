@@ -6,7 +6,7 @@ kbd { padding: .1rem .4rem; border: 1px solid var(--line); border-radius: 6px; b
 .place-keys { position: absolute; top: 50%; left: 1rem; width: 46px; padding: .3rem; translate: 0 -50%; border-color: var(--accent); color: var(--accent); font-weight: 600; text-align: center; }
 .sheet button:has(> kbd) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 /* A phone has none. A tablet can (`keyboards.ts`). */
-@media (hover: none) { :root:not([data-keyboard], [data-mouse]) .sheet button > kbd { display: none; } }
+@media (hover: none) { :root:not([data-has-keyboard], [data-mouse]) .sheet button > kbd { display: none; } }
 /* Also over a picture that fills the window (media.css). */
 .toast.shortcut-said, .toast.missed { position: fixed; z-index: 4; max-width: calc(100vw - 2rem); white-space: normal; }
 /* At the top, because somebody may be writing at the bottom, and a long message takes much of a phone. */

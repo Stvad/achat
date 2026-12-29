@@ -5,7 +5,7 @@ vi.hoisted(() => vi.stubGlobal('matchMedia', () => ({matches: false}))) // the t
 
 const press = (key: string, more: KeyboardEventInit = {}) => new KeyboardEvent('keydown', {key, ...more})
 afterEach(() => {
-  delete document.documentElement.dataset.keyboard
+  delete document.documentElement.dataset.hasKeyboard
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -44,7 +44,7 @@ it('a text box may take the focus on a tablet once a keyboard was used, and alwa
   expect(isOnlyTouched()).toBe(true)
   dispatch('a', {}, 'button')
   expect(isOnlyTouched()).toBe(false)
-  delete document.documentElement.dataset.keyboard
+  delete document.documentElement.dataset.hasKeyboard
   isTouch = false
   expect(isOnlyTouched()).toBe(false)
 })

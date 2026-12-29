@@ -136,8 +136,8 @@ it('on a tablet, gives the caption the focus once a keyboard was used, and other
   expect(at()).toBe('Caption')
   expect(send).not.toHaveBeenCalled()
   await act(async () => stagingOf(chat).clear('!r'))
-  document.documentElement.dataset.keyboard = ''
-  onTestFinished(() => { delete document.documentElement.dataset.keyboard })
+  document.documentElement.dataset.hasKeyboard = ''
+  onTestFinished(() => { delete document.documentElement.dataset.hasKeyboard })
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')]))
   expect(at()).toBe('Caption')
 })
