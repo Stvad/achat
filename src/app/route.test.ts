@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, followNotificationTaps, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
@@ -107,11 +107,8 @@ it('knows where going back leads, also from a place that was visited before', ()
 })
 
 it('goes where a tapped notification says: to a message, into a thread, or to wherever a message arrived, and to the text box there', () => {
-  const worker = new EventTarget()
-  vi.stubGlobal('navigator', {serviceWorker: worker})
-  followNotificationTaps()
   const after = (data: object) => {
-    worker.dispatchEvent(new MessageEvent('message', {data}))
+    goWhereTapped(data)
     return location.hash
   }
   const [openRoom, atMessage, inThread, arrived] = ['!a:x', '$m', '$t', '$e']
@@ -134,7 +131,6 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   expect(after({openRoom, inThread: null, arrived, toWrite: true})).toBe(writeHref(openRoom, null, arrived))
   expect(after({openRoom, arrived, toWrite: true})).toBe(writeHref(openRoom, undefined, arrived))
   expect(after({openRoom, toWrite: true}), 'without what arrived').toBe(roomHref(openRoom))
-  vi.unstubAllGlobals()
 })
 
 it('knows which addresses lead on by themselves', () => {

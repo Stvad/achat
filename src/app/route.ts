@@ -129,21 +129,25 @@ const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
   return () => removeEventListener('hashchange', listener)
 }
-/** Tapping a notification while the app is open (public/sw.js). */
-export const followNotificationTaps = () =>
-  navigator.serviceWorker?.addEventListener('message', ({data}: MessageEvent<{openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown} | null>) => {
-    if (typeof data?.openRoom !== 'string') return
-    const {openRoom: roomId, atMessage, inThread, arrived, toWrite} = data
-    if (toWrite === true && typeof arrived === 'string') {
-      const threadId = typeof inThread === 'string' || inThread === null ? inThread : undefined
-      const to = writeHref(roomId, threadId, arrived)
-      // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
-      if (leadsOn(routeNow()) || (threadId !== undefined && hrefNow() === threadHref(roomId, threadId))) goExactly(to)
-      else location.hash = to
-      return
-    }
-    location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
-  })
+/** Where a tapped notification leads, as the service worker says it (`leadTo` in public/sw.js). */
+export interface Tapped { openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown }
+export const goWhereTapped = ({openRoom: roomId, atMessage, inThread, arrived, toWrite}: Tapped) => {
+  if (typeof roomId !== 'string') return
+  if (toWrite === true && typeof arrived === 'string') {
+    const threadId = typeof inThread === 'string' || inThread === null ? inThread : undefined
+    const to = writeHref(roomId, threadId, arrived)
+    // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
+    if (leadsOn(routeNow()) || (threadId !== undefined && hrefNow() === threadHref(roomId, threadId))) goExactly(to)
+    else location.hash = to
+    return
+  }
+  location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
+}
+/** Whether the address is that place, or where it has led on to. */
+export const isWhereTapped = ({openRoom, inThread}: Tapped): boolean => {
+  const {roomId, threadId} = routeNow()
+  return typeof openRoom !== 'string' || (roomId === openRoom && (typeof inThread !== 'string' || threadId === inThread))
+}
 
 /** Links to rooms and people open here instead of on matrix.to, wherever they are shown. */
 export const followMatrixLinks = () =>

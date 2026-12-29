@@ -2,8 +2,8 @@ import './styles.css' // before the app, so that each part's own stylesheet can 
 import {createRoot} from 'react-dom/client'
 import {App} from '@/app/App'
 import {makeRoomForKeyboard} from '@/app/keyboardRoom'
-import {tellIfSeen} from '@/app/onScreen'
-import {followMatrixLinks, followNotificationTaps} from '@/app/route'
+import {followMatrixLinks} from '@/app/route'
+import {followNotificationTaps} from '@/app/taps'
 import {parseOAuthCallback} from '@/engine/oauth'
 
 document.getElementById('root')!.dataset.runs = '' // for public/start.js
@@ -13,7 +13,6 @@ const callback = parseOAuthCallback(location.hash)
 if (callback) history.replaceState({}, '', '/')
 
 followNotificationTaps()
-tellIfSeen()
 followMatrixLinks()
 makeRoomForKeyboard()
 if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js')

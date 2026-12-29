@@ -2,8 +2,9 @@
 //
 // Neither `focus` nor `openWindow` can be trusted to say whether it worked. In Chrome on Android both can leave achat in the
 // background without an error, and the second never answers for an installed app. Chrome also calls a window visible as soon as it's
-// asked to focus it, whether or not Android brings it up. So the page itself says when it's on the screen (src/app/onScreen.ts). Chrome
-// allows one of the two for each tap, whatever comes of it, so what's left to try waits for the next tap: the notification stays for that.
+// asked to focus it, whether or not Android brings it up. So the page itself says when it's on the screen, and in the conversation that
+// the tap was for (src/app/taps.ts). Chrome allows one of the two for each tap, whatever comes of it, so what's left to try waits for the next
+// tap: the notification stays for that.
 {
   /** To look and to wait for a window that's there. Safari allows nothing any more 2 seconds after the tap. Firefox on a computer allows
    *  only one, which is too short to wait: there a new window takes a second tap. */
@@ -12,6 +13,8 @@
   const UP_MS = 10_000
   /** A window can come up a little after its time. Later than that, it was more likely somebody who opened achat by hand. */
   const LATE_MS = 1500
+  /** From the screen to the right conversation. achat may still be starting its engine. */
+  const THERE_MS = 10_000
   /** Chrome's permission ends 10 seconds after the tap. */
   const WAIT_MS = 4000
   const AGAIN_MS = 100
@@ -23,20 +26,21 @@
   const countTelling = async () => (await self.navigator.locks.query()).held.filter(({name}) => name === TELLS).length
 
   /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
-   *  called it `visible`, and the page `heard` the question and had `drawn` something. */
-  const askPages = () => {
+   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, and was `there`, where `message`
+   *  leads. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
+  const askPages = (message, isFor, mayGo) => {
     const [at, asked, pages] = [Date.now(), new Map(), []]
-    let haveDrawn
-    const drawn = new Promise(resolve => { haveDrawn = resolve })
+    const [drawn, there] = [Promise.withResolvers(), Promise.withResolvers()]
     const ask = client => {
       if (!asked.has(client.id)) {
         const {port1, port2} = new MessageChannel()
         const said = {}
         port1.onmessage = ({data}) => {
-          said[data === 'drawn' ? 'drawn' : 'heard'] = Date.now() - at
-          if (data === 'drawn') haveDrawn(client)
+          said[data] = Date.now() - at
+          if (data === 'drawn' && isFor(client)) drawn.resolve(client)
+          if (data === 'there') there.resolve(true)
         }
-        client.postMessage({isSeen: true}, [port2])
+        client.postMessage({isSeen: true, mayGo: mayGo(client), to: message}, [port2])
         asked.set(client.id, said)
         pages.push(said)
       }
@@ -57,12 +61,14 @@
     /** The window that's on the screen, as soon as there is one. */
     const upBy = async end => {
       for (;;) {
-        const up = await Promise.race([drawn, within(end() - Date.now(), look())])
+        const up = await Promise.race([drawn.promise, within(end() - Date.now(), look())])
         if (up || Date.now() >= end()) return up
         await pause(AGAIN_MS)
       }
     }
-    return {pages, upBy}
+    /** Whether that's in the right conversation, as soon as it is. Nobody can tell of an older page. */
+    const isThere = async ({id}) => asked.get(id).mayBeOld || within(THERE_MS, there.promise, false)
+    return {pages, upBy, isThere}
   }
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
@@ -97,7 +103,11 @@
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
     ])
-    const {pages, upBy} = askPages()
+    let toFocus
+    // Not one that somebody has beside it, for something else.
+    const isFor = ({id}) => !toFocus || id === toFocus.id || !windows.some(one => one.id === id)
+    // A window that a later tap opened leads elsewhere.
+    const {pages, upBy, isThere} = askPages(message, isFor, client => isFor(client) && coming === mine)
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(seenAs), pages,
@@ -116,7 +126,7 @@
       const end = Date.now() + LOOK_MS
       inSight = await upBy(() => end)
     }
-    const toFocus = inSight ?? (isFailing ? undefined : windows[0])
+    toFocus = inSight ?? (isFailing ? undefined : windows[0])
     let up
     if (toFocus) {
       if (message) toFocus.postMessage(message)
@@ -142,7 +152,8 @@
       } else if (!up && !toFocus && failed) setFailure(cache, {...failed, until: 0}) // neither works, so the next tap tries the other one again
     }
     settle()
-    if (up) onUp()
-    await write(cache, Object.assign(note, {up: !!up, ms: Date.now() - at}))
+    Object.assign(note, {up: !!up, ms: Date.now() - at})
+    if (up && await isThere(up)) onUp()
+    await write(cache, note)
   }
 }

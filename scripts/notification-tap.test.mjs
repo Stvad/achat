@@ -48,10 +48,65 @@ it('opens one with the next tap also when the window still counts as visible, fo
   }
 })
 
+it('has the page go to the conversation if that hasn’t heard where the tap leads, and notes it', async () => {
+  const phone = tapDevice({windows: [{room: '!b:x', loses: 1}]})
+  expect(await phone.tap()).toBe(true)
+  expect([phone.there[0].room, phone.opened]).toEqual(['!a:x', []])
+  const [{up, pages}] = phone.notes()
+  expect([up, pages]).toEqual([true, [{heard: 0, visible: 100, drawn: 100, elsewhere: 100, there: 100}]])
+  expect(JSON.stringify(phone.notes()), 'not which').not.toMatch(/!a|!b/)
+})
+
+it('keeps the notification while achat is on the screen in another conversation, and doesn’t blame the window', async () => {
+  const phone = tapDevice({windows: [{room: '!b:x', stays: true}]})
+  expect(await phone.tap()).toBe(false)
+  expect(phone.notes()[0]).toMatchObject({up: true, pages: [{drawn: 100, elsewhere: 100}]})
+  Object.assign(phone.there[0], {stays: false, visibilityState: 'hidden'})
+  expect(await phone.tap()).toBe(true)
+  expect([phone.opened, phone.focused]).toEqual([[], [0, 0]])
+})
+
+it('doesn’t hold up the next tap for the conversation of the one before', async () => {
+  const phone = tapDevice({windows: [{room: '!b:x', stays: true}]})
+  await phone.tap({wait: 300})
+  phone.there[0].stays = false
+  expect(await phone.tap({data: {roomId: '!c:x'}, wait: 300})).toBe(true)
+  expect(phone.there[0].room).toBe('!c:x')
+})
+
+it('leaves a window alone that somebody has beside the one that the tap is for', async () => {
+  const phone = tapDevice({windows: [{room: '!b:x', visibilityState: 'visible'}, {room: '!c:x'}]})
+  await phone.tap()
+  Object.assign(phone.there[1], {visibilityState: 'visible'})
+  await phone.tap({data: {roomId: '!d:x'}})
+  expect(phone.there.map(({room}) => room)).toEqual(['!d:x', '!c:x'])
+})
+
+it('doesn’t take another window, which is on the screen beside it, for the one that didn’t come up', async () => {
+  const phone = tapDevice({windows: [{visibilityState: 'visible', pretends: true, focus: 'lies'}, {room: '!b:x', visibilityState: 'visible'}]})
+  expect(await phone.tap()).toBe(false)
+  expect(await phone.tap(), 'the next one goes to the one that draws').toBe(true)
+  expect(phone.there[1].room).toBe('!a:x')
+})
+
+it('ends where the last of several taps leads, also in a window that the last one opened', async () => {
+  const phone = tapDevice({windows: [{focus: 'pretends'}], takes: 0, looks: 50})
+  await phone.tap({wait: 50})
+  expect(await phone.tap({data: {roomId: '!c:x'}})).toBe(true)
+  expect(phone.there.find(({visibilityState}) => visibilityState === 'visible').room).toBe('!c:x')
+})
+
+it('has a page that took the place of the one it told go there, too', async () => {
+  const phone = tapDevice({windows: [{room: '!b:x'}], takes: 1000})
+  setTimeout(() => phone.reload(0, '!b:x'), 300)
+  expect(await phone.tap()).toBe(true)
+  expect(phone.there[0].room).toBe('!a:x')
+})
+
 it('waits for a page that was asleep and takes a moment', async () => {
   const phone = tapDevice({windows: [{page: 'sleeps'}], takes: 1000})
   expect(await phone.tap()).toBe(true)
-  expect([phone.opened, phone.notes()[0].pages]).toEqual([[], [{visible: expect.any(Number), heard: expect.any(Number), drawn: expect.any(Number)}]])
+  expect([phone.opened, phone.notes()[0].pages]).toEqual([[], [{visible: 1000, heard: 1300, drawn: 1300, there: 1300}]])
 })
 
 it('goes by what the browser says where the page is an older one, or a new one that’s still starting', async () => {
