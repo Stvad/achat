@@ -24,7 +24,12 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   const codes = new Map<string, string>()
   const state = () => [...server].map(([id, event]) => ({type: TYPE, state_key: id, sender: '@ann:x', content: event ? {event} : {}}))
   let [engineHas, online] = [state(), true]
-  const isBehind = () => JSON.stringify(engineHas) !== JSON.stringify(state())
+  /** How often something changed there, and of how much of that achat was told. Not by what's there: that can change and change back. */
+  let [changes, told] = [0, 0]
+  const point = (id: string, event: string | null) => {
+    changes++
+    server.set(id, event)
+  }
   const {later, answer, answerAll} = createAnswers()
   /** It happens when it's asked for, and then the answer can still get lost. */
   const ask = <T,>(act: () => T): Promise<T> => {
@@ -35,7 +40,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   const {engine, emit} = fakeEngine({
     room_state: {
       eventsRaw: async () => engineHas, fullState: () => ask(state),
-      sendEvent: ({state_key, content}: {state_key: string; content: {event?: string}}) => ask(() => void server.set(state_key, content.event ?? null)),
+      sendEvent: ({state_key, content}: {state_key: string; content: {event?: string}}) => ask(() => point(state_key, content.event ?? null)),
     },
     messages: {
       sendRawEvent: ({content}: {content: Record<string, {source: string}>}) => ask(() => {
@@ -70,22 +75,26 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   const add = (source: string) => void extensions.put(ROOM, {name: 'Links', source}).then(() => (isShown(source) ? added : missing).push(source), () => failed.push(source))
   const sync = () => {
     engineHas = state()
+    told = changes
     emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: {content: {kind: 'state_event', event_type: TYPE}}}]})
   }
   extensions.open(ROOM)
   for (const [i, {act, pick}] of steps.entries()) {
     if (act === 'add') add(`code ${i}`)
     else if (act === 'again') failed.splice(pick % (failed.length || 1), 1).forEach(add)
-    else if (act === 'others') server.set(`other-${pick}`, i % 3 ? `$other ${i}` : null)
+    else if (act === 'others') point(`other-${pick}`, i % 3 ? `$other ${i}` : null)
     else if (act === 'remove') void extensions.remove(ROOM, `other-${pick}`).catch(() => {})
     else if (act === 'sync') sync()
-    else if (act === 'gap') gap(ROOM)
+    else if (act === 'gap') {
+      told = changes // it asks for all of it then
+      gap(ROOM)
+    }
     else if (act === 'offline' || act === 'online') online = act === 'online'
     else answer(pick, act === 'answer')
     await settle()
   }
   // Only what it wasn't told of yet, or this would put right whatever went wrong before.
-  const catchUp = () => { if (isBehind()) sync() }
+  const catchUp = () => { if (told !== changes) sync() }
   online = true
   catchUp()
   for (const {pick} of steps) {
