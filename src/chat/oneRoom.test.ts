@@ -14,6 +14,7 @@ const whole = () => {
     sendText: vi.fn(async () => {}), media: vi.fn(async () => new Blob()),
     reactions: {canReact: () => true, toggle: vi.fn(async () => {}), recent: () => ['👍']},
     people: {me: '@ann:x', inRoom: vi.fn(async () => []), watch: vi.fn(), find: vi.fn()},
+    values: {of: () => [{personId: '@ann:x', value: 1}], put: vi.fn(async () => {})},
   })
   return {everything, chat: onlyRoom(everything, HERE)}
 }
@@ -41,6 +42,8 @@ describe('a chat that has only one room', () => {
     await expect(chat.media(message(OTHER))).rejects.toThrow('another conversation')
     await expect(chat.reactions.toggle(message(OTHER), '👍')).rejects.toThrow('another conversation')
     await expect(chat.people.inRoom(OTHER)).rejects.toThrow('another conversation')
+    expect(chat.values.of(OTHER, 'n')).toBeNull()
+    await expect(chat.values.put(OTHER, 'n', 1)).rejects.toThrow('another conversation')
     chat.people.watch(OTHER, () => {})()
     expect(everything.people.watch).not.toHaveBeenCalled()
     expect(everything.sendText).not.toHaveBeenCalled()
@@ -48,7 +51,7 @@ describe('a chat that has only one room', () => {
 
   it('has nothing that isn’t about a room', () => {
     const {chat} = whole()
-    expect(Object.keys(chat).sort()).toEqual(['happenings', 'media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'version'])
+    expect(Object.keys(chat).sort()).toEqual(['happenings', 'media', 'messages', 'people', 'reactions', 'ready', 'room', 'rooms', 'sendText', 'subscribe', 'values', 'version'])
     expect(Object.keys(chat.people).sort()).toEqual(['inRoom', 'me', 'watch'])
   })
 

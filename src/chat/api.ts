@@ -145,6 +145,12 @@ export interface Reminder {
   trustIssue: TrustIssue | null
 }
 
+/** Nothing with parts of its own, or it could pass for something that the chat gave out (src/chat/handedOut.ts). */
+export interface PersonValue {
+  personId: string
+  value: string | number | boolean
+}
+
 /** What someone wrote, on its way out. */
 export interface OutgoingText {
   /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
@@ -1010,6 +1016,16 @@ export interface ChatApi {
     send(to: Arrival, text: string, by: string, check: () => void): Promise<void>
     /** The name of the extension that sent a message by itself, as its sender's achat says. Null if a person sent it. */
     sentBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId'>): Promise<string | null>
+  }
+  /** What each person in a conversation sets for all to see, such as a score or a vote, apart from its messages (src/chat/values.ts).
+   *  Everybody has a value of their own under a name, so nobody's takes the place of another's. For extensions: anybody can
+   *  change their achat to say anything here, also about others. */
+  values: {
+    /** The same list until something changes. Null while it isn't known. New ones show while the conversation is open. */
+    of(roomId: string, name: string): readonly PersonValue[] | null
+    /** Sets one's own. `of` has it at once. Resolves once it's sent, and if that fails, what was there before is back. Of several
+     *  in quick succession, only the last one may be sent. */
+    put(roomId: string, name: string, value: PersonValue['value']): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

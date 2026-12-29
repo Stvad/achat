@@ -55,6 +55,8 @@ export interface Timeline {
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
   changesWithin(ms: number): Promise<boolean>
+  /** Puts right again what the engine can't tell of locked messages (`Options.putRight`), after more is known. */
+  putRight(): void
   close(): void
 }
 
@@ -72,10 +74,12 @@ const isLoad = (diff: VectorDiff<TimelineItemView>, items: readonly TimelineItem
 interface Options {
   startedOver?: () => void
   arrive?: (items: readonly TimelineItemView[]) => void
+  /** Changes in the list what the engine can't tell of a locked message. Again after each change, because the engine still can't. */
+  putRight?: (items: TimelineItemView[]) => void
   /** Makes it a list around this message. */
   centre?: string | null
 }
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, centre = null}: Options = {}): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, putRight = () => {}, centre = null}: Options = {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
@@ -105,7 +109,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let failures = 0
   let nextTry: ReturnType<typeof setTimeout> | undefined
 
-  const {fillIn, threadOf} = createLockedReplies(engine, roomId, threadId, items, () => void changed())
+  const replies = createLockedReplies(engine, roomId, threadId, items, () => void changed())
+  const fillIn = () => {
+    replies.fillIn()
+    putRight(items)
+  }
 
   const focus: TimelineFocusView | null = centre !== null ? {kind: 'event', event_id: centre} : threadId !== null ? {kind: 'thread', root_event_id: threadId} : null
   const subscribe = () => timeline.subscribe({room_id: roomId, hidden_events: false, ...(focus && {focus})})
@@ -304,7 +312,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   catchUp()
 
   return {
-    items, changesWithin, threadOf, loadOlder, loadNewer, catchUp, close, opened: followed.started,
+    items, changesWithin, threadOf: replies.threadOf, loadOlder, loadNewer, catchUp, close, opened: followed.started,
+    putRight: () => {
+      putRight(items)
+      loads++ // as when a locked one goes because it turns out to be something that isn't listed
+    },
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
       if (threadId === null) return false
