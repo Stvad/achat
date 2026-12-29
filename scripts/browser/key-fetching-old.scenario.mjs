@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
 import {readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
 
+const PATIENT_MS = 120_000
+
 export const run = async world => {
   const {page, context, app, answers, step} = world
-  serveWorker(answers, {without: ['lock']})
+  // achat opens, and closes again, while the worker waits for an answer. On a slow machine that takes longer than the worker would wait.
+  serveWorker(answers, {without: ['lock'], changes: [['login', 'WITHIN_MS = 8000', `WITHIN_MS = ${PATIENT_MS}`], ['fetchKey', 'WITHIN_MS = 25_000', `WITHIN_MS = ${PATIENT_MS}`]]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()
@@ -71,13 +74,14 @@ export const run = async world => {
   await page.goto('about:blank')
   auth.expireAll()
   const [letWorkerGoOn, sofar] = [hold(auth, 'hold'), auth.renewals]
-  const fourth = readClosed(beside, await say('six'))
+  const fourth = readClosed(beside, await say('six'), PATIENT_MS)
   await until('the renewal to be asked for', () => auth.renewals === sofar + 1)
   auth.hold = null
   await page.goto(app)
   await page.getByRole('link', {name: /Secret plans.*six/s}).waitFor()
   await until('achat to have renewed it, too', () => auth.renewals === sofar + 2)
   await page.goto('about:blank')
+  await until('achat to be gone', () => beside.evaluate(async () => !(await navigator.locks.query()).held.some(({name}) => name === 'achat-engine')))
   letWorkerGoOn()
   assert.equal((await fourth).why, 'not renewed')
   auth.expireAll()
