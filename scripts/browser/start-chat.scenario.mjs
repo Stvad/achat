@@ -7,7 +7,6 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const lake = await invite('Lake house', 'Who brings the boat?')
   // A room can claim to replace any other, so what happens to this one must not happen to that one.
   const {room_id: spam} = await bob.createRoom({name: 'Not for me', invite: [alice.getUserId()], creation_content: {predecessor: {room_id: roomId, event_id: '$made-up'}}})
-  const stale = [await invite('Declined on the laptop'), await invite('Withdrawn')]
   const {room_id: open} = await bob.createRoom({name: 'Open house', visibility: 'public', preset: 'public_chat', room_alias_name: `open-${Date.now()}`})
   const alias = (await (await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${encodeURIComponent(open)}/aliases`, {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}})).json()).aliases[0]
   const bobId = bob.getUserId()
@@ -35,21 +34,32 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.equal(await membership(roomId), 'join', 'declining must not leave the room the invitation claims to replace')
   step('an invitation says who sent it, and can be accepted or declined, which touches no other room')
 
-  // A server says only once that an invitation is gone, and not to a device that has begun anew since.
-  gate.changeSync = ({rooms = {}}) => stale.forEach(id => delete rooms[id])
-  await alice.leave(stale[0])
-  await bob.kick(stale[1], alice.getUserId())
-  for (const [i, name] of [/Declined on the laptop/, /Withdrawn/].entries()) {
-    await until('the server to know', async () => await membership(stale[i]) === 'leave')
+  // A device can miss that an invitation is gone, and then no sync says it again. For the last two the server first hears of the no here.
+  const [elsewhere, withdrawn, unheard] = [await invite('Declined on the laptop'), await invite('Withdrawn'), await invite('Never heard')]
+  // Whoever invites can say something else the second time. The engine still goes by the first, which claims to replace another room.
+  await bob.invite(spam, alice.getUserId())
+  const strip = ({type, content}) => { if (type === 'm.room.create') delete content.predecessor }
+  gate.changeSync = ({rooms = {}}) => rooms[spam]?.invite_state?.forEach(strip)
+  for (const name of [/Declined on the laptop/, /Withdrawn/, /Never heard/, /Not for me/]) await row(name).waitFor()
+  gate.changeSync = ({rooms = {}}) => [elsewhere, withdrawn, unheard, spam].forEach(id => delete rooms[id])
+  await alice.leave(elsewhere)
+  await bob.kick(withdrawn, alice.getUserId())
+  await until('the server to know', async () => await membership(elsewhere) === 'leave' && await membership(withdrawn) === 'leave')
+  const decline = async name => {
     await row(name).click()
     await page.getByRole('button', {name: 'Decline'}).click()
-    await row(/Lake house/).waitFor() // back in the list, which it goes to once that has worked
+    await row(/Lake house/).waitFor() // back in the list, where it goes once that has worked
+  }
+  for (const name of [/Declined on the laptop/, /Withdrawn/, /Never heard/]) {
+    await decline(name)
     await row(name).waitFor({state: 'detached'})
   }
-  gate.changeSync = null
+  await decline(/Not for me/)
+  assert.equal(await membership(roomId), 'join', 'nor may a second invitation that claims nothing any more')
   await page.reload()
-  await row(/Lake house/).waitFor()
-  assert.equal(await page.getByText('You’re invited').count(), 0)
+  await row(/Not for me/).waitFor()
+  assert.equal(await page.getByText('You’re invited').count(), 1, 'the others stay away')
+  gate.changeSync = null
   step('an invitation that’s gone already, without this device knowing, can be declined as well')
 
   await page.getByRole('link', {name: 'New chat'}).click()

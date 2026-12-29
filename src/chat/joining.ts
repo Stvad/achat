@@ -3,13 +3,13 @@ import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink, serverOf} from './address'
 import type {ChatApi, RoomAddress} from './api'
 import {bridgedChatIn, helpersIn} from './bridge'
-import {eventIdOf, type ChatCore} from './core'
+import {eventIdOf, isRefused, type ChatCore} from './core'
 import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
-import {fieldsOf} from './raw'
 import {personIn} from './rooms'
 import {createStaysDirect} from './staysDirect'
 import {membershipIn, othersIn, type StateEvent, type Unstarted} from './unstarted'
+import {until} from './until'
 
 type Rpc = ChatCore['engine']['rpc']
 
@@ -139,14 +139,35 @@ const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect
   return {join, joinIf}
 }
 
-/**
- * `rooms.leave` also leaves every room this one claims to replace, and whoever made it can claim any. So it's only for one that
- * surely claims nothing. An invitation needs it: this device may have missed that it's gone, and only `rooms.leave` takes it out
- * of the engine's memory, too.
- */
+/** Whether `rooms.leave` would leave no other room. It goes by the first claim that the engine ever heard. The events in its store
+ *  aren't that, because a second invitation to the same room replaces them: they say only that it has heard at all. */
 const replacesNone = async (rpc: Rpc, roomId: string): Promise<boolean> => {
-  const events = await inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], PATIENCE_MS)
-  return events.length > 0 && events.every(event => !('predecessor' in fieldsOf(fieldsOf(event).content)))
+  const [created, opened] = await Promise.all([
+    inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], PATIENCE_MS),
+    inTime(rpc.rooms.open({room_id: roomId}), null, PATIENCE_MS),
+  ])
+  return created.length > 0 && opened?.predecessor === null
+}
+
+/** A sync normally takes out at once what was declined. */
+const GONE_MS = 5000
+/**
+ * Not `rooms.leave`: that also leaves every room this one claims to replace, and whoever made it can claim any. It forgets an
+ * invitation, too, and with it what this person may still read from when they were in that room. Removing yourself does neither
+ * and takes no rights.
+ *
+ * But a device can miss that an invitation is gone, and then no sync takes it out any more. Only `rooms.leave` does.
+ */
+const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['leave'] => async roomId => {
+  const isInvited = () => rooms().some(({room_id, state}) => room_id === roomId && state === 'invited')
+  const wasInvited = isInvited()
+  const refusal = await rpc.members.kick({room_id: roomId, user_id: userId}).then(() => null, (error: unknown) => {
+    if (wasInvited && isRefused(error)) return error
+    throw error
+  })
+  if (!wasInvited || await until(() => !isInvited(), refusal ? 0 : GONE_MS)) return
+  if (await replacesNone(rpc, roomId)) await rpc.rooms.leave({room_id: roomId})
+  else if (refusal) throw refusal
 }
 
 /** `isOwnBridge`: whether this person named that server as one of their own. */
@@ -180,10 +201,5 @@ export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onD
     }
   },
   ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose})),
-  leave: async roomId => {
-    const isInvitation = rooms().some(({room_id, state}) => room_id === roomId && state === 'invited')
-    if (isInvitation && await replacesNone(rpc, roomId)) await rpc.rooms.leave({room_id: roomId})
-    // Removing yourself takes no rights.
-    else await rpc.members.kick({room_id: roomId, user_id: userId})
-  },
+  leave: createLeave(rpc, userId, rooms),
 })
