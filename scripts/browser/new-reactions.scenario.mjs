@@ -64,7 +64,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
   await row(/Lake house.*reacted 👍 to “Carol does”/s).waitFor()
   await openRoom(page, /Lake house/)
   await toReaction.click()
-  await onScreen(page.locator('.message', {hasText: 'Carol does'}))
+  await onScreen(page.locator('.message.mine', {hasText: 'Carol does'}))
   assert.ok((await page.url()).includes(encodeURIComponent(root)) || (await page.url()).includes(root), 'in the thread')
   await until('it to count as seen', async () => await toReaction.count() === 0)
   step('also to one in a thread')
