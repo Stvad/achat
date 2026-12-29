@@ -111,10 +111,16 @@ export const createSavedSession = (isMine: IsMine, latestBefore: () => Before | 
     },
     save: bytes => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
-      const before = latestBefore()
-      const isOfThis = !!before && new TextDecoder().decode(copy).includes(before.of)
+      const text = new TextDecoder().decode(copy)
+      const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
+      const latest = latestBefore()
       return change(store => {
-        if (isOfThis) store.put(before, BEFORE)
+        if (isOfThis(latest)) store.put(latest, BEFORE)
+        else {
+          // It could still be used, so it doesn't outlive its login.
+          const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
+          kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
+        }
         return store.put(copy, KEY)
       })
     },

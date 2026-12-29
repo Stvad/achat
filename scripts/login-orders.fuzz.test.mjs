@@ -274,6 +274,49 @@ it('works after the renewal of an achat that was closed has ended the next one�
   expect(third.state).toBe('works')
 })
 
+/** One after the other, and then no time at all. */
+const inOrder = (...all) => () => all.shift() ?? 0
+
+it('leaves the login alone while achat is open', async () => {
+  const server = loginServer()
+  const tokens = server.issue()
+  const renew = vi.fn(server.renew)
+  const {openAchat, wakeWorker} = await device({tokens, server: {...server, renew}, thereMs: inOrder(3000)})
+  await pass(300_000)
+  const achat = openAchat()
+  await pass(100)
+  wakeWorker()
+  await pass(10_000)
+  expect(renew, 'only by achat').toHaveBeenCalledTimes(1)
+  expect(achat.state).toBe('works')
+})
+
+it('doesn’t use a new login if an achat that didn’t wait has read the old one meanwhile', async () => {
+  const server = loginServer()
+  const tokens = server.issue()
+  // The service worker's answer takes four seconds. achat waits for three, and then its own request takes two.
+  const {openAchat, wakeWorker} = await device({tokens, server, thereMs: inOrder(0, 2000), backMs: inOrder(4000)})
+  await pass(300_000)
+  wakeWorker()
+  await pass(100)
+  const achat = openAchat()
+  await pass(15_000)
+  expect(achat.state).toBe('works')
+})
+
+it('puts back the one before at once when the new login has been ended by its first use', async () => {
+  const server = loginServer()
+  const tokens = server.issue()
+  // The first request is given up after eight seconds, and comes after nine: just before the second worker uses its new login.
+  const {wakeWorker, onDisk} = await device({tokens, server, thereMs: inOrder(9000, 0, 1000)})
+  await pass(300_000)
+  wakeWorker()
+  await pass(8500)
+  wakeWorker()
+  await pass(3000)
+  expect(await onDisk()).toBe(tokens.refresh_token)
+})
+
 const mostly = (usual, often, rare) => fc.oneof({weight: 4, arbitrary: fc.nat(usual)}, {weight: often, arbitrary: fc.nat(rare)})
 const times = arbitrary => fc.infiniteStream(arbitrary).map(stream => () => stream.next().value)
 fuzz('nobody is signed out, whatever comes when', 60, fc.asyncProperty(
