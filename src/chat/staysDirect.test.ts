@@ -4,11 +4,17 @@ import {createStaysDirect, forgetBecomingDirect} from './staysDirect'
 
 beforeEach(() => {
   localStorage.clear()
+  listeners.clear()
   vi.useFakeTimers()
 })
 afterEach(() => void vi.useRealTimers())
 
-const onEvent = () => () => {}
+const listeners = new Set<(event: object) => void>()
+const onEvent = (listener: (event: object) => void) => {
+  listeners.add(listener)
+  return () => {}
+}
+const connect = () => listeners.forEach(listener => listener({type: 'sync_status', state: 'live'}))
 const BOT = '@bot:bridge.example.org'
 /** The account on its server, and devices that hear from it a moment later. The engine writes its list of direct chats as it does: from what it
  *  heard last (`set_is_direct` in matrix-rust-sdk). */
@@ -44,7 +50,7 @@ const world = (ids: readonly string[], isDirect: (id: string) => boolean = () =>
     const data = vi.fn(async () => ({[BOT]: server.direct}))
     const staying = createStaysDirect({engine: {onEvent, rpc: {account: {data, setDirect}, room_state: {eventsRaw}}}, userId: '@me:x', rooms, onDispose: () => {}, listed: Promise.resolve()} as unknown as ChatCore)
     sync()
-    return {accept: (id: string) => staying(id, () => join(id), async () => true), setDirect, data, close: () => { isClosed = true }}
+    return {accept: (id: string) => staying(id, () => join(id), async () => true), setDirect, data, hear: sync, close: () => { isClosed = true }}
   }
   const devices: (() => void)[] = []
   return {server, device}
@@ -150,4 +156,31 @@ it('puts one in although the list says only much later that they’re in', async
   server.direct = []
   await vi.runAllTimersAsync()
   expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
+})
+
+it('puts one in with the next connection if achat was started without one', async () => {
+  localStorage.setItem('achat.becomes-direct @me:x', '["!a:x"]')
+  const {server, device} = world(ROOMS)
+  server.joined.add('!a:x')
+  const {data} = device()
+  data.mockRejectedValueOnce(new Error('offline'))
+  vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+  await vi.runAllTimersAsync()
+  expect(server.direct).toEqual([])
+  connect()
+  await vi.runAllTimersAsync()
+  expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
+})
+
+it('finishes one that comes while it still waits for another', async () => {
+  localStorage.setItem('achat.becomes-direct @me:x', '["!a:x"]')
+  const {server, device} = world(ROOMS)
+  const {hear} = device()
+  await vi.advanceTimersByTimeAsync(1000)
+  localStorage.setItem('achat.becomes-direct @me:x', '["!a:x","!b:x"]')
+  server.joined.add('!b:x')
+  hear()
+  connect()
+  await vi.runAllTimersAsync()
+  expect(server.direct).toEqual(['!b:x'])
 })

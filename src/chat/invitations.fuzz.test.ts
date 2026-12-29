@@ -31,6 +31,7 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
       const joined = new Set<string>()
       const left = new Set<string>()
       let [content, isLive, running, taken, quietUntil]: [{servers: string[]}, boolean, number, number, number] = [{servers: [OWN]}, true, 0, 0, 0]
+      let leftThere = {rooms: []}
       /** What the engine said last. It can't be newer than that. */
       const said = new Map<string, string | null>()
       /** Where somebody else's invitation took the place of one that waited. Then achat may go on asking the person, until it's started again. */
@@ -40,7 +41,8 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
       const listeners = new Set<() => void>()
       const tell = () => listeners.forEach(listener => listener())
       const {engine} = fakeEngine({account: {
-        data: async () => structuredClone(content), setData: async (given: {content: {servers: string[]}}) => { content = structuredClone(given.content); return null },
+        data: async ({event_type}: {event_type: string}) => structuredClone(event_type === 'dev.achat.left_rooms' ? leftThere : content),
+        setData: async (given: {event_type: string; content: never}) => { if (given.event_type === 'dev.achat.left_rooms') leftThere = structuredClone(given.content); else content = structuredClone(given.content); return null },
       }, room_state: {eventsRaw: async ({room_id, event_type}: {room_id: string; event_type: string}) => {
         if (event_type !== 'm.room.member') return []
         said.set(room_id, invited.get(room_id) ?? null)

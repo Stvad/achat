@@ -36,7 +36,7 @@ What follows from it:
 
 ## Where the setting is
 
-In the account's data (`dev.achat.invitations`), so it's for all devices. It isn't encrypted, unlike reminders and extensions: it has to work on a device that isn't unlocked, and it gives your homeserver no new power. That server can put your account into any room anyway, and sees who invites you.
+In the account's data (`dev.achat.invitations`), so it's for all devices. The rooms you said no to are in an entry of their own (`dev.achat.left_rooms`): achat saves those without anybody looking, and that must never bring back a server that another device has just taken out. It isn't encrypted, unlike reminders and extensions: it has to work on a device that isn't unlocked, and it gives your homeserver no new power. That server can put your account into any room anyway, and sees who invites you.
 
 ## Who else may decide
 

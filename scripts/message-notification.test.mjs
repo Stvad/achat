@@ -620,6 +620,15 @@ describe('several quick messages in one chat', () => {
     expect(sounds(history).at(-1), 'the first message where the invitation made none').toBe(true)
   })
 
+  it('buzz once for invitations also when each room’s first message takes the place of its own', async () => {
+    const {push, history} = device()
+    for (const i of [0, 1, 2]) {
+      await push({roomId: `!new${i}:x`, ...event({membership: 'invite'}, 'm.room.member')})
+      await push({roomId: `!new${i}:x`, ...text('one')})
+    }
+    expect(sounds(history).filter((_, i) => i % 2 === 0), 'the invitations').toEqual([true, false, false])
+  })
+
   it('buzz although the clock was set back', async () => {
     const {push, history} = device()
     await push(text('one'))

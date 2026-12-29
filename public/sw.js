@@ -832,7 +832,9 @@ const handleMessage = async push => {
       const invited = isInvitation(push) ? lastSound('invited', true) : 0
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - Math.max(sounded, invited) < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
+      // A message in the room takes the invitation's place, and then this one still has to be known.
       if (isInvitation(push)) data.invited = isSilent ? invited : now
+      else if (last?.invited) data.invited = last.invited
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])

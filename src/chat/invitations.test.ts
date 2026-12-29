@@ -20,11 +20,12 @@ afterEach(() => {
 /** `invited` says who sent each invitation. */
 const start = (invited: Record<string, string | null>, {servers = ['bridge.example.org'], left = [] as string[], spaces = [] as string[]} = {}) => {
   const asked: string[] = []
-  const world = {before: async () => {}, isOld: false, invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, bridge: {} as Record<string, unknown[]>, content: {servers, left}}
+  const world = {before: async () => {}, isOld: false, invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, bridge: {} as Record<string, unknown[]>, content: {servers}}
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
   const {engine, emit} = fakeEngine({account: {
-    data: async () => world.content, setData: async ({content}: {content: never}) => { world.content = content; return null },
+    data: async ({event_type}: {event_type: string}) => (event_type === 'dev.achat.left_rooms' ? {rooms: left} : world.content),
+    setData: async ({event_type, content}: {event_type: string; content: never}) => { if (event_type !== 'dev.achat.left_rooms') world.content = content; return null },
   }, room_state: {eventsRaw: async ({room_id, event_type, state_key}: {room_id: string; event_type: string; state_key?: string}) =>
     (event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
   const rooms = () => Object.keys(world.invited).map(room_id => ({room_id, state: 'invited', room_kind: spaces.includes(room_id) ? 'space' : 'text'}))
@@ -215,7 +216,7 @@ describe('while one waits for its turn to be accepted', () => {
     ['somebody else’s takes its place', ({world}) => { world.invited['!a:x'] = OTHER }],
     ['it turns out to be a request', ({world}) => { world.bridge['!a:x'] = [REQUEST] }],
     ['the setting may have changed on another device', ({world, emit}) => {
-      world.content = {servers: [], left: []}
+      world.content = {servers: []}
       emit({type: 'account_data_changed', event_type: 'dev.achat.invitations'})
     }],
     ['achat ends', ({stop}) => stop()],

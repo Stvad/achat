@@ -60,12 +60,16 @@ export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pi
     await putInMissing(begun)
     notes.remove([...begun].filter(id => !isInvited(id)))
   }
-  let isFinishing = false
+  let [isFinishing, isAskedAgain] = [false, false]
   /** What couldn't be done before. If it fails, again with the next connection. */
   const finishLater = () => {
+    isAskedAgain = isFinishing
     if (isFinishing) return
     isFinishing = true
-    void finish().catch(failed).finally(() => { isFinishing = false })
+    void finish().catch(failed).finally(() => {
+      isFinishing = false
+      if (isAskedAgain) finishLater()
+    })
   }
   finishLater()
   onDispose(engine.onEvent(event => { if (event.type === 'sync_status' && event.state === 'live') finishLater() }))

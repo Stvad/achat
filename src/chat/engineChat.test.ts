@@ -319,7 +319,7 @@ it('notes a room that this person leaves, before anyone can invite them again', 
   const order: string[] = []
   const {engine} = fakeEngine({
     timeline: {subscribeRoomList: async () => 1, unsubscribe: async () => null},
-    account: {setReadReceipts: async () => null, data: async () => ({servers: ['bridge.example.org']}), setData: async ({content}: {content: {left: string[]}}) => { order.push(...content.left); return null }},
+    account: {setReadReceipts: async () => null, data: async () => ({servers: ['bridge.example.org']}), setData: async ({content}: {content: {rooms: string[]}}) => { order.push(...content.rooms); return null }},
     members: {kick: async () => { order.push(localStorage.getItem('achat.left-room @me:x') ?? 'not noted'); return null }},
   })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})

@@ -59,7 +59,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await page.getByRole('link', {name: /Not for me/}).click()
   await page.getByRole('main').getByRole('button', {name: 'Decline'}).click() // the space has one, too
   await page.getByRole('link', {name: /Not for me/}).waitFor({state: 'detached'})
-  await until('the no to be noted', async () => (await ask(`user/${encodeURIComponent(aliceId)}/account_data/dev.achat.invitations`)).left?.includes(declined))
+  await until('the no to be noted', async () => (await ask(`user/${encodeURIComponent(aliceId)}/account_data/dev.achat.left_rooms`)).rooms?.includes(declined))
   assert.equal((await joined()).size, 1, 'nothing from another server is accepted')
   step('a server can be named, and invitations from others wait as before')
 
