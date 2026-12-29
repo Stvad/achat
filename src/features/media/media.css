@@ -22,6 +22,7 @@
 
 .upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .35rem; }
 .upload progress { flex: 1; min-width: 6rem; height: 6px; accent-color: var(--accent); }
+.upload-words { order: 1; flex-basis: 100%; }
 
 /* The whole window, also beside the room list, and dark in either theme. */
 .panel:has(.viewer) { position: fixed; z-index: 3; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); color-scheme: dark; --ink: #e9e7e1; --error: #f0a08e; --quiet: #a5a79f; --line: #303336; --panel: #1f2123; background: #101112; color: var(--ink); }

@@ -40,6 +40,10 @@ fuzz('says of each message what happened to its own file', 300, fc.property(fc.a
   const {api, handOver, givingUp} = createUploads({engine, onDispose: () => {}, changed: vi.fn(async () => {})} as unknown as ChatCore, {itemsIn: roomId => queues[roomId].map(toItem), read})
   const messageOf = (roomId: string, waiting: Waiting) => read(roomId, toItem(waiting)) as Message
   const ended = {sendMs: 1, answerMs: null}
+  const shareOf = (message: Message) => {
+    const way = api.of(message)
+    return way ? way.sent / way.size : 0
+  }
 
   for (const {act, room, name, hasCover, which, part, status} of steps) {
     const queue = queues[room]
@@ -80,8 +84,8 @@ fuzz('says of each message what happened to its own file', 300, fc.property(fc.a
       if (isStuck) expect(api.stuck(roomId)!.holdsUp).toBe(others.length > 0)
       if (!head || head.refused) continue
       const share = !head.file ? 0 : head.part === 'message' ? 1 : head.part === 'film' ? (head.sent ?? 0) / head.file.size : 0
-      expect(api.share(messageOf(roomId, head))).toBe(share)
-      for (const other of others) expect(api.share(messageOf(roomId, other))).toBe(0)
+      expect(shareOf(messageOf(roomId, head))).toBe(share)
+      for (const other of others) expect(shareOf(messageOf(roomId, other))).toBe(0)
     }
   }
 }))

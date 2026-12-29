@@ -1,10 +1,11 @@
 import {FOR_NOW} from '@/engine/editWatch'
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message} from './api'
+import type {ChatApi, Message, UploadOnItsWay} from './api'
 import type {ChatCore} from './core'
 import {alone, didFail, type OwnMessage} from './message'
 import {isPending} from './outbox'
 import {noteGivenUp, noteUpload, readUploadNotes} from './uploadNotes'
+import {noteUploadSpeed, usualUploadSpeed} from './uploadSpeed'
 
 /** Phones lose their connection for moments all the time, so once or twice says nothing. */
 const TRIES = 3
@@ -12,13 +13,14 @@ const TRIES = 3
 const isForNow = (status: number | null) => status === null || FOR_NOW.has(status)
 
 interface Upload {
-  sent: number
+  /** Null between two tries. */
+  way: UploadOnItsWay | null
   /** In a row, with a connection. */
   failures: number
   /** What the server answered last. Null if it didn't. */
   status: number | null
-  isRunning: boolean
 }
+const isRunning = (upload: Upload | undefined) => !!upload?.way && !upload.way.isIn
 /** What's known of a file from handing it to the engine, so not after a restart. */
 interface HandedOver {
   roomId: string
@@ -47,17 +49,21 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
   const handedOver: HandedOver[] = []
   core.onDispose(core.engine.onUpload(news => {
     const {size, sent} = news
-    const {failures, status} = uploads.get(size) ?? {failures: 0, status: null}
+    const known = uploads.get(size)
+    const {failures, status} = known ?? {failures: 0, status: null}
+    const now = performance.now()
+    const way = known?.way && !known.way.isIn ? known.way : {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed()}
     const file = handedOver.findLast(file => file.size === size)
     const isCover = !file && handedOver.some(({cover}) => cover === size)
     uploads.delete(size)
     if (news.state === 'going') {
-      if (file) file.storedMs ??= performance.now() - file.at
-      uploads.set(size, {sent, failures, status, isRunning: true})
+      if (file) file.storedMs ??= now - file.at
+      uploads.set(size, {way: {...way, sent, allOutAt: way.allOutAt ?? (sent >= size ? now : null)}, failures, status})
     } else if (news.state === 'failed') {
       const isCounted = isForNow(news.status) && navigator.onLine
-      uploads.set(size, {sent: 0, failures: isForNow(news.status) ? failures + Number(isCounted) : 0, status: isCounted ? news.status : status, isRunning: false})
-    } else if (news.state === 'sent' && !isCover) uploads.set(size, {sent: size, failures: 0, status: null, isRunning: false}) // its message is still to go
+      uploads.set(size, {way: null, failures: isForNow(news.status) ? failures + Number(isCounted) : 0, status: isCounted ? news.status : status})
+    } else if (news.state === 'sent' && !isCover) uploads.set(size, {way: {...way, sent: size, isIn: true}, failures: 0, status: null}) // its message is still to go
+    if (news.state === 'sent') noteUploadSpeed(size, news.sendMs + (news.answerMs ?? 0))
     void core.changed()
     if (news.state !== 'going') noteUpload(news, {readyMs: file?.readyMs ?? null, storedMs: file?.storedMs ?? null})
   }))
@@ -90,9 +96,9 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
   }
   const api: ChatApi['uploads'] = {
     notes: readUploadNotes,
-    share: message => {
+    of: message => {
       const found = uploadOf(message)
-      return !found || found.isCover ? 0 : found.upload.sent / found.size
+      return !found || found.isCover ? null : found.upload.way
     },
     stuck: roomId => {
       const found = uploadIn(roomId)
@@ -103,7 +109,7 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     api,
     /** Call it right before the engine gets a file, and what it gives if the engine doesn't take it. */
     handOver: (roomId: string, {name: filename, size}: Pick<File, 'name' | 'size'>, cover: number | null, readyMs: number) => {
-      for (const one of [size, cover]) if (one !== null && !uploads.get(one)?.isRunning) uploads.delete(one) // it's from an earlier message
+      for (const one of [size, cover]) if (one !== null && !isRunning(uploads.get(one))) uploads.delete(one) // it's from an earlier message
       const file: HandedOver = {roomId, filename, size, cover, at: performance.now(), readyMs, storedMs: null}
       handedOver.push(file)
       return () => remove(file)
@@ -113,7 +119,7 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
       const [found, file] = [uploadOf(message), recordOf(message)]
       return () => {
         if (file) remove(file) // or those that wait with the same name would be taken for each other
-        if (!found || uploads.get(found.size)?.isRunning) return // a try that's on its way says so itself
+        if (!found || isRunning(uploads.get(found.size))) return // a try that's on its way says so itself
         if (uploads.delete(found.size)) noteGivenUp(found.size)
       }
     },

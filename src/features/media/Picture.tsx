@@ -1,9 +1,9 @@
 import {useAction, usePlaceOf} from '@/app/actions'
-import {useState, type ReactNode} from 'react'
+import {useEffect, useState, type ReactNode} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {panelHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
-import type {Message} from '@/chat/api'
+import type {Message, UploadOnItsWay} from '@/chat/api'
 import {usePlayer} from '../voice/usePlayer'
 import {formatDuration, formatSize} from '../format'
 import {Blur} from './Blur'
@@ -14,6 +14,7 @@ import {OpenFile} from './OpenFile'
 import {SaveFile} from './SaveFile'
 import {altOf, pictureId} from './Viewer'
 import {useNearView} from '../useNearView'
+import {barOf} from './uploadBar'
 import {useBlobUrl} from './useBlobUrl'
 
 /** A file of yours is at another address once it's sent, and in between a failure may pass. */
@@ -95,16 +96,33 @@ export const FileMessage = ({message}: {message: Message}) => {
  *  itself can't have `useSettled`, because it changes all the time. */
 let cancelledAt = -Infinity
 
+const LOOK_AGAIN_MS = 250
+
+const UploadBar = ({way}: {way: UploadOnItsWay}) => {
+  const [now, setNow] = useState(() => performance.now())
+  const isDone = way.isIn
+  useEffect(() => {
+    if (isDone) return
+    const timer = setInterval(() => setNow(performance.now()), LOOK_AGAIN_MS)
+    return () => clearInterval(timer)
+  }, [isDone])
+  const {share, words} = barOf(way, now)
+  return <>
+    <progress max={1} value={share ?? undefined} aria-label="Uploading" />
+    {words && <small className="upload-words quiet">{words}</small>}
+  </>
+}
+
 /** Under your own file while it's on its way. */
 export const Upload = ({message}: {message: Message}) => {
   const drop = useAction('message', 'drop', usePlaceOf(message))
   const [error, setError] = useState('')
-  const share = useChatData(chat => chat.uploads.share(message), [message])
+  const way = useChatData(chat => chat.uploads.of(message), [message])
   const {attachment, status} = message
   if (!attachment || !message.mine || (status !== 'sending' && status !== 'waiting')) return null
   return (
     <span className="upload">
-      <progress max={1} value={share} aria-label="Uploading" />
+      {way ? <UploadBar way={way} /> : <progress max={1} value={0} aria-label="Uploading" />}
       {drop && <button className="chip" onClick={({timeStamp}) => {
         if (timeStamp - cancelledAt < SECOND_TAP_MS) return
         cancelledAt = timeStamp

@@ -6,6 +6,7 @@ import {fakeEngine, item} from './engine.testing'
 import {toMessage} from './message'
 import {createUploads} from './uploads'
 import {forgetUploadNotes, readUploadNotes} from './uploadNotes'
+import {forgetUploadSpeed, usualUploadSpeed} from './uploadSpeed'
 
 const waiting = {status: 'failed', recoverable: true, error: '', blocked: null}
 /** Of a film the engine doesn't say how large it is. */
@@ -18,8 +19,12 @@ const start = () => {
   const read = (roomId: string, one: TimelineItemView) => toMessage(one, roomId, '@me:x')
   const uploads = createUploads({engine, onDispose: () => {}, changed} as unknown as ChatCore, {itemsIn: roomId => rooms[roomId] ?? [], read})
   const ended = {sendMs: 5, answerMs: 2}
+  const shareOf = (message: Message) => {
+    const way = uploads.api.of(message)
+    return way ? way.sent / way.size : 0
+  }
   return {
-    ...uploads, changed, message: (roomId: string, at = 0) => read(roomId, rooms[roomId][at]) as Message,
+    ...uploads, shareOf, changed, message: (roomId: string, at = 0) => read(roomId, rooms[roomId][at]) as Message,
     going: (size: number, sent = 0) => tellOfUpload({size, sent, state: 'going'}),
     fail: (size: number, status: number | null = null, times = 1) => { for (let i = 0; i < times; i++) tellOfUpload({...ended, size, sent: 9, state: 'failed', status}) },
     arrive: (size: number) => tellOfUpload({...ended, size, sent: size, state: 'sent', status: 200}),
@@ -29,25 +34,48 @@ const start = () => {
 beforeEach(async () => {
   rooms = {a: [film('film'), text], b: []}
   await forgetUploadNotes()
+  await forgetUploadSpeed()
 })
 afterEach(() => { vi.restoreAllMocks() })
 
 it('says how much of a film has gone out, and begins anew with each try', () => {
-  const {api, handOver, going, fail, arrive, changed, message} = start()
+  const {shareOf, handOver, going, fail, arrive, changed, message} = start()
   handOver('a', {name: 'film.mp4', size: 100}, 7, 1)
-  expect(api.share(message('a'))).toBe(0)
+  expect(shareOf(message('a'))).toBe(0)
   going(7, 5)
-  expect(api.share(message('a')), 'that’s only its cover').toBe(0)
+  expect(shareOf(message('a')), 'that’s only its cover').toBe(0)
   arrive(7)
   going(100, 40)
-  expect([api.share(message('a')), api.share(message('a', 1))]).toEqual([0.4, 0])
+  expect([shareOf(message('a')), shareOf(message('a', 1))]).toEqual([0.4, 0])
   fail(100)
-  expect(api.share(message('a'))).toBe(0)
+  expect(shareOf(message('a'))).toBe(0)
   arrive(100)
-  expect(api.share(message('a')), 'until its message has gone out').toBe(1)
+  expect(shareOf(message('a')), 'until its message has gone out').toBe(1)
   expect(changed).toHaveBeenCalledTimes(5)
   handOver('a', {name: 'film.mp4', size: 100}, 7, 1)
-  expect(api.share(message('a')), 'the same film again').toBe(0)
+  expect(shareOf(message('a')), 'the same film again').toBe(0)
+})
+
+it('says since when all of it is out, and when the server has it', () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+  const {api, handOver, going, fail, arrive, message} = start()
+  handOver('a', {name: 'film.mp4', size: 4e6}, null, 1)
+  going(4e6)
+  now.mockReturnValue(2000)
+  going(4e6, 4e6)
+  now.mockReturnValue(3000)
+  going(4e6, 4e6)
+  expect(api.of(message('a'))).toEqual({size: 4e6, sent: 4e6, beganAt: 1000, allOutAt: 2000, isIn: false, usualSpeed: null})
+  fail(4e6)
+  expect(api.of(message('a')), 'between two tries').toBeNull()
+  going(4e6, 7)
+  expect(api.of(message('a')), 'the next one').toMatchObject({sent: 7, beganAt: 3000, allOutAt: null})
+  arrive(4e6)
+  expect(api.of(message('a'))).toMatchObject({sent: 4e6, isIn: true})
+  expect(usualUploadSpeed(), 'for the next file').toBe(4e6 / .007)
+  handOver('a', {name: 'film.mp4', size: 4e6}, null, 1)
+  going(4e6)
+  expect(api.of(message('a'))).toMatchObject({sent: 0, isIn: false, usualSpeed: 4e6 / .007})
 })
 
 it('names a film that keeps failing, with what the server said last', () => {
@@ -71,17 +99,17 @@ it('names it also when only its cover fails, which goes out first', () => {
 })
 
 it('keeps to the room that the file is for', () => {
-  const {api, handOver, going, fail, message} = start()
+  const {api, shareOf, handOver, going, fail, message} = start()
   rooms.b = [film('other')]
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   handOver('b', {name: 'other.mp4', size: 200}, null, 1)
   going(200, 50)
   fail(100, null, 3)
-  expect([api.stuck('a')?.message.body, api.stuck('b'), api.share(message('b'))]).toEqual(['film.mp4', null, 0.25])
+  expect([api.stuck('a')?.message.body, api.stuck('b'), shareOf(message('b'))]).toEqual(['film.mp4', null, 0.25])
 })
 
 it('doesn’t take a healthy file for another that fails elsewhere, or did here before', () => {
-  const {api, handOver, going, fail, givingUp, message} = start()
+  const {api, shareOf, handOver, going, fail, givingUp, message} = start()
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   fail(100, null, 3)
   givingUp(message('a'))()
@@ -90,30 +118,30 @@ it('doesn’t take a healthy file for another that fails elsewhere, or did here 
   handOver('a', {name: 'small.mp4', size: 10}, null, 1)
   going(10, 5)
   fail(100, null, 3)
-  expect([api.stuck('a'), api.share(message('a')), api.stuck('b')?.message.body]).toEqual([null, 0.5, 'film.mp4'])
+  expect([api.stuck('a'), shareOf(message('a')), api.stuck('b')?.message.body]).toEqual([null, 0.5, 'film.mp4'])
 })
 
 it('tells two of the same name in one room apart by their order', () => {
-  const {api, handOver, going, arrive, message} = start()
+  const {shareOf, handOver, going, arrive, message} = start()
   rooms.a = [film('1'), film('2')].map(one => ({...one, content: {kind: 'video', filename: 'video.mp4'}}) as unknown as TimelineItemView)
   handOver('a', {name: 'video.mp4', size: 100}, null, 1)
   handOver('a', {name: 'video.mp4', size: 200}, null, 1)
   going(100, 50)
-  expect(api.share(message('a'))).toBe(0.5)
+  expect(shareOf(message('a'))).toBe(0.5)
   arrive(100)
   rooms.a = rooms.a.slice(1)
-  expect(api.share(message('a')), 'that was the one before').toBe(0)
+  expect(shareOf(message('a')), 'that was the one before').toBe(0)
 })
 
 it('still tells them apart when a later one was given up', () => {
-  const {api, handOver, going, givingUp, message} = start()
+  const {shareOf, handOver, going, givingUp, message} = start()
   rooms.a = [film('1'), film('2')].map(one => ({...one, content: {kind: 'video', filename: 'video.mp4'}}) as unknown as TimelineItemView)
   for (const size of [100, 200]) handOver('a', {name: 'video.mp4', size}, null, 1)
   const settle = givingUp(message('a', 1))
   rooms.a = rooms.a.slice(0, 1)
   settle()
   going(100, 50)
-  expect(api.share(message('a'))).toBe(0.5)
+  expect(shareOf(message('a'))).toBe(0.5)
 })
 
 it('doesn’t take a new file for one from before achat was started', () => {
@@ -127,21 +155,21 @@ it('doesn’t take a new file for one from before achat was started', () => {
 })
 
 it('says nothing about a file from before achat was started, which could be for any room', () => {
-  const {api, fail, going, message} = start()
+  const {api, shareOf, fail, going, message} = start()
   fail(100, null, 3)
   expect(api.stuck('a')).toBeNull()
   going(100, 50)
-  expect(api.share(message('a'))).toBe(0)
+  expect(shareOf(message('a'))).toBe(0)
 })
 
 it('forgets a file that the engine didn’t take, or the next of that name would be taken for it', () => {
-  const {api, handOver, going, message} = start()
+  const {shareOf, handOver, going, message} = start()
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   const takeBack = handOver('a', {name: 'film.mp4', size: 200}, null, 1)
   takeBack()
   takeBack() // it's gone already
   going(100, 50)
-  expect(api.share(message('a'))).toBe(0.5)
+  expect(shareOf(message('a'))).toBe(0.5)
 })
 
 it('doesn’t count what fails without a connection, nor what the engine won’t try again', () => {
