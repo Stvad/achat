@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {bridgedChatIn, friendIn, helpersIn, standInsIn} from './bridge'
+import {bridgedChatIn, friendIn, helpersIn, standInOf} from './bridge'
 
 const [ME, SERVER] = ['@me:x', 'bridge.example.org']
 const [BOT, FRIEND, OWN] = ['bot', 'friend', 'own'].map(name => `@${name}:${SERVER}`)
@@ -46,10 +46,12 @@ it('names those who help by their server', () => {
 })
 
 it.each([
-  ['the one in the room', [bridge(), helpers(), ...ALL], [OWN]],
-  ['nobody if there’s only the bot', [bridge(), helpers([BOT]), ...ALL], []],
-  ['nobody on the word of somebody other than the bot', [bridge(), helpers([BOT, OWN], FRIEND), ...ALL], []],
-  ['nobody who isn’t there', [bridge(), helpers(), ...ALL.filter(({state_key: id}) => id !== OWN), member(OWN, 'invite')], []],
+  ['the one in the room', [bridge(), helpers(), ...ALL], OWN],
+  ['nobody if there’s only the bot', [bridge(), helpers([BOT]), ...ALL], null],
+  ['nobody on the word of somebody other than the bot', [bridge(), helpers([BOT, OWN], FRIEND), ...ALL], null],
+  ['nobody if it could be one of several, such as an assistant that wrote there', [bridge(), helpers([BOT, OWN, `@ai:${SERVER}`]), ...ALL, member(`@ai:${SERVER}`)], null],
+  ['nobody if it could be one of several, also if only one is there', [bridge(), helpers([BOT, OWN, `@ai:${SERVER}`]), ...ALL], null],
+  ['nobody who isn’t there', [bridge(), helpers(), ...ALL.filter(({state_key: id}) => id !== OWN), member(OWN, 'invite')], null],
 ])('takes for the account that stands for this person %s', (_, state, expected) => {
-  expect(standInsIn(state, SERVER)).toEqual(expected)
+  expect(standInOf(state, SERVER)).toBe(expected)
 })

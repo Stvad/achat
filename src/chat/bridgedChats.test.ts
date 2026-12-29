@@ -1,5 +1,4 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {forgetBridgedGroups} from './bridgedChats'
 import {arrive, device, FRIEND, HOUR, ME, MINUTE, OWN, SERVER, stateOf, world, type World} from './bridgedChats.testing'
 import {offline, tooOften} from './engine.testing'
 import {createServer} from './reactionRule.testing'
@@ -350,19 +349,30 @@ describe('for what this person writes elsewhere', () => {
   })
 })
 
-it('leaves nothing on the device for chats that were done before, and asks about a group only once, also after a restart', async () => {
+it('leaves nothing on the device for groups, and for chats that were done before, and asks about a group once for each start', async () => {
   const there = world(['!group:x', '!done:x'])
   there.state.set('!group:x', stateOf({isGroup: true}))
   there.marked.add('!done:x')
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     const {close} = device(there)
     for (const id of there.ids) arrive(there, id)
     await pass(HOUR)
     close()
   }
-  expect([there.asked, Object.keys(localStorage)]).toEqual([['!group:x'], ['achat.bridged-group @me:x']])
-  await forgetBridgedGroups()
-  expect(localStorage.length).toBe(0)
+  expect([there.asked, localStorage.length]).toEqual([['!group:x', '!group:x'], 0])
+})
+
+it('looks again at the next start at a room of which the bridge hadn’t said yet what it is', async () => {
+  const there = world(['!a:x'])
+  there.state.set('!a:x', stateOf().filter(({type}) => type !== 'm.bridge'))
+  const first = device(there)
+  arrive(there, '!a:x')
+  await pass(MINUTE)
+  first.close()
+  there.state.set('!a:x', stateOf())
+  device(there)
+  await pass(12 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
 })
 
 it('waits for the calm in a request that has just become a chat as well', async () => {

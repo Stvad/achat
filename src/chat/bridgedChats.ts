@@ -1,10 +1,9 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {serverOf} from './address'
 import type {BridgedChat, ChatApi} from './api'
-import {bridgedChatIn, friendIn, standInsIn} from './bridge'
+import {bridgedChatIn, friendIn, standInOf} from './bridge'
 import {createCalm} from './calm'
 import type {ChatCore} from './core'
-import {createKeptIds, forgetKeptIds} from './keptIds'
 import {fieldsOf} from './raw'
 import {firstRules} from './reactionRule'
 import {listedIn} from './staysDirect'
@@ -24,11 +23,6 @@ const LATER_MS = HOUR_MS
 const ANSWER_MS = 60_000
 /** In the room's own data of this account, so all devices know. */
 const DONE = 'dev.achat.bridged_chat'
-
-/** Rooms that were looked at and are no chats of two. A group stays one, and looking means asking the server for all that's in it. */
-const GROUPS = 'achat.bridged-group'
-/** For signing out. */
-export const forgetBridgedGroups = forgetKeptIds(GROUPS)
 
 /** What this person writes elsewhere comes from an account that stands for them. Without these it would ring for their own words. By type,
  *  because `reactionRule.ts` gives up where a silent rule could be about reactions. */
@@ -54,9 +48,8 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
     const calm = createCalm(userId)
     const looks = new Map<string, Look>()
     const tries = new Map<string, {failed: number; next: number}>()
-    const groups = createKeptIds(GROUPS, userId)
-    /** Those that are through, or never will be. */
-    const over = new Set(groups.all())
+    /** Those that are through, and until the next start those that are no chats of two. */
+    const over = new Set<string>()
     /** The one that's going on. The engine's calls can't be stopped, so one that took too long ends with its next step. */
     let current: object | null = null
     let [steadyAt, quietUntil] = [Infinity, 0]
@@ -76,16 +69,16 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
     const mayGoOn = () => !isOver && from().length > 0 && isLive() && Math.max(steadyAt, quietUntil) <= Date.now()
     const nextOne = () => bridged().map(room => ({roomId: room.room_id, at: dueAt(room.room_id)})).filter(({at}) => at <= Date.now()).sort((a, b) => a.at - b.at).at(0)?.roomId
 
-    const silenceOwnWords = async (standIns: readonly string[]) => {
+    const silenceOwnWords = async (standIn: string) => {
       const there = firstRules(await rpc.account.data({event_type: 'm.push_rules'}))
       if (!there) throw new Error('The server’s answer about notifications makes no sense.')
-      for (const rule of standIns.flatMap(rulesFor)) if (!there.some(({rule_id: id}) => id === rule.rule_id)) await rpc.notifications.addPushRule({kind: 'override', rule})
+      for (const rule of rulesFor(standIn)) if (!there.some(({rule_id: id}) => id === rule.rule_id)) await rpc.notifications.addPushRule({kind: 'override', rule})
     }
-    const makeDirect = async (roomId: string, friend: string, standIns: readonly string[], checkIsCurrent: () => void) => {
+    const makeDirect = async (roomId: string, friend: string, standIn: string | null, checkIsCurrent: () => void) => {
       const {account, notifications} = rpc
       const lists = await account.data({event_type: 'm.direct'})
       // Before the chat notifies, or one could ring in between. Never somebody with whom this person has a chat.
-      await silenceOwnWords(standIns.filter(id => !Object.hasOwn(fieldsOf(lists), id)))
+      if (standIn !== null && !Object.hasOwn(fieldsOf(lists), standIn)) await silenceOwnWords(standIn)
       checkIsCurrent()
       if (!listedIn(lists).includes(roomId)) await account.setDirect({room_id: roomId, direct: true, user_id: friend})
       checkIsCurrent()
@@ -115,10 +108,7 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
       const chat = bridgedChatIn(state)
       const friend = chat && friendIn(state, userId, chat.server)
       const joinedAt = state.find(({type, state_key: id}) => type === 'm.room.member' && id === userId)?.origin_server_ts
-      if (!chat?.isOfTwo) {
-        groups.add(roomId)
-        return finish(roomId)
-      }
+      if (!chat?.isOfTwo) return finish(roomId)
       const look = {chat, friend, joinedAt: typeof joinedAt === 'number' ? joinedAt : Infinity, until: Date.now() + LATER_MS}
       looks.set(roomId, look)
       if (!isOurs(look)) return
@@ -126,7 +116,7 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
       calm.look(roomId, await newestLocked(roomId))
       if (friend === null || dueAt(roomId) > Date.now()) return
       if (!mayGoOn() || !bridged().some(room => room.room_id === roomId)) return
-      await makeDirect(roomId, friend, standInsIn(state, chat.server), () => { if (isOver || current !== mine) throw new Error('That took too long.') })
+      await makeDirect(roomId, friend, standInOf(state, chat.server), () => { if (isOver || current !== mine) throw new Error('That took too long.') })
       finish(roomId)
     }
     const work = async () => {
