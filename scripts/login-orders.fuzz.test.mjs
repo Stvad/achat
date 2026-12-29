@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The login under several achats and service workers, one after the other or at once: public/sw/login.js, and renewals.ts, savedSession.ts
 // and soleTab.ts in src/engine. Storage is slow, requests come late, and each can be ended at any moment. Nobody may be signed out by that.
+import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 import {IDBFactory} from 'fake-indexeddb'
@@ -142,6 +143,10 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         return ending.signal
       }},
       console: {warn: () => {}},
+      // Whoever sleeps does nothing. What was due meanwhile comes once it wakes up.
+      setTimeout: (act, ms, ...given) => setTimeout(() => void me.awake.then(() => { if (!me.isOver) act(...given) }), ms),
+      // At once: the real one takes real time, which nothing here waits for.
+      crypto: {subtle: {digest: async (_, bytes) => Uint8Array.from(createHash('sha256').update(bytes).digest()).buffer}},
     }
     const load = code => new Function('self', ...Object.keys(browser), code)({}, ...Object.values(browser))
     const end = () => {
@@ -149,7 +154,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       queue.filter(one => one.me === me).forEach(one => queue.splice(queue.indexOf(one), 1))
       held.filter(one => one.me === me).forEach(letGo)
     }
-    return {load, end, unlessOver, fetch: browser.fetch, me}
+    return {load, end, unlessOver, fetch: browser.fetch, me, locks: browser.navigator.locks}
   }
 
   /** Every achat that's open. */
@@ -247,7 +252,20 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       writing.oncomplete = () => resolve(opening.result.close())
     }
   })
-  return {openAchat, wakeWorker, putOnDisk, tokensOnDisk, onDisk: async () => (await tokensOnDisk()).refresh_token}
+  /** A service worker renews the login, and saves it only after `ms`. Resolves once the server has renewed it, so achat can open meanwhile. */
+  const renewSlowly = async ms => {
+    if (held.some(({name}) => name === 'achat-login' || name === 'achat-engine')) return
+    const {promise: isRenewed, resolve} = Promise.withResolvers()
+    void start('worker').locks.request('achat-login', async () => {
+      const before = await tokensOnDisk()
+      const next = server.renew(before.refresh_token)
+      resolve()
+      await later(ms)
+      if (next) await putOnDisk(next, before)
+    })
+    await isRenewed
+  }
+  return {openAchat, wakeWorker, putOnDisk, renewSlowly, tokensOnDisk, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -505,12 +523,13 @@ fuzz('nobody is signed out, whatever comes when', 30, fc.asyncProperty(
 /** Often as long as achat waits for the service worker's renewal, because what comes just after that is where a login can be lost. */
 const delays = usual => times(fc.oneof({weight: 6, arbitrary: fc.nat(usual)}, {weight: 1, arbitrary: fc.integer({min: 1000, max: 5000})}, {weight: 1, arbitrary: fc.nat(12_000)}))
 fuzz('beside an achat, asleep or not, the service worker renews nothing and is never the first to use a login, and nobody is signed out', 30, fc.asyncProperty(
-  times(fc.oneof({weight: 9, arbitrary: fc.nat(40)}, {weight: 1, arbitrary: fc.integer({min: 1000, max: 5000})})), delays(200), delays(200),
+  // Not so slow that achat uses a login before it's saved, after ten seconds. Closing it then can sign it out (decision 25).
+  times(fc.oneof({weight: 9, arbitrary: fc.nat(40)}, {weight: 1, arbitrary: fc.integer({min: 500, max: 1400})})), delays(200), delays(200),
   fc.array(fc.record({does: fc.constantFrom('push', 'push', 'push', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'stop', 'open too soon', 'open too soon'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000))}), {minLength: 1, maxLength: 14}),
   times(fc.nat(8000)),
   async (storageMs, thereMs, backMs, steps, lateMs) => {
     const server = loginServer()
-    const {openAchat, wakeWorker, putOnDisk, tokensOnDisk} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, asksMs: lateMs})
+    const {openAchat, wakeWorker, renewSlowly} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, asksMs: lateMs})
     const workers = []
     let achat
     const check = () => {
@@ -524,10 +543,8 @@ fuzz('beside an achat, asleep or not, the service worker renews nothing and is n
       else if (does === 'open') achat ??= openAchat()
       else if (does === 'open too soon') { // the service worker has just renewed the login, and that's saved only later
         if (achat) continue
-        const before = await tokensOnDisk()
-        const next = server.renew(before.refresh_token)
+        await renewSlowly(lateMs())
         achat = openAchat()
-        if (next) void later(lateMs()).then(() => putOnDisk(next, before))
       }
       else if (does === 'close') {
         achat?.end()
