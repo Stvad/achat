@@ -3,9 +3,27 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, hold, openRoom, openSettings, signOut, until} from './fixture.mjs'
 
+/** A film's picture always comes, and is white. On GitHub's machines WebKit now and then refuses to play any film, and then achat sends it without
+ *  one. This is about uploads: whether real films get theirs is for the scenario `media`. */
+const alwaysTakePictures = () => {
+  const create = document.createElement.bind(document)
+  document.createElement = (kind, ...more) => {
+    const element = create(kind, ...more)
+    if (kind === 'video') {
+      Object.defineProperties(element, {
+        src: {set: () => { setTimeout(() => element.dispatchEvent(new Event('loadedmetadata'))) }},
+        duration: {value: 2}, videoWidth: {value: 320}, videoHeight: {value: 240},
+        play: {value: async () => {}}, requestVideoFrameCallback: {value: act => setTimeout(act)},
+      })
+    }
+    return element
+  }
+}
+
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const accept = dialog => dialog.accept()
   page.on('dialog', accept) // giving something up asks first
+  await page.addInitScript(alwaysTakePictures)
   await page.goto(app)
   await signIn()
   await unlock()
@@ -13,16 +31,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const line = page.locator('.unsent')
   const contents = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(event => event.getContent())
-  /** A film, because the engine doesn't say how large one is, and a picture of it goes out first. */
+  /** A film, because the engine doesn't say how large one is, and a picture of it goes out first. What's after its end is never looked at. */
   const clip = readFileSync(new URL('clip.webm', import.meta.url))
-  /** Filled up with an element that WebM has for that. With plain zeros, WebKit often can't take a picture of it. */
-  const filmOf = size => {
-    const head = Buffer.from([0xec, 0, 0, 0, 0, 0, 0, 0, 0])
-    head.writeBigUInt64BE((1n << 56n) | BigInt(size - clip.length - head.length), 1)
-    return Buffer.concat([clip, head], size)
-  }
   const sendFile = async (name, size) => {
-    await chooseFiles(page, [{name, mimeType: 'video/webm', buffer: filmOf(size)}])
+    await chooseFiles(page, [{name, mimeType: 'video/webm', buffer: Buffer.concat([clip, Buffer.alloc(size - clip.length)])}])
     await staging.getByRole('button', {name: 'Send', exact: true}).click()
     await staging.waitFor({state: 'hidden'})
   }
