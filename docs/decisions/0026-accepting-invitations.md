@@ -11,7 +11,7 @@ In Settings you name the server. While achat is open on any of your devices, it 
 Both have to hold, by what the engine has of the invitation right before achat joins:
 
 - **Who sent it is on exactly that server**, by the whole name in their Matrix id. Not by names, which anybody can choose, nor by how the server's name ends. The homeserver checks that an invitation comes from the server of whoever sent it. If the engine can't say who it was, achat asks.
-- **It carries the bridge's word that the chat is no message request.** The owner, about those: they "usually would like be hidden in Facebook message requests", and "I don't necessarily want to be accepting those". mautrix's bridges write `m.bridge` into each room, with `com.beeper.message_request` for a request. Without that state, or if it makes no sense, achat asks. That also goes for the bridge's space, for invitations from before the server was set up for this, and for other bridges that write nothing.
+- **It carries the bridge's word that the chat is no message request.** Elsewhere, people find those in a folder apart, and they're often spam. mautrix's bridges write `m.bridge` into each room, with `com.beeper.message_request` for a request. Without that state, or if it makes no sense, achat asks. That also goes for the bridge's space, for invitations from before the server was set up for this, and for other bridges that write nothing.
 
 For that, the bridge's own server has to add `m.bridge` to its invitations. In Synapse: `room_prejoin_state: {additional_event_types: ["m.bridge"]}`. The engine keeps whatever state comes with an invitation, so it wasn't changed.
 
