@@ -158,6 +158,58 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.now(SECRET)[1]).toBe(SAID)
   })
 
+  describe('if that would take the login of an achat that’s open', () => {
+    const needed = fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)
+    /** `answer` is what a page says to a question, if it hears it. */
+    const beside = ({answer, isKnown = true, ...over} = {}) => {
+      const [asked, channels] = [[], new Set()]
+      vi.stubGlobal('BroadcastChannel', class {
+        constructor() { channels.add(this) }
+        close() { channels.delete(this) }
+        postMessage(data) {
+          asked.push(data)
+          for (const said of answer?.(data) ?? []) setTimeout(() => channels.has(this) && this.onmessage({data: said}), 30)
+        }
+      })
+      const phone = asleep({fetchKey: needed, ...over})
+      phone.self.navigator.locks = {query: async () => ({held: isKnown ? [{name: 'achat-hears'}] : [{name: 'achat-client'}]})}
+      return {phone, asked, channels}
+    }
+    const run = async phone => {
+      await phone.push(encrypted, 1000)
+      await vi.advanceTimersByTimeAsync(15_000)
+    }
+
+    it('asks whether that still hears, and notes the answer', async () => {
+      const {phone, asked, channels} = beside({answer: ({asks}) => [{answers: 'another question', isBusy: true}, {asks: 'another worker’s'}, {answers: asks, isBusy: false, hidden: 90_000}]})
+      await run(phone)
+      expect(last(phone)).toMatchObject({why: 'no key', later: null, fetched: {why: 'achat is open'}, asked: {ms: 30, isBusy: false, hidden: 90_000}})
+      expect(phone.kept['/texts']).toMatchObject({asked: 1, heard: 1})
+      await run(phone)
+      expect(phone.kept['/texts']).toMatchObject({asked: 2, heard: 2})
+      expect(asked).toHaveLength(2)
+      expect(channels.size).toBe(0)
+    })
+
+    it('notes that nobody heard', async () => {
+      const {phone, channels} = beside()
+      await run(phone)
+      expect(last(phone).asked).toEqual({})
+      expect(phone.kept['/texts']).toMatchObject({asked: 1, heard: 0})
+      expect(channels.size).toBe(0)
+    })
+
+    it('asks nobody who doesn’t know the question, or whose login isn’t needed', async () => {
+      for (const over of [{isKnown: false}, {fetchKey: fetchKey({why: 'not there', ms: 5, isRenewed: false}, 5)}, {fetchKey: fetchKey(opened)}, {windows: []}]) {
+        const {phone, asked} = beside(over)
+        await run(phone)
+        expect(asked).toEqual([])
+        expect(last(phone)).not.toHaveProperty('asked')
+        expect(phone.kept['/texts']).not.toHaveProperty('asked')
+      }
+    })
+  })
+
   it('leaves it alone while achat is open, where a notification can’t change, or once somebody has signed out or is back', async () => {
     for (const [over, act] of [[{isQuiet: false}, () => {}], [{}, phone => phone.signOut()], [{}, (_, windows) => { windows[0] = {...background, visibilityState: 'visible'} }]]) {
       const windows = [background]

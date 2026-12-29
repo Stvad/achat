@@ -12,8 +12,9 @@
     const [from, at] = [Date.now(), now()]
     const looking = within(LOOK_MS, windowsOfAchat())
     const NONE = {since: at, shown: 0, notes: []}
-    /** `isFilled` if the text came after all. */
-    const withThis = (kept, note) => ({...kept, notes: withNote(kept.notes, note), ...(note.isFilled && {filled: (kept.filled ?? 0) + 1})})
+    /** `isFilled` if the text came after all. `asked` if an open achat's login was missing for it, with what that answered (hears.js). */
+    const withThis = (kept, note) => ({...kept, notes: withNote(kept.notes, note), ...(note.isFilled && {filled: (kept.filled ?? 0) + 1}),
+      ...(note.asked && {asked: (kept.asked ?? 0) + 1, heard: (kept.heard ?? 0) + (note.asked.ms === undefined ? 0 : 1)})})
     return async ({told, soon, ...found}) => {
       const {why, later} = found
       if (told?.text && later === undefined) return event?.type === 'm.room.encrypted' ? change(cache, '/texts', (kept = NONE) => ({...kept, shown: kept.shown + 1})) : undefined

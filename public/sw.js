@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js')
+importScripts('/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js', '/sw/hears.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -535,17 +535,18 @@ const openText = async ({fetching, look, from, kept}) => {
   if (soon.later !== null) return soon
   const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
   if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
-  let fetched
-  const asking = fetching(true).then(more => {
+  let [fetched, asked] = []
+  const asking = fetching(true).then(async more => {
     fetched = more.fetched
+    if (fetched?.why === 'achat is open') asked = await self.askAchat() // here its login was missing
     return more
   })
   const withText = [looking, asking].map(async one => {
     const more = await one
     if (!more.told) throw new Error('no text')
-    return {fetched, ...more}
+    return {fetched, asked, ...more}
   })
-  return Promise.any(withText).catch(async () => ({...await looking, fetched}))
+  return Promise.any(withText).catch(async () => ({...await looking, fetched, asked}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
 const lateText = async ({read, why, look, from, roomId, sender, content, besideEngine}) => {

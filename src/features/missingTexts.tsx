@@ -1,4 +1,5 @@
 // Why the last notifications came without the text of their message, as the service worker noted it (public/sw/texts.js).
+import type {Heard} from '@/app/hears'
 import {NotificationNotes, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 
@@ -17,6 +18,8 @@ export interface MissingText extends Note {
   /** What became of getting the key from the server (public/sw/fetchKey.js), how long that took, and whether the login had to be renewed.
    *  Without a reason it was there. */
   fetched?: {why?: string; ms: number; isRenewed: boolean}
+  /** If it would have taken the login of an achat in the background (public/sw/hears.js): what that said, and after how long. Without `ms` it didn't hear. */
+  asked?: Partial<Heard> & {ms?: number}
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
@@ -38,20 +41,25 @@ const FETCHED: Record<string, string> = {
 }
 const fetchedText = ({why, ms, isRenewed}: NonNullable<MissingText['fetched']>) =>
   `Getting the key: ${why === undefined ? 'done' : FETCHED[why] ?? why}, ${seconds(ms)}${isRenewed ? ', login renewed' : ''}`
+const lasting = (ms: number) => (ms < 60_000 ? seconds(ms) : `${Math.round(ms / 60_000)}\u00A0min`)
+const askedText = ({ms, hidden, frozen, isBusy, started}: NonNullable<MissingText['asked']>) => `It would have taken achat’s own login. achat ${ms === undefined ? 'didn’t hear that' : [
+  `heard that after ${ms}\u00A0ms`, hidden === undefined ? 'on the screen again' : `in the background for ${lasting(hidden)}`, frozen !== undefined && `asleep for ${lasting(frozen)}`,
+  isBusy && 'in the middle of something', started !== undefined && `had taken ${seconds(started)} to start`,
+].filter(Boolean).join(', ')}`
 const LATER = {found: (ms: number) => `Could be read after ${seconds(ms)}`, never: 'Still not readable 10 seconds later'}
-const detailsOf = ({windows, looked, ms, later, isFilled, fetched}: MissingText): string => [
+const detailsOf = ({windows, looked, ms, later, isFilled, fetched, asked}: MissingText): string => [
   `Windows: ${windowsText(windows)}`, looked !== undefined && `Looked for the key after ${looked} ms`, `Shown after ${ms} ms`,
-  fetched && fetchedText(fetched), later === null ? LATER.never : later !== undefined && !isFilled && `${LATER.found(later)}${isFilled === false ? ', when the notification was gone' : ''}`,
+  fetched && fetchedText(fetched), asked && askedText(asked), later === null ? LATER.never : later !== undefined && !isFilled && `${LATER.found(later)}${isFilled === false ? ', when the notification was gone' : ''}`,
 ].filter(Boolean).join('. ')
 /** Another version of achat may have noted something that this one doesn't know. */
 const outcomeOf = (text: MissingText): string =>
   (text.isFilled && text.later ? `the text came after ${seconds(text.later)}` : WHY[text.why]?.(text) ?? text.why)
 
 const readTexts = async () => {
-  const kept = await (await openKept()).match('/texts').then(all => all?.json()) as {since: number; shown: number; filled?: number; notes: MissingText[]} | undefined
+  const kept = await (await openKept()).match('/texts').then(all => all?.json()) as {since: number; shown: number; filled?: number; asked?: number; heard?: number; notes: MissingText[]} | undefined
   return {
     notes: kept?.notes ?? [],
-    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}${kept.filled ? `, and ${kept.filled} a moment later` : ''}`,
+    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}${kept.filled ? `, and ${kept.filled} a moment later` : ''}${kept.asked ? `. For ${kept.asked} it would have taken the login of achat in the background, which heard that ${kept.heard ?? 0} times` : ''}`,
   }
 }
 

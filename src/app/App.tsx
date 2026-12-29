@@ -48,6 +48,7 @@ import {ScreenView} from './ScreenView'
 import {Settings, SettingsLink} from './Settings'
 import {SignIn, type PasswordSignIn} from './SignIn'
 import {useStill} from './still'
+import {hearWhileAsleep} from './hears'
 import {forgetUnsentHere, hasUnsentHere, mayInterrupt, stayOpen} from './stayOpen'
 import {Shortcuts} from './shortcuts'
 import {shellShortcuts} from './shortcuts/shell'
@@ -288,6 +289,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   useEffect(() => {
     let engine: Engine | null = null
+    let stopHearing = () => {}
     let mine: Claim | null = null
     let erased: Promise<unknown> | null = null
     let stopped = false
@@ -313,6 +315,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     }
     const stop = (atOnce = false) => {
       stopped = true
+      stopHearing()
       // Only once the engine has finished writing may another one start, here or in another tab.
       return previousEnded.current = Promise.all([engine?.stop(atOnce), erased]).then(() => mine?.release())
     }
@@ -340,6 +343,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
+      stopHearing = hearWhileAsleep(started)
       started.onLoaded(setLoaded)
       started.onCrash(message => show({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
