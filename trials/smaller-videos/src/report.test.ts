@@ -4,7 +4,7 @@ import {inBackground, lines, newRun, speedBetween, type Run} from './report'
 
 /** One percent every 100 ms, from 1000 on. */
 const progress = Array.from({length: 101}, (_, i) => ({at: 1000 + i * 100, done: i / 100}))
-const run = (rest: Partial<Run>): Run => ({...newRun(STEPS[0]), started: 1000, ended: 11_000, progress, ...rest})
+const run = (rest: Partial<Run>): Run => ({...newRun(STEPS[0], 'library'), started: 1000, ended: 11_000, progress, ...rest})
 
 it('says how much was done while the page was out of sight', () => {
   const behind = inBackground(run({hidden: [{from: 3000, to: 5000}, {from: 8000, to: 9000}]}))

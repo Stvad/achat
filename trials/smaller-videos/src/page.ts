@@ -1,6 +1,7 @@
 import './style.css'
 import {STEPS} from './plan'
 import {doneAt, inBackground, lines, megabytes, newRun, type Run} from './report'
+import type {Way} from './shrink'
 import type {Asked, Told} from './worker'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -132,7 +133,8 @@ start.addEventListener('click', () => {
   if (!file || running) return
   const source = file
   const step = STEPS.find(({id}) => id === document.querySelector<HTMLInputElement>('[name=step]:checked')!.value)!
-  const run = newRun(step)
+  const way = document.querySelector<HTMLInputElement>('[name=way]:checked')!.value as Way
+  const run = newRun(step, way)
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
   running = {run, worker}
   $('watch').hidden = true
@@ -169,7 +171,7 @@ start.addEventListener('click', () => {
   }
   worker.addEventListener('message', ({data}: MessageEvent<Told>) => running?.run === run && hear(data))
   worker.addEventListener('error', ({message}) => finish(run, message || 'The browser stopped the work.'))
-  worker.postMessage({file: source, step} satisfies Asked)
+  worker.postMessage({file: source, step, way} satisfies Asked)
 })
 
 stop.addEventListener('click', () => running && finish(running.run, 'It was stopped.'))

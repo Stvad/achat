@@ -1,5 +1,6 @@
-import {ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, type InputAudioTrack, type InputVideoTrack, Mp4OutputFormat, Output, Quality} from 'mediabunny'
+import {ALL_FORMATS, BlobSource, BufferTarget, Conversion, type ConversionOptions, Input, type InputAudioTrack, type InputVideoTrack, Mp4OutputFormat, Output, Quality} from 'mediabunny'
 import {planFor, type Plan, type Step} from './plan'
+import {quickPictures} from './quick'
 
 /** What's in a video, as the browser hands it over: phones may have changed it already. */
 export interface Described {
@@ -79,9 +80,19 @@ export interface Shrunk {
   /** Phones write AAC, which can stay: only then does it need nothing of the browser. */
   soundCopied: boolean
 }
+type OnProgress = (done: number) => void
 
-/** `onProgress` gets a number from 0 to 1. */
-export const shrink = async (file: Blob, step: Step, onProgress: (done: number) => void): Promise<Shrunk> => {
+/** Who scales the pictures: the library, on a canvas and in steps, or the encoder, which is far faster in Safari. */
+export type Way = 'library' | 'encoder'
+
+const refuse = (conversion: Conversion, codecOf: (track: unknown) => string | undefined) => {
+  for (const {track, reason} of conversion.discardedTracks) {
+    const codec = codecOf(track)
+    if (codec && reason !== 'discarded_by_user') throw new Error(`${WHY[reason] ?? reason}: ${codec}.`)
+  }
+}
+
+export const shrink = async (file: Blob, step: Step, way: Way, onProgress: OnProgress): Promise<Shrunk> => {
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') throw new Error('This browser can’t make videos smaller: it has no WebCodecs.')
   const opened = await open(file)
   try {
@@ -89,24 +100,33 @@ export const shrink = async (file: Blob, step: Step, onProgress: (done: number) 
     const soundCopied = !!sound && isAac(sound.codec)
     const plan = planFor({...video, seconds, soundBitsPerSecond: !sound ? 0 : soundCopied ? sound.bitsPerSecond : SOUND_BITS}, step)
     const target = new BufferTarget()
-    const conversion = await Conversion.init({
-      input: opened.input,
-      output: new Output({format: new Mp4OutputFormat({fastStart: false}), target}),
-      tracks: 'primary',
-      tags: {}, // or the place would come along
-      showWarnings: false,
-      video: {
-        codec: 'avc', width: plan.width, height: plan.height, fit: 'fill', forceTranscode: true, allowTransformationMetadata: false,
-        quality: new Quality({bitrate: plan.bitsPerSecond}), ...plan.picturesPerSecond && {frameRate: plan.picturesPerSecond},
-      },
+    const output = new Output({format: new Mp4OutputFormat({fastStart: false}), target})
+    const codecOf = (track: unknown) => (track === opened.video ? `pictures in ${video.codec}` : track === opened.sound && sound ? `sound in ${sound.codec}` : undefined)
+    const both: ConversionOptions = {
+      input: opened.input, output, tracks: 'primary', showWarnings: false,
       audio: {codec: 'aac', ...!soundCopied && {quality: new Quality({bitrate: SOUND_BITS})}},
-    })
-    for (const {track, reason} of conversion.discardedTracks) {
-      if (track === opened.video || track === opened.sound)
-        throw new Error(`${WHY[reason] ?? reason}: ${track === opened.video ? `pictures in ${video.codec}` : `sound in ${sound?.codec}`}.`)
     }
-    conversion.onProgress = onProgress
-    await conversion.execute()
+    if (way === 'library') {
+      const conversion = await Conversion.init({
+        ...both,
+        tags: {}, // or the place would come along
+        video: {
+          codec: 'avc', width: plan.width, height: plan.height, fit: 'fill', forceTranscode: true, allowTransformationMetadata: false,
+          quality: new Quality({bitrate: plan.bitsPerSecond}), ...plan.picturesPerSecond && {frameRate: plan.picturesPerSecond},
+        },
+      })
+      refuse(conversion, codecOf)
+      conversion.onProgress = onProgress
+      await conversion.execute()
+    } else {
+      if (!await opened.video.canDecode()) throw new Error(`${WHY.undecodable_source_codec}: ${codecOf(opened.video)}.`)
+      const pictures = await quickPictures(opened.video, output, plan, !!video.hdr, seconds, onProgress)
+      const conversion = opened.sound && await Conversion.init({...both, composable: true, video: {discard: true}, trim: {start: 0}}) // or late sound would come early
+      if (conversion) refuse(conversion, codecOf)
+      await output.start()
+      await Promise.all([pictures(), conversion?.execute()])
+      await output.finalize()
+    }
     return {blob: new Blob([target.buffer!], {type: 'video/mp4'}), plan, soundCopied}
   } finally {
     opened.input.dispose()

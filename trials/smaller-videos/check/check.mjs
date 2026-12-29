@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Shrinks the videos of videos.mjs on the built page, in Chromium or WebKit without a window, and compares each result
-// with its original:   node check/check.mjs <folder> <chromium|webkit> [--step 720-low] [video]...
+// with its original:   node check/check.mjs <folder> <chromium|webkit> [--step 720-low] [--way encoder|library] [video]...
 // Leaves the results beside them. Prints what the page says, and the last line is PASS or FAIL.
 import {execFile} from 'node:child_process'
 import {mkdirSync, readdirSync, readFileSync} from 'node:fs'
@@ -10,7 +10,7 @@ import {parseArgs, promisify} from 'node:util'
 import * as playwright from 'playwright'
 import {serve} from './serve.mjs'
 
-const {values: {step}, positionals: [folder, browserName, ...only]} = parseArgs({allowPositionals: true, options: {step: {type: 'string', default: '720-low'}}})
+const {values: {step, way}, positionals: [folder, browserName, ...only]} = parseArgs({allowPositionals: true, options: {step: {type: 'string', default: '720-low'}, way: {type: 'string', default: 'encoder'}}})
 const results = join(folder, 'results')
 mkdirSync(results, {recursive: true})
 const run = async (command, ...args) => (await promisify(execFile)(command, args, {encoding: 'buffer', maxBuffer: 2 ** 28})).stdout
@@ -35,7 +35,8 @@ const picturesOf = async (file, name) => {
 const beepsOf = async (file, name) => {
   const from = FROM[name] ?? 0
   const {stderr} = await promisify(execFile)('ffmpeg', ['-hide_banner', ...from ? ['-ss', String(from)] : [], '-i', file, '-vn', '-af', 'silencedetect=n=-25dB:d=0.2', '-f', 'null', '-'], {maxBuffer: 2 ** 26}).catch(() => ({stderr: ''}))
-  return [...stderr.matchAll(/silence_end: ([\d.]+)/g)].map(([, at]) => from + Number(at))
+  // Each beep is where silence ends and begins again. The last silence ends with the file.
+  return [...stderr.slice(0, stderr.lastIndexOf('silence_start')).matchAll(/silence_end: ([\d.]+)/g)].map(([, at]) => from + Number(at))
 }
 
 const compare = async (original, result, name) => {
@@ -70,6 +71,7 @@ try {
   for (const name of only.length ? only : readdirSync(folder).filter(each => /\.(mov|mp4)$/.test(each) && each !== 'ten-minutes.mp4')) {
     await page.locator('#files').setInputFiles(join(folder, name))
     await page.locator(`[value="${step}"]`).check()
+    await page.locator(`[value="${way}"]`).check()
     await page.locator('#start').click()
     await page.locator('#stop').waitFor({state: 'hidden', timeout: 540_000})
     const text = (await page.locator('#text').textContent()).split('\n\n').at(-1)
@@ -77,7 +79,7 @@ try {
     let problems = ['the page says that it failed']
     if (await page.locator('#watch').isVisible()) {
       const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()])
-      const result = join(results, `${browserName}-${step}-${name.replace(/\.\w+$/, '')}.mp4`)
+      const result = join(results, `${browserName}-${step}-${way}-${name.replace(/\.\w+$/, '')}.mp4`)
       await download.saveAs(result)
       problems = await compare(join(folder, name), result, name)
     }

@@ -1,5 +1,5 @@
 import {LIMIT, type Plan, type Step} from './plan'
-import type {Described} from './shrink'
+import type {Described, Way} from './shrink'
 import type {Place} from './worker'
 
 /** `at` in milliseconds, `done` from 0 to 1. */
@@ -8,6 +8,7 @@ export interface Hidden {from: number, to: number}
 
 export interface Run {
   step: Step
+  way: Way
   original: Described | null
   originalPlace: Place | null
   started: number | null
@@ -26,8 +27,8 @@ export interface Run {
   failed: string | null
 }
 
-export const newRun = (step: Step): Run => ({
-  step, original: null, originalPlace: null, started: null, progress: [], hidden: [], ended: null, plan: null, soundCopied: false,
+export const newRun = (step: Step, way: Way): Run => ({
+  step, way, original: null, originalPlace: null, started: null, progress: [], hidden: [], ended: null, plan: null, soundCopied: false,
   result: null, resultPlace: null, hardware: null, memory: null, screenKeptOn: false, failed: null,
 })
 
@@ -66,7 +67,7 @@ const speed = (value: number | null) => (value === null ? '?' : `${value.toFixed
 
 export const lines = (run: Run): string[] => {
   const {original, result, plan, started, ended, progress} = run
-  const all = [`Setting: ${run.step.name} (${run.step.short}p, ${megabits(run.step.bitsPerSecond)})`]
+  const all = [`Setting: ${run.step.name} (${run.step.short}p, ${megabits(run.step.bitsPerSecond)}), ${run.way === 'encoder' ? 'quick' : 'careful'} way`]
   if (original) all.push(`Original: ${describeLine(original)}, place: ${run.originalPlace}`)
   if (plan) all.push(`Asked for: ${plan.width}×${plan.height}, ${megabits(plan.bitsPerSecond)}${plan.picturesPerSecond ? `, ${plan.picturesPerSecond} pictures/s` : ''}`)
   if (result && original) {
