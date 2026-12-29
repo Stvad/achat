@@ -1,0 +1,536 @@
+What a batch of messages between devices changes is saved in one go.
+
+Ours. The sessions that a batch began or used are saved together with its keys and the position after it, instead of one by one. If that
+fails, those sessions are read from the store again. When our own device changes meanwhile, the sessions in memory get its new keys and
+stay, because some may not be stored yet. The stored format stays the same. It can go once the library's `decrypt_olm_message` saves
+nothing itself, as its own TODO there says. The tests are in machine/tests/olm_encryption.rs and
+store/crypto_store_wrapper.rs.
+
+diff --git a/crates/matrix-sdk-crypto/src/machine/mod.rs b/crates/matrix-sdk-crypto/src/machine/mod.rs
+index ef2bcff..9354576 100644
+--- a/crates/matrix-sdk-crypto/src/machine/mod.rs
++++ b/crates/matrix-sdk-crypto/src/machine/mod.rs
+@@ -1042,11 +1042,26 @@ impl OlmMachine {
+         decryption_settings: &DecryptionSettings,
+     ) -> Result<OlmDecryptionInfo, DecryptToDeviceError> {
+         // Decrypt the event
+-        let mut decrypted = transaction
+-            .account()
+-            .await?
+-            .decrypt_to_device_event(&self.inner.store, event, decryption_settings)
+-            .await?;
++        let account = transaction.account().await?;
++        let decrypted =
++            account.decrypt_to_device_event(&self.inner.store, event, decryption_settings).await;
++
++        // Whatever becomes of the event, the session has moved on.
++        for session in account.take_used_sessions() {
++            let session = match session {
++                SessionType::New(session) => {
++                    transaction
++                        .devices_with_new_session
++                        .insert((event.sender.clone(), session.sender_key()));
++                    session
++                }
++                SessionType::Existing(session) => session,
++            };
++            transaction.used_sender_keys.insert(session.sender_key());
++            changes.sessions.push(session);
++        }
++
++        let mut decrypted = decrypted?;
+ 
+         // Return early if the sending device is a dehydrated device
+         self.check_to_device_event_is_not_from_dehydrated_device(&decrypted, &event.sender).await?;
+@@ -1792,13 +1807,6 @@ impl OlmMachine {
+             Err(DecryptToDeviceError::FromDehydratedDevice) => return None,
+         };
+ 
+-        // New sessions modify the account so we need to save that one as well.
+-        match decrypted.session {
+-            SessionType::New(s) | SessionType::Existing(s) => {
+-                changes.sessions.push(s);
+-            }
+-        }
+-
+         changes.message_hashes.push(decrypted.message_hash);
+ 
+         if let Some(group_session) = decrypted.inbound_group_session {
+@@ -1961,16 +1969,35 @@ impl OlmMachine {
+             )
+         }
+ 
+-        let (events, changes) = self
++        let processed = self
+             .preprocess_sync_changes(&mut store_transaction, sync_changes, decryption_settings)
+-            .await?;
++            .await;
++        let (events, changes) = match processed {
++            Ok(processed) => processed,
++            Err(error) => {
++                // We'll get the same events again, and need the sessions as they were
++                // before them. The account isn't put back into the cache either.
++                self.store()
++                    .crypto_store()
++                    .forget_sessions(&store_transaction.used_sender_keys)
++                    .await;
++                return Err(error);
++            }
++        };
+ 
+         // Technically save_changes also does the same work, so if it's slow we
+         // could refactor this to do it only once.
+         let room_key_updates: Vec<_> =
+             changes.inbound_group_sessions.iter().map(RoomKeyInfo::from).collect();
+ 
+-        self.store().save_changes(changes).await?;
++        // All that comes of these events is stored in one go, together with the
++        // position after them. The account comes after that: at worst it still
++        // has a one-time key that was used.
++        if let Err(error) = self.store().save_changes(changes).await {
++            self.store().crypto_store().forget_sessions(&store_transaction.used_sender_keys).await;
++            return Err(error.into());
++        }
++
+         store_transaction.commit().await?;
+ 
+         Ok((events, room_key_updates))
+@@ -2046,6 +2073,22 @@ impl OlmMachine {
+             .collect_incoming_key_requests(transaction.cache())
+             .await?;
+ 
++        // Only now, because one of the events can have changed the device, too.
++        // Any new Olm session will bump the Olm wedging index for the sender's
++        // device, if we have their device, which will cause us to re-send
++        // existing Megolm sessions to them the next time we use the session. If
++        // we don't have their device, this means that we haven't tried to send
++        // them any Megolm sessions yet, so we don't need to worry about it.
++        for (sender, sender_key) in std::mem::take(&mut transaction.devices_with_new_session) {
++            if let Some(device) =
++                self.store().get_device_from_curve_key(&sender, sender_key).await?
++            {
++                let mut device_data = device.inner;
++                device_data.olm_wedging_index.increment();
++                changes.devices.changed.push(device_data);
++            }
++        }
++
+         changes.sessions.extend(changed_sessions);
+         changes.next_batch_token = sync_changes.next_batch_token;
+ 
+diff --git a/crates/matrix-sdk-crypto/src/machine/tests/olm_encryption.rs b/crates/matrix-sdk-crypto/src/machine/tests/olm_encryption.rs
+index a81588d..81ba02b 100644
+--- a/crates/matrix-sdk-crypto/src/machine/tests/olm_encryption.rs
++++ b/crates/matrix-sdk-crypto/src/machine/tests/olm_encryption.rs
+@@ -42,8 +42,11 @@ use crate::{
+         tests::{self, megolm_sender_data::receive_to_device_event},
+     },
+     olm::utility::SignJson,
+-    store::types::Changes,
+-    types::{DeviceKeys, events::ToDeviceEvent},
++    store::types::{Changes, DeviceChanges},
++    types::{
++        DeviceKeys,
++        events::{ToDeviceEvent, room::encrypted::EncryptedToDeviceEvent},
++    },
+ };
+ 
+ #[async_test]
+@@ -251,6 +254,75 @@ async fn olm_encryption_test_helper(use_fallback_key: bool) {
+         );
+ }
+ 
++/// Two events that Alice sent to Bob with the same new session.
++async fn two_events(alice: &OlmMachine, bob: &OlmMachine) -> Vec<EncryptedToDeviceEvent> {
++    let bob_device = alice.get_device(bob.user_id(), bob.device_id(), None).await.unwrap().unwrap();
++    let mut events = Vec::new();
++
++    for _ in 0..2 {
++        let (_, content, _) =
++            bob_device.encrypt("m.dummy", ToDeviceDummyEventContent::new()).await.unwrap();
++        events.push(ToDeviceEvent::new(
++            alice.user_id().to_owned(),
++            content.deserialize_as_unchecked().unwrap(),
++        ));
++    }
++
++    events
++}
++
++#[async_test]
++async fn test_new_session_stays_when_our_device_changes() {
++    let (alice, bob) =
++        get_machine_pair_with_session(tests::alice_id(), tests::user_id(), false).await;
++    let events = two_events(&alice, &bob).await;
++    let settings =
++        DecryptionSettings { sender_device_trust_requirement: TrustRequirement::Untrusted };
++
++    bob.store()
++        .with_transaction(async |tr| {
++            let mut changes = Changes::default();
++            bob.decrypt_to_device_event(tr, &events[0], &mut changes, &settings).await?;
++
++            let own_device = bob.store().get_own_device().await?;
++            let devices = DeviceChanges { changed: vec![own_device], ..Default::default() };
++            bob.store().save_changes(Changes { devices, ..Default::default() }).await?;
++
++            bob.decrypt_to_device_event(tr, &events[1], &mut changes, &settings).await?;
++            assert_eq!(changes.sessions.len(), 2);
++
++            Ok(())
++        })
++        .await
++        .expect("Both events should be decrypted with the same session");
++}
++
++#[async_test]
++async fn test_forgotten_sessions_are_read_again() {
++    let (alice, bob) =
++        get_machine_pair_with_session(tests::alice_id(), tests::user_id(), false).await;
++    let events = two_events(&alice, &bob).await;
++    let settings =
++        DecryptionSettings { sender_device_trust_requirement: TrustRequirement::Untrusted };
++
++    for _ in 0..2 {
++        let mut transaction = bob.store().transaction().await;
++
++        for event in &events {
++            bob.decrypt_to_device_event(
++                &mut transaction,
++                event,
++                &mut Changes::default(),
++                &settings,
++            )
++            .await
++            .expect("The event should be decrypted each time");
++        }
++
++        bob.store().crypto_store().forget_sessions(&transaction.used_sender_keys).await;
++    }
++}
++
+ #[async_test]
+ async fn test_olm_encryption() {
+     olm_encryption_test_helper(false).await;
+diff --git a/crates/matrix-sdk-crypto/src/olm/account.rs b/crates/matrix-sdk-crypto/src/olm/account.rs
+index a68c7c4..4d3b569 100644
+--- a/crates/matrix-sdk-crypto/src/olm/account.rs
++++ b/crates/matrix-sdk-crypto/src/olm/account.rs
+@@ -70,10 +70,7 @@ use crate::{
+     error::{EventError, OlmResult, SessionCreationError},
+     identities::DeviceData,
+     olm::SenderData,
+-    store::{
+-        Store,
+-        types::{Changes, DeviceChanges},
+-    },
++    store::Store,
+     types::{
+         CrossSigningKey, DeviceKeys, EventEncryptionAlgorithm, OneTimeKey, SignedKey,
+         events::{
+@@ -362,6 +359,9 @@ pub struct Account {
+     /// Will be `None` if we never created a fallback key, or if we're migrating
+     /// from a `AccountPickle` that didn't use time-based fallback key rotation.
+     fallback_creation_timestamp: Option<MilliSecondsSinceUnixEpoch>,
++    /// The sessions that decrypted a message since they were last taken with
++    /// [`Self::take_used_sessions`]. They aren't stored yet.
++    used_sessions: Vec<SessionType>,
+ }
+ 
+ impl Deref for Account {
+@@ -451,6 +451,7 @@ impl Account {
+             shared: false,
+             uploaded_signed_key_count: 0,
+             fallback_creation_timestamp: None,
++            used_sessions: Vec::new(),
+         }
+     }
+ 
+@@ -818,6 +819,7 @@ impl Account {
+             shared: pickle.shared,
+             uploaded_signed_key_count: pickle.uploaded_signed_key_count,
+             fallback_creation_timestamp: pickle.fallback_key_creation_timestamp,
++            used_sessions: Vec::new(),
+         })
+     }
+ 
+@@ -1281,6 +1283,15 @@ impl Account {
+         }
+     }
+ 
++    /// The sessions that [`Self::decrypt_to_device_event`] used, also for a
++    /// message that it then refused.
++    ///
++    /// They have to be stored together with everything else that comes of the
++    /// messages they decrypted, and with the position after those messages.
++    pub(crate) fn take_used_sessions(&mut self) -> Vec<SessionType> {
++        std::mem::take(&mut self.used_sessions)
++    }
++
+     #[instrument(skip_all, fields(algorithm = ?event.content.algorithm()))]
+     pub(crate) async fn decrypt_to_device_event(
+         &mut self,
+@@ -1373,7 +1384,7 @@ impl Account {
+ 
+             OlmMessage::PreKey(prekey_message) => {
+                 // First try to decrypt using an existing session.
+-                if let Some(sessions) = existing_sessions {
++                if let Some(sessions) = &existing_sessions {
+                     for session in sessions.lock().await.iter_mut() {
+                         if prekey_message.session_id() != session.session_id() {
+                             // wrong session
+@@ -1425,28 +1436,12 @@ impl Account {
+                     };
+ 
+                 // We need to add the new session to the session cache,
+-                // otherwise we might try to create the same session again.
+-                // TODO: separate the session cache from the storage so we only
+-                // add it to the cache but don't store it.
+-                let mut changes =
+-                    Changes { sessions: vec![result.session.clone()], ..Default::default() };
+-
+-                // Any new Olm session will bump the Olm wedging index for the
+-                // sender's device, if we have their device, which will cause us
+-                // to re-send existing Megolm sessions to them the next time we
+-                // use the session. If we don't have their device, this means
+-                // that we haven't tried to send them any Megolm sessions yet,
+-                // so we don't need to worry about it.
+-                if let Some(device) = store.get_device_from_curve_key(sender, sender_key).await? {
+-                    let mut device_data = device.inner;
+-                    device_data.olm_wedging_index.increment();
+-
+-                    changes.devices =
+-                        DeviceChanges { changed: vec![device_data], ..Default::default() };
++                // otherwise we might try to create the same session again. It's
++                // stored later, see [`Self::take_used_sessions`].
++                if let Some(sessions) = &existing_sessions {
++                    sessions.lock().await.push(result.session.clone());
+                 }
+ 
+-                store.save_changes(changes).await?;
+-
+                 Ok((SessionType::New(result.session), result.plaintext))
+             }
+         }
+@@ -1468,6 +1463,8 @@ impl Account {
+ 
+         trace!("Successfully decrypted an Olm message");
+ 
++        self.used_sessions.push(session.clone());
++
+         match self
+             .parse_decrypted_to_device_event(
+                 store,
+@@ -1480,15 +1477,6 @@ impl Account {
+         {
+             Ok(result) => Ok((session, result)),
+             Err(e) => {
+-                // We might have created a new session but decryption might
+-                // still have failed, store it for the error case here, this is
+-                // fine since we don't expect this to happen often or at all.
+-                match session {
+-                    SessionType::New(s) | SessionType::Existing(s) => {
+-                        store.save_sessions(&[s]).await?;
+-                    }
+-                }
+-
+                 warn!(
+                     error = ?e,
+                     "A to-device message was successfully decrypted but \
+diff --git a/crates/matrix-sdk-crypto/src/store/caches.rs b/crates/matrix-sdk-crypto/src/store/caches.rs
+index 96bf024..826ce44 100644
+--- a/crates/matrix-sdk-crypto/src/store/caches.rs
++++ b/crates/matrix-sdk-crypto/src/store/caches.rs
+@@ -32,9 +32,10 @@ use ruma::{DeviceId, OwnedDeviceId, OwnedUserId, UserId};
+ use serde::{Deserialize, Serialize};
+ use tokio::sync::{Mutex, MutexGuard, OwnedRwLockReadGuard, RwLock};
+ use tracing::{Span, field::display, instrument, trace};
++use vodozemac::Curve25519PublicKey;
+ 
+ use super::{CryptoStoreError, CryptoStoreWrapper};
+-use crate::{Account, identities::DeviceData, olm::Session};
++use crate::{Account, identities::DeviceData, olm::Session, types::DeviceKeys};
+ 
+ /// In-memory store for Olm Sessions.
+ #[derive(Debug, Default, Clone)]
+@@ -74,6 +75,27 @@ impl SessionStore {
+         }
+     }
+ 
++    /// Forget the sessions with these sender keys, so that they're read from
++    /// the store again.
++    pub(crate) async fn forget(&self, sender_keys: &HashSet<Curve25519PublicKey>) {
++        let mut entries = self.entries.write().await;
++
++        for sender_key in sender_keys {
++            entries.remove(&sender_key.to_base64());
++        }
++    }
++
++    /// Give all sessions a new copy of our own device keys.
++    pub(crate) async fn set_our_device_keys(&self, device_keys: &DeviceKeys) {
++        let entries: Vec<_> = self.entries.read().await.values().cloned().collect();
++
++        for sessions in entries {
++            for session in sessions.lock().await.iter_mut() {
++                session.our_device_keys = device_keys.clone();
++            }
++        }
++    }
++
+     /// Get all the sessions that belong to the given sender key.
+     pub async fn get(&self, sender_key: &str) -> Option<Arc<Mutex<Vec<Session>>>> {
+         self.entries.read().await.get(sender_key).cloned()
+diff --git a/crates/matrix-sdk-crypto/src/store/crypto_store_wrapper.rs b/crates/matrix-sdk-crypto/src/store/crypto_store_wrapper.rs
+index 50b6eb8..6618f6f 100644
+--- a/crates/matrix-sdk-crypto/src/store/crypto_store_wrapper.rs
++++ b/crates/matrix-sdk-crypto/src/store/crypto_store_wrapper.rs
+@@ -1,4 +1,4 @@
+-use std::{future, ops::Deref, sync::Arc};
++use std::{collections::HashSet, future, ops::Deref, sync::Arc};
+ 
+ use futures_core::Stream;
+ use futures_util::StreamExt;
+@@ -7,6 +7,7 @@ use ruma::{DeviceId, OwnedDeviceId, OwnedUserId, UserId};
+ use tokio::sync::{Mutex, broadcast};
+ use tokio_stream::wrappers::{BroadcastStream, errors::BroadcastStreamRecvError};
+ use tracing::{debug, trace, warn};
++use vodozemac::Curve25519PublicKey;
+ 
+ use super::{
+     DeviceChanges, IdentityChanges, LockableCryptoStore, caches::SessionStore,
+@@ -135,23 +136,24 @@ impl CryptoStoreWrapper {
+         let room_key_bundle_updates: Vec<_> =
+             changes.received_room_key_bundles.iter().map(RoomKeyBundleInfo::from).collect();
+ 
+-        if devices
++        for session in &changes.sessions {
++            self.sessions.add(session.clone()).await;
++        }
++
++        self.store.save_changes(changes).await?;
++
++        // If our own device key changes, the sessions need the new one, because
++        // they contain a copy of it. They stay in the cache, which can have some
++        // that a sync is still working on and that aren't stored yet. This comes
++        // after saving, or sessions that are loaded meanwhile would miss it.
++        if let Some(device) = devices
+             .changed
+             .iter()
+-            .any(|d| d.user_id() == self.user_id && d.device_id() == self.device_id)
++            .find(|d| d.user_id() == self.user_id && d.device_id() == self.device_id)
+         {
+-            // If our own device key changes, we need to clear the session cache
+-            // because the sessions contain a copy of our device key.
+-            self.sessions.clear().await;
+-        } else {
+-            // Otherwise add the sessions to the cache.
+-            for session in &changes.sessions {
+-                self.sessions.add(session.clone()).await;
+-            }
++            self.sessions.set_our_device_keys(device.as_device_keys()).await;
+         }
+ 
+-        self.store.save_changes(changes).await?;
+-
+         // If we updated our own public identity, log it for debugging purposes
+         if tracing::level_enabled!(tracing::Level::DEBUG) {
+             for updated_identity in
+@@ -273,6 +275,13 @@ impl CryptoStoreWrapper {
+         Ok(())
+     }
+ 
++    /// Forget the Olm sessions with these sender keys that we have in memory,
++    /// so that they're read from the store again. For when what they did
++    /// couldn't be stored.
++    pub(crate) async fn forget_sessions(&self, sender_keys: &HashSet<Curve25519PublicKey>) {
++        self.sessions.forget(sender_keys).await;
++    }
++
+     pub async fn get_sessions(
+         &self,
+         sender_key: &str,
+@@ -431,10 +440,12 @@ mod test {
+     use ruma::user_id;
+ 
+     use super::*;
+-    use crate::machine::test_helpers::get_machine_pair_with_setup_sessions_test_helper;
++    use crate::{
++        DeviceData, machine::test_helpers::get_machine_pair_with_setup_sessions_test_helper,
++    };
+ 
+     #[async_test]
+-    async fn test_cache_cleared_after_device_update() {
++    async fn test_sessions_get_our_new_device_keys() {
+         let user_id = user_id!("@alice:example.com");
+         let (first, second) =
+             get_machine_pair_with_setup_sessions_test_helper(user_id, user_id, false).await;
+@@ -456,6 +467,9 @@ mod test {
+             .unwrap()
+             .expect("We should have access to our own device.")
+             .inner;
++        let mut device_keys = device_data.as_device_keys().clone();
++        device_keys.unsigned.device_display_name = Some("A new name".to_owned());
++        let device_data = DeviceData::try_from(&device_keys).unwrap();
+ 
+         // When we save a new version of our device keys
+         first
+@@ -467,10 +481,15 @@ mod test {
+             .await
+             .unwrap();
+ 
+-        // Then the session is no longer in the cache
+-        assert!(
+-            first.store().inner.store.sessions.get(&sender_key).await.is_none(),
+-            "The session should no longer be in the cache after our own device keys changed"
+-        );
++        // Then the session is still in the cache, and has them
++        let sessions = first.store().inner.store.sessions.get(&sender_key).await.unwrap();
++        let sessions = sessions.lock().await;
++        assert!(!sessions.is_empty());
++        for session in sessions.iter() {
++            assert_eq!(
++                session.our_device_keys.unsigned.device_display_name.as_deref(),
++                Some("A new name")
++            );
++        }
+     }
+ }
+diff --git a/crates/matrix-sdk-crypto/src/store/mod.rs b/crates/matrix-sdk-crypto/src/store/mod.rs
+index 9c49bf4..a4d05f3 100644
+--- a/crates/matrix-sdk-crypto/src/store/mod.rs
++++ b/crates/matrix-sdk-crypto/src/store/mod.rs
+@@ -433,6 +433,10 @@ pub struct StoreTransaction {
+     changes: PendingChanges,
+     // TODO hold onto the cross-process crypto store lock + cache.
+     cache: OwnedRwLockWriteGuard<StoreCache>,
++    /// The devices that began a new Olm session with us in this transaction.
++    pub(crate) devices_with_new_session: HashSet<(OwnedUserId, Curve25519PublicKey)>,
++    /// Whose Olm sessions decrypted something in this transaction.
++    pub(crate) used_sender_keys: HashSet<Curve25519PublicKey>,
+ }
+ 
+ impl StoreTransaction {
+@@ -440,7 +444,13 @@ impl StoreTransaction {
+     async fn new(store: Store) -> Self {
+         let cache = store.inner.cache.clone();
+ 
+-        Self { store, changes: PendingChanges::default(), cache: cache.clone().write_owned().await }
++        Self {
++            store,
++            changes: PendingChanges::default(),
++            cache: cache.clone().write_owned().await,
++            devices_with_new_session: HashSet::new(),
++            used_sender_keys: HashSet::new(),
++        }
+     }
+ 
+     pub(crate) fn cache(&self) -> &StoreCache {
+@@ -674,6 +684,7 @@ impl Store {
+     }
+ 
+     /// Save the given Sessions to the store
++    #[cfg(test)]
+     pub(crate) async fn save_sessions(&self, sessions: &[Session]) -> Result<()> {
+         let changes = Changes { sessions: sessions.to_vec(), ..Default::default() };
+ 
