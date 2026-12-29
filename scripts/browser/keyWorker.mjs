@@ -1,7 +1,7 @@
 // For the scenarios about keys that achat gets while it's closed (public/sw/fetchKey.js, public/sw/login.js): signs in as on matrix.org, asks
 // the real service worker without a push, which only Chromium lets a test make, and takes guards away to see the tests fail.
 import {readFileSync} from 'node:fs'
-import {PASSWORD, post, untilHeard, untilKey} from './fixture.mjs'
+import {PASSWORD, post, until, untilHeard, untilKey} from './fixture.mjs'
 import {CLIENT, startAuthServer} from './authServer.mjs'
 
 const script = text => response => response.writeHead(200, {'content-type': 'text/javascript', 'cache-control': 'no-cache'}).end(text)
@@ -13,6 +13,7 @@ const BREAKS = {
   compare: ['login', 'if (tokens?.refresh_token !== refresh) return', ''],
   before: ['login', '= await renew(signal, login)\n    if (await isEngineThere()) return OPEN', '= await renew(signal, login)'],
   after: ['login', '{access_token, refresh_token})) return NOT\n    if (await isEngineThere()) return OPEN', '{access_token, refresh_token})) return NOT'],
+  old: ['login', '    if (![login.before?.of, login.before?.refresh_token].includes(refresh_token)) return OLD\n', ''], // scripts/login-orders.fuzz.test.mjs
   back: ['login', 'else if (isOver)', 'else if (false)'], // the next one covers for it
   beside: ['login', 'if (before) store.put({of: after.refresh_token, ...before}, BEFORE)', 'if (false) return'],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
@@ -52,6 +53,17 @@ export const signInWithTokens = async ({page, app, gate, homeserver, me, bob, al
   const aliceId = alice.getUserId()
   await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(login.device_id))
   await unlock()
+  // The service worker renews the login only once this achat has done so itself.
+  server.expireAll()
+  await page.reload()
+  await until('achat to have renewed its login, and saved that', () => page.evaluate(async () => {
+    const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
+    const database = await answer(indexedDB.open('achat-session'))
+    const before = await answer(database.transaction('session').objectStore('session').get('before'))
+    database.close()
+    return !!before
+  }))
+  server.renewals = 0
   return server
 }
 

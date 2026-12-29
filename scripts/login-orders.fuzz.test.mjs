@@ -212,6 +212,13 @@ const pass = async ms => {
 beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => void vi.useRealTimers())
 
+/** As this achat leaves it: the newest, with the one before beside it. */
+const renewedOnce = server => {
+  const first = server.issue()
+  const tokens = server.renew(first.refresh_token)
+  server.use(tokens.access_token)
+  return {tokens, before: {of: tokens.refresh_token, ...first}}
+}
 /** A renewal that came late has ended the newest login, and the one before works again. */
 const endedLate = () => {
   const server = loginServer()
@@ -281,11 +288,29 @@ it('works after the renewal of an achat that was closed has ended the next one�
 /** One after the other, and then no time at all. */
 const inOrder = (...all) => () => all.shift() ?? 0
 
+it('leaves a login alone that an achat from before saved last, because that couldn’t save itself from a renewal that comes late', async () => {
+  const server = loginServer()
+  const {tokens, before} = renewedOnce(server)
+  const renew = vi.fn(server.renew)
+  for (const left of [undefined, {...before, of: 'an earlier one'}]) {
+    const {wakeWorker, openAchat} = await device({tokens, before: left, server: {...server, renew}})
+    await pass(300_000)
+    wakeWorker()
+    await pass(9000)
+    expect(renew).not.toHaveBeenCalled()
+    if (!left) continue
+    // This achat renews it itself, and from then on the service worker can.
+    openAchat()
+    await pass(1000)
+    expect(renew).toHaveBeenCalledTimes(1)
+  }
+})
+
 it('leaves the login alone while achat is open', async () => {
   const server = loginServer()
-  const tokens = server.issue()
+  const login = renewedOnce(server)
   const renew = vi.fn(server.renew)
-  const {openAchat, wakeWorker} = await device({tokens, server: {...server, renew}, thereMs: inOrder(3000)})
+  const {openAchat, wakeWorker} = await device({...login, server: {...server, renew}, thereMs: inOrder(3000)})
   await pass(300_000)
   const achat = openAchat()
   await pass(100)
@@ -297,9 +322,8 @@ it('leaves the login alone while achat is open', async () => {
 
 it('doesn’t use a new login if an achat that didn’t wait has read the old one meanwhile', async () => {
   const server = loginServer()
-  const tokens = server.issue()
   // The service worker's answer takes four seconds. achat waits for three, and then its own request takes two.
-  const {openAchat, wakeWorker} = await device({tokens, server, thereMs: inOrder(0, 2000), backMs: inOrder(4000)})
+  const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, thereMs: inOrder(0, 2000), backMs: inOrder(4000)})
   await pass(300_000)
   wakeWorker()
   await pass(100)
@@ -310,9 +334,9 @@ it('doesn’t use a new login if an achat that didn’t wait has read the old on
 
 it('puts back the one before at once when the new login has been ended by its first use', async () => {
   const server = loginServer()
-  const tokens = server.issue()
+  const {tokens, before} = renewedOnce(server)
   // The first request is given up after eight seconds, and comes after nine: just before the second worker uses its new login.
-  const {wakeWorker, onDisk} = await device({tokens, server, thereMs: inOrder(9000, 0, 1000)})
+  const {wakeWorker, onDisk} = await device({tokens, before, server, thereMs: inOrder(9000, 0, 1000)})
   await pass(300_000)
   wakeWorker()
   await pass(8500)
@@ -328,7 +352,7 @@ fuzz('nobody is signed out, whatever comes when', 60, fc.asyncProperty(
   fc.array(fc.record({isAchat: fc.boolean(), ms: mostly(1500, 4, 14_000), isEnded: fc.boolean(), expires: fc.nat(4).map(one => !one)}), {minLength: 1, maxLength: 6}),
   async (storageMs, thereMs, backMs, visits) => {
     const server = loginServer()
-    const {openAchat, wakeWorker} = await device({tokens: server.issue(), server, storageMs, thereMs, backMs})
+    const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs})
     await pass(300_000)
     for (const {isAchat, ms, isEnded, expires} of visits) {
       const one = isAchat ? openAchat() : wakeWorker()

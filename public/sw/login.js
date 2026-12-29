@@ -10,6 +10,7 @@
 // - The new login is saved before it's used, and used once before LOGIN is given back.
 // - A request that was given up, or whose service worker was ended, can reach the server late, and end a newer login. Then the one before
 //   works again. So that's kept beside the new one (BEFORE), here and for the engine (src/engine/renewals.ts).
+// - An achat from before this can't cope with that, and leaves nothing there. So a login that one of those saved last isn't renewed here.
 {
   const [ENGINE, LOGIN] = ['achat-engine', 'achat-login']
   const [DATABASE, STORE, KEY, BEFORE] = ['achat-session', 'session', 'current', 'before']
@@ -93,12 +94,13 @@
   }
 
   const known = ({session, store, tokens: {access_token: token, user_id: userId, device_id: deviceId}}) => ({homeserver: homeserverOf(session), token, store, userId, deviceId})
-  const [OPEN, GONE, NOT] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed'}]
+  const [OPEN, GONE, NOT, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed'}, {why: 'achat first'}]
   const isEnded = ({status}) => status === 401
 
   const renewed = async (signal, login, use) => {
     const {access_token, refresh_token} = login.tokens
     if (!refresh_token) return NOT
+    if (![login.before?.of, login.before?.refresh_token].includes(refresh_token)) return OLD
     const {fresh, isRefused} = await renew(signal, login)
     if (await isEngineThere()) return OPEN
     if (!fresh) {

@@ -1,4 +1,4 @@
-import {IDBFactory} from 'fake-indexeddb'
+import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createSavedSession, type Before} from './savedSession'
 
@@ -33,8 +33,22 @@ it('keeps the refresh token before the newest only as long as that login is ther
   latest = undefined // as after a start
   await session.save(login('B', 'something else about it'))
   expect(await session.before('B')).toBe('A')
-  await session.save(login()) // signing out takes it out of what's saved first, and can be cut off after that
+  await session.save(login())
   expect(await left()).toBeUndefined()
   await Promise.all(isSaved.mock.results.map(({value}) => value))
   expect(isSaved).toHaveBeenCalledTimes(4)
+})
+
+it('saves a login also when the one before it can’t be read', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(login('A'))
+  const get = IDBObjectStore.prototype.get
+  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    if (key !== 'before') return get.call(this, key)
+    // What a broken entry does: the request fails, and that ends the transaction, unless somebody deals with it.
+    return this.add('in the way', 'current')
+  } as typeof get)
+  await session.save(login('B'))
+  vi.restoreAllMocks()
+  expect(await session.load()).toEqual(login('B'))
 })

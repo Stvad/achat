@@ -32,7 +32,8 @@ const WHY: Record<MissingText['why'], (text: MissingText) => string> = {
 }
 const FETCHED: Record<string, string> = {
   'not there': 'the server didn’t have it either', 'too many': 'too much was waiting on the server', 'not sure': 'it isn’t sure whose it is', 'no words': 'achat has no words for this kind of message',
-  'achat is open': 'achat had just opened', 'signed out': 'nobody is signed in', 'not renewed': 'the login couldn’t be renewed, and was left as it was', 'not these keys': 'the keys here are of another login',
+  'achat is open': 'achat had just opened', 'signed out': 'nobody is signed in', 'not renewed': 'the login couldn’t be renewed, and was left as it was', 'achat first': 'achat has to renew the login itself first, which it does when it’s open',
+  'not these keys': 'the keys here are of another login',
   'switched off': 'it’s switched off for now', 'no connection': 'no connection', 'too slow': 'it took too long', server: 'the server refused',
 }
 const fetchedText = ({why, ms, isRenewed}: NonNullable<MissingText['fetched']>) =>

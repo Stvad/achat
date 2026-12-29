@@ -120,6 +120,11 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
         else {
           // It could still be used, so it doesn't outlive its login.
           const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
+          // Without it, the login still has to be saved.
+          kept.onerror = event => {
+            event.preventDefault()
+            event.stopPropagation()
+          }
           kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
         }
         return store.put(copy, KEY)
