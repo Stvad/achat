@@ -126,12 +126,22 @@ it('doesn’t take a new file for one from before achat was started', () => {
   expect(api.stuck('b'), 'nor the other way round').toBeNull()
 })
 
-it('goes by the first file that waits, for one from before achat was started', () => {
-  const {api, fail} = start()
+it('says nothing about a file from before achat was started, which could be for any room', () => {
+  const {api, fail, going, message} = start()
   fail(100, null, 3)
-  expect([api.stuck('a')?.message.body, api.stuck('b')]).toEqual(['film.mp4', null])
-  rooms.a = [text]
-  expect(api.stuck('a'), 'a text has no file').toBeNull()
+  expect(api.stuck('a')).toBeNull()
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0)
+})
+
+it('forgets a file that the engine didn’t take, or the next of that name would be taken for it', () => {
+  const {api, handOver, going, message} = start()
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  const takeBack = handOver('a', {name: 'film.mp4', size: 200}, null, 1)
+  takeBack()
+  takeBack() // it's gone already
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0.5)
 })
 
 it('doesn’t count what fails without a connection, nor what the engine won’t try again', () => {
@@ -151,6 +161,7 @@ it('counts anew for a file that was given up or has arrived, and notes the first
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   fail(100, null, 3)
   givingUp(message('a'))()
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   expect(api.stuck('a')).toBeNull()
   expect(readUploadNotes()).toMatchObject([{tries: 3, end: 'cancelled'}])
   fail(100, null, 3)
@@ -158,8 +169,10 @@ it('counts anew for a file that was given up or has arrived, and notes the first
   const settle = givingUp(message('a'))
   settle()
   cancelled(100)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   expect(readUploadNotes()).toMatchObject([{tries: 3}, {tries: 4, end: 'cancelled'}])
   fail(100, null, 3)
+  expect(api.stuck('a')).not.toBeNull()
   arrive(100)
   fail(100, null, 2)
   expect(api.stuck('a')).toBeNull()

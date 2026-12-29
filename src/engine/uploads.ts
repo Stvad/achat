@@ -15,9 +15,10 @@ export interface UploadEnd {
 /** With so many looks in a row at which nothing more had gone out, the connection is dead, and only a new one helps. Counted, not
  *  measured, because in the background time goes on and nothing else does. */
 const [LOOK_EVERY_MS, MOST_LOOKS] = [10_000, 12]
-/** After the last byte the server may take its time to store a large file. A small one counts as out once the device has
- *  it in its buffers, also with a dead connection. */
-const [LARGE, MOST_LOOKS_AFTER_LARGE] = [5_000_000, 60]
+/** All counts as out once the last bytes are in the device's buffers, which hold a few MB. On a slow connection they're still on
+ *  their way for minutes then, and ended, it would begin again from zero each time. A server can take a while to store a large
+ *  file, too. Only what's so small that it nearly always gets through waits no longer than usual, or a dead connection would hold it up. */
+const [LARGE, MOST_LOOKS_AFTER_LARGE] = [500_000, 60]
 /** WebKit says it thousands of times for one file. */
 const TELL_EVERY_MS = 100
 const HAS_NO_BODY = new Set([204, 205, 304])
