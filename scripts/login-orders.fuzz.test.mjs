@@ -208,25 +208,31 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     })().catch(() => {}) // it ran out of time
     return worker
   }
-  /** As if saved just now, and not used by anybody yet. */
-  const putOnDisk = login => new Promise(resolve => {
-    const opening = databases.open('achat-session', 1)
-    opening.onsuccess = () => {
-      const writing = opening.result.transaction('session', 'readwrite')
-      writing.objectStore('session').put(stored(login), 'current')
-      writing.oncomplete = () => resolve(opening.result.close())
-    }
-  })
-  return {openAchat, wakeWorker, putOnDisk, onDisk: () => new Promise(resolve => {
+  const tokensOnDisk = () => new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
     opening.onsuccess = () => {
       const reading = opening.result.transaction('session').objectStore('session').get('current')
       reading.onsuccess = () => {
         opening.result.close()
-        resolve(tokensIn(reading.result).refresh_token)
+        resolve(tokensIn(reading.result))
       }
     }
-  })}
+  })
+  /** As the service worker saves it, over the one `before` and no other, but doesn't use it. */
+  const putOnDisk = (login, before) => new Promise(resolve => {
+    const opening = databases.open('achat-session', 1)
+    opening.onsuccess = () => {
+      const writing = opening.result.transaction('session', 'readwrite')
+      const store = writing.objectStore('session')
+      store.get('current').onsuccess = ({target: {result}}) => {
+        if (tokensIn(result).refresh_token !== before.refresh_token) return
+        store.put(stored(login), 'current')
+        store.put({of: login.refresh_token, ...before}, 'before')
+      }
+      writing.oncomplete = () => resolve(opening.result.close())
+    }
+  })
+  return {openAchat, wakeWorker, putOnDisk, tokensOnDisk, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -406,7 +412,7 @@ it('goes by the login that’s on the device, not by one that achat used before'
   openAchat()
   await pass(1000)
   const next = server.renew(login.tokens.refresh_token)
-  await putOnDisk(next)
+  await putOnDisk(next, login.tokens)
   const worker = wakeWorker()
   await pass(1000)
   expect([worker.hasRead, server.isUsed(next.access_token)]).toEqual([false, false])
@@ -457,10 +463,11 @@ fuzz('nobody is signed out, whatever comes when', 30, fc.asyncProperty(
 const delays = usual => times(fc.oneof({weight: 6, arbitrary: fc.nat(usual)}, {weight: 1, arbitrary: fc.integer({min: 1000, max: 5000})}, {weight: 1, arbitrary: fc.nat(12_000)}))
 fuzz('beside an achat, asleep or not, the service worker renews nothing and is never the first to use a login, and nobody is signed out', 30, fc.asyncProperty(
   times(fc.oneof({weight: 9, arbitrary: fc.nat(40)}, {weight: 1, arbitrary: fc.integer({min: 1000, max: 5000})})), delays(200), delays(200),
-  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'push', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'stop'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000))}), {minLength: 1, maxLength: 14}),
-  async (storageMs, thereMs, backMs, steps) => {
+  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'push', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'stop', 'open too soon', 'open too soon'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000))}), {minLength: 1, maxLength: 14}),
+  times(fc.nat(8000)),
+  async (storageMs, thereMs, backMs, steps, lateMs) => {
     const server = loginServer()
-    const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs})
+    const {openAchat, wakeWorker, putOnDisk, tokensOnDisk} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs})
     const workers = []
     let achat
     const check = () => {
@@ -472,6 +479,13 @@ fuzz('beside an achat, asleep or not, the service worker renews nothing and is n
       else if (does === 'stop') workers.at(-1)?.end()
       else if (does === 'expire') await pass(300_000)
       else if (does === 'open') achat ??= openAchat()
+      else if (does === 'open too soon') { // the service worker has just renewed the login, and that's saved only later
+        if (achat) continue
+        const before = await tokensOnDisk()
+        const next = server.renew(before.refresh_token)
+        achat = openAchat()
+        if (next) void later(lateMs()).then(() => putOnDisk(next, before))
+      }
       else if (does === 'close') {
         achat?.end()
         achat = undefined
