@@ -130,9 +130,10 @@ export const run = async world => {
     const push = await say('number 5')
     const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
     setTimeout(goOn, 1500)
-    assert.equal((await reading).why, 'achat is open')
-    assert.equal(auth.renewals, before)
+    const {why, isRenewed} = await reading
+    assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
+    assert.equal(auth.renewals, before + 1, 'only by achat')
     step('while achat is open, the worker leaves the login alone')
     const wakeUp = await sleep(world)
     const {text, ...how} = await read(await say('asleep'))

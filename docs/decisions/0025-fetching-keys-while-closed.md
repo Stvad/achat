@@ -30,7 +30,11 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 ## While achat is open, but asleep
 
-2026-12-29. A phone stops an achat that's in the background, and then its engine gets no keys. If it hasn't got one after three seconds, the service worker tries, too. **It only reads, with the access token that's on the device, and never renews the login beside an engine.** So it writes nothing, and the engine needn't know of it.
+2026-12-29. A phone stops an achat that's in the background, and then its engine gets no keys. If it hasn't got one after three seconds, the service worker tries, too. **Beside an engine, it never renews the login and saves nothing. And it uses the access token on the device only if that engine has had an answer with it before.**
+
+The second half matters as much as the first. The login server takes a used refresh token again only as long as nobody has used what it gave out for it. So the first use of an access token ends the login before it for good, and the engine may still have that one: the service worker can have renewed the login just before achat opened, and saved it too late for achat to read it. After its first use, using it again changes nothing on the server, whoever has which login. So the rule goes by that, and not by who did what in which order.
+
+The engine says which one it has used with a lock that has the token's hash in its name (`src/engine/usedLogin.ts`). The browser takes that back when the engine ends. An older achat has no such lock, and beside it the service worker leaves the login alone, as before. In Safari it always does, because the text can't follow later there.
 
 That's as far as it goes. The login server gives an access token five minutes by default, and the engine gets a new one only when the last has run out. So when achat falls asleep, its token is good for between nothing and five more minutes. Of the messages that come one minute later, four of five can get their text this way, after two and a half minutes half, and after five minutes none.
 
@@ -38,8 +42,9 @@ That's as far as it goes. The login server gives an access token five minutes by
 
 | Who | When | What it knows before |
 |---|---|---|
-| The engine's worker (`src/engine/savedSession.ts`) | Whenever the engine says so: after a renewal, at the start, on signing in or out | That it still has the lock `achat-engine`. It asks right before it writes. |
+| The engine's worker (`src/engine/savedSession.ts`) | Whenever the engine says so: after a renewal, at the start, on signing in or out | That it still has the lock `achat-engine`. It asks right before it writes. If the browser doesn't say within a second, it counts as a yes. |
 | The service worker (`renewLogin` in `public/sw/login.js`) | After the server has refused the access token | That it has the lock `achat-login`, that nobody has `achat-engine`, and, in the same transaction, that the login there is still the one that it renewed. It asks for the engine before it renews, after that, and after saving. |
+| The page (`src/engine/device.ts`), which deletes the whole database | On signing out, and on erasing this device | That the engine has ended, and that this page still has the lock `achat-client`. |
 
 **Rejected: renewing it in the engine's place** ([pull request 781](https://github.com/Stvad/achat/pull/781)). It would bring nearly all texts. But then two that are alive renew and save one login. Reviews found four ways to lose the login that way, one after the other, each fixed and tested, and nobody could say that there's no fifth.
 

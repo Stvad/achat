@@ -528,13 +528,24 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
-/** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, with the login that's there. */
+/** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, too, if it may use the login. */
 const openText = async ({fetching, look, from, kept}) => {
-  const isWanted = canChangeQuietly() // or the text couldn't be put in
-  const soon = await untilReadable(look, from, from + (isWanted ? PATIENT_MS : FOLLOW_MS), kept)
-  if (!isWanted || soon.later !== null) return soon
-  const more = await fetching()
-  return more.told ? more : {fetched: more.fetched, ...await untilReadable(look, from, from + FOLLOW_MS, kept)}
+  if (!canChangeQuietly()) return untilReadable(look, from, from + FOLLOW_MS, kept) // or the text couldn't be put in
+  const soon = await untilReadable(look, from, from + PATIENT_MS, kept)
+  if (soon.later !== null) return soon
+  const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
+  if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
+  let fetched
+  const asking = fetching().then(more => {
+    fetched = more.fetched
+    return more
+  })
+  const withText = [looking, asking].map(async one => {
+    const more = await one
+    if (!more.told) throw new Error('no text')
+    return {fetched, ...more}
+  })
+  return Promise.any(withText).catch(async () => ({...await looking, fetched}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
 const lateText = async ({read, why, look, from, roomId, sender, content}) => {

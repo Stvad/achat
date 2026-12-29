@@ -1,4 +1,4 @@
-// Gets the key of a message that came while achat was closed (docs/decisions/0025-fetching-keys-while-closed.md).
+// Gets the key of a message that came while achat was closed or asleep (docs/decisions/0025-fetching-keys-while-closed.md).
 //
 // Keys come in messages from device to device, which wait on the homeserver. It deletes them only up to the position that it's asked from.
 // So this asks from the position that the engine has stored, and gets what the engine will get later. It decrypts them in memory, and

@@ -149,11 +149,19 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(last(never)).toMatchObject({later: null, fetched: {why: 'not there'}})
   })
 
-  it('leaves it alone while achat is open, where a notification can’t change, or once somebody has signed out', async () => {
-    for (const [over, act] of [[{isQuiet: false}, () => {}], [{}, phone => phone.signOut()]]) {
-      const phone = closed({windows: [background], ...over})
+  it('goes on looking for what the open achat gets while the server takes its time', async () => {
+    const phone = closed({windows: [background], decryptMessage: after(17), fetchKey: fetchKey({why: 'too slow', ms: 20_000, isRenewed: false}, 20_000)})
+    await phone.push(encrypted, 1000)
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('leaves it alone while achat is open, where a notification can’t change, or once somebody has signed out or is back', async () => {
+    for (const [over, act] of [[{isQuiet: false}, () => {}], [{}, phone => phone.signOut()], [{}, (_, windows) => { windows[0] = {...background, visibilityState: 'visible'} }]]) {
+      const windows = [background]
+      const phone = closed({windows, ...over})
       await phone.push(encrypted, 1000)
-      act(phone)
+      act(phone, windows)
       await vi.advanceTimersByTimeAsync(15_000)
       expect(phone.self.fetchKey).not.toHaveBeenCalled()
     }
