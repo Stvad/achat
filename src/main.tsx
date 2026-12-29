@@ -1,6 +1,7 @@
 import './styles.css' // before the app, so that each part's own stylesheet can add to it
 import {createRoot} from 'react-dom/client'
 import {App} from '@/app/App'
+import {makeRoomForKeyboard} from '@/app/keyboardRoom'
 import {followMatrixLinks, followNotificationTaps} from '@/app/route'
 import {parseOAuthCallback} from '@/engine/oauth'
 
@@ -12,6 +13,7 @@ if (callback) history.replaceState({}, '', '/')
 
 followNotificationTaps()
 followMatrixLinks()
+makeRoomForKeyboard()
 if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js')
 
 // No StrictMode: its double mount would open the encryption store twice.
