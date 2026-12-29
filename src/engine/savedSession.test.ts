@@ -96,6 +96,21 @@ it('doesn’t save an older login over that one, but whatever else is new', asyn
   expect(await session.load(), 'also once the engine has heard of it').toEqual(persisted('C', 'late'))
 })
 
+it('tries again, and writes nothing over it, when it can’t read which login is there', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(persisted('A'))
+  await renewedElsewhere('B', 'A')
+  const get = IDBObjectStore.prototype.get
+  let fails = 2
+  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    return key === 'current' && fails-- > 0 ? this.add('in the way', 'current') : get.call(this, key)
+  } as typeof get)
+  await session.save(persisted('A', 'new'))
+  vi.restoreAllMocks()
+  expect(await session.load()).toEqual(persisted('B', 'new'))
+  expect(await session.before('B')).toBe('A')
+})
+
 it('saves a login that it has just got over one that it doesn’t know', async () => {
   const session = createSavedSession(async () => true)
   await session.save(persisted('A'))

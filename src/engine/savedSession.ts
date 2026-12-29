@@ -21,7 +21,7 @@ export interface Tokens { access_token: string; refresh_token: string }
 /** Signing in again can make another device. Its login isn't a newer one of this. */
 interface Login extends Tokens { device_id?: string }
 
-type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
+type Act<T> = (store: IDBObjectStore) => Pick<IDBRequest<T>, 'result'>
 interface Account { account_id?: unknown; session?: {credentials?: {user?: Partial<Login>} & Partial<Login>} }
 interface Registry { active_account_id?: unknown; accounts?: Account[] }
 
@@ -90,18 +90,6 @@ const keepTrying = async <T>(mode: IDBTransactionMode, act: Act<T>, isMine: IsMi
     await new Promise(resolve => setTimeout(resolve, Math.min(FIRST_PAUSE_MS * 2 ** tries, LONGEST_PAUSE_MS)))
     unwanted.throwIfAborted()
   }
-}
-
-/** Goes on without it if it can't be read. That would otherwise end the transaction. */
-const readAnyway = <T>(store: IDBObjectStore, key: string, then: (kept: T | undefined) => void) => {
-  const reading = store.get(key) as IDBRequest<T | undefined>
-  reading.onerror = event => {
-    event.preventDefault()
-    event.stopPropagation()
-    if (reading.error?.name !== 'AbortError') then(undefined) // the whole transaction is over
-  }
-  reading.onsuccess = () => then(reading.result)
-  return reading
 }
 
 const inTime = async <T>(work: Promise<T>): Promise<T> => {
@@ -184,11 +172,27 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
         const text = new TextDecoder().decode(next)
         const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
         if (isOfThis(latest)) store.put(latest, BEFORE)
-        // It could still be used, so it doesn't outlive its login. Without it, the login still has to be saved.
-        else readAnyway<Before>(store, BEFORE, kept => { if (kept && !isOfThis(kept)) store.delete(BEFORE) })
-        store.put(next, KEY)
+        else {
+          // It could still be used, so it doesn't outlive its login.
+          const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
+          // Without it, the login still has to be saved.
+          kept.onerror = event => {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
+        }
+        return store.put(next, KEY)
       }
-      const told = change(store => readAnyway<Uint8Array>(store, KEY, onDisk => put(store, withNewest(copy, onDisk))))
+      const refresh = tokensOf(activeIn(registryIn(copy)))?.refresh_token
+      const told = change<unknown>(store => {
+        // What the engine has just got is the newest, and is saved whatever is there.
+        if (refresh === undefined || !mine.has(refresh)) return put(store, copy)
+        // Otherwise it has to be known what's there. If that fails, so does this try.
+        const reading = store.get(KEY) as IDBRequest<Uint8Array | undefined>
+        reading.onsuccess = () => put(store, withNewest(copy, reading.result))
+        return reading
+      })
       saving.then(() => { // also when it takes longer than the engine waits
         remember(copy)
         renewals?.isSaved(new TextDecoder().decode(copy))
