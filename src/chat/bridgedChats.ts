@@ -83,10 +83,11 @@ export const createBridgedChats = ({engine: {rpc}, userId, rooms, listed, onDisp
     }
     const makeDirect = async (roomId: string, friend: string, standIns: readonly string[], checkIsCurrent: () => void) => {
       const {account, notifications} = rpc
-      await silenceOwnWords(standIns) // first, or one could ring in between
-      const isListed = listedIn(await account.data({event_type: 'm.direct'})).includes(roomId)
+      const lists = await account.data({event_type: 'm.direct'})
+      // Before the chat notifies, or one could ring in between. Never somebody with whom this person has a chat.
+      await silenceOwnWords(standIns.filter(id => !Object.hasOwn(fieldsOf(lists), id)))
       checkIsCurrent()
-      if (!isListed) await account.setDirect({room_id: roomId, direct: true, user_id: friend})
+      if (!listedIn(lists).includes(roomId)) await account.setDirect({room_id: roomId, direct: true, user_id: friend})
       checkIsCurrent()
       // The engine did this already, unless the chat was on the list before, also from a try that failed here.
       const {room, default: usual} = await notifications.settings({room_id: roomId})

@@ -87,11 +87,10 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
 
   await page.goto(`${app}/#/room/${encodeURIComponent(withMax)}`)
   await mine('PUT', `pushrules/global/room/${encodeURIComponent(withMax)}`, {actions: []})
-  await page.goto('about:blank')
-  await page.goto(`${app}/icon-192.png`)
   // Eleven minutes later. It can't be tried by the page's clock, because the engine has its own.
   await page.evaluate(ms => Object.keys(localStorage).filter(key => key.startsWith('achat.calm ')).forEach(key =>
     localStorage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(key))).map(([id, note]) => [id, {...note, since: note.since - ms}]))))), 11 * 60_000)
+  await page.goto('about:blank')
   await page.goto(app)
   for (const roomId of [withFay, withMax]) await until('a calm chat to be made direct', () => isDone(roomId), 60_000)
   const silent = (await mine('GET', 'pushrules/')).global.override.filter(({conditions = []}) => conditions.some(({value}) => value === own.id))

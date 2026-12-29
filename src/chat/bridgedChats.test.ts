@@ -311,6 +311,14 @@ describe('for what this person writes elsewhere', () => {
     expect(new Set(there.silent.map(({rule_id: id}) => id)).size).toBe(2)
   })
 
+  it('silences nobody with whom they have a direct chat', async () => {
+    const there = world(['!a:x'])
+    there.direct = {[OWN]: ['!other:x']}
+    device(there)
+    await pass(12 * MINUTE)
+    expect([there.silent, isDone(there, '!a:x')]).toEqual([[], [true, 'all']])
+  })
+
   it('that comes first: a chat doesn’t notify before it’s so', async () => {
     const there = world(['!a:x'])
     there.refuse = what => (what === 'silence' ? new Error('no') : null)

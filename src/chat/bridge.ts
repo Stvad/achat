@@ -1,7 +1,7 @@
 import type {BridgedChat} from './api'
 import {PERSON_ID, serverOf} from './address'
 import {fieldsOf} from './raw'
-import {othersIn, type StateEvent} from './unstarted'
+import {membershipIn, othersIn, type StateEvent} from './unstarted'
 
 const isText = (value: unknown) => typeof value === 'string' && value !== ''
 
@@ -38,8 +38,10 @@ export const friendIn = (state: readonly StateEvent[], userId: string, server: s
   return others.length === 1 && serverOf(others[0]) === server ? others[0] : null
 }
 
-/** The accounts that stand for this person there: what they write elsewhere comes from those. The other helper is the bot, which says what the chat is. */
+/** The accounts in the room that stand for this person: what they write elsewhere comes from those. The other helper is the bot, which says what the
+ *  chat is. Only the bot's word counts here, because this silences an account in all rooms. */
 export const standInsIn = (state: readonly StateEvent[], server: string): string[] => {
   const bots = state.filter(({type}) => type === 'm.bridge').map(({sender}) => sender)
-  return [...helpersIn(state, server)].filter(id => !bots.includes(id))
+  const byBot = state.filter(({sender}) => bots.includes(sender))
+  return [...helpersIn(byBot, server)].filter(id => !bots.includes(id) && membershipIn(state, id) === 'join')
 }

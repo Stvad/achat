@@ -45,7 +45,11 @@ it('names those who help by their server', () => {
   expect([...helpersIn([helpers([BOT, 7, null, OWN, '@guest:example.org', 'x'])], SERVER)]).toEqual([BOT, OWN])
 })
 
-it('tells the account that stands for this person from the bot', () => {
-  expect(standInsIn([bridge(), helpers()], SERVER)).toEqual([OWN])
-  expect(standInsIn([bridge(), helpers([BOT])], SERVER)).toEqual([])
+it.each([
+  ['the one in the room', [bridge(), helpers(), ...ALL], [OWN]],
+  ['nobody if there’s only the bot', [bridge(), helpers([BOT]), ...ALL], []],
+  ['nobody on the word of somebody other than the bot', [bridge(), helpers([BOT, OWN], FRIEND), ...ALL], []],
+  ['nobody who isn’t there', [bridge(), helpers(), ...ALL.filter(({state_key: id}) => id !== OWN), member(OWN, 'invite')], []],
+])('takes for the account that stands for this person %s', (_, state, expected) => {
+  expect(standInsIn(state, SERVER)).toEqual(expected)
 })
