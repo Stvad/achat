@@ -46,6 +46,37 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const isUpload = ({method, path}) => method === 'POST' && /\/media\/.*upload/.test(path)
   let covers = 0
 
+  // As behind a proxy: all of it is taken at once, and the answer comes only much later.
+  const answerLater = () => {
+    let answer
+    const later = new Promise(resolve => (answer = () => resolve(null)))
+    gate.meddle = asked => (isUpload(asked) && asked.body.length > 1e6 ? later : null)
+    return () => {
+      gate.meddle = null
+      answer()
+    }
+  }
+  const answerFirst = answerLater()
+  await sendFile('first.webm', 5e6)
+  await page.getByText('The server is taking it in', {exact: true}).waitFor()
+  assert.equal(await bar.getAttribute('value'), null, 'nobody knows yet how long it takes')
+  await shot('taken-in-first')
+  answerFirst()
+  await until('the first film', () => contents().some(({body}) => body === 'first.webm'), 30_000)
+  await bar.waitFor({state: 'detached'})
+  await page.evaluate(() => localStorage.setItem('achat.upload-speeds', '[250000]')) // so 5 MB take 20 s
+  const answerSecond = answerLater()
+  await sendFile('second.webm', 5e6)
+  await page.getByText(/^The server is taking it in, about (20|15) s more$/).waitFor()
+  const early = await bar.evaluate(({value}) => value)
+  await until('the bar to go on by itself', async () => await bar.evaluate(({value}) => value) > early)
+  assert.ok(await bar.evaluate(({value}) => value) < 1)
+  await shot('taken-in')
+  answerSecond()
+  await until('the second film', () => contents().some(({body}) => body === 'second.webm'), 30_000)
+  await bar.waitFor({state: 'detached'})
+  step('while the server takes a file in, the bar goes on, and says about how long it takes')
+
   gate.uploadsHeldFrom = 1e6 // so its picture goes through
   // The server takes only what fits on the way to it.
   const letGo = hold(gate, 'uploadsHeld')
@@ -58,7 +89,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   letGo()
   await until('the film', () => contents().some(({body}) => body === 'film.webm'), 30_000)
   await bar.waitFor({state: 'detached'})
-  step('the bar shows how much of a large file has gone out')
+  step('the bar goes no further than what has gone out')
 
   gate.meddle = asked => {
     if (!isUpload(asked)) return null
@@ -111,6 +142,6 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.goBack()
   page.off('dialog', accept) // signing out answers its own
   await signOut(page)
-  assert.equal(await page.evaluate(() => localStorage.getItem('achat.uploads')), null)
+  assert.deepEqual(await page.evaluate(() => ['achat.uploads', 'achat.upload-speeds'].map(key => localStorage.getItem(key))), [null, null])
   step('Settings lists the last uploads, and signing out forgets them')
 }

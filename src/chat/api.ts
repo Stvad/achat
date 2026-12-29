@@ -521,6 +521,21 @@ export interface Doubt extends Identity {
   person: Person
 }
 
+/** `beganAt` and `allOutAt` are times of `performance.now()`. */
+export interface UploadOnItsWay {
+  size: number
+  /** How many bytes are out as far as the browser knows. On a slow connection the last few MB can still be in this device's
+   *  buffers, and in any case the server has them only a good while later. */
+  sent: number
+  beganAt: number
+  /** Since when all of them have. */
+  allOutAt: number | null
+  /** The server has said that it has the file. The message itself is still to go. */
+  isIn: boolean
+  /** Bytes per second until the server had them, from earlier files on this device (src/chat/uploadSpeed.ts). */
+  usualSpeed: number | null
+}
+
 export interface ChatApi {
   /** Calls back after anything visible changed, at most once per frame or so. */
   subscribe(listener: () => void): () => void
@@ -669,8 +684,8 @@ export interface ChatApi {
   }
   /** Files on their way to the server (src/chat/uploads.ts). */
   uploads: {
-    /** How much of a message's file has gone out in this try, 0 to 1. Each try begins anew. */
-    share(message: Message): number
+    /** How far a message's file is in this try. Null if none is under way, or not that one. */
+    of(message: Message): UploadOnItsWay | null
     /** The message there whose file keeps failing although there's a connection. The engine goes on trying.
      *  `status` is what the server answered last, null if it broke off or hung. `holdsUp`: something else waits for it. */
     stuck(roomId: string): {message: Message; status: number | null; holdsUp: boolean} | null
