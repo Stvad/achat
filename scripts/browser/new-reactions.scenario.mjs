@@ -5,6 +5,7 @@ import {onScreen, openRoom, plainText, receiptsIn, sendInThread, until} from './
 const LATER = 40
 
 export const run = async ({page, app, homeserver, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
+  await bob.setDisplayName('Anna')
   const {room_id: lake} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(lake)
   const say = async (client, text) => (await (await plainText(client, lake, text)).json()).event_id
@@ -33,7 +34,7 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
   assert.equal(await page.getByLabel('New reaction').count(), 0)
 
   await react(lake, mine, '❤️')
-  await row(/Lake house.*reacted ❤️ to “See you at 8”/s).waitFor()
+  await row(/Lake house.*Anna reacted ❤️ to “See you at 8”/s).waitFor()
   await heart(/Lake house/).waitFor()
   assert.equal(await row(/Lake house/).locator('.badge').count(), 0, 'it’s no message')
   await react(secret, sealed, '🎉')
