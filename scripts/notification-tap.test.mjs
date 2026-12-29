@@ -53,7 +53,7 @@ it('has the page go to the conversation if that hasn’t heard where the tap lea
   expect(await phone.tap()).toBe(true)
   expect([phone.there[0].room, phone.opened]).toEqual(['!a:x', []])
   const [{up, pages}] = phone.notes()
-  expect([up, pages]).toEqual([true, [{heard: 0, visible: 100, drawn: 100, elsewhere: 100, there: 100}]])
+  expect([up, pages]).toEqual([true, [{heard: 0, visible: 100, drawn: 100, elsewhere: 100, onWay: 100, there: 100}]])
   expect(JSON.stringify(phone.notes()), 'not which').not.toMatch(/!a|!b/)
 })
 
@@ -96,6 +96,21 @@ it('ends where the last of several taps leads, also in a window that the last on
   expect(phone.there.find(({visibilityState}) => visibilityState === 'visible').room).toBe('!c:x')
 })
 
+it('clears the notification of a chat that achat can’t show, a little later', async () => {
+  const phone = tapDevice({windows: [{isLeft: true}]})
+  expect(await phone.tap({wait: 5000})).toBe(false)
+  expect(await phone.tap()).toBe(true)
+})
+
+it('leads only one window there while it’s known that one doesn’t come up', async () => {
+  const phone = tapDevice({windows: [{focus: 'lies', room: '!b:x'}, {room: '!c:x'}]})
+  await phone.tap()
+  Object.assign(phone.there[0], {room: '!b:x', visibilityState: 'visible'})
+  phone.there[1].visibilityState = 'visible'
+  await phone.tap({data: {roomId: '!d:x'}})
+  expect(phone.there.map(({room}) => room)).toEqual(['!d:x', '!c:x'])
+})
+
 it('has a page that took the place of the one it told go there, too', async () => {
   const phone = tapDevice({windows: [{room: '!b:x'}], takes: 1000})
   setTimeout(() => phone.reload(0, '!b:x'), 300)
@@ -106,7 +121,7 @@ it('has a page that took the place of the one it told go there, too', async () =
 it('waits for a page that was asleep and takes a moment', async () => {
   const phone = tapDevice({windows: [{page: 'sleeps'}], takes: 1000})
   expect(await phone.tap()).toBe(true)
-  expect([phone.opened, phone.notes()[0].pages]).toEqual([[], [{visible: 1000, heard: 1300, drawn: 1300, there: 1300}]])
+  expect([phone.opened, phone.notes()[0].pages]).toEqual([[], [{visible: 1000, heard: 1300, drawn: 1300, onWay: 1300, there: 1300}]])
 })
 
 it('goes by what the browser says where the page is an older one, or a new one that’s still starting', async () => {

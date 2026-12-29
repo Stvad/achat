@@ -8,13 +8,13 @@ interface Step {
   ended?: string
   ms?: number
 }
-interface Page { visible?: number; heard?: number; drawn?: number; elsewhere?: number; there?: number; mayBeOld?: true }
+interface Page { visible?: number; heard?: number; drawn?: number; elsewhere?: number; onWay?: number; there?: number; mayBeOld?: true }
 export interface NotedTap extends Required<Note> {
   /** How long the browser took to say which windows there were, in milliseconds. */
   looked: number
   tried: Step[]
   /** For each window, after how many milliseconds the browser called it visible, and its page had drawn something, was in another conversation
-   *  than the tap was for, and was in that one. Missing in older notes. */
+   *  than the tap was for, went to that one, and showed it. Missing in older notes. */
   pages?: Page[]
   /** Whether achat was on the screen in the end. Null while that isn't known. */
   up: boolean | null
@@ -32,7 +32,8 @@ const cameUp = ({ms, windows, tried, pages}: NotedTap): string => {
 const whereIn = ({pages = []}: NotedTap): string => {
   const drew = pages.filter(({drawn}) => drawn !== undefined)
   if (!drew.length) return ''
-  return drew.some(({there}) => there !== undefined) ? ', in the right chat' : ', but not in the right chat'
+  if (drew.some(({there}) => there !== undefined)) return ', in the right chat'
+  return drew.some(({onWay}) => onWay !== undefined) ? ', but couldn’t show the right chat' : ', but not in the right chat'
 }
 const outcomeOf = (tap: NotedTap): string =>
   (tap.up === null ? 'the browser stopped before it was clear' : tap.up ? cameUp(tap) + whereIn(tap) : 'achat didn’t come up')

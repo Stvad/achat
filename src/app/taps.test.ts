@@ -36,7 +36,7 @@ it('says that it heard at once, and that it’s on the screen only after a frame
   expect(said, 'that one is only about to be drawn').toEqual(['heard'])
   draw()
   draw()
-  expect(said).toEqual(['heard', 'drawn', 'there'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })
 
 it('says so later if it draws in the background first', () => {
@@ -48,7 +48,7 @@ it('says so later if it draws in the background first', () => {
   become('visible')
   draw()
   draw()
-  expect(said).toEqual(['heard', 'drawn', 'there'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })
 
 it('lets the service worker know that it can say so, and leaves other messages alone', () => {
@@ -67,11 +67,11 @@ it('says that it’s there once it shows that conversation, and not when only it
   tell(to)
   ask({isSeen: true, mayGo: true, to})
   for (let i = 0; i < 6; i++) draw()
-  expect(said).toEqual(['heard', 'drawn'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay'])
   show('!a:x')
   draw()
   draw()
-  expect(said).toEqual(['heard', 'drawn', 'there'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })
 
 it('goes there if it’s somewhere else, but only the window that the tap was for', () => {
@@ -82,7 +82,7 @@ it('goes there if it’s somewhere else, but only the window that the tap was fo
     draw()
     expect(roomNow(), 'not before it’s on the screen').toBe('!b:x')
     draw()
-    expect([roomNow(), said]).toEqual([mayGo ? '!a:x' : '!b:x', ['heard', 'drawn', 'elsewhere']])
+    expect([roomNow(), said]).toEqual([mayGo ? '!a:x' : '!b:x', ['heard', 'drawn', 'elsewhere', ...(mayGo ? ['onWay'] : [])]])
   }
 })
 
@@ -93,6 +93,12 @@ it('goes only where the last of several taps leads', () => {
   draw()
   draw()
   expect(roomNow()).toBe('!c:x')
+  const steps = history.length
+  ask({isSeen: true, mayGo: true, to})
+  ask({isSeen: true, mayGo: true, to: {openRoom: '!d:x'}})
+  draw()
+  draw()
+  expect([roomNow(), history.length - steps], 'also when it only hears the question').toEqual(['!d:x', 1])
 })
 
 it('tells a thread from its room', () => {
@@ -101,7 +107,7 @@ it('tells a thread from its room', () => {
   show('!a:x')
   ask({isSeen: true, to: {openRoom: '!a:x', inThread: '$t'}})
   for (let i = 0; i < 4; i++) draw()
-  expect(said).toEqual(['heard', 'drawn'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay'])
   show('!a:x', '$t')
   draw()
   draw()

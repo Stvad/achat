@@ -21,7 +21,8 @@ const STARTS_MS = 400
  *  Chrome with an installed app. With `reuses`, that one is the window that's there, if there is one, as Chrome 113 did on Android 14, and with `early` the promise comes before the window. With `isStrict`, a tap allows one call, as in Chrome, and otherwise any number.
  *  `page` says how the page in it answers the question whether it's on the screen: `answers` at once, `old` not at all because it's from
  *  before that question, or `sleeps`, and answers only `wakes` milliseconds after it came to the screen. `room` is the one it shows. It
- *  loses the next `loses` messages that lead to another, and one that `stays` never goes to any.
+ *  loses the next `loses` messages that lead to another, one that `stays` never goes to any, and
+ *  one that `isLeft` can't show it.
  *  A tap's permission lasts only for so long: 10 seconds in Chrome, 2 in Safari, 5 in Firefox on Android and 1 elsewhere. */
 export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allowsFor = isStrict ? 10_000 : 2000, looks = 0, takes = 100, kept = new Map([['/show', '{}']]), agent = 'Browser/1', opensCache = true, hangs = false, locksHang = false} = {}) => {
   const [listeners, opened, told, focused] = [{}, [], [], []]
@@ -76,6 +77,8 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
       if (mayGo && newest === one.newest && number === one.number) goTo(one, to.openRoom)
     }
     if (to) await until(one, ({room}) => room === to.openRoom)
+    port.postMessage('onWay')
+    if (one.isLeft) return
     port.postMessage('there')
   }
   const clientOf = one => ({

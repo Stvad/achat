@@ -27,9 +27,10 @@ export const followNotificationTaps = () => {
       return goWhereTapped(data)
     }
     const {to = {}, mayGo} = data
-    const [mine, until] = [newest, performance.now() + UNTIL_MS]
+    const mine = mayGo === true ? ++newest : null
+    const until = performance.now() + UNTIL_MS
     port.postMessage('heard')
-    let hasDrawn = false
+    let [hasDrawn, isOnWay] = [false, false]
     const look = () => {
       if (document.visibilityState === 'visible') {
         if (!hasDrawn) {
@@ -37,10 +38,14 @@ export const followNotificationTaps = () => {
           port.postMessage('drawn')
           if (!isWhereTapped(to)) {
             port.postMessage('elsewhere')
-            if (mayGo === true && mine === newest) goWhereTapped(to)
+            if (mine === newest) goWhereTapped(to)
           }
         }
-        if (isWhereTapped(to) && isShown(to)) return port.postMessage('there')
+        if (isWhereTapped(to)) {
+          if (!isOnWay) port.postMessage('onWay')
+          isOnWay = true
+          if (isShown(to)) return port.postMessage('there')
+        }
       }
       if (performance.now() < until) draw()
     }

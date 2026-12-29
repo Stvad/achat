@@ -26,8 +26,8 @@
   const countTelling = async () => (await self.navigator.locks.query()).held.filter(({name}) => name === TELLS).length
 
   /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
-   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, and was `there`, where `message`
-   *  leads. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
+   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, was `onWay` to where `message` leads,
+   *  and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
   const askPages = (message, isFor, mayGo) => {
     const [at, asked, pages] = [Date.now(), new Map(), []]
     const [drawn, there] = [Promise.withResolvers(), Promise.withResolvers()]
@@ -66,8 +66,9 @@
         await pause(AGAIN_MS)
       }
     }
-    /** Whether that's in the right conversation, as soon as it is. Nobody can tell of an older page. */
-    const isThere = async ({id}) => asked.get(id).mayBeOld || within(THERE_MS, there.promise, false)
+    /** Whether that's in the right conversation, as soon as it is. Nobody can tell of an older page. After a while it's enough that it has
+     *  gone there: achat may not be able to show it, such as a room that this person has left. */
+    const isThere = async ({id}) => asked.get(id).mayBeOld || await within(THERE_MS, there.promise) || pages.some(({onWay}) => onWay !== undefined)
     return {pages, upBy, isThere}
   }
 
@@ -105,9 +106,9 @@
     ])
     let toFocus
     // Not one that somebody has beside it, for something else.
-    const isFor = ({id}) => !toFocus || id === toFocus.id || !windows.some(one => one.id === id)
-    // A window that a later tap opened leads elsewhere.
-    const {pages, upBy, isThere} = askPages(message, isFor, client => isFor(client) && coming === mine)
+    const isFor = ({id}) => id === toFocus?.id || !windows.some(one => one.id === id)
+    // Before it's clear which one, any that draws will do. A window that a later tap opened leads elsewhere.
+    const {pages, upBy, isThere} = askPages(message, client => !toFocus || isFor(client), client => isFor(client) && coming === mine)
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(seenAs), pages,
