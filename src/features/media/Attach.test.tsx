@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import type {PlaceIn} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -122,6 +122,33 @@ it('on a tablet, ⌘ and Enter send from the caption, and Enter alone doesn’t'
   await press({metaKey: true})
   await pass(600)
   expect(send).toHaveBeenCalledOnce()
+})
+
+it('on a tablet, gives the caption the focus once a keyboard was used, and otherwise with the first letter', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
+  const at = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent
+  const press = (key: string, more: KeyboardEventInit = {}) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...more})))
+  const {chat, send} = await open({keeps: true})
+  expect(at()).toBe('Send')
+  await press('c', {metaKey: true})
+  expect(at()).toBe('Send')
+  await press('T')
+  expect(at()).toBe('Caption')
+  expect(send).not.toHaveBeenCalled()
+  await act(async () => stagingOf(chat).clear('!r'))
+  document.documentElement.dataset.keyboard = ''
+  onTestFinished(() => { delete document.documentElement.dataset.keyboard })
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')]))
+  expect(at()).toBe('Caption')
+})
+
+it('on a tablet, ⌘ and Enter send also before anything was typed', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
+  const {send} = await open({keeps: true})
+  const event = new KeyboardEvent('keydown', {key: 'Enter', metaKey: true, bubbles: true, cancelable: true})
+  await act(async () => void button('Send').dispatchEvent(event))
+  await pass(600)
+  expect([send.mock.calls.length, event.defaultPrevented]).toEqual([1, true])
 })
 
 it('offers people in a caption, and Enter takes one instead of sending', async () => {

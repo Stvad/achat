@@ -171,11 +171,22 @@ export const Attach = ({roomId}: {roomId: string}) => {
     event.preventDefault()
     if (!event.repeat && !isSecond) send() // it may have been pressed to choose the file
   }
+  /** The focus is on a button if nothing said yet that there's a keyboard. What's typed then is for the caption: a space would press Send. */
+  const onKeyOutside = (event: KeyboardEvent) => {
+    const {key, ctrlKey, metaKey, target} = event
+    if (!(target instanceof HTMLButtonElement) || isComposing(event.nativeEvent)) return
+    if (key.length === 1 && key !== ' ' && !ctrlKey && !metaKey) captionBox.current!.focus() // and the browser writes it there
+    else if (target === sendButton.current && (ctrlKey || metaKey) && isToSend(event)) {
+      event.preventDefault()
+      if (!event.repeat) send()
+    }
+  }
   return (
     <>
       {dropping && <div className="drop-here" style={{top: dropping.top, left: dropping.left, width: dropping.width, height: dropping.height}} aria-hidden>Drop to send</div>}
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onKeyDown={event => {
         if (event.key === 'Escape' && event.repeat) event.preventDefault() // held down since it put the suggestions away
+        onKeyOutside(event)
       }} onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()

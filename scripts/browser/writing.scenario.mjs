@@ -140,10 +140,25 @@ export const run = async ({context, page, app, alice, bob, roomId, signIn, unloc
   await box.fill('')
   step('and what’s typed anywhere goes to the text box')
 
+  await page.reload()
+  await box.waitFor()
+  await page.locator('input[type=file]').first().setInputFiles({name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('plan')})
+  const files = page.getByRole('dialog', {name: 'Send files'})
+  await files.waitFor()
+  await page.keyboard.type('up on the hill')
+  assert.equal(await files.getByLabel('Caption').inputValue(), 'up on the hill', 'a space may not press “Send”')
+  await files.getByRole('button', {name: 'Cancel'}).tap()
+  await files.waitFor({state: 'hidden'})
+  step('what’s typed after choosing a file is its caption')
+
   await page.setViewportSize({width: 1000, height: 780}) // the list beside the conversation
   const room = page.locator('.rooms > li', {hasText: 'Secret plans'})
   await room.hover()
   await until('the button of the conversation', () => room.locator('.more').evaluate(button => getComputedStyle(button).opacity === '1' && getComputedStyle(button).pointerEvents !== 'none'))
   await shot('tablet-mouse')
-  step('a mouse at a tablet shows the button of a conversation')
+  await room.locator('.more').tap()
+  await page.getByRole('dialog', {name: 'Room options'}).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  step('a mouse at a tablet shows the button of a conversation, and a finger can press it')
 }

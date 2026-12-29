@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'v
 import type {ChatApi, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import * as beside from './beside'
 import {Composer} from './Composer'
 import type {ComposerMode} from './composers'
 import {AppProvider, useComposers} from './context'
@@ -14,6 +15,7 @@ const answerTo = (eventId: string): ComposerMode => {
   const message = {eventId, roomId: 'a', senderId: '@b:x'} as Message
   return {id: 'reply', message, label: `Reply to ${eventId}`, replyTo: message}
 }
+vi.mock('./beside', {spy: true})
 let went: string[]
 let chat: ChatApi
 let composers: ReturnType<typeof useComposers>
@@ -122,6 +124,20 @@ it('doesn’t take the second half of a double tap on a sheet’s “Send” for
   await vi.waitFor(() => expect(page.querySelector('[data-settling]')).toBeNull())
   await record(performance.now() + 1000)
   expect(went.length).toBe(3)
+})
+
+it.each([['takes', 'once a keyboard was used', true], ['leaves', 'while there may be none', false]])('on a tablet, the box of a thread beside its room %s the focus %s', async (_, __, hasKeyboard) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === '(pointer: coarse)'}))
+  vi.spyOn(beside, 'hasRoomBeside').mockReturnValue(true)
+  if (hasKeyboard) document.documentElement.dataset.keyboard = ''
+  onTestFinished(() => {
+    delete document.documentElement.dataset.keyboard
+    vi.restoreAllMocks()
+  })
+  const inThread = standIn({threads: {here: '$t'}})
+  await act(async () => root.render(null))
+  await act(async () => root.render(<AppProvider chat={inThread} runtime={resolveFacetRuntimeSync([])}><Composer roomId="a" /></AppProvider>))
+  expect(document.activeElement === box()).toBe(hasKeyboard)
 })
 
 // Where the cursor is then, the `forward` scenario checks: here it's at the end anyway.

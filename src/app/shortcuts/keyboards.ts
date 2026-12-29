@@ -11,20 +11,23 @@ const used = document.documentElement.dataset
 export const keyboards = {
   get matches() { return mice.matches || 'keyboard' in used },
 }
-/** Whether a text box that takes the focus would bring up a keyboard on the screen. */
+/** Whether a text box that takes the focus would bring up a keyboard on the screen, as far as anyone can tell: a real one that's taken off
+ *  again isn't noticed. */
 export const isOnlyTouched = () => matchMedia(fingers).matches && !('keyboard' in used)
 
-/** For every key that a person presses, before anything is done with it. A keyboard on the screen has no ⌘, Ctrl or Alt, and is there only
- *  for a field, so what's pressed outside of one is on a real one. Escape doesn't count, because nothing says that only a real one sends it. */
+/** For every key that a person presses, before anything is done with it. Hardly any keyboard on the screen has ⌘, Ctrl or Alt, and it's there
+ *  only for a field, so what's pressed outside of one is on a real one. Not Enter with the focus nowhere: the field may just have gone. Escape doesn't count, because nothing says that only a real one sends it. */
 export const noteKeyboard = (event: KeyboardEvent) => {
   const {key, metaKey, ctrlKey, altKey, target} = event
-  const isOutside = !isComposing(event) && !isWrittenIn(target) && (key.length === 1 || key === 'Enter' || key.startsWith('Arrow'))
+  const isOutside = !isComposing(event) && !isWrittenIn(target) && (key.length === 1 || (key === 'Enter' && target !== document.body) || key.startsWith('Arrow'))
   if (metaKey || ctrlKey || altKey || isOutside) used.keyboard = ''
 }
-/** For every pointer that moves or presses. */
-export const notePointer = ({pointerType}: Pick<PointerEvent, 'pointerType'>) => {
-  if (pointerType !== 'mouse') delete used.mouse
-  else if (!('mouse' in used)) used.mouse = ''
+/** For every pointer that moves or presses. A finger on a button may be on one that's there only for the mouse. If that went now, the tap
+ *  would hit what's under it. */
+export const notePointer = ({pointerType, target}: Pick<PointerEvent, 'pointerType' | 'target'>) => {
+  if (pointerType === 'mouse') {
+    if (!('mouse' in used)) used.mouse = ''
+  } else if (!(target instanceof Element && target.closest('button'))) delete used.mouse
 }
 
 /** Whether this sends what's in a text box. With a finger as the main pointer, Enter alone makes a new line, as in every other chat app

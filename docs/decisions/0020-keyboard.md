@@ -91,7 +91,7 @@ Opening a conversation doesn't move the focus by itself. A screen reader would l
 Since 2026-12-29. A page can't ask whether there's a keyboard, so achat goes by what was used since it was loaded (`src/app/shortcuts/keyboards.ts`):
 
 - **⌘ or Ctrl with Enter sends** everywhere. Enter alone stays a new line where the main pointer is a finger. Whether there's a keyboard may show only in the middle of a message, and then Enter mustn't begin to send.
-- **A real keyboard** is one that has ⌘, Ctrl or Alt, or writes while no field has the focus: one on the screen does neither. From then on, menus show their keys, the cursor goes to the text box of a thread that opens beside its conversation and to the caption of files, and emoji are offered by their names. What's typed anywhere goes to the text box from the first letter on.
+- **A real keyboard** is one that has ⌘, Ctrl or Alt, or writes while no field has the focus: hardly any on the screen does either. From then on, menus show their keys, the cursor goes to the text box of a thread that opens beside its conversation and to the caption of files (before that, the first letter brings it there), and emoji are offered by their names. That lasts until achat is loaded again, also if the keyboard is taken off meanwhile: a page isn't told. What's typed anywhere goes to the text box from the first letter on.
 - **A mouse or a touchpad** counts until a finger is used again. Meanwhile menus show their keys, a conversation in the list has its button, and a picture its arrows. Not decided by what the browser says of itself: some phones say they had a mouse (reasoned, not measured).
 
 Tried only with browsers that pretend to be a phone, not on an iPad.

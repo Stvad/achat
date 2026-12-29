@@ -21,15 +21,16 @@ it.each([
 })
 
 const dispatch = (key: string, more: KeyboardEventInit, into: string) => {
-  const element = document.body.appendChild(document.createElement(into))
+  const element = into === 'body' ? document.body : document.body.appendChild(document.createElement(into))
   element.addEventListener('keydown', noteKeyboard)
   element.dispatchEvent(press(key, more))
-  element.remove()
+  element.removeEventListener('keydown', noteKeyboard)
+  if (element !== document.body) element.remove()
 }
 it.each<[string, KeyboardEventInit, string, boolean]>([
   ['Meta', {metaKey: true}, 'textarea', true], ['Enter', {ctrlKey: true}, 'textarea', true], ['å', {altKey: true}, 'textarea', true],
   ['a', {}, 'textarea', false], ['Enter', {}, 'textarea', false], ['ArrowUp', {}, 'textarea', false], ['a', {}, 'input', false],
-  ['a', {}, 'button', true], ['Enter', {}, 'button', true], ['ArrowUp', {}, 'button', true],
+  ['a', {}, 'button', true], ['Enter', {}, 'button', true], ['ArrowUp', {}, 'button', true], ['a', {}, 'body', true], ['Enter', {}, 'body', false],
   ['Escape', {}, 'button', false], ['Unidentified', {}, 'button', false], ['a', {isComposing: true}, 'button', false],
 ])('knows a real keyboard by what one on the screen can’t do: %s with %o in a %s', (key, more, into, expected) => {
   expect(keyboards.matches).toBe(false)
@@ -48,10 +49,12 @@ it('a text box may take the focus on a tablet once a keyboard was used, and alwa
   expect(isOnlyTouched()).toBe(false)
 })
 
-it('a mouse counts until a finger is used', () => {
-  const seen = ['touch', 'mouse', 'mouse', 'touch'].map(pointerType => {
-    notePointer({pointerType})
+it('a mouse counts until a finger is used, but not while that’s on a button, which may be there only for the mouse', () => {
+  const [button, page] = [document.createElement('button'), document.createElement('p')]
+  const inButton = button.appendChild(document.createElement('span'))
+  const seen = ([['touch', page], ['mouse', page], ['mouse', page], ['touch', inButton], ['touch', page]] as const).map(([pointerType, target]) => {
+    notePointer({pointerType, target})
     return 'mouse' in document.documentElement.dataset
   })
-  expect(seen).toEqual([false, true, true, false])
+  expect(seen).toEqual([false, true, true, true, false])
 })
