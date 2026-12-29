@@ -108,8 +108,24 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
 
   const noted = await worker.evaluate(async () => (await (await caches.open('achat-room-names-v1')).match('/taps')).json())
   assert.deepEqual(noted.map(({up}) => up), noted.map(() => true))
+  assert.deepEqual(noted.map(({pages}) => pages.map(({drawn, elsewhere, there, mayBeOld}) => [typeof drawn, elsewhere, typeof there, mayBeOld])), noted.map(() => [['number', undefined, 'number', undefined]]), 'the page itself says that it’s on the screen, in the right place')
   assert.ok(noted.length >= 6 && !JSON.stringify(noted).includes(id), 'each tap is noted, without where it led')
   step('what each tap led to is noted on the device')
+
+  await page.evaluate(() => { location.hash = '#/' })
+  await room.waitFor({state: 'detached'})
+  await worker.evaluate(() => {
+    const send = self.Client.prototype.postMessage
+    self.Client.prototype.postMessage = function (message, ...more) {
+      if (!message.openRoom) return send.call(this, message, ...more)
+      self.Client.prototype.postMessage = send
+    }
+  })
+  await tap('', {threadId: root, arrived: answer})
+  await isAt('thread', root)
+  const {pages: [{elsewhere, there}]} = await worker.evaluate(async () => (await (await (await caches.open('achat-room-names-v1')).match('/taps')).json()).at(-1))
+  assert.deepEqual([typeof elsewhere, typeof there], ['number', 'number'])
+  step('a page that hasn’t heard where a tap leads goes there once it’s on the screen')
 
   // A real tap would have it opened by the browser. The note about that is all that the new window goes by.
   await worker.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/taps', Response.json([{at: Date.now(), tried: [{did: 'open'}]}])))

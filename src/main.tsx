@@ -2,7 +2,8 @@ import './styles.css' // before the app, so that each part's own stylesheet can 
 import {createRoot} from 'react-dom/client'
 import {App} from '@/app/App'
 import {makeRoomForKeyboard} from '@/app/keyboardRoom'
-import {followMatrixLinks, followNotificationTaps} from '@/app/route'
+import {followMatrixLinks} from '@/app/route'
+import {followNotificationTaps} from '@/app/taps'
 import {parseOAuthCallback} from '@/engine/oauth'
 
 document.getElementById('root')!.dataset.runs = '' // for public/start.js
