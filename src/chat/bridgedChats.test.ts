@@ -1,0 +1,249 @@
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {arrive, device, FRIEND, HOUR, MINUTE, SERVER, stateOf, world, type World} from './bridgedChats.testing'
+import {offline, tooOften} from './engine.testing'
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+const isDone = ({direct, rules}: World, id: string) => [direct[FRIEND]?.includes(id) ?? false, rules.get(id) ?? null]
+
+it('lists a chat of two with the friend and has it notify, but only once nothing came for ten minutes', async () => {
+  const there = world(['!a:x'])
+  device(there)
+  for (let i = 0; i < 5; i++) {
+    await pass(9 * MINUTE)
+    arrive(there, '!a:x')
+  }
+  await pass(9 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([false, null])
+  await pass(2 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+  expect(there.marked).toEqual(new Set(['!a:x']))
+  expect(localStorage.length).toBe(0)
+})
+
+it('knows one by who wrote there as well, and asks the server about no other room', async () => {
+  const there = world(['!a:x', '!silent:x'])
+  there.isBridgeKnown = false
+  device(there)
+  arrive(there, '!a:x')
+  await pass(12 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+  expect(new Set(there.asked)).toEqual(new Set(['!a:x']))
+})
+
+it('waits for messages that can’t be read yet as well', async () => {
+  const there = world(['!a:x'])
+  device(there)
+  await pass(MINUTE)
+  await pass(8 * MINUTE)
+  arrive(there, '!a:x', {locked: true})
+  await pass(5 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([false, null])
+  await pass(8 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+it('doesn’t wait longer than a day for a chat that never rests, nor at all for one from long ago', async () => {
+  const there = world(['!busy:x', '!old:x'])
+  there.joinedAt.set('!old:x', Date.now() - 30 * 24 * HOUR)
+  device(there)
+  await pass(MINUTE)
+  expect(isDone(there, '!old:x')).toEqual([true, 'all'])
+  for (let i = 0; i < 23 * 12; i++) {
+    await pass(5 * MINUTE)
+    arrive(there, '!busy:x')
+  }
+  expect(isDone(there, '!busy:x')).toEqual([false, null])
+  for (let i = 0; i < 13; i++) {
+    await pass(5 * MINUTE)
+    arrive(there, '!busy:x')
+  }
+  expect(isDone(there, '!busy:x')).toEqual([true, 'all'])
+})
+
+describe('when achat is closed in between', () => {
+  it('counts the time if nothing came, once it’s been connected for a moment', async () => {
+    const there = world(['!a:x'])
+    const first = device(there)
+    arrive(there, '!a:x')
+    await pass(MINUTE)
+    first.close()
+    await pass(HOUR)
+    device(there, {hearsAfter: 1000})
+    await pass(5000)
+    expect(isDone(there, '!a:x')).toEqual([false, null])
+    await pass(MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+  })
+
+  it('starts again if something came', async () => {
+    const there = world(['!a:x'])
+    const first = device(there)
+    await pass(MINUTE)
+    first.close()
+    arrive(there, '!a:x')
+    await pass(HOUR)
+    device(there, {hearsAfter: 3000})
+    await pass(9 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([false, null])
+    await pass(2 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+  })
+
+  it('finishes what was begun', async () => {
+    const there = world(['!a:x'])
+    there.refuse = what => (what === 'notify' ? offline() : null)
+    const first = device(there)
+    await pass(12 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, null])
+    first.close()
+    there.refuse = () => null
+    device(there)
+    await pass(MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+    expect(there.direct[FRIEND]).toEqual(['!a:x'])
+  })
+})
+
+describe('what the person chose', () => {
+  it.each(['mentions', 'mute'] as const)('stays: %s', async mode => {
+    const there = world(['!a:x'])
+    there.rules.set('!a:x', mode)
+    device(there)
+    await pass(12 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, mode])
+  })
+
+  it('stays after it was done once, on every device and after a restart', async () => {
+    const there = world(['!a:x'])
+    const first = device(there)
+    await pass(12 * MINUTE)
+    there.rules.delete('!a:x')
+    there.direct = {}
+    first.close()
+    device(there)
+    device(there)
+    await pass(48 * HOUR)
+    expect(isDone(there, '!a:x')).toEqual([false, null])
+  })
+
+  it('is for all their direct chats, if those don’t notify', async () => {
+    const there = world(['!a:x'])
+    there.usual.direct = 'mentions'
+    device(there)
+    await pass(12 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, null])
+  })
+
+  it('isn’t written down again where everything notifies anyway', async () => {
+    const there = world(['!a:x'])
+    there.usual.group = 'all'
+    device(there)
+    await pass(12 * MINUTE)
+    expect(isDone(there, '!a:x')).toEqual([true, null])
+  })
+})
+
+it('leaves alone groups, requests, other people’s bridges, and chats in which it isn’t clear who the friend is', async () => {
+  const there = world(['!group:x', '!request:x', '!theirs:x', '!three:x', '!a:x'])
+  there.state.set('!group:x', stateOf({isGroup: true}))
+  there.state.set('!request:x', stateOf({request: true}))
+  there.state.set('!theirs:x', stateOf({server: 'other.example.org'}))
+  there.state.set('!three:x', stateOf({more: [`@third:${SERVER}`]}))
+  device(there)
+  await pass(3 * HOUR)
+  expect([Object.values(there.direct), [...there.rules]]).toEqual([[['!a:x']], [['!a:x', 'all']]])
+  expect(there.asked.filter(id => id === '!group:x').length, 'a group stays one').toBe(1)
+  expect(there.asked.length).toBeLessThan(15)
+})
+
+it('takes a request for a chat once the bridge says so', async () => {
+  const there = world(['!a:x'])
+  there.state.set('!a:x', stateOf({request: true}))
+  device(there)
+  await pass(30 * MINUTE)
+  there.state.set('!a:x', stateOf())
+  await pass(HOUR)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+it('asks nothing while no server is named, and begins once one is', async () => {
+  const there = world(['!a:x'])
+  there.servers = []
+  const {tell} = device(there)
+  await pass(HOUR)
+  expect(there.asked).toEqual([])
+  there.servers = [SERVER]
+  tell()
+  await pass(11 * MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+describe('with many at once', () => {
+  const ids = Array.from({length: 30}, (_, i) => `!${i}:x`)
+
+  it('takes one after the other', async () => {
+    const there = world(ids)
+    device(there)
+    await pass(15 * MINUTE)
+    expect([there.direct[FRIEND].length, there.rules.size, there.most]).toEqual([30, 30, 1])
+  })
+
+  it('leaves the server alone for as long as it says', async () => {
+    const there = world(ids)
+    device(there)
+    await pass(9 * MINUTE)
+    there.refuse = () => tooOften(5 * MINUTE)
+    await pass(2 * MINUTE)
+    const before = there.asked.length
+    expect(before).toBe(31)
+    await pass(3 * MINUTE)
+    expect(there.asked.length).toBe(before)
+    there.refuse = () => null
+    await pass(3 * MINUTE)
+    expect(there.rules.size).toBe(30)
+  })
+
+  it('goes on with the others if one fails, and not for ever with that', async () => {
+    const there = world(ids)
+    there.refuse = (_, id) => (id === '!3:x' ? new Error('no') : null)
+    device(there)
+    await pass(15 * MINUTE)
+    expect(there.rules.size).toBe(29)
+    const before = there.writes
+    await pass(48 * HOUR)
+    expect(there.writes - before).toBeLessThan(10)
+  })
+})
+
+it('does nothing without a connection', async () => {
+  const there = world(['!a:x'])
+  const {connect, cutOff} = device(there)
+  await pass(MINUTE)
+  cutOff()
+  await pass(HOUR)
+  expect(isDone(there, '!a:x')).toEqual([false, null])
+  connect()
+  await pass(MINUTE)
+  expect(isDone(there, '!a:x')).toEqual([true, 'all'])
+})
+
+it('leaves a chat alone that the person left meanwhile, and stops when told to', async () => {
+  const there = world(['!a:x', '!b:x'])
+  const {tell, stop} = device(there)
+  await pass(5 * MINUTE)
+  there.gone.add('!a:x')
+  tell()
+  await pass(4 * MINUTE)
+  stop()
+  await pass(HOUR)
+  expect(there.direct).toEqual({})
+})

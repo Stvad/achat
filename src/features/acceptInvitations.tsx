@@ -33,6 +33,7 @@ const OwnServers = () => {
   return (
     <SettingsSection title="Invitations from your own server">
       <p>A bridge brings chats from elsewhere, such as Messenger, and invites you to each. If you run one, achat can accept its invitations by itself, while it’s open on any of your devices. Message requests still ask, and so does whatever the bridge says nothing about.</p>
+      <p>Its chats with one other person become direct chats: they’re under People, and notify like those. That can take ten minutes for a new one, or up to a day if much is written there, so that old messages that the bridge brings along make no sound. What you choose for a chat stays.</p>
       {!servers && <p className="quiet" role="status">Loading…</p>}
       {!!servers?.length && (
         <ul className="own-servers" aria-label="Accepted without asking" {...settled}>

@@ -293,6 +293,15 @@ export interface WaitingInvitation {
   bridged: {isRequest: boolean} | null
 }
 
+/** A room that a bridge made for a chat elsewhere. */
+export interface BridgedChat {
+  /** The server of the account that says so. */
+  server: string
+  /** As the bridge has it: a chat with one other person, and one that's only their request to write to this person. */
+  isOfTwo: boolean
+  isRequest: boolean
+}
+
 /** What was said when a room was closed for a newer one. */
 export interface Replacement {
   /** Null if that names no room. */
@@ -711,7 +720,8 @@ export interface ChatApi {
     unread(roomId: string, from?: string): Promise<void>
     favourite(roomId: string, on: boolean): Promise<void>
     lowPriority(roomId: string, on: boolean): Promise<void>
-    /** `on` is what the account does for rooms without a setting of their own, or everything if that's nothing. */
+    /** `on` is what the account does for such a room without a setting of its own, or everything if that's nothing. A direct chat is one, however
+     *  many are in it. */
     notify(roomId: string, mode: NotifyMode | 'on'): Promise<void>
   }
   /** Pictures of rooms and people (src/chat/pictures.ts). */
@@ -842,6 +852,13 @@ export interface ChatApi {
     /** Takes what somebody typed, also a web address or somebody's Matrix id there. */
     addServer(typed: string): Promise<void>
     removeServer(server: string): Promise<void>
+  }
+  /** Chats that a bridge brings from elsewhere (src/chat/bridgedChats.ts). */
+  bridgedChats: {
+    /** Lists those with one other person among the direct chats, and has them notify like those, until what it returns is called. Only what comes
+     *  from the servers in `from`, for which `accepts` says yes. Each once, on whichever device, and never over what this person has chosen for a room.
+     *  It waits until the bridge has filled the room with old messages, so that those make no sound. */
+    makeDirect(which: {from(): readonly string[]; accepts(chat: BridgedChat): boolean}): () => void
   }
   /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
   replaced: {

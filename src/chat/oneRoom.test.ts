@@ -199,7 +199,7 @@ describe('what an extension may have of a chat', () => {
   it('is kept away from the keys, from who is who, from other extensions, and from what goes on without a tap', () => {
     // Written out, because a test that reads this from `ACCESS` itself can't notice when one is opened.
     expect(functionsOf(ACCESS, 'closed').map(path => path.join('.')).sort()).toEqual([
-      'answers.send', 'arrivals', 'changes.onDeleteRefused', 'devices', 'drafts', 'identities.acceptChange', 'invitations', 'notifications', 'ownExtensions', 'reactionNotifications', 'reminders.dropUnreadable', 'reminders.prepare', 'reminders.version',
+      'answers.send', 'arrivals', 'bridgedChats', 'changes.onDeleteRefused', 'devices', 'drafts', 'identities.acceptChange', 'invitations', 'notifications', 'ownExtensions', 'reactionNotifications', 'reminders.dropUnreadable', 'reminders.prepare', 'reminders.version',
       'roomExtensions', 'verification', 'verifyPerson',
     ])
     expect(functionsOf(ACCESS, 'message').map(path => path.join('.')).sort()).toEqual(['answers.sentBy', 'attachments.preview', 'media', 'replies.load', 'shared.trustIssue'])

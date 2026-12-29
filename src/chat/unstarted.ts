@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {inTime} from './people'
 import {isNameless} from './rooms'
 
-export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
+export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown; [other: string]: unknown}}
 export const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
 
 /** What somebody wants to begin. */

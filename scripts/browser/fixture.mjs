@@ -114,6 +114,8 @@ export const startGate = async homeserver => {
     syncsHeld: null, stop: () => server.close(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
     changeSync: null,
+    /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
+    renamed: [],
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
@@ -154,6 +156,10 @@ export const startGate = async homeserver => {
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
+    if (gate.renamed.length) {
+      await passRenamed(gate, homeserver, incoming, body ?? await buffer(incoming).catch(() => gone), response)
+      return
+    }
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
@@ -175,6 +181,30 @@ export const startGate = async homeserver => {
     else outgoing.end(body)
   }).listen(port, '127.0.0.1')
   return gate
+}
+
+/** Only for what a scenario with `gate.renamed` needs: nothing waits, and only `gate.meddle` can answer. */
+const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
+  if (typeof body === 'symbol') return response.destroy()
+  const rename = (given, way) => renamed.reduce((now, pair) => {
+    const [from, to] = way(pair)
+    return now.replaceAll(from, to).replaceAll(encodeURIComponent(from), encodeURIComponent(to))
+  }, given)
+  const asOnServer = given => rename(given, ([real, shown]) => [shown, real])
+  const isText = type => /json/.test(type ?? '')
+  const without = (headers, names) => Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)))
+  const isUpload = /\/media\//.test(incoming.url)
+  const ended = new AbortController()
+  response.on('close', () => ended.abort())
+  try {
+    const answer = await fetch(new URL(asOnServer(incoming.url), homeserver), {method: incoming.method, headers: without(incoming.headers, ['content-length', 'host', 'connection']), signal: ended.signal,
+      ...(!['GET', 'HEAD', 'OPTIONS'].includes(incoming.method) && {body: isUpload ? body : asOnServer(String(body))})})
+    const type = answer.headers.get('content-type')
+    const got = isText(type) ? Buffer.from(rename(await answer.text(), pair => pair)) : Buffer.from(await answer.arrayBuffer())
+    response.writeHead(answer.status, {...without(Object.fromEntries(answer.headers), ['content-encoding', 'transfer-encoding', 'connection']), 'content-length': got.length}).end(got)
+  } catch {
+    response.destroy()
+  }
 }
 
 /** From the first screen, with a password. */

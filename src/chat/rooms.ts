@@ -75,8 +75,11 @@ export const createMarks = ({engine, engine: {rpc}, rooms}: ChatCore): ChatApi['
     await rpc.rooms.setTag({room_id: roomId, tag: 'low_priority', set: on})
   },
   notify: async (roomId, mode) => {
-    const usual = rooms().find(({room_id}) => room_id === roomId)?.notification.default
-    const wanted = mode !== 'on' ? ENGINE_MODE[mode] : usual === 'mute' ? 'all' : null // null follows the account
+    const room = rooms().find(({room_id}) => room_id === roomId)
+    const usual = room?.notification.default
+    /** The server counts a direct chat with more than two in it as a group, such as one with the helpers of a bridge. */
+    const isTakenForGroup = async () => !!room?.is_direct && usual === 'mentions' && (await rpc.notifications.defaultModes()).direct === 'all'
+    const wanted = mode !== 'on' ? ENGINE_MODE[mode] : usual === 'mute' || await isTakenForGroup() ? 'all' : null // null follows the account
     await rpc.notifications.setRoomNotificationMode({room_id: roomId, mode: wanted})
   },
 })
