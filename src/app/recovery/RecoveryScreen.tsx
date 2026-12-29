@@ -43,7 +43,7 @@ const Steps = ({me}: {me: Me}) => {
   )
   const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
   // Making a key can fail for good, and then this must not be the end of the way.
-  const problem = error && <><p className="error" role="alert">{error}</p>{state !== 'locked' && state !== 'stranded' && startOver}</>
+  const problem = error && <><p className="error" role="alert">{error}</p>{state !== 'locked' && state !== 'unopened' && state !== 'stranded' && startOver}</>
 
   if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
   if (doing === 'done')
@@ -83,13 +83,16 @@ const Steps = ({me}: {me: Me}) => {
         </div>
       )
     case 'locked':
+    case 'unopened':
       return (
         <div className="recovery">
           <h3>Enter your recovery key</h3>
+          {state === 'unopened' && <p>This device is verified, and new messages work. But it can’t open the backup of your messages, so older ones may stay locked. Your recovery key may open it.</p>}
           {problem}
           <UnlockForm me={me} className="recovery-form" onHold={hold} />
           <h3>Can’t find it?</h3>
-          <p>If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.</p>
+          <p>{state === 'unopened' ? 'If you still see your old messages on another phone or computer, make a new key there, and enter it here.'
+            : 'If you’re still signed in on another phone or computer, use that. You can also make a new key there.'} In achat it’s under “Recovery”.</p>
           <UnlockWays />
           {startOver}
         </div>

@@ -88,7 +88,7 @@ export const run = async world => {
   await isUnlocked(tablet.page)
   for (let version = third; version; version = await current()) await ask(`/${version}`, 'DELETE')
   await tablet.page.reload()
-  await tablet.page.getByText('Unlock your encrypted history').waitFor()
+  await tablet.page.getByText('it can’t open the backup of your messages').waitFor()
   await unlockWith(tablet.page, recoveryKey)
   await tablet.page.getByText('your account has no backup').waitFor()
   await shot('none', tablet.page)

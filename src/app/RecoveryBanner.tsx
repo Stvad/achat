@@ -7,13 +7,14 @@ import {useHeld, useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
 import {useStill} from './still'
 
-const Unlock = ({me, onHold}: {me: Me; onHold: (on: boolean) => void}) => {
+/** `onLater` is there if this device is verified and only the backup is missing. */
+const Unlock = ({me, onHold, onLater}: {me: Me; onHold: (on: boolean) => void; onLater?: () => void}) => {
   const [open, setOpen] = useState(false)
   if (open) return <UnlockForm me={me} className="banner" onHold={onHold}><a href={recoveryHref}>I can’t find it</a></UnlockForm>
   return (
     <aside className="banner">
-      <span>Unlock your encrypted history on this device.</span>
-      <span className="choices"><UnlockWays /><button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button></span>
+      <span>{onLater ? 'This device is verified, but it can’t open the backup of your messages. Older ones may stay locked.' : 'Unlock your encrypted history on this device.'}</span>
+      <span className="choices"><UnlockWays />{onLater && <button className="chip" onClick={onLater}>Later</button>}<button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button></span>
     </aside>
   )
 }
@@ -33,13 +34,14 @@ export const RecoveryBanner = ({me}: {me: Me}) => {
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
   if (state === 'locked') return <Unlock me={me} onHold={hold} />
-  const invitation = state && INVITATIONS[state]
-  if (!invitation || isPutOff(userId, state)) return null
+  if (!state || isPutOff(userId, state)) return null
   const later = () => {
     putOff(userId, state)
     setPutOff(n => n + 1)
   }
-  return (
+  if (state === 'unopened') return <Unlock me={me} onHold={hold} onLater={later} />
+  const invitation = INVITATIONS[state]
+  return invitation && (
     <aside className="banner">
       <span>{invitation[0]}</span>
       <span className="choices"><button className="chip" onClick={later}>Later</button><a className="chip" href={recoveryHref}>{invitation[1]}</a></span>

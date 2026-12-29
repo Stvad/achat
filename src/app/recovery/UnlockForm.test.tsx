@@ -89,6 +89,18 @@ it('asks about a backup that another app turned off, though it opens for a momen
   await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
 })
 
+it('says so when only the backup is missing, and then can be put off', async () => {
+  const {me} = new Account().device()
+  const status = async () => ({verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: false})
+  Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<RecoveryBanner me={me} />))
+  await shows('This device is verified, but it can’t open the backup')
+  await press('Later')
+  expect(page.textContent).toBe('')
+})
+
 describe('during a tap', () => {
   const finger = (type: string) => act(async () => void window.dispatchEvent(new Event(type)))
   /** However slow this computer is, the tap lasts until it's ended. */
