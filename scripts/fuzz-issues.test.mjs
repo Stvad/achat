@@ -1,5 +1,9 @@
 // @vitest-environment node
-import {expect, it} from 'vitest'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {describe, expect, it, onTestFinished} from 'vitest'
 import {planIssues, readFinds, writeIssues} from './fuzz-issues.mjs'
 
 const RUN = 'https://github.com/x/y/actions/runs/1'
@@ -50,4 +54,46 @@ it('loses no find when GitHub refuses something, and says what it refused', () =
 it('says so when a report is cut off or there is none, and keeps the others', () => {
   expect(readFinds({'1.json': '[{"na', '2.json': JSON.stringify([find('one')])})).toMatchObject([{text: expect.stringContaining('1.json')}, {name: 'one'}])
   expect(readFinds({})).toMatchObject([{text: expect.stringContaining('no part')}])
+})
+
+describe('starting the session that looks into it', () => {
+  const [before, job] = readFileSync('.github/workflows/fuzz-nightly.yml', 'utf8').split(/^ {2}triage:\n/m)
+  const [, script] = /^ {6}- run: \|\n((?: {10}.*\n)+)/m.exec(job)
+
+  /** The step itself, with a stand-in for curl that notes each call. */
+  const start = (env, exitCode = 0) => {
+    const folder = mkdtempSync(join(tmpdir(), 'achat-triage-'))
+    onTestFinished(() => rmSync(folder, {recursive: true}))
+    writeFileSync(join(folder, 'calls'), '')
+    writeFileSync(join(folder, 'curl'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${folder}/calls'\nexit ${exitCode}\n`, {mode: 0o755})
+    const {status, stdout} = spawnSync('bash', ['-e', '-c', script], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, RUN, ...env}})
+    return {status, stdout, calls: readFileSync(join(folder, 'calls'), 'utf8').split('\n').filter(Boolean)}
+  }
+  const secrets = {FIRE_URL: 'https://x.example/fire', FIRE_TOKEN: 'token'}
+
+  it('calls once, and fails if that does', () => {
+    const {status, calls: [call, ...more]} = start(secrets)
+    expect([status, more]).toEqual([0, []])
+    expect(call).toContain(`Nightly fuzz run failed: ${RUN}`)
+    expect(call).toContain(' --proto =https ') // or an address without the s would have the token sent in the open
+    expect(call).toMatch(/--url https:\/\/x\.example\/fire$/)
+    expect(start(secrets, 22)).toMatchObject({status: 22, calls: [call]})
+  })
+
+  it('says in one line that a secret is missing, and that’s fine', () => {
+    for (const env of [{}, {...secrets, FIRE_TOKEN: ''}, {...secrets, FIRE_URL: ''}])
+      expect(start(env)).toEqual({status: 0, calls: [], stdout: expect.stringMatching(/^Nobody looks into it.*\n$/)})
+  })
+
+  it('has the token where nothing from the repository runs, and nothing else may be done', () => {
+    expect(before).not.toMatch(/secrets\b|environment:/)
+    expect(job).toContain('\n    permissions: {}\n')
+    expect(job).toContain("&& github.ref == 'refs/heads/main' }}\n")
+    expect(job.match(/^ {6}- .*/gm)).toEqual(['      - run: |'])
+  })
+
+  it('writes neither the answer nor an address into the log', () => {
+    expect(script).toContain('curl --silent --fail --output /dev/null ')
+    expect(script).not.toMatch(/--show-error|--verbose|--retry|--location|set -x/)
+  })
 })

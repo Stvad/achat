@@ -90,3 +90,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+  # A job of its own: nothing from the repository runs beside the token, and issues get written without it.
+  triage:
+    name: Have Claude look into it
+    needs: [fuzz, say]
+    # However `say` ended. The environment is only for `main`, and would fail the job elsewhere.
+    if: ${{ !cancelled() && needs.fuzz.result != 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    environment:
+      name: fuzz-triage
+      deployment: false
+    steps:
+      # Once, because each call starts a session. The answer has a link to it, and a message of curl's could have
+      # the address, so neither gets into this log, which is public.
+      - run: |
+          if [ -z "$FIRE_URL" ] || [ -z "$FIRE_TOKEN" ]; then
+            echo 'Nobody looks into it by itself: the environment fuzz-triage has no FUZZ_TRIAGE_FIRE_URL or no FUZZ_TRIAGE_FIRE_TOKEN.'
+            exit 0
+          fi
+          curl --silent --fail --output /dev/null --write-out 'The answer was %{http_code}.\n' --proto '=https' --max-time 60 \
+            --header "Authorization: Bearer $FIRE_TOKEN" --header 'anthropic-version: 2026-10-21' --header 'Content-Type: application/json' \
+            --data "{\"text\": \"Nightly fuzz run failed: $RUN\"}" --url "$FIRE_URL"
+        env:
+          FIRE_URL: ${{ secrets.FUZZ_TRIAGE_FIRE_URL }}
+          FIRE_TOKEN: ${{ secrets.FUZZ_TRIAGE_FIRE_TOKEN }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

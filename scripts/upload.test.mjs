@@ -187,7 +187,9 @@ describe('the key that deploys', () => {
     expect(jobs.check).toContain("github.ref == 'refs/heads/main'")
     expect(jobs.upload).toContain('environment: production')
     const others = readdirSync('.github/workflows').filter(name => name !== 'deploy.yml').map(name => readFileSync(`.github/workflows/${name}`, 'utf8'))
-    for (const other of others) expect(other).not.toMatch(/secrets\.|environment:|pull_request_target|workflow_run|issue_comment/)
+    // The nightly tests have an environment of their own, for a token that can't deploy (fuzz-issues.test.mjs).
+    const allowed = /^ {4}environment:\n {6}name: fuzz-triage\n|\$\{\{ secrets\.FUZZ_TRIAGE_FIRE_(URL|TOKEN) \}\}/gm
+    for (const other of others) expect(other.replace(allowed, '')).not.toMatch(/secrets\b|environment:|pull_request_target|workflow_run|issue_comment/)
   })
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {
