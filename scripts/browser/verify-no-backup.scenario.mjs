@@ -43,6 +43,7 @@ export const run = async world => {
   await page.reload()
   await openRecovery(page, SAYS)
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  assert.equal(await page.getByRole('button', {name: 'Enter recovery key'}).count(), 0, 'it was put off')
+  await page.getByRole('link', {name: /Secret plans/}).click({trial: true}) // the list is back
+  assert.equal(await page.getByText(/onnect\w+ to the backup/).count(), 0, 'it was put off')
   step('“Later” hides that, and Settings still says it')
 }

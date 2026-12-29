@@ -87,7 +87,7 @@ const Steps = ({me}: {me: Me}) => {
       return (
         <div className="recovery">
           <h3>Enter your recovery key</h3>
-          {state === 'unopened' && <p>New messages work here, but this device isn’t connected to the backup of your messages. Older ones may stay locked, and new ones may be lost with this device.</p>}
+          {state === 'unopened' && <p>New messages work here, but this device isn’t connected to the backup of your messages. Older ones may stay locked, and new ones may be lost with this device. If you’ve just compared emoji, first close achat and open it again.</p>}
           {problem}
           <UnlockForm me={me} className="recovery-form" onHold={hold} />
           <h3>Can’t find it?</h3>
