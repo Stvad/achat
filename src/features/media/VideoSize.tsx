@@ -3,6 +3,7 @@ import {useChat} from '@/app/context'
 import {SettingsSection} from '@/app/SettingsSection'
 import {formatSize} from '../format'
 import {shownName} from '../keptFile'
+import {isInstalled} from '../pushSubscription'
 import {fits, planFor, type VideoSize} from './smaller/plan'
 import {readVideoSize, saveVideoSize} from './smaller/setting'
 import {isBeingMade, stagingOf, type Staged, type StagedVideo} from './staging'
@@ -37,7 +38,7 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
     const isExact = id === 'original' || (id === size && videos.every(({video}) => video.done === null))
     return `${SIZES.find(one => one.id === id)!.label}, ${bytes === null ? 'too large' : `${isExact ? '' : 'about '}${formatSize(bytes)}`}`
   }
-  const failed = videos.filter(({video}) => video.failed)
+  const failed = videos.filter(({video, isStuck}) => video.failed && !isStuck)
   const tooLong = videos.filter(({video}) => video.plan === 'too long')
   const isTooLarge = videos.some(({refused, video}) => refused && video.plan === null)
   return (
@@ -54,6 +55,13 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
       <Making items={videos} />
     </>
   )
+}
+
+/** Only the person can help then. */
+export const StuckNote = ({items}: {items: readonly Staged[]}) => {
+  const stuck = items.filter(({isStuck}) => isStuck)
+  if (!stuck.length) return null
+  return <p className="quiet" role="status">Safari can’t make videos smaller any more until you close {isInstalled() ? 'achat' : 'Safari'} completely and open it again.{stuck.every(({refused}) => !refused) && ` Or send ${stuck.length > 1 ? 'them as they are' : 'it as it is'}.`}</p>
 }
 
 /** Those that are done count, or the bar would go back with each new one. */

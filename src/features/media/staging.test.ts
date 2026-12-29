@@ -6,6 +6,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import {createThreads} from '@/chat/threads'
 import {hide, isHidden} from '../keptFile'
 import {saveVideoSize} from './smaller/setting'
+import {Stuck} from './smaller/safari'
 import type {Smaller} from './smaller/smaller'
 import {createStaging} from './staging'
 
@@ -540,17 +541,17 @@ describe('a video that can be smaller', () => {
   const LIMIT = 100 * MB
   /** 20 s of what a phone writes. */
   const film = (name = 'walk.mov', size = 40 * MB) => Object.defineProperty(new File([name], name, {type: 'video/quicktime'}), 'size', {value: size})
-  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name)} = {}) => {
+  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name), look = undefined as Smaller['look'] | undefined} = {}) => {
     const sent: [string, {replyTo?: unknown; caption?: string}][] = []
     /** One for each time that a video was begun. */
-    const works: {name: string; height: number; signal: AbortSignal; on: (done: number) => void; make: (size?: number) => Promise<void>; fail: () => Promise<void>}[] = []
+    const works: {name: string; height: number; signal: AbortSignal; on: (done: number) => void; make: (size?: number) => Promise<void>; fail: (error?: Error) => Promise<void>}[] = []
     const smaller: Smaller = {
       takes: ({type}) => type === 'video/quicktime',
-      look: async ({size}) => (readable ? {width: 1920, height: 1080, picturesPerSecond: 30, seconds: Math.min(20, size / (2 * MB)), size, soundBitsPerSecond: 100_000, saysPlace} : null),
+      look: look ?? (async ({size}) => (readable ? {width: 1920, height: 1080, picturesPerSecond: 30, seconds: Math.min(20, size / (2 * MB)), size, soundBitsPerSecond: 100_000, saysPlace} : null)),
       make: ({name}, plan, _, signal, on) => new Promise((resolve, reject) => {
         on(0)
         signal.addEventListener('abort', () => reject(new Error('stopped')))
-        works.push({name, height: plan.height, signal, on, make: async (size = 13 * MB) => { resolve(Object.defineProperty(new File(['x'], `${plan.height}.mp4`, {type: 'video/mp4'}), 'size', {value: size})); await turn() }, fail: async () => { reject(new Error('Decoder failure')); await turn() }})
+        works.push({name, height: plan.height, signal, on, make: async (size = 13 * MB) => { resolve(Object.defineProperty(new File(['x'], `${plan.height}.mp4`, {type: 'video/mp4'}), 'size', {value: size})); await turn() }, fail: async (error = new Error('Decoder failure')) => { reject(error); await turn() }})
       }),
     }
     const looked: string[] = []
@@ -799,6 +800,26 @@ describe('a video that can be smaller', () => {
     await other.staging.send('!a')
     expect(other.sent.map(([name]) => name)).toEqual(['walk.mov'])
     expect(other.works).toEqual([])
+  })
+
+  it('goes as it is, and says why, where Safari is stuck', async () => {
+    const look = vi.fn(() => Promise.reject(new Stuck()))
+    const first = setUp({look})
+    void first.staging.add('!a', [film()])
+    await first.staging.send('!a')
+    expect(first.sent.map(([name]) => name)).toEqual(['walk.mov'])
+    void first.staging.add('!a', [film('long.mov', 200 * MB)])
+    await turn()
+    expect(first.only()).toMatchObject({isStuck: true, refused: 'long.mov is too large.', video: null})
+    first.staging.clear('!a')
+    const second = setUp()
+    void second.staging.add('!a', [film()])
+    await turn()
+    await second.works[0].fail(new Stuck())
+    expect(second.only()).toMatchObject({isStuck: true, video: {failed: true}})
+    second.staging.setSize('!a', '720')
+    expect(second.only().isStuck).toBe(false)
+    second.staging.clear('!a')
   })
 
   it('stays hidden', async () => {

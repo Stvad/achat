@@ -25,8 +25,9 @@ export const smallerPictures = async (track: InputVideoTrack, output: Output, {p
   const config = configFor(plan, rotation % 180 !== 0, Math.max(1, Math.round(plan.picturesPerSecond ?? picturesPerSecond)))
   const reading = await track.getDecoderConfig()
   const canBe = (hardwareAcceleration: HardwareAcceleration) => soon(Promise.all([VideoEncoder.isConfigSupported({...config, hardwareAcceleration}), VideoDecoder.isConfigSupported({...reading!, hardwareAcceleration})])
-    .then(answers => answers.every(({supported}) => supported), () => false))
+    .then(answers => answers.every(({supported}) => supported)))
   const hardwareAcceleration = gentle && await canBe('prefer-software') ? 'prefer-software' : 'no-preference'
+  if (!await canBe(hardwareAcceleration)) throw new Error('This browser can’t read the pictures, or write them in the format needed.')
   const source = new EncodedVideoPacketSource('avc')
   output.addVideoTrack(source, {rotation})
 

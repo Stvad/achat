@@ -3,6 +3,7 @@ import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
 import {hide, isHidden, keepFile, shownName, toFile} from '../keptFile'
 import {DEFAULT_SIZE, fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
 import {readVideoSize} from './smaller/setting'
+import {Stuck} from './smaller/safari'
 import {smaller as inBrowser, type Smaller} from './smaller/smaller'
 
 export interface Staged {
@@ -18,6 +19,8 @@ export interface Staged {
   /** Someone decided to send it although its place is `unclear`. */
   evenWithPlace: boolean
   unkept: Unkept | null
+  /** A video that would be made smaller if Safari were closed and opened again (`Stuck`). */
+  isStuck: boolean
   /** For a video that this device can make smaller. */
   video: StagedVideo | null
 }
@@ -149,7 +152,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   }
   /** Resolves with what goes out for it. Rejects when `signal` aborts. */
   const makeSmaller = async (roomId: string, {id, file, video: before}: Pick<Staged, 'id' | 'file' | 'video'>, signal: AbortSignal, onPlan: () => void): Promise<File> => {
-    const [source, limit] = await Promise.all([before?.source ?? smaller.look(file, signal), attachments.limit()])
+    const [source, limit] = await Promise.all([before?.source ?? smaller.look(file, signal).catch((error: unknown) => {
+      if (!(error instanceof Stuck)) throw error
+      update(roomId, id, {isStuck: true})
+      return null
+    }), attachments.limit()])
     signal.throwIfAborted()
     if (!source) return file
     const plan = planFor(source, of(roomId).size, limit)
@@ -174,7 +181,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     } catch (error) {
       signal.throwIfAborted()
       console.warn('A video goes as it is', error)
-      show({failed: true})
+      show({failed: true}, {isStuck: error instanceof Stuck})
       return file
     } finally {
       letInterrupt()
@@ -245,7 +252,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     change(roomId, {error: '', items: items.filter(({id}) => !ids.includes(id))})
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, video: null}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, isStuck: false, video: null}))
     const {items, behind} = of(roomId)
     show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: behind === null ? null : false, ...!items.length && {size: readVideoSize()}})
     if (!isOfThread(roomId)) added.forEach(one => prepare(roomId, one))
@@ -326,7 +333,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const videos = items.filter(({video}) => video)
       if (size === before || (sending && !checking)) return
       videos.forEach(({id}) => setTries(roomId, id, 0))
-      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
+      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
       videos.forEach(item => prepare(roomId, item))
     },
     setBehind: (roomId, behind) => show(roomId, {behind}),

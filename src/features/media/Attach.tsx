@@ -9,7 +9,7 @@ import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
-import {VideoSizes} from './VideoSize'
+import {StuckNote, VideoSizes} from './VideoSize'
 import {isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
@@ -218,6 +218,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {error && <p className="error" role="alert">{error}</p>}
         <div className="staged-options">
           <VideoSizes roomId={roomId} items={items} size={size} disabled={underway} />
+          <StuckNote items={items} />
           {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         </div>
         <div className="staged-caption" onClick={event => {

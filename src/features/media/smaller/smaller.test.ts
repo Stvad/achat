@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {Looked, Plan} from './plan'
 import {CLOSE_MS, createSmaller, STUCK_MS} from './smaller'
+import {Stuck} from './safari'
 import type {Asked, Told} from './smallerWorker'
 
 const [plan, source] = [{height: 720} as Plan, {seconds: 9} as Looked]
@@ -163,6 +164,22 @@ it('takes it for an interruption also if achat is hidden already and hasn’t be
   setHidden(false)
   ;(await work(3)).tell(made)
   expect((await making).size).toBe(5)
+})
+
+it('says at once that Safari is stuck, where trying again would help nobody', async () => {
+  const {make, work, works, smaller, stop} = setUp()
+  const stuck: Told = {kind: 'failed', why: 'It got stuck.', isStuck: true}
+  const elsewhere = make()
+  ;(await work(1)).tell(stuck)
+  ;(await work(2)).tell(made)
+  await elsewhere
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Safari/605.1.15')
+  const [making, looking] = [make(), smaller.look(file(), stop.signal)]
+  ;(await work(4)).tell(stuck)
+  works[2].tell(stuck)
+  await expect(making).rejects.toThrow(Stuck)
+  await expect(looking).rejects.toThrow(Stuck)
+  expect(works).toHaveLength(4)
 })
 
 it('ends one that’s stuck, but not because it stood still in the background', async () => {

@@ -1,5 +1,5 @@
 import type {Looked, Plan} from './plan'
-import {isSafari} from './safari'
+import {isSafari, Stuck} from './safari'
 import type {Asked, Told} from './smallerWorker'
 
 /** Longer than a slow phone takes for the first pictures of a large video. */
@@ -12,9 +12,9 @@ const TRIES = 2
 export interface Smaller {
   /** Whether it's worth a look. */
   takes(file: File): boolean
-  /** Null if this browser can't read it. */
+  /** Null if this browser can't read it. Rejects when `signal` aborts, and with `Stuck` as `make`. */
   look(file: File, signal: AbortSignal): Promise<Looked | null>
-  /** One at a time. Rejects if it can't be done, or when `signal` aborts. `onProgress` hears 0 each time that it begins. */
+  /** One at a time. Rejects if it can't be done, or when `signal` aborts. With `Stuck` if nothing can be until Safari was closed. `onProgress` hears 0 each time that it begins. */
   make(file: File, plan: Plan, source: Looked, signal: AbortSignal, onProgress: (done: number) => void): Promise<File>
 }
 
@@ -60,7 +60,7 @@ const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted:
   const watch = () => {
     clearTimeout(timer)
     if (isHidden() && isSafari()) fail('achat isn’t in front.')
-    else if (!isHidden()) timer = setTimeout(() => fail('It got stuck.'), STUCK_MS)
+    else if (!isHidden()) timer = setTimeout(() => giveUp(new Stuck()), STUCK_MS)
   }
   signal.addEventListener('abort', () => giveUp(signal.reason as Error), {signal: settled.signal})
   document.addEventListener('visibilitychange', watch, {signal: settled.signal})
@@ -69,7 +69,7 @@ const ask = <Kind extends Told['kind']>(start: () => Work, asked: Asked, wanted:
   work.onmessage = ({data: told}: MessageEvent<Told>) => {
     watch()
     if (told.kind === 'progress') onProgress?.(told.done)
-    else if (told.kind === 'failed') fail(told.why)
+    else if (told.kind === 'failed') giveUp(told.isStuck ? new Stuck() : new Error(told.why))
     else if (told.kind === wanted) end(() => {
       work.terminate()
       resolve(told as Extract<Told, {kind: Kind}>)
@@ -92,6 +92,7 @@ const persist = async <Result>(signal: AbortSignal, act: (gentle: boolean) => Pr
       signal.throwIfAborted()
       // Safari takes the decoder away when another app is in front, sometimes before it says that achat is hidden. Then the
       // failure before this one was that, too.
+      if (error instanceof Stuck && isSafari() && !isHidden()) throw error
       failures = wasHidden || isHidden() ? 0 : failures + 1 // it can be hidden before the event says so
       console.warn(`A video couldn’t be made smaller${failures < TRIES ? ' yet' : ''}`, error)
       if (failures >= TRIES) throw error
@@ -111,8 +112,9 @@ export const createSmaller = (start: () => Work = startWorker, canWork = () => t
   })
   return {
     takes: file => isVideo(file) && canWork(),
-    look: (file, signal) => persist(signal, () => ask(start, {file}, 'looked', signal)).then(({found}) => found, () => {
+    look: (file, signal) => persist(signal, () => ask(start, {file}, 'looked', signal)).then(({found}) => found, (error: unknown) => {
       signal.throwIfAborted()
+      if (error instanceof Stuck) throw error
       return null
     }),
     make: (...given) => {

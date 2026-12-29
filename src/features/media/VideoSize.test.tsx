@@ -8,6 +8,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Attach} from './Attach'
 import {readVideoSize} from './smaller/setting'
+import {Stuck} from './smaller/safari'
 import {smaller} from './smaller/smaller'
 import {stagingOf} from './staging'
 import {Behind, VideoSetting} from './VideoSize'
@@ -91,6 +92,16 @@ it('offers a smaller one for what’s too large as it is', async () => {
   expect(paragraphs().join()).not.toContain('is too large.')
   await act(async () => make.reject(new Error('Decoder failure')))
   expect(paragraphs()).toEqual(['walk.mov is too large.', '“walk.mov” couldn’t be made smaller on this device.'])
+})
+
+it('says what helps where Safari is stuck', async () => {
+  vi.mocked(smaller.look).mockRejectedValue(new Stuck())
+  const staging = await open(200 * MB)
+  const helps = 'Safari can’t make videos smaller any more until you close Safari completely and open it again.'
+  expect(paragraphs()).toEqual(['walk.mov is too large.', helps])
+  await act(async () => staging.clear('!r'))
+  await act(async () => void staging.add('!r', [new File(['x'], 'walk.mov')]))
+  expect(paragraphs()).toEqual([`${helps} Or send it as it is.`])
 })
 
 it('says so when one is too long for any size', async () => {
