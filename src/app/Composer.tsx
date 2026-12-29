@@ -10,6 +10,7 @@ import {routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
+import {isOnlyTouched, isToSend} from './shortcuts/keyboards'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
 import {useSuggestions} from './useSuggestions'
@@ -42,7 +43,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   // Beside the room there are two, and someone who opened a thread wants this one.
   useEffect(() => {
     const isMeant = !startedCovered.current && routeNow().threadId === here && takeFocus()
-    if (isMeant || (inThread && hasRoomBeside() && !touch.matches)) box.current?.focus({preventScroll: true})
+    if (isMeant || (inThread && hasRoomBeside() && !isOnlyTouched())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)
@@ -114,8 +115,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       event.preventDefault() // or it would mean something else after that (`src/app/shortcuts`)
       return composers.finish(roomId)
     }
-    // On phones Enter makes a new line, as in every other phone chat app.
-    if (event.key !== 'Enter' || event.shiftKey || touch.matches) return
+    if (!isToSend(event)) return
     event.preventDefault()
     const {time, typed} = sent.current
     // The same with a key that is held down or pressed twice.

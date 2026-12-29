@@ -36,9 +36,10 @@ const isWriting = (event: KeyboardEvent): boolean => {
 }
 const isPasting = (event: KeyboardEvent) => ['Mod+V', 'Mod+Shift+V'].some(keys => isPressed(parseKeys(keys)!, event))
 
-/** The text box that somebody at a computer means who just types, if that would go nowhere otherwise. */
+/** The text box that somebody means who just types, if that would go nowhere otherwise. Also at a tablet: a keyboard on the screen is
+ *  there only for a field, so this is a real one, and none comes up. */
 const meantBox = (event: KeyboardEvent): HTMLTextAreaElement | null => {
-  if (event.repeat || matchMedia('(pointer: coarse)').matches || !(isWriting(event) || isPasting(event)) || document.querySelector('dialog[open]')) return null
+  if (event.repeat || !(isWriting(event) || isPasting(event)) || document.querySelector('dialog[open]')) return null
   const at = document.activeElement === document.body ? null : document.activeElement
   if (at && (isByKeys || at.matches(HAS_USE_FOR_KEYS))) return null
   if ((isInPage && document.querySelector(PAGE)) || !isChatInSight()) return null
