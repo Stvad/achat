@@ -18,6 +18,8 @@ export const startAuthServer = ({gate, token: real}) => {
   const names = new Map()
   const note = (what, ...tokens) => log.push(`${new Date().toISOString().slice(17, 23)} ${what} ${tokens.map(token => names.get(token) ?? '?').join(' → ')}`)
   const server = {lastsMs: 300_000, log, nameOf: token => names.get(token) ?? 'none', hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
+    /** Which logins somebody tried that weren't good any more, by number. */
+    triedInVain: new Set(),
     /** As after five minutes. */
     expireAll: () => access.forEach(one => { one.until = 0 })}
   const issue = () => {
@@ -91,7 +93,10 @@ export const startAuthServer = ({gate, token: real}) => {
       await server.holdOld
     }
     if (mine.until > Date.now()) await server.anyHeld // nobody hears of it, so it isn't used
-    if (!isActive(token, mine)) return refusal
+    if (!isActive(token, mine)) {
+      server.triedInVain.add(names.get(token))
+      return refusal
+    }
     if (body.includes('achat-keys')) {
       server.asked++
       await server.askedHeld

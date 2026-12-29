@@ -17,6 +17,8 @@
   /** Longer than the service worker takes for a renewal. */
   const TAKES_OVER_MS = 9000
   const [TRY_MS, PAUSE_MS] = [3000, 200]
+  /** One that runs out sooner isn't handed over any more. */
+  const LEFT_MS = 30_000
 
   const answer = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
@@ -62,8 +64,9 @@
     return {...read(now, account), before}
   }))
 
-  /** Only if what's there still has the refresh token `had`. Keeps the one `before` beside it. Resolves once it's on disk, or won't be. */
-  const replace = (signal, account, had, after, before) => insist(signal, one => withLogin(one, database => new Promise((resolve, reject) => {
+  /** Only if what's there still has the refresh token `had`. Keeps the one `before` beside it, and until when the new one `lasts`. Resolves once
+   *  it's on disk, or won't be. */
+  const replace = (signal, account, had, {lasts, ...after}, before) => insist(signal, one => withLogin(one, database => new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE, 'readwrite', {durability: 'strict'})
     const giveUp = () => {
       try {
@@ -79,7 +82,7 @@
       if (tokens?.refresh_token !== had) return
       Object.assign(tokens, after)
       store.put(new TextEncoder().encode(JSON.stringify(all)), KEY)
-      store.put({of: after.refresh_token, refresh_token: before}, BEFORE)
+      store.put({of: after.refresh_token, refresh_token: before, at: Date.now(), lasts}, BEFORE)
     }
     transaction.oncomplete = () => {
       one.removeEventListener('abort', giveUp)
@@ -87,6 +90,12 @@
     }
     transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up'))
   })))
+
+  /** As far as this device knows. Not if it doesn't: renewing it once too often does no harm. */
+  const isGood = ({tokens, before}) => {
+    const age = before?.of === tokens.refresh_token ? Date.now() - before.at : NaN
+    return age >= 0 && age < before.lasts - LEFT_MS
+  }
 
   const homeserverOf = ({resolved_homeserver: resolved, homeserver}) => (resolved ?? homeserver).replace(/\/+$/, '')
   /** For the refresh token. Unencrypted only to this computer, as in the tests. */
@@ -119,15 +128,18 @@
       }
       if (!isSafe(endpoint)) return {isRefused: false}
       const response = await send(endpoint, {method: 'POST', signal, redirect: 'error', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: refresh, client_id: session.credentials.client_id})})
-      const {access_token, refresh_token, error} = await response.json().catch(() => ({}))
-      if (response.ok && typeof access_token === 'string' && access_token && typeof refresh_token === 'string' && refresh_token) return {fresh: {access_token, refresh_token}}
+      const {access_token, refresh_token, expires_in: seconds, error} = await response.json().catch(() => ({}))
+      if (response.ok && typeof access_token === 'string' && access_token && typeof refresh_token === 'string' && refresh_token) return {fresh: {access_token, refresh_token, lasts: seconds * 1000 || 0}}
       return {isRefused: response.status === 400 && error === 'invalid_grant'}
     }
     const renew = async (signal, {account, had, endpoint, needsBefore}) => {
       let login = await load(signal, account)
       const isNewer = () => login?.tokens?.refresh_token !== had
       if (!login?.tokens?.access_token) return GONE
-      if (isNewer()) return known(login)
+      if (isNewer()) {
+        if (isGood(login)) return known(login)
+        had = login.tokens.refresh_token // The engine would take one that has run out for a failure, and wait before it asks again.
+      }
       const before = login.before?.of === had ? login.before.refresh_token : undefined
       const isUnsure = login.before === null
       if (needsBefore && !before) return isUnsure ? NOT : OLD
@@ -153,10 +165,14 @@
       },
       /** A newer login of this `account` than the one with the refresh token `had`, once it's on the device. Or `{why}` there's none: `isOver` if
        *  the server has refused both that and the one before it. Rejects if nobody can say now. */
-      newer: about => alone(() => {
-        const signal = AbortSignal.timeout(withinMs)
-        return until(signal, renew(signal, about))
-      }),
+      newer: about => {
+        const limit = AbortSignal.timeout(TAKES_OVER_MS + withinMs) // also if the browser never answers about the lock
+        return until(limit, alone(() => {
+          limit.throwIfAborted()
+          const signal = AbortSignal.any([limit, AbortSignal.timeout(withinMs)])
+          return until(signal, renew(signal, about))
+        }))
+      },
     }
   }
 

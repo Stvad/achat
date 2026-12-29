@@ -7,7 +7,7 @@ export interface Keeper {
 }
 export type KeepLogin = (about: {send: typeof fetch; withinMs: number}) => Keeper
 
-/** Longer than a slow connection takes, and less than the engine waits. */
+/** Longer than a slow connection takes. The engine itself waits without a limit, and all its other requests with it. */
 const WITHIN_MS = 20_000
 const isForm = (input: RequestInfo | URL): input is Request =>
   input instanceof Request && input.method === 'POST' && !!input.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')
