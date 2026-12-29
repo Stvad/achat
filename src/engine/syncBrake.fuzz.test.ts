@@ -194,8 +194,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     asked = [...asked.filter(isRecent), performance.now()]
     connected = connected.filter(isRecent)
     // The first few go at once each time that one begins anew, and going down the list takes one for every 100 rooms. What runs
-    // away asks thousands of times. Somebody who goes to another room makes it two more. With a new connection both syncs get their quick tries again.
-    if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened + 16 * connected.length) wrong.add('the server is asked again and again for nothing')
+    // away asks thousands of times. Somebody who goes to another room makes it two more. With a new connection both syncs get their
+    // quick tries again: about eight, each of which goes down the list.
+    if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened + (16 + 8 * lastRoom / 100) * connected.length) wrong.add('the server is asked again and again for nothing')
     return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
   }, state => {
     if (state !== 'stuck') {
