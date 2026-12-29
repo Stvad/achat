@@ -4,11 +4,12 @@ import {goWhereTapped, isWhereTapped, type Tapped} from './route'
 
 /** As in public/sw/tap.js, which goes by it: this page knows the question. */
 const TELLS = 'achat-tells-if-seen'
-/** After that the service worker doesn't listen any more. */
+/** After that the service worker doesn't listen any more, and nobody expects the tap to lead anywhere: a page can hear of it only when it
+ *  wakes up, because somebody opened achat by hand. */
 const UNTIL_MS = 20_000
 
 /** `mayGo` if this is the window that the tap was for. `to` is missing if it leads nowhere in particular. */
-interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped }
+interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped; at?: unknown }
 
 /** Whether that conversation is what the page shows. The address alone doesn't say that, such as while achat still starts. */
 const isShown = ({openRoom, inThread}: Tapped) => {
@@ -21,6 +22,9 @@ export const followNotificationTaps = () => {
   let newest = 0
   navigator.serviceWorker?.addEventListener('message', ({data, ports: [port]}: MessageEvent<Question | null>) => {
     if (typeof data !== 'object' || !data) return
+    const until = (typeof data.at === 'number' ? data.at : Date.now()) + UNTIL_MS
+    const isOver = () => Date.now() >= until // `performance.now` can stand still while a phone sleeps
+    if (isOver()) return
     if (data.isSeen !== true || !port) {
       if (typeof data.openRoom !== 'string') return
       newest++
@@ -28,10 +32,10 @@ export const followNotificationTaps = () => {
     }
     const {to = {}, mayGo} = data
     const mine = mayGo === true ? ++newest : null
-    const until = performance.now() + UNTIL_MS
     port.postMessage('heard')
     let [hasDrawn, isOnWay] = [false, false]
     const look = () => {
+      if (isOver()) return
       if (document.visibilityState === 'visible') {
         if (!hasDrawn) {
           hasDrawn = true
@@ -47,7 +51,7 @@ export const followNotificationTaps = () => {
           if (isShown(to)) return port.postMessage('there')
         }
       }
-      if (performance.now() < until) draw()
+      draw()
     }
     const draw = () => requestAnimationFrame(() => requestAnimationFrame(look)) // the second comes once the first was drawn
     draw()

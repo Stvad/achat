@@ -157,7 +157,7 @@ it('leads to the message that was announced, because it can be in a thread', asy
   expect(openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/arrived/%24e%2F1')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification: {close: vi.fn(), data}})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1'})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1', at: expect.any(Number)})
 })
 
 it('opens the thread whose notification was tapped, without having to look for it', async () => {
@@ -167,7 +167,7 @@ it('opens the thread whose notification was tapped, without having to look for i
   expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e'})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e', at: expect.any(Number)})
 })
 
 it('leads to the text box with “Reply”, in the thread if it knows that', async () => {
@@ -183,7 +183,7 @@ it('leads to the text box with “Reply”, in the thread if it knows that', asy
     expect(click.notification.close).toHaveBeenCalledOnce()
     const open = {focus: vi.fn(), postMessage: vi.fn()}
     await start({windows: [open]}).fire('notificationclick', click)
-    expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true})
+    expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true, at: expect.any(Number)})
     expect(open.focus).toHaveBeenCalledOnce()
   }
 })
@@ -195,7 +195,7 @@ it('opens the room whose notification was tapped', async () => {
   expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x'})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', at: expect.any(Number)})
 })
 
 const reminder = {data: {json: () => ({type: 'reminder', id: 'one'})}}
@@ -230,7 +230,7 @@ it('goes to the message when a reminder is tapped', async () => {
   expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/message/%24e%2F1')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1'})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1', at: expect.any(Number)})
 })
 
 it('gives a reminder the address of its message where the system opens that itself', async () => {
