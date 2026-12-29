@@ -13,6 +13,7 @@ import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
 import {claimTab, isTabFree, type Claim} from '@/engine/soleTab'
 import {forgetUploadLimit} from '@/engine/uploadLimit'
+import {forgetUploadNotes} from '@/chat/uploadNotes'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {wayToInstall} from '@/features/installOffer'
@@ -212,7 +213,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetWorkshop]
+const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetWorkshop]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

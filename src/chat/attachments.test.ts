@@ -8,7 +8,7 @@ import {fitInside} from './measure'
 import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
 import {hasLocation} from './placeInFile'
 
-const read = (content: object) => toAttachment(content as TimelineItemContentView, null)
+const read = (content: object) => toAttachment(content as TimelineItemContentView)
 
 it('describes files and nothing else', () => {
   expect(read({kind: 'message', body: 'hi'})).toBeNull()
@@ -32,13 +32,6 @@ it('says whether its sender hid it, and why', () => {
   expect(spoiler(' \n ')).toBe('')
   expect(spoiler(null)).toBeNull()
   expect(read({kind: 'sticker', body: 'wave'})?.spoiler).toBeNull()
-})
-
-it('says how far an upload is', () => {
-  const upload = (state: object | null) => toAttachment({kind: 'file', filename: 'a'} as TimelineItemContentView, state as never)?.upload
-  expect(upload({status: 'sending', progress: {index: 0, current: 3, total: 10}})).toEqual({sent: 3, total: 10})
-  expect(upload({status: 'sending', progress: null})).toBeNull()
-  expect(upload(null)).toBeNull()
 })
 
 const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
@@ -218,7 +211,7 @@ it('answers a message with a file, but not one that hasn’t been sent', async (
 it('previews with the sender’s thumbnail, and falls back to the file for pictures only', async () => {
   const preview = async (kind: string, content: object) => {
     const {engine, attachments} = setUp()
-    const blob = await attachments.preview({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView, null)} as Message)
+    const blob = await attachments.preview({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView)} as Message)
     return [blob?.type ?? null, ...engine.media.mock.calls.flat().filter(Boolean)]
   }
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/png'})).toEqual(['image/jpeg', 'small'])
@@ -236,7 +229,7 @@ it('fits a picture inside a square without enlarging or losing it', () => {
 it('never gives a file a type that could run script here, whatever the sender calls it', async () => {
   for (const mime of ['text/html', 'image/svg+xml', 'application/xhtml+xml']) {
     const {engine, attachments} = setUp()
-    const message = {kind: 'm.image', content: {source: 'full', mime}, attachment: toAttachment({kind: 'image', filename: 'a', mime} as TimelineItemContentView, null)} as unknown as Message
+    const message = {kind: 'm.image', content: {source: 'full', mime}, attachment: toAttachment({kind: 'image', filename: 'a', mime} as TimelineItemContentView)} as unknown as Message
     expect((await fetchFile(engine as unknown as Engine, message)).type).toBe('application/octet-stream')
     expect((await attachments.preview(message))?.type).toBe('application/octet-stream')
   }

@@ -219,7 +219,7 @@ it('also if an extension changes it only in that conversation, in the list as we
 })
 
 it('with the buttons beside a message that wasn’t sent, and under a file on its way', async () => {
-  const failing = {...message, mine: true, threadId: null, attachment: {upload: {sent: 1, total: 2}}, status: 'sending'} as unknown as Message
+  const failing = {...message, mine: true, threadId: null, attachment: {}, status: 'sending'} as unknown as Message
   const outbox = {failed: () => [failing], isHeldUp: nobody, refusedText: () => null, canRetry: () => true, canDrop: () => true, retry: async () => done('retried'), drop: async () => done('dropped')}
   const unsent = standIn({...chat, outbox, identities: {mayWrite: () => true}})
   const around = (action: Action) => ({...action, run: (at: never) => { done('before'); return action.run(at) }}) as Action

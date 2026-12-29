@@ -71,7 +71,7 @@ const isOf = (found: string, {sender, content: {source}}: SharedItem): boolean =
 export const createShared = ({engine, rooms}: ChatCore): Shared => {
   const {rpc} = engine
   const toItem = (roomId: string, names: ReadonlyMap<string, string>) => ({event_id: eventId, gallery_index: index, sender, timestamp, content}: RoomAttachmentView): SharedItem[] => {
-    const attachment = toAttachment(content as TimelineItemContentView, null)
+    const attachment = toAttachment(content as TimelineItemContentView)
     const links = linksOf(content)
     if (attachment ? isVoice(attachment) : !links.length) return []
     return [{

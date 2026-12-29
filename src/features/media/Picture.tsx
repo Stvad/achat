@@ -1,6 +1,6 @@
 import {useAction, usePlaceOf} from '@/app/actions'
 import {useState, type ReactNode} from 'react'
-import {useChat} from '@/app/context'
+import {useChat, useChatData} from '@/app/context'
 import {panelHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message} from '@/chat/api'
@@ -99,9 +99,9 @@ let cancelledAt = -Infinity
 export const Upload = ({message}: {message: Message}) => {
   const drop = useAction('message', 'drop', usePlaceOf(message))
   const [error, setError] = useState('')
+  const share = useChatData(chat => chat.uploads.share(message), [message])
   const {attachment, status} = message
   if (!attachment || !message.mine || (status !== 'sending' && status !== 'waiting')) return null
-  const share = attachment.upload ? attachment.upload.sent / attachment.upload.total : 0
   return (
     <span className="upload">
       <progress max={1} value={share} aria-label="Uploading" />

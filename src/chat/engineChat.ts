@@ -28,6 +28,7 @@ import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
+import {createUploads} from './uploads'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
@@ -340,6 +341,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return () => void listeners.delete(listener)
   }
   const {noteLeft, ...invitations} = createInvitations(core, {isLive: live.isLive, subscribe, join: joinIf})
+  const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
+  const outbox = createOutbox(core, {...loaded, edits})
+  const uploads = createUploads(core, loaded)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,
@@ -357,7 +361,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
-    attachments: createAttachments(core),
+    attachments: createAttachments(core, uploads.handOver),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
@@ -369,7 +373,15 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       },
       lookAgain: replies.lookAgain,
     }),
-    outbox: createOutbox(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], read: (roomId, item) => readerOf(roomId).own(item), edits}),
+    outbox: {
+      ...outbox,
+      drop: async message => {
+        const settle = uploads.givingUp(message)
+        await outbox.drop(message)
+        settle()
+      },
+    },
+    uploads: uploads.api,
     reactions: createReactions(core, ownReactions.toggle),
     reminders: createReminders(core),
     changes,

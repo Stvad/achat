@@ -1,4 +1,4 @@
-// A list in Settings of what the service worker noted about notifications (public/sw/notes.js), to be copied for whoever looks into it.
+// A list in Settings of what was noted on this device, such as by the service worker about notifications (public/sw/notes.js), to be copied for whoever looks into it.
 import {useState} from 'react'
 import {useAttempt} from './useAttempt'
 import './notificationNotes.css'

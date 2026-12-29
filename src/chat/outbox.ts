@@ -22,7 +22,7 @@ export const reasonNotSent = (item: TimelineItemView): string | null => {
 /** The engine sends each room's messages in order, those in threads included, and one that fails for good holds up the rest.
  *  Only after one that isn't allowed there does it go on. */
 const holdsUp = ({send_state: state}: TimelineItemView) => state?.status === 'failed' && !state.recoverable && !state.error?.includes('M_FORBIDDEN')
-const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
+export const isPending = ({send_state: state}: TimelineItemView) => state?.status === 'sending' || (state?.status === 'failed' && state.recoverable)
 
 /** `itemsIn` gives what a room has loaded, threads included, and `read` what one of those says. */
 export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {

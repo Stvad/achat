@@ -2,12 +2,14 @@ import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
 import type {Shared} from './shared'
+import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 export type {SharedItem, SharedKind} from './shared'
+export type {UploadNote, UploadTry} from './uploadNotes'
 
 /**
  * The chat domain: what every part of achat above the Matrix layer talks to.
@@ -664,6 +666,16 @@ export interface ChatApi {
     canDrop(message: Message): boolean
     /** Rejects when it was sent after all. */
     drop(message: Message): Promise<void>
+  }
+  /** Files on their way to the server (src/chat/uploads.ts). */
+  uploads: {
+    /** How much of a message's file has gone out in this try, 0 to 1. Each try begins anew. */
+    share(message: Message): number
+    /** The message there whose file keeps failing although there's a connection. The engine goes on trying.
+     *  `status` is what the server answered last, null if it broke off or hung. `holdsUp`: something else waits for it. */
+    stuck(roomId: string): {message: Message; status: number | null; holdsUp: boolean} | null
+    /** The last larger or failed ones on this device, the newest last (src/chat/uploadNotes.ts). */
+    notes(): UploadNote[]
   }
   /** src/chat/reactions.ts */
   reactions: {
