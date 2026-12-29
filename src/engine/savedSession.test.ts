@@ -53,7 +53,7 @@ it('saves a login also when the one before it can’t be read', async () => {
   expect(await session.load()).toEqual(login('B'))
 })
 
-const persisted = (refresh: string, more = '', id = 'a1') => new TextEncoder().encode(JSON.stringify({active_account_id: id, accounts: [{account_id: id, session: {credentials: {user: {user_id: '@me:x', access_token: `access-${refresh}`, refresh_token: refresh}}}, more}]}))
+const persisted = (refresh: string, more = '', id = 'a1', device = 'D') => new TextEncoder().encode(JSON.stringify({active_account_id: id, accounts: [{account_id: id, session: {credentials: {user: {device_id: device, access_token: `access-${refresh}`, refresh_token: refresh}}}, more}]}))
 const tokens = (refresh: string) => ({access_token: `access-${refresh}`, refresh_token: refresh})
 /** As the service worker leaves it (public/sw/login.js). */
 const renewedElsewhere = (refresh: string, before: string) => new Promise<void>(resolve => {
@@ -105,4 +105,28 @@ it('saves another account’s login, or that there’s none, as it is', async ()
   await renewedElsewhere('Y', 'X')
   await session.save(login())
   expect(await session.load()).toEqual(login())
+})
+
+it('doesn’t mix two logins of the same account', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(persisted('A'))
+  await renewedElsewhere('B', 'A')
+  await session.save(persisted('X', '', 'a1', 'another device'))
+  expect(await session.load()).toEqual(persisted('X', '', 'a1', 'another device'))
+  await renewedElsewhere('C', 'B')
+  expect(await session.newer('X')).toBeUndefined()
+})
+
+it('saves the login also when what’s there makes no sense, or can’t be read', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(new TextEncoder().encode('{'))
+  await session.save(persisted('A'))
+  expect(await session.load()).toEqual(persisted('A'))
+  const get = IDBObjectStore.prototype.get
+  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    return key === 'current' ? this.add('in the way', 'current') : get.call(this, key)
+  } as typeof get)
+  await session.save(persisted('B'))
+  vi.restoreAllMocks()
+  expect(await session.load()).toEqual(persisted('B'))
 })

@@ -64,7 +64,7 @@ const device = async ({tokens, before, server, savesAtStart = () => false, stora
   const queue = []
   const letNextIn = () => {
     for (const one of [...queue]) {
-      if (held.some(({name}) => name === one.name)) continue
+      if (held.some(({name, isShared}) => name === one.name && !(isShared && one.isShared))) continue
       queue.splice(queue.indexOf(one), 1)
       one.enter()
     }
@@ -82,20 +82,21 @@ const device = async ({tokens, before, server, savesAtStart = () => false, stora
       return me.isOver ? never : done
     }
     const request = (name, ...rest) => new Promise((resolve, reject) => {
-      const [act, {steal, signal} = {}] = rest.toReversed()
+      const [act, {steal, signal, mode} = {}] = rest.toReversed()
+      const isShared = mode === 'shared'
       const enter = () => {
-        const lock = {name, me, reject}
+        const lock = {name, me, reject, isShared}
         held.push(lock)
         void me.awake.then(act).then(resolve, reject).finally(() => letGo(lock))
       }
       if (steal) {
         held.filter(lock => lock.name === name).forEach(lock => {
           held.splice(held.indexOf(lock), 1)
-          lock.reject(new DOMException('stolen', 'AbortError'))
+          void lock.me.awake.then(() => lock.reject(new DOMException('stolen', 'AbortError')))
         })
         return enter()
       }
-      const waiting = {name, me, enter}
+      const waiting = {name, me, enter, isShared}
       queue.push(waiting)
       signal?.addEventListener('abort', () => {
         if (queue.includes(waiting)) queue.splice(queue.indexOf(waiting), 1)
@@ -186,6 +187,7 @@ const device = async ({tokens, before, server, savesAtStart = () => false, stora
   const wakeWorker = () => {
     const {load, end, unlessOver} = start()
     const {borrowLogin, renewLogin} = load(LOGIN)
+    const worker = {end, isDone: false}
     void (async () => {
       const {token, why} = await borrowLogin()
       if (why || server.use(token)) return
@@ -193,8 +195,8 @@ const device = async ({tokens, before, server, savesAtStart = () => false, stora
         await unlessOver(later(thereMs()))
         return {status: server.use(token) ? undefined : 401}
       })
-    })().catch(() => {}) // it ran out of time
-    return {end}
+    })().catch(() => {}).finally(() => { worker.isDone = true }) // it ran out of time
+    return worker
   }
   return {openAchat, wakeWorker, onDisk: () => new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
@@ -405,12 +407,28 @@ it('leaves the login alone while achat sleeps in the middle of renewing it', asy
   while (!renew.mock.calls.length) await pass(10)
   achat.sleep()
   await pass(300_000)
-  wakeWorker()
-  await pass(10_000)
-  expect(renew).toHaveBeenCalledTimes(1)
+  const worker = wakeWorker()
+  await pass(5000)
+  expect([worker.isDone, renew.mock.calls.length], 'and doesn’t wait for that').toEqual([true, 1])
   achat.wake()
   await pass(5000)
   expect(achat.state).toBe('works')
+})
+
+it('starts again while another achat sleeps in the middle of renewing the login', async () => {
+  const server = loginServer()
+  const renew = vi.fn(server.renew)
+  const {openAchat} = await device({...renewedOnce(server), server: {...server, renew}, backMs: inOrder(500)})
+  await pass(300_000)
+  const asleep = openAchat()
+  while (!renew.mock.calls.length) await pass(10)
+  asleep.sleep()
+  const next = openAchat()
+  await pass(15_000)
+  expect(next.state).toBe('works')
+  asleep.wake()
+  await pass(300_000)
+  expect(next.state).toBe('works')
 })
 
 it('doesn’t write its older login over the one that the service worker got while achat was starting', async () => {

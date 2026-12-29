@@ -28,6 +28,27 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 **What's left.** An old version can still be signed out in one case: it's opened just while the service worker's own renewal is on its way, although this achat has renewed the login before. It doesn't wait for that, and then the server can end its login. That's very rare: old versions hardly open any more once this one has run, and it comes down to a fraction of a second. Where the storage takes more than ten seconds to save a new login, achat uses it all the same, and closing it just then can sign it out. A login server that never takes a used refresh token again would sign a device out whenever an answer is lost. matrix.org's isn't like that, and achat allows no other. Being signed out loses no keys: signing in again brings them back.
 
+## While achat is open, but asleep
+
+2026-12-29. **Built, and waits for the owner's agreement**, because it touches the login.
+
+A phone stops an achat that's in the background, and then its engine gets no keys. It still has its place, so the service worker left the login alone, and the notification stayed at "New message". On the owner's phone that was three of four such notifications.
+
+Now the service worker gets the key itself if an open achat hasn't got it after three seconds. It doesn't have to know whether achat is asleep. The two share the login in a way that's safe whenever either of them goes on:
+
+- **The engine says that it shares the login**, by a lock (`achat-shares-login`) of the same worker that has the engine's place. Beside an engine that doesn't, from an older version, the service worker does nothing, as before.
+- **Whoever renews the login holds it** from before the request until the new one is on the device. If the phone stops achat in the middle of that, the service worker leaves the login alone until achat goes on.
+- **Before the engine renews its login, it looks at the device.** If the service worker has saved a newer one, that's its answer, and the server isn't asked. It looks once more before a refusal counts (`src/engine/renewals.ts`).
+- **The engine never writes an older login over that one**, such as the one that it has just started with (`src/engine/savedSession.ts`).
+- The service worker renews a login only after the server has refused its access token. So it never takes one away that an open achat still uses.
+
+An engine isn't stopped by this, and coming back to achat takes no longer: with a login that has run out it reads the device once, instead of asking the server.
+
+**Rejected:**
+- **Only reading with an access token that's still good.** It lasts five minutes from when the engine got it, and nobody renews it while achat is asleep. So this would help for at most five minutes after achat fell asleep, and for half of that on average. It's the first thing that the service worker tries anyway.
+- **Giving up the engine when the page is frozen, and starting it again after that.** Each return after some minutes would be a new start. Chrome says `freeze` only when it stops a page itself. Android can also stop the whole browser, and then nobody hears of it.
+- **Asking the page first whether it's awake.** One that answers can still fall asleep a moment later, with the same login in its hands. So safety can't depend on the answer, and with the rules above it needn't.
+
 ## Switching it off
 
 `public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
@@ -40,4 +61,4 @@ Browsers deliver a push only once the one before is over. So the push ends as so
 
 The text can come up to 25 seconds after the notification. If its sender has deleted the message in that time, the text appears all the same. Asking the server about that would take another request with the login for each message.
 
-It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.
+It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and in the first message after an update while an older achat is still open in the background. Settings → "Notifications without the text" says which it was.

@@ -18,9 +18,11 @@ const LONGEST_TRY_MS = 15_000
 const [FIRST_PAUSE_MS, LONGEST_PAUSE_MS] = [50, 4000]
 
 export interface Tokens { access_token: string; refresh_token: string }
+/** A login is of one device. Signing in again makes another. */
+interface Login extends Tokens { device_id?: string }
 
 type Act<T> = (store: IDBObjectStore) => IDBRequest<T>
-interface Account { account_id?: unknown; session?: {credentials?: {user?: Partial<Tokens>} & Partial<Tokens>} }
+interface Account { account_id?: unknown; session?: {credentials?: {user?: Partial<Login>} & Partial<Login>} }
 interface Registry { active_account_id?: unknown; accounts?: Account[] }
 
 /** What's kept, as `PersistedSession` in the engine's session.rs has it. The service worker reads it, too (public/sw/login.js). */
@@ -33,7 +35,7 @@ const registryIn = (bytes: Uint8Array | undefined): Registry => {
 }
 const tokensOf = (account: Account | undefined) => account?.session?.credentials?.user ?? account?.session?.credentials
 const activeIn = ({active_account_id: id, accounts}: Registry) => accounts?.find(({account_id}) => account_id === id)
-const isWhole = (tokens: Partial<Tokens> | undefined): tokens is Tokens => typeof tokens?.access_token === 'string' && typeof tokens.refresh_token === 'string'
+const isWhole = (tokens: Partial<Login> | undefined): tokens is Login => typeof tokens?.access_token === 'string' && typeof tokens.refresh_token === 'string'
 
 const open = (): Promise<IDBDatabase> => new Promise((resolve, reject) => {
   const request = indexedDB.open(DATABASE, 1)
@@ -127,11 +129,17 @@ export interface SavedSession {
 export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before | undefined; isSaved(login: string): void}): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
-  /** The refresh tokens that this engine has had. Another one on disk is from the service worker, because there's no other engine. */
-  const mine = new Set<unknown>()
+  /** The refresh tokens that this engine has had, and of which device. Another one on disk is from the service worker, because there's no
+   *  other engine. */
+  const mine = new Map<string, string | undefined>()
+  const remember = (bytes: Uint8Array | undefined) => {
+    const login = tokensOf(activeIn(registryIn(bytes)))
+    if (isWhole(login)) mine.set(login.refresh_token, login.device_id)
+  }
   /** Those of them that the service worker has renewed. */
-  const spent = new Set<unknown>()
-  const isNewer = (onDisk: Partial<Tokens> | undefined, than: unknown): onDisk is Tokens => isWhole(onDisk) && (!mine.has(onDisk.refresh_token) || spent.has(than))
+  const spent = new Set<string>()
+  const isNewer = (onDisk: Partial<Login> | undefined, than: string): onDisk is Login =>
+    isWhole(onDisk) && onDisk.refresh_token !== than && onDisk.device_id === mine.get(than) && (!mine.has(onDisk.refresh_token) || spent.has(than))
   /** With the service worker's newer login, if there's one. The engine can be about to save the one that it started with. */
   const withNewest = (bytes: Uint8Array, onDisk: Uint8Array | undefined): Uint8Array => {
     const [next, there] = [registryIn(bytes), activeIn(registryIn(onDisk))]
@@ -151,15 +159,15 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
   return {
     load: async () => {
       const bytes = await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal)
-      mine.add(tokensOf(activeIn(registryIn(bytes)))?.refresh_token)
+      remember(bytes)
       return bytes ?? null
     },
     newer: async refresh => {
       const over = new AbortController()
       const bytes = await inTime(keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, over.signal)).finally(() => over.abort())
       const onDisk = tokensOf(activeIn(registryIn(bytes)))
-      if (!isNewer(onDisk, refresh) || onDisk.refresh_token === refresh) return undefined
-      mine.add(onDisk.refresh_token)
+      if (!isNewer(onDisk, refresh)) return undefined
+      mine.set(onDisk.refresh_token, onDisk.device_id)
       spent.add(refresh)
       return {access_token: onDisk.access_token, refresh_token: onDisk.refresh_token}
     },
@@ -171,7 +179,7 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
     save: bytes => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
       const latest = renewals?.latest()
-      mine.add(tokensOf(activeIn(registryIn(copy)))?.refresh_token)
+      remember(copy)
       const put = (store: IDBObjectStore, next: Uint8Array) => {
         const text = new TextDecoder().decode(next)
         const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
