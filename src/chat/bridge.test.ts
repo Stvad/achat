@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {bridgedChatIn, friendIn, helpersIn} from './bridge'
+import {bridgedChatIn, friendIn, helpersIn, standInsIn} from './bridge'
 
 const [ME, SERVER] = ['@me:x', 'bridge.example.org']
 const [BOT, FRIEND, OWN] = ['bot', 'friend', 'own'].map(name => `@${name}:${SERVER}`)
@@ -12,6 +12,8 @@ const ALL = [ME, BOT, FRIEND, OWN].map(id => member(id))
 it.each([
   ['a chat of two', [bridge()], {server: SERVER, isOfTwo: true, isRequest: false}],
   ['a group, of which the bridge says nothing', [bridge({'com.beeper.room_type': undefined})], {server: SERVER, isOfTwo: false, isRequest: false}],
+  ['a small group elsewhere', [bridge({'com.beeper.room_type.v2': 'group_dm'})], {server: SERVER, isOfTwo: false, isRequest: false}],
+  ['a chat of two of a newer bridge', [bridge({'com.beeper.room_type.v2': 'dm'})], {server: SERVER, isOfTwo: true, isRequest: false}],
   ['a request', [bridge({}, {channel: {'com.beeper.message_request': true}})], {server: SERVER, isOfTwo: true, isRequest: true}],
   ['somebody else’s word', [bridge({}, {sender: '@eve:example.org'})], {server: 'example.org', isOfTwo: true, isRequest: false}],
   ['two bridges on one server that don’t agree', [bridge(), bridge({'com.beeper.room_type': undefined}, {key: 'other'})], {server: SERVER, isOfTwo: false, isRequest: false}],
@@ -41,4 +43,9 @@ it.each([
 
 it('names those who help by their server', () => {
   expect([...helpersIn([helpers([BOT, 7, null, OWN, '@guest:example.org', 'x'])], SERVER)]).toEqual([BOT, OWN])
+})
+
+it('tells the account that stands for this person from the bot', () => {
+  expect(standInsIn([bridge(), helpers()], SERVER)).toEqual([OWN])
+  expect(standInsIn([bridge(), helpers([BOT])], SERVER)).toEqual([])
 })

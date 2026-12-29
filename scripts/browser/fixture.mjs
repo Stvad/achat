@@ -151,14 +151,14 @@ export const startGate = async homeserver => {
       if (++gate.pagesAsked > 1) await gate.held
     }
     const gone = Symbol('the page closed meanwhile')
-    const body = gate.meddle && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
+    const body = (gate.meddle || gate.renamed.length) && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told === 'cut') return response.destroy()
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
-      await passRenamed(gate, homeserver, incoming, body ?? await buffer(incoming).catch(() => gone), response)
+      await passRenamed(gate, homeserver, incoming, body, response)
       return
     }
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
@@ -186,12 +186,8 @@ export const startGate = async homeserver => {
 
 /** Only for what a scenario with `gate.renamed` needs: nothing waits, and only `gate.meddle` can answer. */
 const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
-  if (typeof body === 'symbol') return response.destroy()
-  const rename = (given, way) => renamed.reduce((now, pair) => {
-    const [from, to] = way(pair)
-    return now.replaceAll(from, to).replaceAll(encodeURIComponent(from), encodeURIComponent(to))
-  }, given)
-  const asOnServer = given => rename(given, ([real, shown]) => [shown, real])
+  const rename = (given, pairs) => pairs.reduce((now, [from, to]) => now.replaceAll(from, to).replaceAll(encodeURIComponent(from), encodeURIComponent(to)), given)
+  const asOnServer = given => rename(given, renamed.map(([real, shown]) => [shown, real]))
   const isText = type => /json/.test(type ?? '')
   const without = (headers, names) => Object.fromEntries(Object.entries(headers).filter(([name]) => !names.includes(name)))
   const isUpload = /\/media\//.test(incoming.url)
@@ -201,7 +197,7 @@ const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
     const answer = await fetch(new URL(asOnServer(incoming.url), homeserver), {method: incoming.method, headers: without(incoming.headers, ['content-length', 'host', 'connection']), signal: ended.signal,
       ...(!['GET', 'HEAD', 'OPTIONS'].includes(incoming.method) && {body: isUpload ? body : asOnServer(String(body))})})
     const type = answer.headers.get('content-type')
-    const got = isText(type) ? Buffer.from(rename(await answer.text(), pair => pair)) : Buffer.from(await answer.arrayBuffer())
+    const got = isText(type) ? Buffer.from(rename(await answer.text(), renamed)) : Buffer.from(await answer.arrayBuffer())
     response.writeHead(answer.status, {...without(Object.fromEntries(answer.headers), ['content-encoding', 'transfer-encoding', 'connection']), 'content-length': got.length}).end(got)
   } catch {
     response.destroy()

@@ -12,7 +12,7 @@ const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(1000, 15_000, 40_000, 5 * MINUTE, 11 * MINUTE, HOUR)})},
   {weight: 2, arbitrary: fc.record({act: fc.constantFrom('close' as const, 'open' as const, 'cut off' as const, 'connect' as const)})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('choose' as const), which, mode: fc.constantFrom('all' as const, 'mentions' as const, 'mute' as const, null)})},
-  {weight: 1, arbitrary: fc.record({act: fc.constant('take off the list' as const), which})},
+  {weight: 1, arbitrary: fc.record({act: fc.constantFrom('take off the list' as const, 'answer the request' as const), which})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('trouble' as const), what: fc.constantFrom('direct' as const, 'notify' as const, 'mark' as const, 'state' as const), how: fc.constantFrom('busy', 'offline', 'no')})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('all well' as const)})},
 )
@@ -34,6 +34,7 @@ fuzz('never rings for old messages, gets to every chat with a friend, and leaves
       /** What the person has chosen since achat was through with a room, or before it began. */
       const chosen = new Map<string, unknown>()
       const offList = new Set<string>()
+      const kinds = new Map(rooms.map(({kind}, i) => [ids[i], kind]))
       const rang: string[] = []
       there.ring = id => { if (chosen.get(id) !== 'all') rang.push(id) }
       let open: ReturnType<typeof device> | null = device(there, {hearsAfter})
@@ -55,6 +56,9 @@ fuzz('never rings for old messages, gets to every chat with a friend, and leaves
         } else if (each.act === 'take off the list' && there.marked.has(id)) {
           there.direct = {[FRIEND]: (there.direct[FRIEND] ?? []).filter(other => other !== id)}
           offList.add(id)
+        } else if (each.act === 'answer the request' && kinds.get(id) === 'request') {
+          kinds.set(id, 'friend')
+          there.state.set(id, stateOf())
         } else if (each.act === 'trouble') there.refuse = what => (what !== each.what ? null : each.how === 'busy' ? tooOften(2 * MINUTE) : each.how === 'offline' ? offline() : new Error('no'))
         else if (each.act === 'all well') there.refuse = () => null
       }
@@ -63,8 +67,7 @@ fuzz('never rings for old messages, gets to every chat with a friend, and leaves
       device(there, {hearsAfter})
       await vi.advanceTimersByTimeAsync(3 * HOUR)
       expect(rang, 'old messages make no sound').toEqual([])
-      rooms.forEach(({kind}, i) => {
-        const id = ids[i]
+      kinds.forEach((kind, id) => {
         expect(there.direct[FRIEND]?.includes(id) ?? false, `${kind} on the list`).toBe(kind === 'friend' && !offList.has(id))
         expect(there.rules.get(id) ?? null, `what ${kind} does`).toBe(chosen.has(id) ? chosen.get(id) : kind === 'friend' ? 'all' : null)
       })

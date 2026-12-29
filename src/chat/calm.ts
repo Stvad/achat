@@ -8,6 +8,8 @@ export const forgetCalm = forgetKeptIds(KIND)
 /** The newest message of a room that this device could read, and the newest that it couldn't. */
 interface Note {newest: string | null; locked: string | null; since: number}
 
+const idOf = (value: unknown) => (typeof value === 'string' ? value : null)
+
 /**
  * Since when nothing new came to a room. It's kept on the device: if the newest message is still the same after a restart, nothing came
  * in between either.
@@ -18,7 +20,6 @@ export const createCalm = (userId: string) => {
   try {
     for (const [roomId, note] of Object.entries(fieldsOf(JSON.parse(localStorage.getItem(key) ?? '{}')))) {
       const {newest, locked, since} = fieldsOf(note)
-      const idOf = (value: unknown) => (typeof value === 'string' ? value : null)
       if (typeof since === 'number') notes.set(roomId, {newest: idOf(newest), locked: idOf(locked), since})
     }
   } catch (error) {

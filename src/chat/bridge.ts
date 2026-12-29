@@ -1,16 +1,16 @@
 import type {BridgedChat} from './api'
 import {PERSON_ID, serverOf} from './address'
 import {fieldsOf} from './raw'
-import type {StateEvent} from './unstarted'
+import {othersIn, type StateEvent} from './unstarted'
 
 const isText = (value: unknown) => typeof value === 'string' && value !== ''
 
 /** What a bridge says of a chat in `m.bridge`, as mautrix's write it. Null if it's something that no bridge would say. */
 export const bridgeSays = (content: unknown): {isOfTwo: boolean; isRequest: boolean} | null => {
-  const {protocol, channel, 'com.beeper.room_type': type} = fieldsOf(content)
+  const {protocol, channel, 'com.beeper.room_type': type, 'com.beeper.room_type.v2': exactly = type} = fieldsOf(content)
   const [{id: network}, {id, 'com.beeper.message_request': mark}] = [fieldsOf(protocol), fieldsOf(channel)]
-  // The mark is left out if it's none. Anything but a clear no counts as one.
-  return isText(network) && isText(id) ? {isOfTwo: type === 'dm', isRequest: mark !== undefined && mark !== false} : null
+  // The first is "dm" also for a small group that has no name of its own elsewhere. The mark is left out if it's none, and anything but a clear no counts as one.
+  return isText(network) && isText(id) ? {isOfTwo: type === 'dm' && exactly === 'dm', isRequest: mark !== undefined && mark !== false} : null
 }
 
 /** Which bridge a room is from, by who said so and not by what they say. Null if that isn't one server, or it makes no sense. */
@@ -34,8 +34,12 @@ export const helpersIn = (state: readonly StateEvent[], server: string): Readonl
 
 /** The one person whom a chat of two from the bridge on `server` is with. Null if that isn't clear. */
 export const friendIn = (state: readonly StateEvent[], userId: string, server: string): string | null => {
-  const helpers = helpersIn(state, server)
-  const others = state.flatMap(({type, state_key: id, content}) =>
-    (type === 'm.room.member' && typeof id === 'string' && id !== userId && !helpers.has(id) && ['join', 'invite'].includes(content?.membership as string) ? [id] : []))
+  const others = othersIn(state, userId, helpersIn(state, server))
   return others.length === 1 && serverOf(others[0]) === server ? others[0] : null
+}
+
+/** The accounts that stand for this person there: what they write elsewhere comes from those. The other helper is the bot, which says what the chat is. */
+export const standInsIn = (state: readonly StateEvent[], server: string): string[] => {
+  const bots = state.filter(({type}) => type === 'm.bridge').map(({sender}) => sender)
+  return [...helpersIn(state, server)].filter(id => !bots.includes(id))
 }

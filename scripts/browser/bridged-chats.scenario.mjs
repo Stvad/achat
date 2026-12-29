@@ -78,7 +78,10 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
   await page.getByRole('button', {name: 'Groups', exact: true}).click()
   await row('Fay').getByLabel('New messages, without notifications').waitFor()
   await shot('while-it-fills')
-  await until('the calm to be noted', () => page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('achat.calm '))))
+  await until('the calm to be noted', () => page.evaluate(ids => {
+    const [, notes = ''] = Object.entries(localStorage).find(([key]) => key.startsWith('achat.calm ')) ?? []
+    return ids.every(id => notes.includes(id))
+  }, [withFay, withMax]), 40_000)
   assert.deepEqual([await direct().then(lists => Object.values(lists).flat().filter(id => [withFay, withMax].includes(id))), await modeOf(withFay)], [[], null])
   step('while the bridge fills a chat with old messages, it stays quiet')
 
@@ -91,6 +94,8 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
     localStorage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(key))).map(([id, note]) => [id, {...note, since: note.since - ms}]))))), 11 * 60_000)
   await page.goto(app)
   for (const roomId of [withFay, withMax]) await until('a calm chat to be made direct', () => isDone(roomId), 60_000)
+  const silent = (await mine('GET', 'pushrules/')).global.override.filter(({conditions = []}) => conditions.some(({value}) => value === own.id))
+  assert.deepEqual(silent.map(({actions, enabled}) => [actions, enabled]), [[[], true], [[], true]], 'what she writes elsewhere makes no sound')
   const lists = await direct()
   assert.deepEqual([lists[fay.id], lists[max.id]], [[withFay], [withMax]])
   assert.deepEqual([withFay, group, request].filter(roomId => Object.values(lists).flat().includes(roomId)), [withFay], 'neither the group nor the request')
@@ -103,12 +108,14 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
   assert.deepEqual([await row('Hiking').count(), await row('Rita').count()], [0, 0])
   await fay.say(withFay, 'Are you coming?')
   await page.getByRole('link', {name: /Fay.*Are you coming/s}).locator('.badge:not(.dot)').waitFor()
+  await own.say(withFay, 'Yes, at eight')
+  await page.getByRole('link', {name: /Fay.*Yes, at eight/s}).locator('.badge', {hasText: /^1$/}).waitFor()
   await shot('people')
   await page.goto(`${app}/#/room/${encodeURIComponent(withFay)}`)
   await page.getByRole('heading', {name: 'Fay'}).getByRole('link').click()
   await page.getByRole('radio', {name: 'All'}).and(page.locator(':checked')).waitFor()
   await shot('its-page')
-  step('it’s under “People”, a new message counts, and its page says that it notifies')
+  step('it’s under “People”, a new message counts, but not one that Alice wrote elsewhere, and its page says that it notifies')
 
   const open = page.getByRole('link', {name: /Fay/}).first()
   await page.goto(`${app}/#/`)

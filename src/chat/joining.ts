@@ -8,7 +8,7 @@ import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
 import {personIn} from './rooms'
 import {createStaysDirect} from './staysDirect'
-import {membershipIn, type StateEvent, type Unstarted} from './unstarted'
+import {membershipIn, othersIn, type StateEvent, type Unstarted} from './unstarted'
 
 type Rpc = ChatCore['engine']['rpc']
 
@@ -82,9 +82,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
       const state = await stateOf(room_id)
       // Then only the engine's list can say that it's no group.
       if (!state && !isListed(room)) return []
-      const helpers = helpersOfOwnBridge(state ?? [])
-      const isElse = ({type, state_key: id, content}: StateEvent) => type === 'm.room.member' && id !== userId && id !== personId && !helpers.has(id as string) && ['join', 'invite'].includes(content?.membership as string)
-      const membership = state ? !state.some(isElse) && membershipIn(state, personId) : await remembered(rpc, {room_id, user_id: personId})
+      const membership = state ? othersIn(state, userId, helpersOfOwnBridge(state)).every(id => id === personId) && membershipIn(state, personId) : await remembered(rpc, {room_id, user_id: personId})
       if (membership !== 'join' && membership !== 'invite') return []
       return [{room_id, isEncrypted: state ? state.some(({type}) => type === 'm.room.encryption') : room.encrypted === true, isThere: membership === 'join', isSure: !!state, at: room.latest_event?.timestamp ?? 0}]
     }
