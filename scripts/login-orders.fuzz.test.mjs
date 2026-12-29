@@ -45,7 +45,7 @@ const loginServer = () => {
   }
   return {issue, renew, use}
 }
-const stored = tokens => new TextEncoder().encode(JSON.stringify({active_account_id: 'x', accounts: [{account_id: 'x', store_id: 's', session: {homeserver: 'https://hs.x', credentials: {client_id: 'c', user: tokens}}}]}))
+const stored = tokens => new TextEncoder().encode(JSON.stringify({active_account_id: 'x', accounts: [{account_id: 'x', store_id: 's', session: {homeserver: 'https://hs.x', credentials: {client_id: 'c', user: {device_id: 'D', ...tokens}}}}]}))
 const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts[0].session.credentials.user
 
 /** `storageMs`, `thereMs` and `backMs` say how long the next one takes. */
@@ -431,6 +431,32 @@ it('starts again while another achat sleeps in the middle of renewing the login'
   expect(next.state).toBe('works')
 })
 
+it('keeps the login that it has just got, when the storage didn’t say in time that the service worker had got one', async () => {
+  const server = loginServer()
+  let storage = 0
+  let there = 0
+  const {openAchat, wakeWorker, onDisk} = await device({...renewedOnce(server), server, storageMs: () => storage, thereMs: () => there})
+  const achat = openAchat()
+  await pass(1000)
+  achat.sleep()
+  await pass(300_000)
+  const worker = wakeWorker()
+  there = 50
+  while (await onDisk() === 'refresh-1') await pass(1)
+  worker.end() // it has saved the new login, and never uses it
+  ;[storage, there] = [11_000, 0]
+  achat.wake()
+  await pass(35_000)
+  storage = 0
+  await pass(20_000)
+  expect(achat.state).toBe('works')
+  achat.end()
+  await pass(300_000)
+  const next = openAchat()
+  await pass(5000)
+  expect(next.state).toBe('works')
+})
+
 it('doesn’t write its older login over the one that the service worker got while achat was starting', async () => {
   const server = loginServer()
   const {openAchat, wakeWorker, onDisk} = await device({...renewedOnce(server), server, savesAtStart: () => true, storageMs: () => slow})
@@ -471,13 +497,14 @@ fuzz('nobody is signed out, whatever comes when', 60, fc.asyncProperty(
 
 fuzz('nobody is signed out while achat sleeps and wakes up, whatever comes when', 60, fc.asyncProperty(
   times(mostly(40, 1, 5000)), times(mostly(200, 1, 20_000)), times(mostly(200, 1, 12_000)), times(fc.boolean()),
-  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'sleep', 'wake', 'end', 'expire'), ms: mostly(1500, 4, 14_000)}), {minLength: 1, maxLength: 12}),
+  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'sleep', 'wake', 'end', 'expire', 'stop'), ms: mostly(1500, 4, 14_000)}), {minLength: 1, maxLength: 12}),
   async (storageMs, thereMs, backMs, savesAtStart, steps) => {
     const server = loginServer()
     const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, savesAtStart})
-    let achat = openAchat()
+    let [achat, worker] = [openAchat()]
     for (const {does, ms} of steps) {
-      if (does === 'push') wakeWorker()
+      if (does === 'push') worker = wakeWorker()
+      else if (does === 'stop') worker?.end()
       else if (does === 'expire') await pass(300_000)
       else achat[does]()
       if (does === 'end') achat = openAchat()

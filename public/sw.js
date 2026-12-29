@@ -533,7 +533,8 @@ const openText = async ({fetching, look, from, kept}) => {
   const isWanted = canChangeQuietly() // or the text couldn't be put in
   const soon = await untilReadable(look, from, from + (isWanted ? PATIENT_MS : FOLLOW_MS), kept)
   if (!isWanted || soon.later !== null) return soon
-  const more = await fetching()
+  // On the screen its engine gets the key any moment, and would have to wait for the login meanwhile.
+  const more = (await openWindows()).some(self.notes.isVisible) ? {} : await fetching()
   return more.told ? more : {fetched: more.fetched, ...await untilReadable(look, from, from + FOLLOW_MS, kept)}
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */

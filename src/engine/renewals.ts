@@ -50,6 +50,9 @@ export const rescueRenewals = (send: typeof fetch, {before, newer}: Pick<SavedSe
     unsaved = mine
   }
   const underway = new Set<Request>()
+  /** One after the other, as the engine does it, too. */
+  let turn: Promise<unknown> = Promise.resolve()
+  let isRenewing = false
   const ask = async (request: Request, token: string) => {
     const answer = await send(request)
     const said = await saidIn(answer)
@@ -64,16 +67,16 @@ export const rescueRenewals = (send: typeof fetch, {before, newer}: Pick<SavedSe
     const again = request.clone()
     underway.add(again)
     try {
-      const {answer, isRefused} = await ask(request, token)
-      if (!isRefused) return answer
+      const first = await ask(request, token)
+      if (!first.isRefused) return first
       const older = latest?.of === token ? latest.refresh_token : await before(token)
-      if (!older) return answer
+      if (!older) return first
       given.set('refresh_token', older)
       const second = new Request(again.url, {method: 'POST', headers: again.headers, signal: again.signal, body: given.toString()})
       underway.add(second)
       try {
         const rescued = await ask(second, older)
-        return rescued.isRefused ? answer : rescued.answer
+        return rescued.isRefused ? first : rescued
       } finally {
         underway.delete(second)
       }
@@ -85,23 +88,32 @@ export const rescueRenewals = (send: typeof fetch, {before, newer}: Pick<SavedSe
     const tokens = await newer(token)
     return tokens && Object.defineProperty(Response.json({...tokens, token_type: 'Bearer'}), 'url', {value: url}) // the engine crashes without an address
   }
-  const renewAlone = async (request: Request, given: URLSearchParams, token: string) => {
+  const renewHolding = async (request: Request, given: URLSearchParams, token: string) => {
     held ??= {letGo: await hold()}
+    isRenewing = true
     try {
       const known = await fromDevice(token, request.url).catch(() => undefined) // the storage may only not work now, and the login can still be good
       if (known) return known
-      const answer = await renew(request, given, token)
+      const {answer, isRefused} = await renew(request, given, token)
       // Before this counts as signed out, the device has to say that there's none.
-      return isRefusal(answer, await saidIn(answer)) ? await fromDevice(token, request.url) ?? answer : answer
+      return isRefused ? await fromDevice(token, request.url) ?? answer : answer
     } finally {
+      isRenewing = false
       if (!held.of) letGo()
     }
+  }
+  const renewAlone = (request: Request, given: URLSearchParams, token: string): Promise<Response> => {
+    const mine = turn.then(() => renewHolding(request, given, token))
+    turn = mine.catch(() => {})
+    return mine
   }
   return {
     latest: () => latest,
     isSaved: login => {
       if (unsaved && login.includes(unsaved.refresh)) unsaved.end()
-      if (held?.of && login.includes(held.of)) letGo()
+      if (!held?.of || !login.includes(held.of)) return
+      held.of = undefined
+      if (!isRenewing) letGo()
     },
     fetch: async (input, init) => {
       if (unsaved && input instanceof Request && input.headers.get('authorization') === unsaved.authorization) await unsaved.saved

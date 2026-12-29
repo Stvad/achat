@@ -56,11 +56,11 @@ it('saves a login also when the one before it can’t be read', async () => {
 const persisted = (refresh: string, more = '', id = 'a1', device = 'D') => new TextEncoder().encode(JSON.stringify({active_account_id: id, accounts: [{account_id: id, session: {credentials: {user: {device_id: device, access_token: `access-${refresh}`, refresh_token: refresh}}}, more}]}))
 const tokens = (refresh: string) => ({access_token: `access-${refresh}`, refresh_token: refresh})
 /** As the service worker leaves it (public/sw/login.js). */
-const renewedElsewhere = (refresh: string, before: string) => new Promise<void>(resolve => {
+const renewedElsewhere = (refresh: string, before: string, bytes = persisted(refresh)) => new Promise<void>(resolve => {
   const opening = indexedDB.open('achat-session', 1)
   opening.onsuccess = () => {
     const writing = opening.result.transaction('session', 'readwrite')
-    writing.objectStore('session').put(persisted(refresh), 'current')
+    writing.objectStore('session').put(bytes, 'current')
     writing.objectStore('session').put({of: refresh, ...tokens(before)}, 'before')
     writing.oncomplete = () => {
       opening.result.close()
@@ -94,6 +94,19 @@ it('doesn’t save an older login over that one, but whatever else is new', asyn
   await session.newer('A')
   await session.save(persisted('A', 'late'))
   expect(await session.load(), 'also once the engine has heard of it').toEqual(persisted('C', 'late'))
+})
+
+it('saves a login that it has just got over one that it doesn’t know', async () => {
+  const session = createSavedSession(async () => true)
+  await session.save(persisted('A'))
+  await renewedElsewhere('B', 'A')
+  await session.save(persisted('C'))
+  expect(await session.load(), 'the server has ended the other one for this').toEqual(persisted('C'))
+  const nameless = (refresh: string) => new TextEncoder().encode(new TextDecoder().decode(persisted(refresh)).replace('"device_id":"D",', ''))
+  await session.save(nameless('X'))
+  await renewedElsewhere('Y', 'X', nameless('Y'))
+  await session.save(nameless('Z'))
+  expect(await session.load(), 'also when it doesn’t say of which device it is').toEqual(nameless('Z'))
 })
 
 it('saves another account’s login, or that there’s none, as it is', async () => {

@@ -125,6 +125,40 @@ it('looks once more before a refusal counts, and that’s a failure if the stora
   expect(await (await rescueRenewals(server({A: [given('B')]}).send, nothing, fails).fetch(renewal('A'))).json(), 'a login that works needs no storage').toMatchObject({refresh_token: 'B'})
 })
 
+it('doesn’t give the login back in the middle of renewing it, when the one before is saved just then', async () => {
+  const letGo = vi.fn()
+  const {promise: answered, resolve: answer} = Promise.withResolvers<Response>()
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(given('B')()).mockReturnValueOnce(answered)
+  const {fetch: renew, isSaved} = rescueRenewals(send, nothing, nothing, async () => letGo)
+  await renew(renewal('A'))
+  const renewing = renew(renewal('B'))
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  isSaved('…"refresh_token":"B"…')
+  expect(letGo).not.toHaveBeenCalled()
+  answer(given('C')())
+  expect(await (await renewing).json()).toMatchObject({refresh_token: 'C'})
+  isSaved('…"refresh_token":"C"…')
+  expect(letGo).toHaveBeenCalledOnce()
+})
+
+it('renews again after one that failed', async () => {
+  const {send} = server({A: [given('B')]})
+  const {fetch: renew} = rescueRenewals(vi.fn(send).mockRejectedValueOnce(new TypeError('Failed to fetch')), nothing)
+  await expect(renew(renewal('A'))).rejects.toThrow('Failed to fetch')
+  expect(await (await renew(renewal('A'))).json()).toMatchObject({refresh_token: 'B'})
+})
+
+it('renews one after the other, and holds the login only once', async () => {
+  const letGo = vi.fn()
+  const hold = vi.fn(async () => letGo)
+  const {send, asked} = server({A: [() => new Response(null, {status: 502})], B: [given('C')]})
+  const {fetch: renew, isSaved} = rescueRenewals(send, nothing, nothing, hold)
+  await Promise.all([renew(renewal('A')), renew(renewal('B'))])
+  expect(asked).toEqual(['A', 'B'])
+  isSaved('…"refresh_token":"C"…')
+  expect(letGo.mock.calls.length).toBe(hold.mock.calls.length)
+})
+
 it('holds the login until the new one is on the device, however long that takes, and otherwise only while it asks', async () => {
   const letGo = vi.fn()
   const hold = vi.fn(async () => letGo)

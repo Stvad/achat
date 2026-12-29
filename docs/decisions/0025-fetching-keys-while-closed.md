@@ -42,7 +42,11 @@ Now the service worker gets the key itself if an open achat hasn't got it after 
 - **The engine never writes an older login over that one**, such as the one that it has just started with (`src/engine/savedSession.ts`).
 - The service worker renews a login only after the server has refused its access token. So it never takes one away that an open achat still uses.
 
-An engine isn't stopped by this, and coming back to achat takes no longer: with a login that has run out it reads the device once, instead of asking the server.
+- **Only what has been on the device can have been renewed there.** A login that the engine has just got from the server is newer than any that it finds. Otherwise a storage that doesn't answer in time could leave it with one that the server has ended.
+
+An engine isn't stopped by this. Coming back to achat takes no longer, except in one case: its login has run out, and the service worker is just renewing it. Then the engine waits for that, mostly about a second, and on a very bad connection up to eight. So the service worker doesn't begin once achat is on the screen again.
+
+If a phone stops achat exactly while that renews its login, and somebody opens another tab of achat meanwhile, that one waits nine seconds at each renewal until the first one goes on or ends.
 
 **Rejected:**
 - **Only reading with an access token that's still good.** It lasts five minutes from when the engine got it, and nobody renews it while achat is asleep. So this would help for at most five minutes after achat fell asleep, and for half of that on average. It's the first thing that the service worker tries anyway.
