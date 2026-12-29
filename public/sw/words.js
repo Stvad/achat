@@ -106,12 +106,24 @@
 
   /** Not what only follows a call: nobody would be notified of that if the homeserver could read it. */
   const isCounted = text => text !== NO_CALLS
-  /** With one more. Several in a row from one person that have no text count as one. */
-  const addMessage = (messages, {who, text}) => {
+  /** With one more. Several in a row from one person that have no text count as one, and keep their `ids` for `withText`. */
+  const addMessage = (messages, {who, text, id}) => {
+    const ids = id === undefined ? {} : {ids: [id]}
     const last = messages.at(-1)
     if (text === NO_CALLS && last?.text?.endsWith(NO_CALLS) && last.who === who) return messages
-    if (!text && last && !last.text && last.who === who) return [...messages.slice(0, -1), {who, count: last.count + 1}]
-    return [...messages, {who, ...(text ? {text, ...(!isCounted(text) && {count: 0})} : {count: 1})}].slice(-MESSAGES)
+    if (!text && last && !last.text && last.who === who) return [...messages.slice(0, -1), {who, count: last.count + 1, ...(last.ids && id !== undefined && {ids: [...last.ids, id]})}]
+    return [...messages, {who, ...(text ? {text, ...(!isCounted(text) && {count: 0})} : {count: 1, ...ids})}].slice(-MESSAGES)
+  }
+  /** With the text of message `id`, which had none so far, and `after`, how many came after it. Undefined if it isn't there any more. */
+  const withText = (messages, id, text) => {
+    const at = messages.findIndex(({ids}) => ids?.includes(id))
+    if (at < 0) return undefined
+    const {who, count, ids} = messages[at]
+    const [before, behind] = [ids.slice(0, ids.indexOf(id)), ids.slice(ids.indexOf(id) + 1)]
+    const rest = (some, more = 0) => (some.length + more ? [{who, count: some.length + more, ids: some}] : [])
+    // Those from before there were ids came first.
+    const lines = [...messages.slice(0, at), ...rest(before, count - ids.length), {who, text}, ...rest(behind), ...messages.slice(at + 1)]
+    return {lines: lines.slice(-MESSAGES), after: behind.length + messages.slice(at + 1).reduce((sum, {count: together = 1}) => sum + together, 0)}
   }
 
   /** The last `count` of them, at least one line. */
@@ -174,5 +186,5 @@
     return reactions.every(({id}) => id === titled) ? ['Reacted', keys].filter(Boolean).join(' ') : fromLeft(who, [' reacted', keys].filter(Boolean).join(' '))
   }).join('\n')
 
-  self.words = {oneLine, describe, isCounted, addMessage, newest, toBody, quote, emoji, reactedWith}
+  self.words = {oneLine, describe, isCounted, addMessage, withText, newest, toBody, quote, emoji, reactedWith}
 }

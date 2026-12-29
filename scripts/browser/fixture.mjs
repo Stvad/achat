@@ -34,6 +34,20 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
+/** Waits until the engine has stored the key of this message, and is sure whose it is, unless it `mayBeUnsure`: one that came from the backup
+ *  isn't surely its sender's. `beside` has public/sw/decrypt.js, which reads it. */
+export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
+  let last
+  return until(what, async () => {
+    last = await beside.evaluate(async given => {
+      const why = []
+      const read = await self.decryptMessage(given, (...said) => why.push(...said)).catch(error => { why.push(String(error)) })
+      return {isThere: !!read, why}
+    }, message)
+    return last.isThere || (mayBeUnsure && last.why.includes('not sure'))
+  }).catch(error => { throw new Error(`${error.message}: ${last ? last.why.join(', ') : 'the page didn’t answer'}`) })
+}
+
 /** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
  *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
 export const untilHeard = (client, what, check, ms) => {
@@ -99,7 +113,8 @@ export const startGate = async homeserver => {
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
-     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that. */
+     *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that, and with `{token}`
+     *  the server gets that one instead of the page's. */
     meddle: null,
     /** Lets one page of history through, then keeps the next ones until the returned function is called. */
     holdSecondPage: () => {
@@ -137,7 +152,7 @@ export const startGate = async homeserver => {
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
-    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: incoming.headers}, async answer => {
+    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())

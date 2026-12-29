@@ -12,6 +12,11 @@ export interface MissingText extends Note {
   /** When the text could have been read after all, if achat was open or reading was slow. Null if it couldn't for ten seconds, and missing
    *  if that isn't known. */
   later?: number | null
+  /** Whether it's in the notification now. */
+  isFilled?: boolean
+  /** What became of getting the key from the server (public/sw/fetchKey.js), how long that took, and whether the login had to be renewed.
+   *  Without a reason it was there. */
+  fetched?: {why?: string; ms: number; isRenewed: boolean}
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
@@ -25,19 +30,28 @@ const WHY: Record<MissingText['why'], (text: MissingText) => string> = {
   'no words': () => 'achat has no words for this kind of message',
   error: ({error}) => `it couldn’t be read (${error ?? 'unknown error'})`,
 }
+const FETCHED: Record<string, string> = {
+  'not there': 'the server didn’t have it either', 'too many': 'too much was waiting on the server', 'not sure': 'it isn’t sure whose it is', 'no words': 'achat has no words for this kind of message',
+  'achat is open': 'achat had just opened', 'signed out': 'nobody is signed in', 'not renewed': 'the login couldn’t be renewed, and was left as it was', 'achat first': 'achat has to renew the login itself first, which it does when it’s open',
+  'not these keys': 'the keys here are of another login',
+  'switched off': 'it’s switched off for now', 'no connection': 'no connection', 'too slow': 'it took too long', server: 'the server refused',
+}
+const fetchedText = ({why, ms, isRenewed}: NonNullable<MissingText['fetched']>) =>
+  `Getting the key: ${why === undefined ? 'done' : FETCHED[why] ?? why}, ${seconds(ms)}${isRenewed ? ', login renewed' : ''}`
 const LATER = {found: (ms: number) => `Could be read after ${seconds(ms)}`, never: 'Still not readable 10 seconds later'}
-const detailsOf = ({windows, looked, ms, later}: MissingText): string => [
+const detailsOf = ({windows, looked, ms, later, isFilled, fetched}: MissingText): string => [
   `Windows: ${windowsText(windows)}`, looked !== undefined && `Looked for the key after ${looked} ms`, `Shown after ${ms} ms`,
-  later === null ? LATER.never : later !== undefined && LATER.found(later),
+  fetched && fetchedText(fetched), later === null ? LATER.never : later !== undefined && !isFilled && LATER.found(later),
 ].filter(Boolean).join('. ')
 /** Another version of achat may have noted something that this one doesn't know. */
-const outcomeOf = (text: MissingText): string => WHY[text.why]?.(text) ?? text.why
+const outcomeOf = (text: MissingText): string =>
+  (text.isFilled && text.later ? `the text came after ${seconds(text.later)}` : WHY[text.why]?.(text) ?? text.why)
 
 const readTexts = async () => {
-  const kept = await (await openKept()).match('/texts').then(all => all?.json()) as {since: number; shown: number; notes: MissingText[]} | undefined
+  const kept = await (await openKept()).match('/texts').then(all => all?.json()) as {since: number; shown: number; filled?: number; notes: MissingText[]} | undefined
   return {
     notes: kept?.notes ?? [],
-    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}`,
+    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}${kept.filled ? `, and ${kept.filled} a moment later` : ''}`,
   }
 }
 

@@ -4,6 +4,10 @@
 const DATABASE = 'achat-session'
 const STORE = 'session'
 const KEY = 'current'
+/** Beside it, for when the server ends the newest (renewals.ts). The service worker leaves one, too (public/sw/login.js). */
+const BEFORE = 'before'
+/** The refresh token that `of` was given out for. */
+export interface Before { of: string; refresh_token: string }
 
 /** The engine can't refresh its login or save another while it waits for an answer. */
 const TELL_MS = 10_000
@@ -79,6 +83,8 @@ const inTime = async <T>(work: Promise<T>): Promise<T> => {
 export interface SavedSession {
   /** Null if there's none. Takes as long as the storage does: the page offers to be loaded again (App.tsx). */
   load(): Promise<Uint8Array | null>
+  /** The refresh token before this one, if there's one. Rejects if the storage doesn't say. */
+  before(refresh: string): Promise<string | undefined>
   /** Resolves once it's on disk. After a rejection it goes on trying, until there's a newer change. */
   save(bytes: Uint8Array): Promise<void>
   clear(): Promise<void>
@@ -86,7 +92,8 @@ export interface SavedSession {
   settled(): Promise<void>
 }
 
-export const createSavedSession = (isMine: IsMine): SavedSession => {
+/** `renewals` knows the one before, and hears what's on disk (renewals.ts). */
+export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before | undefined; isSaved(login: string): void}): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
   const change = <T>(act: Act<T>): Promise<void> => {
@@ -98,11 +105,37 @@ export const createSavedSession = (isMine: IsMine): SavedSession => {
   }
   return {
     load: async () => await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal) ?? null,
+    before: async refresh => {
+      const over = new AbortController()
+      const before = await inTime(keepTrying<Before | undefined>('readonly', store => store.get(BEFORE), isMine, over.signal)).finally(() => over.abort())
+      return before?.of === refresh ? before.refresh_token : undefined
+    },
     save: bytes => {
       const copy = Uint8Array.from(bytes) // the engine reuses this memory
-      return change(store => store.put(copy, KEY))
+      const text = new TextDecoder().decode(copy)
+      const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
+      const latest = renewals?.latest()
+      const told = change(store => {
+        if (isOfThis(latest)) store.put(latest, BEFORE)
+        else {
+          // It could still be used, so it doesn't outlive its login.
+          const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
+          // Without it, the login still has to be saved.
+          kept.onerror = event => {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
+        }
+        return store.put(copy, KEY)
+      })
+      saving.then(() => renewals?.isSaved(text), () => {}) // also when it takes longer than the engine waits
+      return told
     },
-    clear: () => change(store => store.delete(KEY)),
+    clear: () => change(store => {
+      store.delete(BEFORE)
+      return store.delete(KEY)
+    }),
     settled: async () => {
       let seen
       do {

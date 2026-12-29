@@ -1,0 +1,89 @@
+// An achat from before keys were fetched, which doesn't wait while the service worker renews the login (public/sw/login.js).
+import assert from 'node:assert/strict'
+import {hold, until} from './fixture.mjs'
+import {readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+
+export const run = async world => {
+  const {page, context, app, answers, step} = world
+  serveWorker(answers, {without: ['lock']})
+  const auth = await signInWithTokens(world)
+  const say = sayer(world)
+  const beside = await context.newPage()
+  await beside.goto(`${app}/icon-192.png`)
+  await page.goto('about:blank')
+  auth.expireAll()
+  const goOn = hold(auth, 'hold')
+  const reading = readClosed(beside, await say('one'))
+  await until('the renewal to be asked for', () => auth.renewals === 1)
+  auth.hold = null // only that one waits
+  await page.goto(app)
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  await until('achat to have renewed it, too', () => auth.renewals === 2) // the list can be there before that
+  goOn()
+  const {why} = await reading
+  step(`the worker said: ${why}`)
+  await page.goto('about:blank')
+  auth.expireAll()
+  await page.goto(app)
+  await say('two')
+  await page.getByRole('link', {name: /Secret plans.*two/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('the worker doesn’t write its login over a newer one')
+
+  // The other order: achat has read the old login, and the worker's renewal is the first to be done.
+  await page.goto('about:blank')
+  auth.expireAll()
+  const [letWorkerGo, before] = [hold(auth, 'hold'), auth.renewals]
+  const second = readClosed(beside, await say('three'))
+  await until('the renewal to be asked for', () => auth.renewals > before)
+  auth.hold = null
+  const letOldGo = hold(auth, 'renewHeld')
+  const opening = page.goto(app)
+  await until('achat to want to renew the old login', () => auth.renewAsked > 0)
+  letWorkerGo()
+  step(`the worker said: ${(await second).why}`)
+  letOldGo()
+  await opening
+  await page.getByRole('link', {name: /Secret plans.*three/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('and doesn’t use a login that achat is about to renew')
+
+  // Both at the same moment: the server lets each have a new login, and both work.
+  await page.goto('about:blank')
+  auth.expireAll()
+  const [letBothGo, reads] = [hold(auth, 'reading'), auth.reads]
+  const third = readClosed(beside, await say('four'))
+  await until('the worker’s renewal', () => auth.reads === reads + 1)
+  const opens = page.goto(app)
+  await until('achat’s, too', () => auth.reads === reads + 2)
+  letBothGo()
+  await Promise.all([third, opens])
+  await page.getByRole('link', {name: /Secret plans.*four/s}).waitFor()
+  await page.goto('about:blank')
+  auth.expireAll()
+  await page.goto(app)
+  await say('five')
+  await page.getByRole('link', {name: /Secret plans.*five/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('nor does it do harm when both renew at the same moment')
+
+  // achat opens, renews it and is closed again, all while the worker's renewal is on its way.
+  await page.goto('about:blank')
+  auth.expireAll()
+  const [letWorkerGoOn, sofar] = [hold(auth, 'hold'), auth.renewals]
+  const fourth = readClosed(beside, await say('six'))
+  await until('the renewal to be asked for', () => auth.renewals === sofar + 1)
+  auth.hold = null
+  await page.goto(app)
+  await page.getByRole('link', {name: /Secret plans.*six/s}).waitFor()
+  await until('achat to have renewed it, too', () => auth.renewals === sofar + 2)
+  await page.goto('about:blank')
+  letWorkerGoOn()
+  assert.equal((await fourth).why, 'not renewed')
+  auth.expireAll()
+  await page.goto(app)
+  await say('seven')
+  await page.getByRole('link', {name: /Secret plans.*seven/s}).waitFor()
+  assert.equal(auth.refusals, 0)
+  step('nor when achat has come and gone meanwhile')
+}

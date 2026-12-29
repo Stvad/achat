@@ -8,8 +8,9 @@ export const ROOMS = {[GROUP]: {name: 'Dinner', encrypted: false}, [CHAT]: {name
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
-/** Runs the real files. */
-export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put, opensAddress} = {}) => {
+/** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
+ *  as in Safari and not in Chromium. */
+export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, put, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const caches = {open: async () => ({match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })})}
   const shown = new Map()
@@ -17,9 +18,11 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
   const setAppBadge = vi.fn()
   const listeners = {}
   const self = {
+    ...(isQuiet && {Notification: class { get renotify() { return false } }}),
     location: {origin: 'https://achat.example'},
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
     registration: {
+      active: {postMessage: data => listeners.message({data, waitUntil: () => {}})},
       showNotification: async (title, {body, icon, tag, data, silent, renotify, actions, navigate}) => {
         await before(tag)
         history.push({title, body, icon, silent, renotify, actions, data, navigate})
@@ -36,8 +39,22 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
   }
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
   load('/sw.js')
-  self.decryptMessage = decryptMessage
+  Object.assign(self, {decryptMessage, fetchKey, openMessage})
   let sent = 0
+  /** As a browser does: the next one only once this one is over. Resolves to when each notification was there, in milliseconds. */
+  const pushInSeries = async (all, ms) => {
+    const [from, times] = [Date.now(), []]
+    void all.reduce((before, one) => before.then(async () => {
+      let over
+      listeners.push({data: {json: () => ({type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...one})}, waitUntil: promise => (over = promise)})
+      const count = history.length
+      while (history.length === count) await new Promise(resolve => setTimeout(resolve, 10))
+      times.push(Math.floor((Date.now() - from) / 100) * 100)
+      await over
+    }), Promise.resolve())
+    await vi.advanceTimersByTimeAsync(ms)
+    return times
+  }
   const push = async (over, wait = 0) => {
     let done
     const event = {type: 'message', roomId: GROUP, threadId: null, eventId: `$${sent++}`, unread: 1, sender: BOB, ...over}
@@ -84,5 +101,5 @@ export const device = ({show = 'message', rooms = structuredClone(ROOMS), pictur
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {push, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {self, push, pushInSeries, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
 }
