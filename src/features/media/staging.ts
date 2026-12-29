@@ -85,7 +85,7 @@ export interface Staging {
   bringBack(roomId: string): void
   /** Ends a sending of which nothing has gone out yet, that is while it's `checking`. The files stay. */
   stop(roomId: string): void
-  /** Takes out what the dialog shows, or everything if it shows nothing. */
+  /** Takes out what the dialog shows. */
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. With `replyTo` the first is the
    *  answer, so it has the caption, and `answered` is called once it's in line, or `behind`: then it stays an answer, also
@@ -376,11 +376,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       sendings.delete(roomId)
       show(roomId, {sending: false, checking: false, going: [], behind: null})
     },
-    clear: roomId => {
-      const stage = of(roomId)
-      const shown = inDialog(stage)
-      remove(roomId, (shown.length ? shown : stage.items).map(({id}) => id))
-    },
+    clear: roomId => remove(roomId, inDialog(of(roomId)).map(({id}) => id)),
     send: async (roomId, answers, answered) => {
       const {items: chosen, caption, mentions, sending} = of(roomId)
       if (sending) return
@@ -389,6 +385,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const replyTo = isKnown ? before.to : answers
       const letGo = isKnown ? undefined : answered
       const ids = chosen.map(({id}) => id)
+      /** Those that the caption and the answer were for. Others can have been added before achat closed. */
+      const own = isKnown ? before.ids : ids
       const mine = Symbol('sending')
       sendings.set(roomId, mine)
       change(roomId, {sending: true, checking: true, going: ids, behind: null, error: ''})
@@ -397,7 +395,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       try {
         await Promise.all(chosen.map(({id}) => plans.get(id)))
         if (left().some(isBeingMade)) {
-          setAnswering(roomId, {ids, to: replyTo})
+          setAnswering(roomId, {ids: own, to: replyTo})
           show(roomId, {behind: 'away'})
           letGo?.()
         }
@@ -416,13 +414,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         }
         const items = left()
         change(roomId, {checking: false})
-        const captioned = replyTo ? 0 : items.length - 1
+        const captioned = replyTo ? 0 : items.findLastIndex(({id}) => own.includes(id))
         for (const [i, item] of items.entries()) {
           const {id, evenWithPlace} = item
           const file = outgoing(item)
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) {
-            if (answering.has(roomId)) setAnswering(roomId, {ids, to: undefined})
+            if (answering.has(roomId)) setAnswering(roomId, {ids: own, to: undefined})
             letGo?.()
           }
           if (i === captioned) {

@@ -82,6 +82,17 @@ it('shows what each size comes to, and how far it is', async () => {
   expect(dialog().querySelector('progress')).toBeNull()
 })
 
+it('leaving the list of sizes leaves only that', async () => {
+  const staging = await open(40 * MB)
+  await tap(line()!)
+  await act(async () => void sheet()!.dispatchEvent(new Event('cancel', {cancelable: true})))
+  expect(staging.of('!r').items).toHaveLength(1)
+  await act(async () => sheet()!.close())
+  expect([dialog().open, sheet(), staging.of('!r').items.length]).toEqual([true, null, 1])
+  await act(async () => void dialog().dispatchEvent(new Event('cancel', {cancelable: true})))
+  expect(staging.of('!r').items).toEqual([])
+})
+
 it('offers no sizes where none would change much', async () => {
   await open(7 * MB)
   expect(line()).toBeNull()
@@ -143,6 +154,7 @@ it('drops the second half of a double tap on Send, which would hit the text box,
   expect(tapped).not.toHaveBeenCalled()
   await hand.tap(under, hand.now() + SECOND_TAP_MS)
   expect(tapped).toHaveBeenCalledTimes(1)
+  await act(async () => staging.bringBack('!r'))
   await act(async () => staging.clear('!r'))
   await hand.pass(10 * SECOND_TAP_MS)
   vi.mocked(smaller.takes).mockReturnValue(false)

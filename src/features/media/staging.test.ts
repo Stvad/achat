@@ -685,6 +685,7 @@ describe('a video that can be smaller', () => {
     void staging.add('!a', [film()])
     void staging.send('!a', message)
     await turn()
+    staging.bringBack('!a')
     staging.clear('!a')
     await turn()
     void staging.add('!a', [film(), file('two')])
@@ -735,7 +736,40 @@ describe('a video that can be smaller', () => {
     await after.staging.send('!a', second)
     expect(after.sent.map(([, {replyTo}]) => (replyTo as Message).eventId)).toEqual(['$1'])
     expect(device.reopen().saved('files-answer').size).toBe(0)
+    before.staging.bringBack('!a')
     before.staging.clear('!a')
+  })
+
+  it('keeps its caption when achat closed and something was added since, which goes without', async () => {
+    const device = createDevice()
+    const before = setUp({device})
+    await before.staging.add('!a', [new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})], {body: 'our walk'})
+    void before.staging.send('!a')
+    await turn()
+    await before.staging.add('!a', [file('photo')])
+    const after = setUp({device})
+    await after.staging.loaded
+    await turn()
+    const sending = after.staging.send('!a')
+    await turn()
+    await after.works[0].make(1000)
+    await sending
+    expect(after.sent.map(([name, {caption}]) => [name, caption])).toEqual([['1080.mp4', 'our walk'], ['photo', undefined]])
+    before.staging.bringBack('!a')
+    before.staging.clear('!a')
+  })
+
+  it('is taken out only from where it’s shown', async () => {
+    const {staging} = setUp()
+    void staging.add('!a', [film()])
+    void staging.send('!a')
+    await turn()
+    expect(staging.of('!a').behind).toBe('away')
+    staging.clear('!a')
+    expect(staging.of('!a').items).toHaveLength(1)
+    staging.bringBack('!a')
+    staging.clear('!a')
+    expect(staging.of('!a').items).toEqual([])
   })
 
   it.each([[null], [{ids: 'x'}], [{ids: [1], to: {eventId: 5}}]])('makes nothing of an answer that can’t be read (%j)', async kept => {

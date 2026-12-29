@@ -198,6 +198,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         if (event.key === 'Escape' && event.repeat) event.preventDefault() // held down since it put the suggestions away
         onKeyOutside(event)
       }} onCancel={event => {
+        if (event.target !== event.currentTarget) return // React brings along that of a sheet that was opened from in here
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
         // Also with the focus elsewhere in here, or by a phone's own way back.
@@ -205,6 +206,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         if (sending && behind) staging.putAway(roomId)
         else if (!underway) staging.clear(roomId)
       }} onClose={event => {
+        if (event.target !== event.currentTarget) return
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
         if (inDialog(staging.of(roomId)).length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>

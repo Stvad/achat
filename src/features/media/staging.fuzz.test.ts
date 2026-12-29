@@ -85,7 +85,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         const refused = new Set<File>()
         const going = new Set<File>()
         /** What was there when somebody pressed Send, and still has to go. */
-        const asked = new Map<string, {files: number[]; words: number[]}>()
+        const asked = new Map<string, {files: number[]; words: number[]; isLess?: boolean}>()
 
         const send = async (room: string, {file, caption, threadId, evenWithPlace}: OutgoingAttachment) => {
           const place = placeOf(room, threadId ?? null)
@@ -100,7 +100,11 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             if (located.has(file) && placeIn(picked.no) === 'unclear' && !keepsPlaces(room)) expect(evenWithPlace, 'nobody was asked').toBe(true)
             expect(going.has(file), 'it’s on its way already').toBe(false)
             expect(refused.has(file), 'the server won’t take it').toBe(false)
-            expect(wordsIn(caption), 'the words under the last').toEqual(expected.files.length > 1 ? [] : expected.words)
+            const said = wordsIn(caption)
+            // Others can have been added since a video that they were written for was sent for the first time.
+            if (said.length) expect(said, 'all words under one').toEqual(expected.words)
+            else if (expected.files.length === 1 && !expected.isLess) expect(expected.words, 'the words under one of them').toEqual([])
+            if (said.length) expected.words = []
           })
           going.add(file)
           await later(() => {}).finally(() => going.delete(file))
@@ -221,10 +225,10 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
               staging.setCaption(room, '')
             } else {
               const shown = inDialog(staging.of(room))
-              const taken = act === 'clear' ? shown.length ? shown : items : [items[pick % items.length]]
+              const taken = act === 'clear' ? shown : [items[pick % items.length]]
               taken.forEach(({file}) => { files[Number(file.name)].is = 'thrown away' })
               const expected = asked.get(place.name)
-              if (expected) expected.files = expected.files.filter(no => files[no].is === 'here')
+              if (expected) Object.assign(expected, {files: expected.files.filter(no => files[no].is === 'here'), isLess: true})
               // The words stay, for the text box.
               if (act === 'clear') staging.clear(room)
               else staging.remove(room, taken[0].id)
