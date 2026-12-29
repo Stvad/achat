@@ -41,7 +41,8 @@ const setUp = (over: {upload_size?: number | null; setting?: unknown} = {}) => {
     rpc: {room_state: {accountData: async () => over.setting ?? null, setAccountData: async () => null}, messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
   }
   const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}} as unknown as ChatCore
-  return {engine, attachments: createAttachments(core)}
+  const takeBack = vi.fn()
+  return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
 }
 
 it('refuses a file the server won’t take before reading it', async () => {
@@ -50,6 +51,15 @@ it('refuses a file the server won’t take before reading it', async () => {
   expect(engine.sendAttachment).not.toHaveBeenCalled()
   await attachments.send('!r:x', {file: file(5_000_000)})
   expect(engine.sendAttachment).toHaveBeenCalled()
+})
+
+it('takes back what it said of a file that the engine didn’t take', async () => {
+  const {attachments, engine, takeBack} = setUp()
+  await attachments.send('!r:x', {file: file(1)})
+  expect(takeBack).not.toHaveBeenCalled()
+  engine.sendAttachment.mockRejectedValueOnce(new Error('no room left'))
+  await expect(attachments.send('!r:x', {file: file(1)})).rejects.toThrow('no room left')
+  expect(takeBack).toHaveBeenCalledOnce()
 })
 
 it('hides a file from others until they tap it, if that’s wanted', async () => {
