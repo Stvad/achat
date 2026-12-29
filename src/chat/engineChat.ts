@@ -6,6 +6,7 @@ import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeA
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, fetchFile} from './attachments'
+import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
 import {createNewestEdits} from './newestEdits'
@@ -334,7 +335,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
   const unstarted = createUnstarted(core, roomsChanged)
-  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted)
+  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, server => !!invitations.servers()?.includes(server))
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)
@@ -397,6 +398,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       },
     },
     invitations,
+    bridgedChats: createBridgedChats(core, {isLive: live.isLive, subscribe}),
     identities,
     verifyPerson: createVerifyPerson(unguarded, {identities, chatWith: asEngine}),
     roomExtensions: createRoomExtensions(core),

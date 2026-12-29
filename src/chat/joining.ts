@@ -2,12 +2,13 @@ import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink, serverOf} from './address'
 import type {ChatApi, RoomAddress} from './api'
+import {bridgedChatIn, helpersIn} from './bridge'
 import {eventIdOf, type ChatCore} from './core'
 import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
 import {personIn} from './rooms'
 import {createStaysDirect} from './staysDirect'
-import {membershipIn, type StateEvent, type Unstarted} from './unstarted'
+import {membershipIn, othersIn, type StateEvent, type Unstarted} from './unstarted'
 
 type Rpc = ChatCore['engine']['rpc']
 
@@ -54,7 +55,9 @@ const once = <Known extends unknown[]>(find: (personId: string, ...known: Known)
   }
 }
 
-const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
+const NOBODY: ReadonlySet<string> = new Set()
+
+const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted, isOwnBridge: (server: string) => boolean): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
   /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
   const inviteToDirect = (roomId: string, personId: string) =>
     rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
@@ -66,6 +69,12 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
     const theirs = (await rpc.account.inviteTriage()).filter(({inviter}) => inviter === personId)
     return toDirect.find(({room_id}) => theirs.some(invitation => invitation.room_id === room_id))?.room_id ?? null
   }
+  /** Who doesn't count in a chat with this person. Anybody with the rights could call a person a helper, so only this person's own bridge may, and only
+   *  in a chat with somebody whom it brings: others can be guests in one. */
+  const helpersWith = (personId: string, state: readonly StateEvent[]) => {
+    const server = bridgedChatIn(state)?.server
+    return server === serverOf(personId) && isOwnBridge(server) ? helpersIn(state, server) : NOBODY
+  }
   /** The best of the chats that are for the two of them alone, if they're in it or invited. A chat stays direct when others come. */
   const sharedWith = async (personId: string, stateOf: StateOf) => {
     const isListed = (room: RoomListItemView) => personIn(room) === personId
@@ -74,8 +83,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
       const state = await stateOf(room_id)
       // Then only the engine's list can say that it's no group.
       if (!state && !isListed(room)) return []
-      const isElse = ({type, state_key: id, content}: StateEvent) => type === 'm.room.member' && id !== userId && id !== personId && ['join', 'invite'].includes(content?.membership as string)
-      const membership = state ? !state.some(isElse) && membershipIn(state, personId) : await remembered(rpc, {room_id, user_id: personId})
+      const membership = state ? othersIn(state, userId, helpersWith(personId, state)).every(id => id === personId) && membershipIn(state, personId) : await remembered(rpc, {room_id, user_id: personId})
       if (membership !== 'join' && membership !== 'invite') return []
       return [{room_id, isEncrypted: state ? state.some(({type}) => type === 'm.room.encryption') : room.encrypted === true, isThere: membership === 'join', isSure: !!state, at: room.latest_event?.timestamp ?? 0}]
     }
@@ -130,7 +138,8 @@ const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect
   return {join, joinIf}
 }
 
-export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
+/** `isOwnBridge`: whether this person named that server as one of their own. */
+export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, isOwnBridge: (server: string) => boolean): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
   /** The same as `join`, if `mayJoin` still says yes right before. Null if not. */
@@ -139,7 +148,7 @@ export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onD
   addressIn,
   // This account is in the room, so its server knows it.
   linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
-  ...createDirect(rpc, userId, rooms, listed, unstarted),
+  ...createDirect(rpc, userId, rooms, listed, unstarted, isOwnBridge),
   group: createGroups(rpc, userId, listed, unstarted),
   invitation: async roomId => {
     const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)

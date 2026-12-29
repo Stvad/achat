@@ -15,7 +15,8 @@ const KIND = 'achat.becomes-direct'
 /** For signing out. The version of 29 December 2026 noted others' chats as well. */
 export const forgetBecomingDirect = async (): Promise<void> => void await Promise.all([KIND, 'achat.stays-direct'].map(kind => forgetKeptIds(kind)()))
 
-const listedIn = (content: unknown): unknown[] => Object.values(Object(content) as Record<string, unknown>).flatMap(ids => (Array.isArray(ids) ? ids as unknown[] : []))
+/** The rooms in `m.direct`. */
+export const listedIn = (content: unknown): unknown[] => Object.values(Object(content) as Record<string, unknown>).flatMap(ids => (Array.isArray(ids) ? ids as unknown[] : []))
 
 /**
  * Accepting an invitation to a direct chat has two steps: the server lets them in, and the engine adds the chat to the account's list of direct

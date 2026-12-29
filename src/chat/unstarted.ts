@@ -4,8 +4,12 @@ import type {ChatCore} from './core'
 import {inTime} from './people'
 import {isNameless} from './rooms'
 
-export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown}}
+export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown; [other: string]: unknown}}
 export const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
+
+/** Who is there or invited, besides this person and those who are `leftOut`. */
+export const othersIn = (state: readonly StateEvent[], userId: string, leftOut: ReadonlySet<string> = new Set()): string[] => state.flatMap(({type, state_key: id, content}) =>
+  (type === 'm.room.member' && typeof id === 'string' && id !== userId && !leftOut.has(id) && ['join', 'invite'].includes(content?.membership as string) ? [id] : []))
 
 /** What somebody wants to begin. */
 export type Wanted = {person: string} | {group: string; encrypted: boolean}

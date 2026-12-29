@@ -1,6 +1,7 @@
 import type {WaitingInvitation} from './api'
 import type {ChatCore} from './core'
 import {PERSON_ID} from './address'
+import {bridgeSays} from './bridge'
 import {inTime} from './people'
 import {fieldsOf} from './raw'
 import {within} from './until'
@@ -21,12 +22,6 @@ export const invitationIn = async ({engine: {rpc}, userId}: Pick<ChatCore, 'engi
  *  anything there. Null if there's nothing, or something that no bridge would say. Rejects if the engine can't say. */
 export const bridgedIn = async ({engine: {rpc}}: Pick<ChatCore, 'engine'>, roomId: string): Promise<WaitingInvitation['bridged']> => {
   const events = await within(LOOK_MS, rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.bridge'}), 'What the bridge says took too long.')
-  const chats = events.map(event => {
-    const {protocol, channel} = fieldsOf(fieldsOf(event).content)
-    const [{id: network}, {id, 'com.beeper.message_request': mark}] = [fieldsOf(protocol), fieldsOf(channel)]
-    // Left out if it's none. Anything but a clear no counts as one.
-    return isText(network) && isText(id) ? {isRequest: mark !== undefined && mark !== false} : null
-  })
+  const chats = events.map(event => bridgeSays(fieldsOf(event).content))
   return chats.length && chats.every(chat => chat !== null) ? {isRequest: chats.some(({isRequest}) => isRequest)} : null
 }
-const isText = (value: unknown) => typeof value === 'string' && value !== ''
