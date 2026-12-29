@@ -79,10 +79,35 @@ it('doesn’t wait for ever for one that never ends', async () => {
   try {
     let count = 0
     const put = addToDirectChats(async () => (count++ ? Response.json({}) : new Promise<never>(() => {})))
-    void put(LIST, {method: 'PUT', body: '{}'})
+    const first = expect(put(LIST, {method: 'PUT', body: '{}'})).rejects.toThrow('took too long')
     const next = put(LIST, {method: 'PUT', body: '{}'})
     await vi.runAllTimersAsync()
+    await first
     expect((await next).ok).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('writes nothing any more once the next one didn’t wait for it, because its list is old by then', async () => {
+  vi.useFakeTimers()
+  try {
+    let [list, reads]: [unknown, number] = [{}, 0]
+    const put = addToDirectChats(async (input, init) => {
+      const request = new Request(input, init)
+      if (request.method === 'GET') {
+        const found = Response.json(list)
+        if (!reads++) await new Promise(resolve => setTimeout(resolve, 30_000))
+        return found
+      }
+      list = await request.json()
+      return Response.json({})
+    })
+    const add = (own: unknown) => put(LIST, {method: 'PUT', body: JSON.stringify(own)})
+    const all = Promise.allSettled([add({'@bot:x': ['!a:x']}), add({'@ann:x': ['!new:x']})])
+    await vi.runAllTimersAsync()
+    expect((await all).map(({status}) => status), 'and the engine hears of it').toEqual(['rejected', 'fulfilled'])
+    expect(list).toEqual({'@ann:x': ['!new:x']})
   } finally {
     vi.useRealTimers()
   }

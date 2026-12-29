@@ -7,7 +7,10 @@ beforeEach(() => {
   listeners.clear()
   vi.useFakeTimers()
 })
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 const listeners = new Set<(event: object) => void>()
 const onEvent = (listener: (event: object) => void) => {
@@ -100,6 +103,22 @@ it('doesn’t go on for ever if it doesn’t get there, because whoever invited 
   expect(setDirect.mock.calls.length).toBeLessThanOrEqual(3)
 })
 
+it('keeps trying with each connection for as long as the server doesn’t take it', async () => {
+  localStorage.setItem('achat.becomes-direct @me:x', '["!a:x"]')
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {server, device} = world(ROOMS)
+  server.joined.add('!a:x')
+  const {setDirect} = device()
+  for (let i = 0; i < 5; i++) setDirect.mockRejectedValueOnce(new Error('busy'))
+  await vi.runAllTimersAsync()
+  for (let i = 0; i < 5; i++) {
+    expect(server.direct).toEqual([])
+    connect()
+    await vi.runAllTimersAsync()
+  }
+  expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
+})
+
 it('puts one in at the next start if achat was closed right after the server let them in, and then thinks no more of it', async () => {
   const {server, device} = world(ROOMS)
   const first = device({writesAfter: 1000})
@@ -113,11 +132,12 @@ it('puts one in at the next start if achat was closed right after the server let
   expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
 })
 
-it('leaves nothing on the device after signing out', async () => {
+it('leaves nothing on the device after signing out, nor what the version before noted', async () => {
+  localStorage.setItem('achat.stays-direct @me:x', '["@ann:x !ann:x"]')
   const {accept} = world(ROOMS).device({writesAfter: 1000})
   void accept('!a:x')
   await vi.advanceTimersByTimeAsync(500)
-  expect(localStorage.length).toBe(1)
+  expect(localStorage.length).toBe(2)
   await forgetBecomingDirect()
   expect(localStorage.length).toBe(0)
 })

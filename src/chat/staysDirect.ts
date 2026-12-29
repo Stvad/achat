@@ -12,8 +12,8 @@ const FRESH_MS = 60_000
 const MOST_TIMES = 3
 
 const KIND = 'achat.becomes-direct'
-/** For signing out. */
-export const forgetBecomingDirect = forgetKeptIds(KIND)
+/** For signing out. The version of 29 December 2026 noted others' chats as well. */
+export const forgetBecomingDirect = async (): Promise<void> => void await Promise.all([KIND, 'achat.stays-direct'].map(kind => forgetKeptIds(kind)()))
 
 const listedIn = (content: unknown): unknown[] => Object.values(Object(content) as Record<string, unknown>).flatMap(ids => (Array.isArray(ids) ? ids as unknown[] : []))
 
@@ -39,8 +39,8 @@ export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pi
     for (const room_id of begun) {
       const times = putIn.get(room_id) ?? 0
       if (!isIn(room_id, 'joined') || kept.includes(room_id) || times === MOST_TIMES) continue
-      putIn.set(room_id, times + 1)
       await account.setDirect({room_id, direct: true})
+      putIn.set(room_id, times + 1) // not one that failed
     }
     notes.remove(begun.filter(id => !isIn(id, 'invited')))
   }
