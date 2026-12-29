@@ -434,3 +434,29 @@ it('asks to verify somebody where they’ve invited this person, also before the
   expect(await asked).toBe('!theirs:x')
   expect(createDm).not.toHaveBeenCalled()
 })
+
+describe('leaving', () => {
+  const leave = async (state: string, creation: () => Promise<object[]>) => {
+    const [left, kick] = [vi.fn(async () => null), vi.fn(async () => null)]
+    const rpc = {rooms: {leave: left}, members: {kick}, room_state: {eventsRaw: creation}}
+    await joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [{room_id: '!r:x', state}]}).leave('!r:x')
+    expect(left.mock.calls.length + kick.mock.calls.length).toBe(1)
+    return left.mock.calls.length ? 'also in the engine' : 'only at the server'
+  }
+  const says = (content: unknown) => async () => [{type: 'm.room.create', state_key: '', content}]
+
+  it('takes an invitation out of the engine, too', async () => {
+    expect(await leave('invited', says({room_version: '12'}))).toBe('also in the engine')
+  })
+  it.each([
+    ['claims to replace another room', says({predecessor: {room_id: '!other:x'}})],
+    ['claims something unreadable', says({predecessor: null})],
+    ['doesn’t say', async () => []],
+    ['can’t be looked at', async () => { throw new Error('broken') }],
+  ])('leaves that to the server if it %s, so that no other room is left', async (_, creation) => {
+    expect(await leave('invited', creation)).toBe('only at the server')
+  })
+  it('does the same with a room this person is in', async () => {
+    expect(await leave('joined', says({}))).toBe('only at the server')
+  })
+})

@@ -6,6 +6,7 @@ import {bridgedChatIn, helpersIn} from './bridge'
 import {eventIdOf, type ChatCore} from './core'
 import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
+import {fieldsOf} from './raw'
 import {personIn} from './rooms'
 import {createStaysDirect} from './staysDirect'
 import {membershipIn, othersIn, type StateEvent, type Unstarted} from './unstarted'
@@ -138,6 +139,16 @@ const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect
   return {join, joinIf}
 }
 
+/**
+ * `rooms.leave` also leaves every room this one claims to replace, and whoever made it can claim any. So it's only for one that
+ * surely claims nothing. An invitation needs it: this device may have missed that it's gone, and only `rooms.leave` takes it out
+ * of the engine's memory, too.
+ */
+const replacesNone = async (rpc: Rpc, roomId: string): Promise<boolean> => {
+  const events = await inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], PATIENCE_MS)
+  return events.length > 0 && events.every(event => !('predecessor' in fieldsOf(fieldsOf(event).content)))
+}
+
 /** `isOwnBridge`: whether this person named that server as one of their own. */
 export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, isOwnBridge: (server: string) => boolean): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
@@ -170,8 +181,9 @@ export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onD
   },
   ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose})),
   leave: async roomId => {
-    // Not `rooms.leave`: that also leaves every room this one claims to replace, and whoever made it
-    // can claim any. Removing yourself takes no rights, and works for an invitation too.
-    await rpc.members.kick({room_id: roomId, user_id: userId})
+    const isInvitation = rooms().some(({room_id, state}) => room_id === roomId && state === 'invited')
+    if (isInvitation && await replacesNone(rpc, roomId)) await rpc.rooms.leave({room_id: roomId})
+    // Removing yourself takes no rights.
+    else await rpc.members.kick({room_id: roomId, user_id: userId})
   },
 })
