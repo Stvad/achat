@@ -6,7 +6,7 @@ const LOOK_AGAIN_MS = 500
 
 /** The emoji under a message that somebody gave since this person last saw it. */
 export const useUnseen = ({roomId, eventId}: Message): readonly string[] =>
-  useChatData(chat => chat.newReactions.unseen(roomId).filter(one => one.eventId === eventId).map(({key}) => key).join('\n'), [roomId, eventId]).split('\n').filter(Boolean)
+  JSON.parse(useChatData(chat => JSON.stringify(chat.newReactions.unseen(roomId).filter(one => one.eventId === eventId).map(({key}) => key)), [roomId, eventId])) as string[]
 
 /** Whether somebody can see any of what's in there, and nothing lies over it, such as a thread. */
 const isInSight = (element: Element): boolean => document.visibilityState === 'visible' && [...element.children].some(child => {

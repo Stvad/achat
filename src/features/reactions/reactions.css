@@ -1,5 +1,5 @@
 .reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .2rem; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.reactions .chip { min-height: 32px; }
+.reactions .chip { max-width: 100%; min-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* One that nobody has seen. Once it was on the screen, that fades. */
 .reactions .chip { transition: box-shadow 2s 1s ease-in; }
 .reactions .chip[data-new] { box-shadow: 0 0 0 3px var(--accent); transition: none; }

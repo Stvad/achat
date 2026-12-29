@@ -252,7 +252,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
   const replies = createReplies(core, {
-    isLoaded: (roomId, eventId) => openRoom(roomId).items.some(item => item.event_id === eventId),
+    isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
@@ -284,7 +284,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const loaded = new Map((open.get(roomId)?.items ?? []).filter(({event_id}) => wanted.has(event_id)).map(item => [item.event_id, edits.shown(item)]))
     return ids.map(id => replies.quote(roomId, id, loaded))
   }
-  const newReactions = createNewReactions(core, {quote: (roomId, eventId) => quotesOf(roomId, [eventId])[0], load: replies.lookUp, changed: roomsChanged})
+  const newReactions = createNewReactions(core, {quote: (roomId, eventId) => quotesOf(roomId, [eventId])[0], load: replies.load, changed: roomsChanged})
   /** `usual` is what the room has loaded up to the newest, where the replies are. */
   const threadsBegunIn = (roomId: string, items: readonly TimelineItemView[], usual: readonly TimelineItemView[]): Map<string, ThreadSummary> => {
     const newsIn = (threadId: string) => news.of(roomId, threadId)

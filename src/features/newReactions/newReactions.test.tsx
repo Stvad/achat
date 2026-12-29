@@ -12,7 +12,7 @@ import {newReactionsFeature} from '.'
 
 const ROOM = '!r'
 const runtime = resolveFacetRuntimeSync([...reactionsFeature, ...newReactionsFeature, ...roomWordsFeature])
-const one = (eventId: string, key: string, threadId: string | null = null): NewReaction => ({eventId, threadId, key, by: '@b', at: 1})
+const one = (eventId: string, key: string, threadId: string | null = null): NewReaction => ({eventId, threadId, key, by: '@b', at: 1, isJustNow: false})
 
 let unseen: readonly NewReaction[]
 let version = 0
@@ -45,6 +45,7 @@ it.each([
   [room({newReaction}), 'Anna reacted ❤️ to “See you at 8”', 'New reaction'],
   [room({newReaction: {...newReaction, key: '', text: ''}}), 'Anna reacted to your message', 'New reaction'],
   [room({newReaction, lastActivity: 6}), 'Bea: hi', 'New reaction'],
+  [room({newReaction, lastActivity: 5}), 'Bea: hi', 'New reaction'],
   [room({newReaction, newOnlyInThreads: 2}), '2 new in threads', 'New reaction'],
 ])('the list says so until something newer was said, and has a heart until the chat is opened', (summary, words, label) => {
   const at = {room: summary, isOpen: false}
@@ -54,20 +55,39 @@ it.each([
 
 const button = runtime.read(timelineButtonsFacet).find(({id}) => id === 'new-reaction')!
 const now = (here: string | null = null) => ({chat: chatIn(here), roomId: ROOM}) as TimelineNow
-it('a button leads to each message, the one with the newest first', () => {
+const goToId = vi.fn(async () => true)
+const press = async () => button.run({...now(), goToId} as unknown as TimelineNow & TimelineWays)
+it('a button leads to each message, the one with the newest first, until each was on the screen', async () => {
   expect(button.show(now())).toBeNull()
+  await press()
   unseen = [one('$b', '❤️'), one('$a', '👍'), one('$b', '👍'), one('$c', '👍', '$root')]
   expect(button.show(now())).toMatchObject({label: 'Go to the last of 3 messages with a new reaction', count: 3})
-  const goToId = vi.fn()
-  const press = () => button.run({...now(), goToId} as unknown as TimelineNow & TimelineWays)
-  void press()
-  void press()
+  await press()
+  await press()
   expect(goToId.mock.calls).toEqual([['$b'], ['$a']])
-  expect(seen).toHaveBeenLastCalledWith(ROOM, '$a')
+  expect(seen, 'only once they’re there').not.toHaveBeenCalled()
+  unseen = [one('$b', '❤️'), one('$c', '👍', '$root')]
+  await press()
+  await press()
+  expect(goToId.mock.calls.slice(2)).toEqual([['$c'], ['$b']])
+  expect(seen.mock.calls, 'that can’t be shown, it seems').toEqual([[ROOM, '$b']])
   expect(button.show(now())).toMatchObject({label: 'Go to the message with a new reaction', count: 0})
-  void press()
-  void press()
-  expect(goToId).toHaveBeenCalledTimes(3)
+  unseen = [{...one('$b', '🎉'), at: 2}, ...unseen]
+  await press()
+  expect(goToId).toHaveBeenLastCalledWith('$b')
+  expect(seen, 'which has another one now').toHaveBeenCalledOnce()
+})
+it('it goes nowhere if that would count something as read, and says so', async () => {
+  unseen = [one('$x', '❤️')]
+  goToId.mockResolvedValue(false)
+  await expect(press()).rejects.toThrow('still unread')
+  await expect(press()).rejects.toThrow('still unread')
+  expect(seen).not.toHaveBeenCalled()
+  goToId.mockResolvedValue(true)
+})
+it('it isn’t there for one that comes with its message on the screen', () => {
+  unseen = [{...one('$j', '❤️'), isJustNow: true}]
+  expect(button.show(now())).toBeNull()
 })
 it('in a thread it’s only about that one, with the message that it’s about', () => {
   unseen = [one('$a', '👍'), one('$root', '👍'), one('$c', '👍', '$root'), one('$d', '👍', '$other')]
@@ -132,6 +152,7 @@ describe('under a message', () => {
 
   it('those that nobody has seen stand out until they’re on the screen', () => {
     expect(lit()).toEqual(['👍 1'])
+    expect([...page.querySelectorAll('.chip')].map(chip => chip.getAttribute('aria-label'))).toEqual(['👍 1, new', '🎉 1'])
     scroll(false)
     expect(seen).not.toHaveBeenCalled()
     scroll(true)
@@ -139,6 +160,15 @@ describe('under a message', () => {
     expect(lit()).toEqual([])
     act(() => void vi.advanceTimersByTime(5000))
     expect(seen).toHaveBeenCalledOnce()
+    act(() => {
+      unseen = [one('$b', '🎉')]
+      version++
+      listeners.forEach(listener => listener())
+    })
+    const looks = vi.spyOn(document, 'elementFromPoint')
+    scroll(true)
+    act(() => void vi.advanceTimersByTime(5000))
+    expect(looks, 'nothing looks any more').not.toHaveBeenCalled()
   })
 
   it('not while something lies over them, or nobody looks', () => {

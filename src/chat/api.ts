@@ -93,6 +93,8 @@ export interface NewReaction {
   /** The user id. */
   by: string
   at: number
+  /** It came a moment ago with its room on the screen, so it may well be seen already. */
+  isJustNow: boolean
 }
 
 /** Why shown content may not be what its sender wrote. A `sign` is a small mark that explains itself. */

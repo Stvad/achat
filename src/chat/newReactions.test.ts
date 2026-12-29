@@ -1,7 +1,7 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {refusal} from './engine.testing'
 import {forgetReactions} from './keptReactions'
-import {ANN, createWorld, ME, ROOM} from './newReactions.testing'
+import {ANN, createWorld, ME, OTHER_ROOM, ROOM} from './newReactions.testing'
 
 const LIVE = {type: 'sync_status', state: 'live'}
 const settle = () => vi.advanceTimersByTimeAsync(0)
@@ -28,7 +28,7 @@ const start = async (over: Parameters<ReturnType<typeof createWorld>['react']>[2
 it('says who reacted with what and to which message, whichever app sent it', async () => {
   const {chat, mine, event} = await start()
   expect(chat.shown().newReaction).toEqual({who: 'Anna', key: '❤️', text: 'See you at 8', at: event.origin_server_ts})
-  expect(chat.unseen(ROOM)).toEqual([{eventId: mine, threadId: null, key: '❤️', by: ANN, at: event.origin_server_ts}])
+  expect(chat.unseen(ROOM)).toEqual([{eventId: mine, threadId: null, key: '❤️', by: ANN, at: event.origin_server_ts, isJustNow: false}])
   expect(chat.shown(), 'the same object, or everything would be drawn again').toBe(chat.shown())
   expect(chat.unseen(ROOM)).toBe(chat.unseen(ROOM))
 })
@@ -38,7 +38,7 @@ it('knows only those of others to this person’s own messages', async () => {
   const hers = say(ANN)
   for (const event of [
     react(hers, 'a'), react(hers, 'b', {content: {'dev.achat.reacts_to': ME}}), react(mine, 'c', {sender: ME}), react(mine, 'd', {content: {'dev.achat.reacts_to': ANN}}),
-    react(mine, ''), {...react(mine, 'e'), content: null}, {...react(mine, 'f'), type: 'm.other'}, {...react(mine, 'g'), content: {'m.relates_to': {rel_type: 'm.reference', event_id: mine, key: 'g'}}},
+    react(mine, ''), react(mine, 'x'.repeat(501)), {...react(mine, 'e'), content: null}, {...react(mine, 'f'), type: 'm.other'}, {...react(mine, 'g'), content: {'m.relates_to': {rel_type: 'm.reference', event_id: mine, key: 'g'}}},
     {...react(mine, 'h'), origin_server_ts: 'x'}, {...react(mine, 'i'), event_id: undefined},
   ]) chat.hear(event)
   await settle()
@@ -228,8 +228,10 @@ it('tries again with the next connection, but not what the server refuses', asyn
   chat.emit(LIVE)
   await settle()
   expect(chat.keys()).toEqual(['❤️'])
+  const other = say(ME)
+  world.far.add(other)
   world.eventSource.mockRejectedValueOnce(refusal(404))
-  chat.hear(react(mine, '👍'))
+  chat.hear(react(other, '👍'))
   await settle()
   chat.emit(LIVE)
   await settle()
@@ -285,4 +287,146 @@ it('shows nothing until the words are known, then goes on without them if there 
 it.each([['mxc://x/y', ''], ['  \u202Ea\nb ', 'a b'], ['x'.repeat(99), 'x'.repeat(30)]])('says no more of what somebody reacted with than fits: %j', async (key, shown) => {
   const {chat} = await start({}, key)
   expect(chat.shown().newReaction?.key).toBe(shown)
+})
+
+describe('two rooms', () => {
+  it('each has its own, and what’s seen, read or opened in one says nothing of the other', async () => {
+    const {chat, world, say, react, mine} = await start()
+    const there = say(ME, {}, OTHER_ROOM)
+    chat.hear(react(there, '🎉', {room_id: OTHER_ROOM}))
+    await settle()
+    chat.shown(OTHER_ROOM)
+    await settle()
+    const shown = () => [ROOM, OTHER_ROOM].map(id => chat.shown(id).newReaction?.key)
+    expect([shown(), chat.keys(), chat.keys(OTHER_ROOM)]).toEqual([['❤️', '🎉'], ['❤️'], ['🎉']])
+    chat.seen(OTHER_ROOM, mine)
+    chat.seen(ROOM, there)
+    chat.lookingAt('!elsewhere:x')
+    expect(shown()).toEqual(['❤️', '🎉'])
+    world.receipt = say(ANN)
+    chat.list()
+    chat.shown()
+    await settle()
+    expect([shown(), chat.keys(OTHER_ROOM)]).toEqual([[undefined, '🎉'], ['🎉']])
+    chat.lookingAt(OTHER_ROOM)
+    expect([shown(), chat.keys(OTHER_ROOM)]).toEqual([[undefined, undefined], ['🎉']])
+  })
+})
+
+it('counts as opened if the room was, even if only while the reaction was looked up', async () => {
+  const {world, say, react, open} = createWorld()
+  const mine = say(ME)
+  const chat = open()
+  const slow = Promise.withResolvers<void>()
+  world.answer = () => slow.promise
+  chat.hear(react(mine, '❤️'))
+  chat.lookingAt(ROOM)
+  chat.lookingAt(null)
+  slow.resolve()
+  await settle()
+  chat.shown()
+  await settle()
+  expect([chat.shown().newReaction, chat.keys()]).toEqual([null, ['❤️']])
+})
+
+it('says for a moment that one came just now if its room is on the screen', async () => {
+  const {world, say, react, open} = createWorld()
+  const mine = say(ME)
+  const chat = open()
+  const isJustNow = () => chat.unseen(ROOM).map(one => one.isJustNow)
+  chat.hear(react(mine, '1'))
+  chat.lookingAt(OTHER_ROOM)
+  await settle()
+  expect(isJustNow()).toEqual([false])
+  chat.lookingAt(ROOM)
+  chat.hear(react(mine, '2'))
+  await settle()
+  expect(isJustNow()).toEqual([true, false])
+  chat.changed.mockClear()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([isJustNow(), chat.changed.mock.calls.length]).toEqual([[false, false], 1])
+  chat.hear(react(mine, '3'))
+  await settle()
+  chat.changed.mockClear()
+  chat.close()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(chat.changed).not.toHaveBeenCalled()
+  expect(world.eventSource, 'everything was on this device').not.toHaveBeenCalled()
+})
+
+it('asks the server only once about a message that many react to', async () => {
+  const {world, say, react, open} = createWorld()
+  const [mine, hers] = [say(ME), say(ANN)]
+  world.far.add(mine).add(hers)
+  const chat = open()
+  for (let n = 0; n < 9; n++) [mine, hers].forEach(about => chat.hear(react(about, `${n}`)))
+  await settle()
+  expect(chat.keys()).toHaveLength(9)
+  expect(world.eventSource).toHaveBeenCalledTimes(2)
+})
+
+describe('what was read last', () => {
+  beforeEach(() => void vi.spyOn(console, 'warn').mockImplementation(() => {}))
+
+  it('may be something that the server refuses to say anything of', async () => {
+    const {world, say, react, open} = createWorld()
+    const mine = say(ME)
+    world.receipt = say(ANN)
+    world.far.add(world.receipt)
+    world.eventSource.mockRejectedValue(refusal(404))
+    const chat = open()
+    chat.hear(react(mine, '❤️'))
+    await settle()
+    expect(chat.keys()).toEqual(['❤️'])
+  })
+
+  it('may not be found in time, and is asked for again', async () => {
+    const {world, say, react, open} = createWorld()
+    const mine = say(ME)
+    world.receipt = say(ANN)
+    world.far.add(world.receipt)
+    world.eventSource.mockReturnValueOnce(new Promise(() => {}))
+    const chat = open()
+    chat.hear(react(mine, '❤️'))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(chat.keys()).toEqual([])
+    chat.emit(LIVE)
+    await settle()
+    expect(chat.keys()).toEqual(['❤️'])
+  })
+
+  it('is asked for again after the engine couldn’t say it when the room was opened', async () => {
+    const {world, say, react, open} = createWorld()
+    const mine = say(ME)
+    react(mine, '❤️')
+    const chat = open()
+    world.answer = vi.fn(async () => {}).mockRejectedValueOnce(new Error('locked'))
+    chat.follow(0)
+    await settle()
+    expect(chat.keys()).toEqual([])
+    chat.emit(LIVE)
+    await settle()
+    expect(chat.keys()).toEqual(['❤️'])
+  })
+})
+
+it('asks again with the next connection for a name it doesn’t have, and hides nothing meanwhile', async () => {
+  const {chat, world, mine, react} = await start({sender: '@new:x'})
+  expect(chat.shown().newReaction?.who).toBe('@new:x')
+  chat.hear(react(mine, '👍', {sender: '@new:x'}))
+  chat.list()
+  chat.shown()
+  await settle()
+  expect(world.members).toHaveBeenCalledOnce()
+  world.members.mockResolvedValue([{user_id: '@new:x', display_name: 'Bea'}])
+  chat.emit(LIVE)
+  expect(chat.shown().newReaction?.who).toBe('@new:x')
+  await settle()
+  expect(chat.shown().newReaction?.who).toBe('Bea')
+})
+
+it('isn’t blind to everything after this device’s clock was ahead once', async () => {
+  localStorage.setItem(`achat.reactions ${ME}`, JSON.stringify({since: 9e15, waiting: [], done: []}))
+  const {chat} = await start()
+  expect(chat.keys()).toEqual(['❤️'])
 })

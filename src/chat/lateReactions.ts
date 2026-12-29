@@ -3,7 +3,7 @@ import {EngineError} from '@/engine/engine'
 import type {ChatApi} from './api'
 import {nearest} from './around'
 import {isRefused, remembered, type ChatCore} from './core'
-import {fieldsOf, redactedBy} from './raw'
+import {fieldsOf, reactionIn, redactedBy} from './raw'
 import {within} from './until'
 
 /** The most a server gives at once, and how often it's asked for more under one message. */
@@ -21,12 +21,9 @@ interface Reaction {
   sender: string
 }
 
-const isId = (value: unknown): value is string => typeof value === 'string' && value !== ''
-/** Whoever sent it, and the server, chose what's in there. */
 const toReactions = (eventId: string, event: unknown): Reaction[] => {
-  const {event_id: id, type, sender, content} = fieldsOf(event)
-  const {rel_type: relation, event_id: about, key} = fieldsOf(fieldsOf(content)['m.relates_to'])
-  return type === 'm.reaction' && relation === 'm.annotation' && about === eventId && isId(id) && isId(sender) && isId(key) ? [{id, key, sender}] : []
+  const reaction = reactionIn(fieldsOf(event))
+  return reaction?.eventId === eventId ? [reaction] : []
 }
 
 const has = (groups: readonly ReactionGroup[], key: string, sender: string) => groups.some(group => group.key === key && group.senders.includes(sender))
@@ -54,7 +51,7 @@ export const createLateReactions = ({engine, userId, changed, onDispose}: ChatCo
   /** What was taken back, by room: anybody can name an id from another one. An answer can be from before. */
   const gone = new Set<string>()
   const isThere = (roomId: string) => ({id}: Reaction) => !gone.has(`${roomId} ${id}`)
-  // Turned on by `createCalls` for every open room. The engine itself says nothing about a reaction that no list has.
+  // Turned on by `createNewReactions`. The engine itself says nothing about a reaction that no list has.
   onDispose(engine.onEvent(event => {
     if (event.type !== 'widget_room_event') return
     const heard = fieldsOf(event.event)

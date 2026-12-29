@@ -878,11 +878,21 @@ it('gives an extension nothing that it could change, and goes nowhere for a mess
 })
 
 it('a button can lead to any message by its id, with a way back', async () => {
-  await open(lines(100), button({run: ({goToId}) => goToId('$30')}) as never)
+  await open(lines(100), button({run: ({goToId}) => void goToId('$30')}) as never)
   await press('x')
   expect(isOnScreen(30)).toBe(true)
   await press('↓ Back')
   expect(isOnScreen(99)).toBe(true)
+})
+
+it('and goes nowhere if something before it is still unread, which a button hears', async () => {
+  unreadFrom = '$20'
+  const went = vi.fn()
+  await open(lines(100), button({run: async ({goToId}) => went(await goToId('$30'))}) as never)
+  const before = timeline().scrollTop
+  await press('x')
+  expect(went).toHaveBeenCalledWith(false)
+  expect(timeline().scrollTop).toBe(before)
 })
 
 it('counts one that’s longer than the screen as seen once it begins there', async () => {
