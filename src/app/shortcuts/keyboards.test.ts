@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {isToSend, keyboards, noteKeyboard} from './keyboards'
+import {isOnlyTouched, isToSend, keyboards, noteKeyboard, notePointer} from './keyboards'
 
 vi.hoisted(() => vi.stubGlobal('matchMedia', () => ({matches: false}))) // the test browser says that it has a mouse
 
@@ -20,10 +20,38 @@ it.each([
   expect(isToSend(press(key, more))).toBe(expected)
 })
 
-it.each([['Meta', {metaKey: true}, true], ['Enter', {ctrlKey: true}, true], ['å', {altKey: true}, true], ['Escape', {}, false], ['a', {}, false], ['Enter', {}, false], ['ArrowUp', {}, false]])(
-  'knows a real keyboard by keys that a phone’s own doesn’t have: %s %o', (key, more, expected) => {
-    const before = document.documentElement.dataset.keyboard
-    noteKeyboard(press(key, more))
-    expect([before, 'keyboard' in document.documentElement.dataset]).toEqual([undefined, expected])
-    expect(keyboards.matches).toBe(expected)
+const dispatch = (key: string, more: KeyboardEventInit, into: string) => {
+  const element = document.body.appendChild(document.createElement(into))
+  element.addEventListener('keydown', noteKeyboard)
+  element.dispatchEvent(press(key, more))
+  element.remove()
+}
+it.each<[string, KeyboardEventInit, string, boolean]>([
+  ['Meta', {metaKey: true}, 'textarea', true], ['Enter', {ctrlKey: true}, 'textarea', true], ['å', {altKey: true}, 'textarea', true],
+  ['a', {}, 'textarea', false], ['Enter', {}, 'textarea', false], ['ArrowUp', {}, 'textarea', false], ['a', {}, 'input', false],
+  ['a', {}, 'button', true], ['Enter', {}, 'button', true], ['ArrowUp', {}, 'button', true],
+  ['Escape', {}, 'button', false], ['Unidentified', {}, 'button', false], ['a', {isComposing: true}, 'button', false],
+])('knows a real keyboard by what one on the screen can’t do: %s with %o in a %s', (key, more, into, expected) => {
+  expect(keyboards.matches).toBe(false)
+  dispatch(key, more, into)
+  expect(keyboards.matches).toBe(expected)
+})
+
+it('a text box may take the focus on a tablet once a keyboard was used, and always on a computer', () => {
+  let isTouch = true
+  vi.stubGlobal('matchMedia', () => ({matches: isTouch}))
+  expect(isOnlyTouched()).toBe(true)
+  dispatch('a', {}, 'button')
+  expect(isOnlyTouched()).toBe(false)
+  delete document.documentElement.dataset.keyboard
+  isTouch = false
+  expect(isOnlyTouched()).toBe(false)
+})
+
+it('a mouse counts until a finger is used', () => {
+  const seen = ['touch', 'mouse', 'mouse', 'touch'].map(pointerType => {
+    notePointer({pointerType})
+    return 'mouse' in document.documentElement.dataset
   })
+  expect(seen).toEqual([false, true, true, false])
+})

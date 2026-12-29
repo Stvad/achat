@@ -112,11 +112,15 @@ export const run = async ({context, page, app, alice, bob, roomId, signIn, unloc
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({state: 'detached'})
   }
+  await page.reload()
+  await box.waitFor()
+  await box.tap()
   await menuOf(page, '🎉🎉')
   await hint.waitFor({state: 'attached'})
-  if (!await page.evaluate(() => matchMedia('(any-hover: hover)').matches)) assert.equal(await hint.isVisible(), false, 'a phone has no keys')
+  if (await page.evaluate(() => matchMedia('(hover: none)').matches)) assert.equal(await hint.isVisible(), false, 'a phone has no keys')
   await shot('menu-without-keyboard')
   await close()
+  await box.tap()
   await box.pressSequentially('first')
   await page.keyboard.press('Enter')
   await box.pressSequentially('second')
@@ -129,4 +133,17 @@ export const run = async ({context, page, app, alice, bob, roomId, signIn, unloc
   await shot('menu-with-keyboard')
   await close()
   step('with a keyboard at a tablet, ⌘ and Enter send, and the menu shows its keys')
+
+  await box.evaluate(element => element.blur())
+  await page.keyboard.type('Right away')
+  assert.equal(await box.inputValue(), 'Right away')
+  await box.fill('')
+  step('and what’s typed anywhere goes to the text box')
+
+  await page.setViewportSize({width: 1000, height: 780}) // the list beside the conversation
+  const room = page.locator('.rooms > li', {hasText: 'Secret plans'})
+  await room.hover()
+  await until('the button of the conversation', () => room.locator('.more').evaluate(button => getComputedStyle(button).opacity === '1' && getComputedStyle(button).pointerEvents !== 'none'))
+  await shot('tablet-mouse')
+  step('a mouse at a tablet shows the button of a conversation')
 }

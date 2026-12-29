@@ -10,7 +10,7 @@ import {routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {takeFocus} from './shortcuts/focus'
-import {isToSend} from './shortcuts/keyboards'
+import {isOnlyTouched, isToSend} from './shortcuts/keyboards'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
 import {useSuggestions} from './useSuggestions'
@@ -43,7 +43,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   // Beside the room there are two, and someone who opened a thread wants this one.
   useEffect(() => {
     const isMeant = !startedCovered.current && routeNow().threadId === here && takeFocus()
-    if (isMeant || (inThread && hasRoomBeside() && !touch.matches)) box.current?.focus({preventScroll: true})
+    if (isMeant || (inThread && hasRoomBeside() && !isOnlyTouched())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)

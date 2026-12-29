@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {GoesAsTyped} from '@/app/Instead'
-import {isComposing, isToSend} from '@/app/shortcuts'
+import {isComposing, isOnlyTouched, isToSend} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {dropSecondTap, SECOND_TAP_MS, useSettled} from '@/app/settled'
 import {useSuggestions} from '@/app/useSuggestions'
@@ -79,7 +79,6 @@ const CaptionNotKept = () => {
 
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
-const touch = matchMedia('(pointer: coarse)')
 const CONVERSATIONS = '.conversation, .thread'
 
 const PATIENCE_MS = 500
@@ -113,7 +112,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
       dialog.current?.showModal()
       // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
-      if (touch.matches) return sendButton.current?.focus()
+      if (isOnlyTouched()) return sendButton.current?.focus()
       const box = captionBox.current!
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)

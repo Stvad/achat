@@ -258,7 +258,7 @@ it('not from a page beside the chat that’s in use, but again once the chat is'
   expect(at()).toBe('room')
 })
 
-it('not behind a page that covers the chat, nor with a finger, whose keyboard must not come up by itself', async () => {
+it('not behind a page that covers the chat, but with a keyboard at a tablet as at a computer', async () => {
   await click('.bubble')
   find('.conversation').inert = true
   await press('h')
@@ -266,5 +266,5 @@ it('not behind a page that covers the chat, nor with a finger, whose keyboard mu
   find('.conversation').inert = false
   hasFinger = true
   await press('h')
-  expect(at()).toBe('BODY')
+  expect(at()).toBe('room')
 })
