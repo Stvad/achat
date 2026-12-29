@@ -25,11 +25,12 @@ const isInstalled = () => matchMedia('(display-mode: standalone)').matches || (n
 export const makeRoomForKeyboard = () => {
   if (!isIPhoneOrIPad()) return
   const heightAt = keyboardHeights(size())
-  addEventListener('resize', () => {
+  // Not `resize`: WebKit can send that before `clientHeight` has changed, and then says nothing more.
+  new ResizeObserver(() => {
     const height = heightAt(size(), isWriting())
     const {dataset, style} = document.documentElement
     if (height) dataset.keyboard = height <= HIGHEST_BAR_PX && isInstalled() ? 'bar' : 'keys'
     else delete dataset.keyboard
     style.setProperty('--keyboard', `${height}px`)
-  })
+  }).observe(document.documentElement) // as high as the page
 }

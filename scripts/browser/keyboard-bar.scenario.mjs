@@ -7,6 +7,17 @@ export const prepare = context => context.addInitScript(() => {
   Object.defineProperty(navigator, 'platform', {get: () => 'iPad'})
   Object.defineProperty(navigator, 'standalone', {get: () => window.isInTab !== true})
   Object.defineProperty(window, 'outerHeight', {get: () => 834})
+  // As WebKit does now and then: at `resize`, the page still has the height from before.
+  const {get} = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
+  let [last, before] = [null, null]
+  addEventListener('load', () => { last ??= innerHeight })
+  addEventListener('resize', () => {
+    before = last
+    requestAnimationFrame(() => { [last, before] = [innerHeight, null] })
+  })
+  Object.defineProperty(Element.prototype, 'clientHeight', {get() {
+    return this === document.documentElement && before || get.call(this)
+  }})
 })
 
 export const run = async ({page, app, signIn, unlock, step, shot}) => {

@@ -117,9 +117,19 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await line.getByText('bring towels').waitFor()
   await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
   await onScreen(row('and a lamp'))
+  // achat shows its own change at once. But half a second after it heard of an earlier one, the engine goes by what it has heard until then,
+  // and for a moment the list is the one before. What another device pins is shown only once it was heard, with all that came before it.
+  const heardAll = async () => {
+    const now = await pinned()
+    for (const ids of [[key, address, ...now], now]) { // so many never were before
+      await setPins(ids)
+      await line.getByText(`All ${now.length + 2}`).waitFor({state: ids === now ? 'detached' : 'visible'})
+    }
+  }
   await page.getByLabel('Message', {exact: true}).focus()
   await page.keyboard.press('Shift+F6')
   for (const now of [[one, two], [one]]) {
+    await heardAll()
     await page.keyboard.press('p')
     await until('P to pin and unpin', async () => (await pinned()).join() === now.join())
     await row('and a lamp').getByText('Pinned', {exact: true}).waitFor({state: now.length > 1 ? 'visible' : 'detached'})

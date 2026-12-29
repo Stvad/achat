@@ -5,6 +5,7 @@ import {useChat, useChatData, useFacet, useKept, useStill} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
 import {panelHref, roomHref, roomListHref} from '@/app/route'
+import {useOpened} from '@/app/Sheet'
 import {plainName, TrustSign} from '@/app/TrustSign'
 import type {ChatApi, NotifyMode, Person, RoomPerson, RoomSummary} from '@/chat/api'
 import {InviteQuestion} from './InviteQuestion'
@@ -144,13 +145,13 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
   const chat = useChat()
   const actions = useActions('person')
   const invite = useAction('openRoom', 'invite', usePlaceIn(room.id))
-  const [chosen, setChosen] = useState<RoomPerson | null>(null)
+  const {what: chosen, nth, open, close} = useOpened<RoomPerson>()
   const actionsFor = (person: RoomPerson) => {
     const at = {person, room, allowed, chat}
     return menuOf(actions, at, () => at)
   }
   const rowOf = (person: RoomPerson) => (
-    <PersonRow key={person.id} person={person} onPick={() => setChosen(person)}>
+    <PersonRow key={person.id} person={person} onPick={() => open(person)}>
       <span className="role"><TrustSign personId={person.id} />{standingOf(person)}</span>
     </PersonRow>
   )
@@ -164,7 +165,7 @@ const RoomPeople = ({room, people, banned, allowed, onError}: {onError: (why: st
         {people.map(rowOf)}
       </ul>
       {canReturn.length > 0 && <><h3>Banned</h3><ul className="people" aria-label="Banned">{canReturn.map(rowOf)}</ul></>}
-      {chosen && <ActionSheet label="Person options" heading={plainName(chosen.name)} actions={actionsFor(chosen)} onClose={() => setChosen(null)} />}
+      {chosen && <ActionSheet key={nth} label="Person options" heading={plainName(chosen.name)} actions={actionsFor(chosen)} onClose={close} />}
     </section>
   )
 }
