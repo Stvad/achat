@@ -52,7 +52,7 @@ const device = async ({show = 'message', kept = {$mine: said('I bring the boat')
   const [shown, listeners, sounds, opened, setAppBadge] = [new Map(), {}, [], [], vi.fn()]
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'},
-    clients: {matchAll: async () => windows, openWindow: async address => { windows.push({url: `https://achat.example${address}`, visibilityState: 'visible'}); opened.push(address) }},
+    clients: {matchAll: async () => windows, openWindow: async address => { windows.push({url: `https://achat.example${address}`, visibilityState: 'visible', postMessage: () => {}}); opened.push(address) }},
     registration: {
       showNotification: async (title, {body, tag, data, silent, actions}) => {
         sounds.push(!silent)
@@ -75,7 +75,11 @@ const device = async ({show = 'message', kept = {$mine: said('I bring the boat')
   const push = over => handle('push', {data: {json: () => ({type: 'message', roomId: GROUP, eventId: `$${sent++}`, unread: 1, sender: ANN, ...over})}})
   const react = (key, {to = '$mine', of = ME, ...over} = {}) => push({event: {type: 'm.reaction', content: {'m.relates_to': {event_id: to, key}, [REACTS_TO]: of}}, ...over})
   const now = () => [...shown.values()].map(({title, body}) => [title, body])
-  const tap = () => handle('notificationclick', {notification: [...shown.values()][0], action: ''})
+  const tap = async () => {
+    const done = handle('notificationclick', {notification: [...shown.values()][0], action: ''})
+    await vi.advanceTimersByTimeAsync(1000)
+    return done
+  }
   /** What the app does. */
   const act = async does => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})

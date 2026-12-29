@@ -44,7 +44,8 @@
     /** The one that the browser's word has to be enough for: an older page doesn't know the question, and one that's still starting can't hear it. */
     const findOld = (windows, telling) => windows.filter(isVisible).find(client => {
       const said = ask(client)
-      if (said.heard === undefined && telling < windows.length) said.mayBeOld = true
+      const hadTime = Date.now() - at - said.visible >= AGAIN_MS
+      if (hadTime && said.heard === undefined && telling < windows.length) said.mayBeOld = true
       return said.mayBeOld
     })
     const look = async () => findOld(...await Promise.all([windowsOfAchat(), within(LOOK_MS, countTelling(), 0)]))
@@ -53,10 +54,10 @@
       for (;;) {
         const up = await Promise.race([drawn, within(end() - Date.now(), look())])
         if (up || Date.now() >= end()) return up
-        await Promise.race([drawn, pause(AGAIN_MS)])
+        await pause(AGAIN_MS)
       }
     }
-    return {pages, ask, upBy}
+    return {pages, upBy}
   }
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
@@ -91,7 +92,7 @@
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
     ])
-    const {pages, ask, upBy} = askPages()
+    const {pages, upBy} = askPages()
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(seenAs), pages,
@@ -105,7 +106,6 @@
     }
 
     const isFailing = failed?.browser === browser && Date.now() < failed.until
-    windows.filter(isVisible).forEach(ask)
     let inSight = windows.find(isVisible)
     if (inSight && isFailing) { // it may only count as visible since then
       const end = Date.now() + LOOK_MS

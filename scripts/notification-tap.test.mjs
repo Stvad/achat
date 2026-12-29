@@ -63,6 +63,16 @@ it('goes by what the browser says where the page is an older one, or a new one t
   expect(starts.opened).toEqual([])
 })
 
+it('believes a page that has heard the question, also when another window has an older one', async () => {
+  const phone = tapDevice({windows: [{focus: 'pretends'}, {page: 'old'}]})
+  expect(await phone.tap()).toBe(false)
+  expect(phone.notes()[0].pages).toEqual([{visible: 0, heard: 0}])
+})
+
+it('goes by what the browser says where that doesn’t tell which pages know the question', async () => {
+  expect(await tapDevice({windows: [{page: 'old'}], locksHang: true}).tap()).toBe(true)
+})
+
 it('isn’t misled by a window that only counts as visible while a new one opens', async () => {
   const phone = tapDevice({windows: [{focus: 'pretends'}], isStrict: false, takes: 3000})
   await phone.tap({wait: 1800 + 2500})

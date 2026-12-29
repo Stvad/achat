@@ -6,7 +6,7 @@ afterEach(() => vi.unstubAllGlobals())
 const start = () => {
   let [frames, visibilityState]: [(() => void)[], string] = [[], 'visible']
   const worker = new EventTarget()
-  const request = vi.fn((..._: unknown[]) => new Promise(() => {}))
+  const request = vi.fn<(...given: unknown[]) => Promise<never>>(() => new Promise(() => {}))
   vi.stubGlobal('navigator', {serviceWorker: worker, locks: {request}})
   vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame))
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibilityState as DocumentVisibilityState)
