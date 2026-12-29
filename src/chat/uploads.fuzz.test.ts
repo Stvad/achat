@@ -37,7 +37,7 @@ fuzz('says of each message what happened to its own file', 300, fc.property(fc.a
   })
   const {engine, tellOfUpload} = fakeEngine({})
   const read = (roomId: string, one: TimelineItemView) => toMessage(one, roomId, '@me:x')
-  const {api, handOver, givingUp} = createUploads({engine, onDispose: () => {}, changed: vi.fn(async () => {})} as unknown as ChatCore, {itemsIn: roomId => queues[roomId].map(toItem), read})
+  const {api, handOver, givingUp} = createUploads({engine, onDispose: () => {}, changed: vi.fn(async () => {}), rooms: () => []} as unknown as ChatCore, {itemsIn: roomId => queues[roomId].map(toItem), read})
   const messageOf = (roomId: string, waiting: Waiting) => read(roomId, toItem(waiting)) as Message
   const ended = {sendMs: 1, answerMs: null}
 

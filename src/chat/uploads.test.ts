@@ -12,11 +12,13 @@ const waiting = {status: 'failed', recoverable: true, error: '', blocked: null}
 const film = (id: string, over: object = {}) => item(id, {is_own: true, transaction_id: id, event_id: null, send_state: waiting, content: {kind: 'video', filename: `${id}.mp4`}, ...over})
 const text = item('after', {is_own: true, transaction_id: 'after', event_id: null, send_state: {status: 'sending', progress: null}})
 let rooms: Record<string, TimelineItemView[]>
+/** Where the room list says that something waits, also in rooms that weren't opened. */
+let unsentIn: string[]
 const start = () => {
   const {engine, tellOfUpload} = fakeEngine({})
   const changed = vi.fn(async () => {})
   const read = (roomId: string, one: TimelineItemView) => toMessage(one, roomId, '@me:x')
-  const uploads = createUploads({engine, onDispose: () => {}, changed} as unknown as ChatCore, {itemsIn: roomId => rooms[roomId] ?? [], read})
+  const uploads = createUploads({engine, onDispose: () => {}, changed, rooms: () => ['a', 'b', 'c'].map(id => ({room_id: id, latest_event: unsentIn.includes(id) ? {sending: true, failed: false} : null}))} as unknown as ChatCore, {itemsIn: roomId => rooms[roomId] ?? [], read})
   const ended = {sendMs: 5, answerMs: 2}
   return {
     ...uploads, changed, message: (roomId: string, at = 0) => read(roomId, rooms[roomId][at]) as Message,
@@ -28,6 +30,7 @@ const start = () => {
 }
 beforeEach(async () => {
   rooms = {a: [film('film'), text], b: []}
+  unsentIn = ['a']
   await forgetUploadNotes()
 })
 afterEach(() => { vi.restoreAllMocks() })
@@ -124,6 +127,27 @@ it('doesn’t take a new file for one from before achat was started', () => {
   rooms = {a: [], b: [film('old')]}
   handOver('a', {name: 'x.mp4', size: 300}, null, 1)
   expect(api.stuck('b'), 'nor the other way round').toBeNull()
+})
+
+it('names nothing from before achat was started if something waits in several rooms', () => {
+  const {api, fail, going, message} = start()
+  unsentIn = ['a', 'c']
+  fail(100, null, 3)
+  expect(api.stuck('a')).toBeNull()
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0)
+  unsentIn = ['a']
+  fail(100)
+  expect(api.stuck('a')?.message.body).toBe('film.mp4')
+})
+
+it('forgets a file that the engine didn’t take, or the next of that name would be taken for it', () => {
+  const {api, handOver, going, message} = start()
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  const takeBack = handOver('a', {name: 'film.mp4', size: 200}, null, 1)
+  takeBack()
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0.5)
 })
 
 it('goes by the first file that waits, for one from before achat was started', () => {
