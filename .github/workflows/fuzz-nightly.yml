@@ -1,5 +1,5 @@
-# Random tests with new cases every night (docs/fuzzing.md), on several machines at once. What
-# fails goes into one issue, with the commands that repeat it.
+# Random tests with new cases every night (docs/fuzzing.md), on several machines at once. Each
+# test that fails gets an issue of its own, with the command that repeats it.
 name: Nightly fuzz
 
 on:
@@ -45,25 +45,25 @@ jobs:
         timeout-minutes: 20
         env:
           FUZZ_TIME_MS: ${{ matrix.ms }}
-          FUZZ_REPORT: report.md
+          FUZZ_REPORT: report.json
       - if: failure()
         run: |
-          if [ "$OUTCOME" = skipped ]; then echo 'It didn’t get as far as the tests.' > report.md
-          elif [ ! -s report.md ]; then echo 'It ended before it could say why. Either something hangs, or there are more rules than it has time for. The log shows which files finished.' > report.md; fi
-          # An issue takes 65,536 characters, so each of the five parts gets its share.
-          { echo "## Part: $PART"; echo; head -c 11000 report.md; echo; echo; } > "$RUNNER_TEMP/$PART.md"
+          if [ "$OUTCOME" = skipped ]; then jq -n '[{name: "Nightly fuzz", text: "A part of it didn’t get as far as the tests. See the run’s page."}]' > report.json
+          elif [ ! -s report.json ]; then jq -n --arg name "pnpm fuzz $WHAT" '[{name: $name, text: "It ended before it could say why. Either something hangs, or there are more rules than it has time for. The log shows which files finished."}]' > report.json; fi
+          mv report.json "$RUNNER_TEMP/$PART.json"
         env:
           PART: ${{ matrix.part }}
+          WHAT: ${{ matrix.what }}
           OUTCOME: ${{ steps.fuzz.outcome }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: failed ${{ matrix.part }}
-          path: ${{ runner.temp }}/${{ matrix.part }}.md
+          path: ${{ runner.temp }}/${{ matrix.part }}.json
           retention-days: 7
 
   say:
-    name: Say so in an issue
+    name: Say so in issues
     needs: fuzz
     # Not failure(): that isn't true for a part that ran into the time limit of its job, which counts as cancelled.
     if: ${{ !cancelled() && needs.fuzz.result != 'success' }}
@@ -72,19 +72,21 @@ jobs:
     permissions:
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         continue-on-error: true # there is none from a part that was cancelled
         with:
           pattern: failed *
           path: failed
           merge-multiple: true
-      - env:
+      - run: node scripts/fuzz-issues.mjs failed "$RUN"
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          { echo "$RUN"; echo; echo 'A part that was cancelled ran into the time limit of its job, and isn’t listed here.'; echo; cat failed/*.md 2>/dev/null || true; } > issue.md
-          gh label create fuzz --description 'Found by the nightly random tests' --force || true
-          open=$(gh issue list --label fuzz --state open --json number --jq '.[0].number // empty')
-          if [ -n "$open" ]; then gh issue comment "$open" --body-file issue.md
-          else gh issue create --title 'The nightly random tests found something' --label fuzz --body-file issue.md; fi

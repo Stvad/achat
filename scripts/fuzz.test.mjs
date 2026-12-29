@@ -17,15 +17,19 @@ it('says how to repeat each failure, and nothing about what passed', () => {
     {name: '/repo/src/e.fuzz.test.ts', status: 'failed', message: '', assertionResults: []},
     {name: '/repo/src/b.fuzz.test.ts', status: 'failed', message: 'It didn’t even load.', assertionResults: []},
   ]}
-  const text = describeFailures(report, '/repo')
-  expect(text).toContain('FUZZ_SEED=-12 FUZZ_PATH="2:0:1" pnpm vitest run src/a.fuzz.test.ts -t "keeps \\"all\\" of it"')
-  expect(text).toContain('Counterexample: [0]')
-  expect(text).toContain('FUZZ_SEED=7 pnpm vitest run src/c.fuzz.test.ts -t "hangs"')
-  expect(text).toContain('It didn’t even load.')
-  expect(text).toContain('src/d.fuzz.test.ts -t "goes wrong first"')
-  for (const file of ['d', 'e']) expect(text).toMatch(new RegExp(`### src/${file}\\.fuzz\\.test\\.ts\\s+\`\`\`\\s+Its process may have ended`))
-  expect(text).not.toContain('good')
-  expect(text).not.toContain('fine')
+  const failures = describeFailures(report, '/repo')
+  expect(failures.map(({name}) => name)).toEqual(['group keeps "all" of it', 'group hangs', 'group goes wrong first', 'src/d.fuzz.test.ts', 'src/e.fuzz.test.ts', 'src/b.fuzz.test.ts'])
+  const [{text: ofA}, {text: ofC}, {text: first}, ...ofFiles] = failures
+  expect(ofA).toContain('FUZZ_SEED=-12 FUZZ_PATH="2:0:1" pnpm vitest run src/a.fuzz.test.ts -t "keeps \\"all\\" of it"')
+  expect(ofA).toContain('Counterexample: [0]')
+  expect(ofC).toContain('FUZZ_SEED=7 pnpm vitest run src/c.fuzz.test.ts -t "hangs"')
+  expect(first).toContain('src/d.fuzz.test.ts -t "goes wrong first"')
+  expect(ofFiles.map(({text}) => text)).toEqual([expect.stringContaining('Its process may have ended'), expect.stringContaining('Its process may have ended'), expect.stringContaining('It didn’t even load.')])
+})
+
+it('shows a case with backticks in it as code, all of it', () => {
+  const [{text}] = describeFailures({testResults: [{name: '/repo/a', status: 'failed', message: '', assertionResults: [failed('x', 'Counterexample: ["```", "@Ann"]')]}]}, '/repo')
+  expect(text).toMatch(/\n````\nCounterexample: \["```", "@Ann"\]\n````$/)
 })
 
 it('lets the cases get as long as a test says', () => {

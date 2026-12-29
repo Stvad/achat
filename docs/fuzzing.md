@@ -8,9 +8,11 @@ Files named `*.fuzz.test.ts` check rules against made-up cases, with [fast-check
 |---|---|---|
 | `pnpm test`, and so `pnpm check` | The same few each time, so it can't fail at random | A second or two in all |
 | `pnpm fuzz [files]` | New ones | 15 seconds a rule, or `FUZZ_TIME_MS`. Two files at a time |
-| Every night on GitHub (`fuzz-nightly.yml`) | New ones | 20 seconds a rule, and two minutes for the ones about tabs, on five machines at once. Opens an issue when something fails |
+| Every night on GitHub (`fuzz-nightly.yml`) | New ones | 20 seconds a rule, and two minutes for the ones about tabs, on five machines at once. Each test that fails gets an issue |
 
 ## When one fails
+
+The nightly run opens an issue with the test's name in its title and the label `fuzz`. If one is open for that test, it gets a comment instead. So reword a title as you like, but leave the name in its quotes “…” as it is, and close the issue once it's settled.
 
 The report names a seed and a path. This runs that one case, and stops there:
 
