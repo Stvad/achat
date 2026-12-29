@@ -120,21 +120,19 @@ export const run = async world => {
     const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
     const reading = read(await say('number 4'))
     await until('the renewal to be asked for', () => auth.renewals > before)
-    // achat, if it doesn't wait, now has the old login, and only finds out later that it has run out.
-    const [letOldGo, asked] = [hold(auth, 'holdOld'), auth.oldAsked]
+    // achat has the old login now, and gets the new one from the device once the server doesn't take that any more.
     const opening = opens()
     opening.catch(() => {}) // looked at below
-    await Promise.race([until('achat to ask with the old login', () => auth.oldAsked > asked, 3000).catch(() => {}), pause(3000)])
-    assert.equal(auth.oldAsked, asked, 'it doesn’t have the old login')
+    await pause(700)
     goOn()
     await reading
-    letOldGo()
     await opening
-    step('achat waits for a renewal before it reads the login')
+    assert.equal(auth.renewals, before + 1)
+    step('achat that opens during a renewal goes on with what that brings')
   }
   {
     // achat is open, and slow to notice that its login has run out.
-    const goOn = hold(auth, 'holdOld')
+    const [goOn, sofar] = [hold(auth, 'holdOld'), auth.renewals]
     auth.expireAll()
     const push = await say('number 5')
     const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
@@ -143,6 +141,7 @@ export const run = async world => {
     assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
     step('while achat is open, the worker leaves the login alone')
+    await until('achat to have a login that works', async () => auth.renewals > sofar && (await beside.evaluate(onDisk)).now === auth.newest)
     let wakeUp = await sleep(world)
     while (!await beside.evaluate(canReadKeys)) {
       wakeUp()

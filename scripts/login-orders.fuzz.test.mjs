@@ -213,10 +213,10 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     const worker = {end, hasRead: false, hasRenewed: false, why: undefined}
     void (async () => {
       let login = await borrowLogin({besideEngine})
-      if (!login.why && !await unlessOver(use(login.token))) {
+      for (let tries = 0; !login.why && !await unlessOver(use(login.token)); tries++) { // as in public/sw/fetchKey.js
+        if (tries === 2) return
         login = await renewLogin(login)
-        worker.hasRenewed = !!login.isRenewed
-        if (!login.why && !await unlessOver(use(login.token))) return
+        worker.hasRenewed ||= !!login.isRenewed
       }
       Object.assign(worker, {hasRead: !login.why, why: login.why})
     })().catch(() => {}) // it ran out of time

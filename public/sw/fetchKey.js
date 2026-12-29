@@ -204,7 +204,7 @@
     const [isWanted, login] = await Promise.all([isOn(signal), self.borrowLogin({besideEngine})])
     if (!isWanted) return refuse('switched off')
     if (login.why) return login
-    /** With this login, which is another one the second time. */
+    /** With this login, which is another one each time. */
     const use = async login => {
       const place = await placeOf(login)
       if (!place) return refuse('not these keys')
@@ -212,12 +212,13 @@
       if (events) last = {at, login, ...place, events}
       return failure
     }
-    let [isRenewed, answer] = [false, await use(login)]
-    if (answer.status === 401) {
-      const next = await self.renewLogin(login)
-      if (next.why) return {why: next.why}
-      isRenewed = !!next.isRenewed
-      answer = await use(next)
+    let [now, isRenewed, answer] = [login, false, await use(login)]
+    // A new one can have been ended by a renewal that came late (login.js).
+    for (let tries = 0; answer.status === 401 && tries < 2; tries++) {
+      now = await self.renewLogin(now)
+      if (now.why) return now
+      isRenewed ||= !!now.isRenewed
+      answer = await use(now)
     }
     const {why, status, restMs} = answer
     return {why: why ?? (status && (status === 401 ? 'not renewed' : 'server')), isRenewed, restMs}

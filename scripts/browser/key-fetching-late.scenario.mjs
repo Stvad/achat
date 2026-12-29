@@ -34,10 +34,10 @@ export const run = async world => {
   letLateGo()
   await until('the late one', () => auth.renewals === 2)
   letAnswerGo()
-  assert.equal((await second).why, 'not renewed')
+  assert.equal((await second).text, 'one')
   assert.equal(auth.refusals, 1, 'the server says that the second is over, too')
   await opens(one)
-  step('a renewal that arrives late ends the next one, and the login from before that is put back')
+  step('a renewal that arrives late ends the next one, and it goes on with the login from before that')
 
   /** The first renewal is given up, and `then` begins with the second one on its way. */
   const withALateOne = async (message, then) => {

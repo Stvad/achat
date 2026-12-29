@@ -106,7 +106,7 @@
 
   const known = ({session, store, account, tokens: {access_token: token, refresh_token: refresh, user_id: userId, device_id: deviceId}}) =>
     ({homeserver: homeserverOf(session), token, refresh, account, store, userId, deviceId})
-  const [OPEN, GONE, OVER, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed', isOver: true}, {why: 'achat first'}]
+  const [OPEN, GONE, NOT, OVER, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed'}, {why: 'not renewed', isOver: true}, {why: 'achat first'}]
 
   /** `send` asks the server, and `withinMs` is for one renewal. `isOther` says whether somebody has the login who doesn't get it from here. */
   self.keepLogin = ({send, withinMs, isOther = async () => false}) => {
@@ -138,7 +138,7 @@
           if (!login?.tokens?.access_token) return GONE
           return await isOther() ? OPEN : {...known(login), isRenewed: true}
         }
-        if (!isRefused) throw new Error('The login server doesn’t say.')
+        if (!isRefused) return NOT
       }
       login = await load(signal, account)
       return isNewer() && login?.tokens?.access_token ? known(login) : OVER
@@ -164,5 +164,5 @@
   /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there. */
   self.borrowLogin = async ({besideEngine}) => (await isOlderThere() || (!besideEngine && await isHeld(ENGINE)) ? OPEN : keeper.current())
   /** For when the server doesn't take a borrowed one any more. */
-  self.renewLogin = async ({account, refresh}) => (refresh ? keeper.newer({account, had: refresh, needsBefore: true}).catch(() => OVER) : OVER)
+  self.renewLogin = async ({account, refresh}) => (refresh ? keeper.newer({account, had: refresh, needsBefore: true}) : NOT)
 }

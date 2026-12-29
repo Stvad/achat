@@ -6,16 +6,13 @@ import {CLIENT, startAuthServer} from './authServer.mjs'
 
 const script = text => response => response.writeHead(200, {'content-type': 'text/javascript', 'cache-control': 'no-cache'}).end(text)
 
-/** `BREAK=name,name node scripts/browser-test.mjs …` takes these away. The last three about the login partly cover for each other. */
+/** `BREAK=name,name node scripts/browser-test.mjs …` takes these away, only for the service worker. The engine has its own copy of login.js. */
 const BREAKS = {
-  look: ['login', 'if (await isEngineThere()) return OPEN\n      const login', 'const login'],
-  lock: ['login', "'achat-login'", "'achat-other'"], // as an achat from before, which doesn't wait for a renewal
-  compare: ['login', 'if (tokens?.refresh_token !== refresh) return', ''],
-  before: ['login', '= await renew(signal, login)\n    if (await isEngineThere()) return OPEN', '= await renew(signal, login)'],
-  after: ['login', '{access_token, refresh_token})) return NOT\n    if (await isEngineThere()) return OPEN', '{access_token, refresh_token})) return NOT'],
-  old: ['login', '    if (![login.before?.of, login.before?.refresh_token].includes(refresh_token)) return OLD\n', ''], // scripts/login-orders.fuzz.test.mjs
-  back: ['login', 'else if (isOver)', 'else if (false)'], // the next one covers for it
-  beside: ['login', 'if (before) store.put({of: after.refresh_token, ...before}, BEFORE)', 'if (false) return'],
+  lock: ['login', "'achat-login'", "'achat-other'"], // then neither waits for the other
+  compare: ['login', 'if (tokens?.refresh_token !== had) return', ''],
+  older: ['login', 'if (await isOther()) return OPEN\n      for', 'for'],
+  old: ['login', 'if (needsBefore && !before) return OLD', ''], // scripts/login-orders.fuzz.test.mjs
+  beside: ['login', 'store.put({of: after.refresh_token, refresh_token: before}, BEFORE)', ''],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
   sender: ['fetchKey', 'if (!await isTheirs(keysIn, sender, userId, told, device)) return', 'if (false) return'],
   signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],
