@@ -1,5 +1,5 @@
 // Renders public/icon.svg to the PNG sizes phones ask for. Run after changing the icon.
-import {readFileSync} from 'node:fs'
+import {readFileSync, writeFileSync} from 'node:fs'
 import {chromium} from 'playwright'
 
 const svg = readFileSync('public/icon.svg', 'utf8')
@@ -21,3 +21,11 @@ for (const [name, size, source] of icons) {
   await page.screenshot({path: `public/${name}`, omitBackground: true})
 }
 await browser.close()
+
+const inline = name => `'data:image/png;base64,${readFileSync(`public/${name}`, 'base64')}'`
+writeFileSync('public/sw/pictures.js', `// Made by scripts/icons.mjs. The pictures of each notification (\`LOOK\` in public/sw.js).
+self.pictures = {
+  icon: ${inline('icon-192.png')},
+  badge: ${inline('badge-96.png')},
+}
+`)
