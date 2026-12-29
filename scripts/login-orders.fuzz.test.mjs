@@ -4,7 +4,7 @@
 // signed out by that, and nothing may be used that isn't on the device yet.
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
-import {IDBFactory} from 'fake-indexeddb'
+import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -267,7 +267,10 @@ const pass = async ms => {
   }
 }
 beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 /** As this achat leaves it: the newest, with the one before beside it. */
 const renewedOnce = server => {
@@ -295,6 +298,34 @@ it('works after achat was closed at any moment of getting on with the one before
     const achat = openAchat()
     await pass(5000)
     if (closed.state !== 'works') expect(achat.state, `closed after ${ms} ms`).toBe('works')
+  }
+})
+
+/** The storage works, but not for reading the login from before, whenever it `fails`. */
+const breakBefore = fails => {
+  const get = IDBObjectStore.prototype.get
+  return vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (key) {
+    if (key !== 'before' || !fails()) return get.call(this, key)
+    const request = {error: new Error('It failed.')}
+    setImmediate(() => request.onerror({preventDefault: () => {}, stopPropagation: () => {}}))
+    return request
+  })
+}
+it('counts nobody as signed out while the login from before can’t be read, and goes on with that once it can', async () => {
+  const {server, ...login} = endedLate()
+  const {openAchat, wakeWorker, renewals} = await device({...login, server})
+  const broken = breakBefore(() => true)
+  try {
+    const worker = wakeWorker()
+    const achat = openAchat()
+    await pass(30_000)
+    expect([worker.hasRead, achat.state]).toEqual([false, undefined])
+    expect(new Set(renewals), 'only the newest was tried').toEqual(new Set([login.tokens.refresh_token]))
+    broken.mockRestore()
+    await pass(30_000)
+    expect(achat.state).toBe('works')
+  } finally {
+    broken.mockRestore()
   }
 })
 
@@ -511,37 +542,48 @@ const times = arbitrary => fc.infiniteStream(arbitrary).map(stream => () => stre
 /** Often about as long as somebody waits before taking over, because what comes just after that is where a login could be lost. */
 const delays = usual => times(fc.oneof({weight: 6, arbitrary: fc.nat(usual)}, {weight: 1, arbitrary: fc.integer({min: 7000, max: 11_000})}, {weight: 1, arbitrary: fc.nat(25_000)}))
 const steps = fc.array(fc.record({
-  does: fc.constantFrom('push', 'push', 'push', 'sleep', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'expire', 'stop'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000)),
+  does: fc.constantFrom('push', 'push', 'push', 'sleep', 'sleep', 'wake', 'open', 'open', 'close', 'expire', 'expire', 'stop', 'renewed', 'renewed and ended'), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000)),
 }), {minLength: 1, maxLength: 16})
 fuzz('nobody is signed out, and nothing is used before it’s on the device, whoever sleeps, ends or fails when', 30, fc.asyncProperty(
-  times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), steps, async (storageMs, thereMs, backMs, fails, steps) => {
-    const server = loginServer()
-    const {openAchat, wakeWorker, tooSoon} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, fails})
-    const workers = []
-    let achat
-    const check = () => {
-      expect(achat?.state).not.toBe('signed out')
-      expect(tooSoon).toEqual([])
-    }
-    for (const {does, ms} of steps) {
-      if (does === 'push') workers.push(wakeWorker())
-      else if (does === 'stop') workers.at(-1)?.end()
-      else if (does === 'expire') await pass(300_000)
-      else if (does === 'open') achat ??= openAchat()
-      else if (does === 'close') {
-        achat?.end()
-        achat = undefined
-      } else achat?.[does]()
-      await pass(ms)
+  times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), times(fc.nat(3).map(one => !one)), steps, async (storageMs, thereMs, backMs, fails, beforeFails, steps) => {
+    const broken = breakBefore(beforeFails)
+    try {
+      const server = loginServer()
+      const {openAchat, wakeWorker, tooSoon, tokensOnDisk, putOnDisk} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs, fails})
+      const workers = []
+      let achat
+      const check = () => {
+        expect(achat?.state).not.toBe('signed out')
+        expect(tooSoon).toEqual([])
+      }
+      for (const {does, ms} of steps) {
+        if (does === 'push') workers.push(wakeWorker())
+        else if (does === 'stop') workers.at(-1)?.end()
+        else if (does === 'renewed' || does === 'renewed and ended') { // by a service worker that's ended after saving, before it uses that
+          const now = await tokensOnDisk()
+          const next = server.renew(now.refresh_token)
+          if (next) await putOnDisk(next, now)
+          if (next && does === 'renewed and ended') server.renew(now.refresh_token) // one that was given up before gets to the server only now
+        }
+        else if (does === 'expire') await pass(300_000)
+        else if (does === 'open') achat ??= openAchat()
+        else if (does === 'close') {
+          achat?.end()
+          achat = undefined
+        } else achat?.[does]()
+        await pass(ms)
+        check()
+      }
+      achat?.wake()
+      await pass(60_000)
       check()
+      achat?.end()
+      achat = openAchat()
+      await pass(300_000)
+      check()
+      expect(achat.state).toBe('works')
+    } finally {
+      broken.mockRestore()
     }
-    achat?.wake()
-    await pass(60_000)
-    check()
-    achat?.end()
-    achat = openAchat()
-    await pass(300_000)
-    check()
-    expect(achat.state).toBe('works')
   },
 ))

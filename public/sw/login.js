@@ -55,9 +55,10 @@
     const {account_id: id, session, store_id: store} = all?.accounts.find(({account_id: id}) => id === (account ?? all.active_account_id)) ?? {}
     return {all, account: id, session, store, tokens: session?.credentials.user ?? session?.credentials}
   }
+  /** With the one `before` it. Null if that can't be read, which isn't the same as that there's none. */
   const load = (signal, account) => insist(signal, one => withLogin(one, async database => {
     const store = database.transaction(STORE).objectStore(STORE)
-    const [now, before] = await Promise.all([answer(store.get(KEY)), answer(store.get(BEFORE)).catch(() => undefined)])
+    const [now, before] = await Promise.all([answer(store.get(KEY)), answer(store.get(BEFORE)).catch(() => null)])
     return {...read(now, account), before}
   }))
 
@@ -128,7 +129,8 @@
       if (!login?.tokens?.access_token) return GONE
       if (isNewer()) return known(login)
       const before = login.before?.of === had ? login.before.refresh_token : undefined
-      if (needsBefore && !before) return OLD
+      const isUnsure = login.before === null
+      if (needsBefore && !before) return isUnsure ? NOT : OLD
       if (await isOther()) return OPEN
       for (const refresh of before ? [had, before] : [had]) {
         const {fresh, isRefused} = await ask(signal, login, refresh, endpoint)
@@ -141,7 +143,7 @@
         if (!isRefused) return NOT
       }
       login = await load(signal, account)
-      return isNewer() && login?.tokens?.access_token ? known(login) : OVER
+      return isNewer() && login?.tokens?.access_token ? known(login) : isUnsure ? NOT : OVER
     }
     return {
       /** The login that's on the device, or `{why}` there's none. */
