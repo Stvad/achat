@@ -93,7 +93,7 @@ it('taking out a picked file', async () => {
 })
 
 it('cancelling an upload, whose place the one above takes', async () => {
-  const upload = (id: string) => ({id, roomId: '!r', mine: true, status: 'sending', attachment: {upload: null}}) as unknown as Message
+  const upload = (id: string) => ({id, roomId: '!r', mine: true, status: 'sending', attachment: {}}) as unknown as Message
   let all = ['a', 'b', 'c'].map(upload)
   const drop = vi.fn(async ({id}: Message) => { all = all.filter(each => each.id !== id); changed() })
   const All = () => useChatData(() => all, []).map(message => <Upload key={message.id} message={message} />)

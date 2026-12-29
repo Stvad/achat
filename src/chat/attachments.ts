@@ -1,6 +1,6 @@
 import {decode, isBlurhashValid} from 'blurhash'
 import type {Engine} from '@/engine/engine'
-import type {SendStateView, TimelineItemContentView} from '@/engine/generated/protocol'
+import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, Mention, Message} from './api'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
@@ -27,8 +27,6 @@ export interface Attachment {
   /** Set when its sender hid it, so that it shows only after a tap: why, or empty if they didn't say. */
   spoiler: string | null
   animated: boolean
-  /** Set while your own file is on its way. */
-  upload: {sent: number; total: number} | null
 }
 
 export interface OutgoingAttachment {
@@ -72,13 +70,12 @@ const positive = (value: unknown, max = Number.MAX_SAFE_INTEGER): number | null 
 
 const KINDS = ['image', 'video', 'audio', 'file', 'sticker'] as const
 
-export const toAttachment = (content: TimelineItemContentView, state: SendStateView | null): Attachment | null => {
+export const toAttachment = (content: TimelineItemContentView): Attachment | null => {
   if (!(KINDS as readonly string[]).includes(content.kind)) return null
   const given = content as Partial<Record<string, unknown>>
   const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
   const [width, height] = [positive(given.width, MAX_SIDE), positive(given.height, MAX_SIDE)]
   const blurhash = text(given.blurhash)
-  const progress = state?.status === 'sending' ? state.progress : null
   return {
     filename: text(given.filename) ?? text(given.body) ?? 'file',
     mime: text(given.mime),
@@ -91,7 +88,6 @@ export const toAttachment = (content: TimelineItemContentView, state: SendStateV
     blurhash: blurhash && isBlurhashValid(blurhash).result ? blurhash : null,
     spoiler: typeof given.spoiler === 'string' ? given.spoiler.trim() : null,
     animated: given.animated === true || given.mime === 'image/gif',
-    upload: progress && progress.total > 0 ? {sent: progress.current, total: progress.total} : null,
   }
 }
 

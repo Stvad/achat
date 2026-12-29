@@ -1,16 +1,9 @@
 // The last larger or failed uploads, to be able to tell afterwards whether it was achat, the connection or the server. Only on
 // this device, and without names, rooms or addresses. Signing out deletes them.
-import type {UploadNews} from '@/engine/uploads'
+import type {UploadEnd, UploadNews} from '@/engine/uploads'
 
-export interface UploadTry {
-  /** How many bytes went out, and for how long. */
-  sent: number
-  sendMs: number
-  /** From then on, until the server answered. Null if it didn't. */
-  answerMs: number | null
-  /** The status of its answer. Null when there was none. */
-  status: number | null
-}
+/** `sent` is how many bytes went out. */
+export type UploadTry = Omit<UploadEnd, 'state'> & {sent: number}
 export interface UploadNote {
   at: number
   agent: string

@@ -1,7 +1,9 @@
+import {urlOf} from './syncBrake'
+
 /** How a file on its way to the server is doing. The engine doesn't say which message it's for, so it goes by its size in bytes,
  *  which encrypting doesn't change. */
 export type UploadNews = {size: number; sent: number} & ({state: 'going'} | UploadEnd)
-interface UploadEnd {
+export interface UploadEnd {
   state: 'sent' | 'failed' | 'cancelled'
   /** How long the bytes took to go out, or did until it ended. */
   sendMs: number
@@ -34,7 +36,7 @@ const inMatrixWords = (status: number, body: ArrayBuffer): BodyInit | null => {
 /** Sends files with `XMLHttpRequest`, because `fetch` can't say how much has gone out, and neither can the engine in a browser.
  *  To the engine it's the same as `fetch`. */
 export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => void): typeof fetch => async (input, init) => {
-  const {pathname, href} = new URL(input instanceof Request ? input.url : input)
+  const {pathname, href} = urlOf(input)
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
   if (method !== 'POST' || !IS_UPLOAD.test(pathname)) return send(input, init)
   // Not wrapped in another without need: WebKit then loses the signal to end it (`held` in syncBrake.ts).

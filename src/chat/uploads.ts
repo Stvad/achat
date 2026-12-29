@@ -52,8 +52,8 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
         return known && known.failures >= TRIES ? {message: alone(message), failures: known.failures, status: known.status, holdsUp: others.length > 0} : null
       },
     },
-    /** Someone gave it up. If they send it again, they begin anew. */
     prepared: (size, ms) => { preparing.set(size, ms) },
+    /** Someone gave it up. If they send it again, they begin anew. */
     forget: ({attachment}) => {
       const size = attachment?.size ?? 0
       if (going.get(size)?.sent === 0) noteGivenUp(size) // a try that's on its way says so itself

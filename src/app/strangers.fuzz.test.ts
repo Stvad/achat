@@ -4,7 +4,7 @@ import {expect} from 'vitest'
 import {toAttachment} from '@/chat/attachments'
 import {toMessage} from '@/chat/message'
 import {safeMimeType} from '@/chat/mimeType'
-import type {SendStateView, TimelineItemContentView, TimelineItemView} from '@/engine/generated/protocol'
+import type {TimelineItemContentView, TimelineItemView} from '@/engine/generated/protocol'
 import {formatDuration, formatSize} from '@/features/format'
 import {frameOf} from '@/features/media/frame'
 import {markMatches} from '@/features/searchHighlight'
@@ -28,15 +28,13 @@ const attachment = fc.record({
   waveform: fc.oneof(fc.array(aNumber, {maxLength: 20}), anything), animated: anything, spoiler: aText,
   blurhash: fc.oneof(fc.string({maxLength: 40}), fc.constant('LEHV6nWB2yk8pyo0adR*.7kCMdnj'), anything),
 }, {requiredKeys: ['kind']}) as unknown as fc.Arbitrary<TimelineItemContentView>
-const progress = fc.record({status: fc.constant('sending'), progress: fc.option(fc.record({current: fc.nat(3), total: fc.nat(3)}))}) as unknown as fc.Arbitrary<SendStateView>
 
-fuzz('makes something that can be shown of whatever comes with a file', 400, fc.property(attachment, fc.option(progress), (content, state) => {
-  const given = toAttachment(content, state)!
+fuzz('makes something that can be shown of whatever comes with a file', 400, fc.property(attachment, content => {
+  const given = toAttachment(content)!
   expect(typeof given.filename === 'string' && given.filename !== '').toBe(true)
   for (const size of [given.size, given.width, given.height, given.durationMs]) expect(size === null || (Number.isFinite(size) && size > 0)).toBe(true)
   expect(given.waveform.every(level => level >= 0 && level <= 1)).toBe(true)
   expect(given.spoiler === null || typeof given.spoiler === 'string').toBe(true)
-  if (given.upload) expect(Number.isFinite(given.upload.sent / given.upload.total)).toBe(true)
   if (given.durationMs) expect(formatDuration(given.durationMs / 1000)).toMatch(/^(\d+:)?\d+:\d\d$/)
   if (given.size) expect(formatSize(given.size)).not.toMatch(/NaN|Infinity/)
   if (given.blurhash) expect(decode(given.blurhash, 4, 4).length).toBe(64)

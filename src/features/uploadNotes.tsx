@@ -7,12 +7,10 @@ import {NotificationNotes} from './notificationNotes'
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`
 
-const outcomeOf = ({size, tries, end}: UploadNote) => {
-  const how = end === 'sent' ? 'sent' : end === 'cancelled' ? 'cancelled' : 'not sent'
-  return `${formatSize(size)}, ${how} after ${tries} ${tries === 1 ? 'try' : 'tries'}`
-}
+const outcomeOf = ({size, tries, end}: UploadNote) =>
+  `${formatSize(size)}, ${end ?? 'not sent'} after ${tries} ${tries === 1 ? 'try' : 'tries'}`
 const tryText = ({sent, sendMs, answerMs, status}: UploadTry) =>
-  `${formatSize(sent)} out in ${seconds(sendMs)}, ${status === null || answerMs === null ? 'no answer' : `answer ${status} after ${seconds(answerMs)}`}`
+  `${formatSize(sent)} out in ${seconds(sendMs)}, ${answerMs === null ? 'no answer' : `answer ${status} after ${seconds(answerMs)}`}`
 const detailsOf = ({prepareMs, last}: UploadNote) =>
   [...prepareMs === null ? [] : [`Prepared in ${seconds(prepareMs)}`], ...last.map(tryText)].join('; ')
 
