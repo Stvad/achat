@@ -89,6 +89,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.locator('.room-name').getByText(displayname, {exact: true}).waitFor()
   step('a new direct chat is encrypted, and back leads to the list')
 
+  // Her other device can hear it first. As long as achat hasn't, he'd be asked into a new chat.
+  await row(displayname).locator('.picture.person').waitFor()
   const hearAgain = hold(gate, 'syncsHeld') // so achat doesn't know yet that he left
   await bob.leave(direct.roomId)
   await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${bobId}`)}`)

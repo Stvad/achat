@@ -1,4 +1,4 @@
-import {memo, useMemo, useState, type CSSProperties, type PointerEvent} from 'react'
+import {memo, useMemo, type CSSProperties, type PointerEvent} from 'react'
 import type {Message} from '@/chat/api'
 import {calledBy} from '@/chat/words'
 import {doesApply, isInMenu, runAction, useActions, usePlaceOf} from './actions'
@@ -12,6 +12,7 @@ import {Happened, useHappenings, weave} from './Happened'
 import {MessageBar} from './MessageBar'
 import {MessageMenu} from './MessageMenu'
 import {personHref, useRoute} from './route'
+import {useOpened} from './Sheet'
 import {TrustNote} from './TrustNote'
 import {Day} from './When'
 
@@ -35,9 +36,9 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const actions = useActions('message').filter(action => doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
-  const [menu, setMenu] = useState(false)
+  const menu = useOpened<true>()
   const [isPointedAt, pointed] = usePointedAt(isAtMessage)
-  const hold = useHold(hasMenu ? () => setMenu(true) : null)
+  const hold = useHold(hasMenu ? () => menu.open(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
@@ -54,12 +55,12 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
         {message.trustIssue && <TrustNote issue={message.trustIssue} />}
         <span className="meta">
           {message.status === 'failed'
-            ? <button className="not-sent" onClick={() => setMenu(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
+            ? <button className="not-sent" onClick={() => menu.open(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
             : whenOf(message)}
         </span>
-        {hasMenu && <MessageBar message={message} isOpen={isPointedAt}><button className="more" aria-label="Message options" onClick={() => setMenu(true)}>⋯</button></MessageBar>}
+        {hasMenu && <MessageBar message={message} isOpen={isPointedAt}><button className="more" aria-label="Message options" onClick={() => menu.open(true)}>⋯</button></MessageBar>}
       </div>
-      {menu && <MessageMenu message={message} tops={tops} onClose={() => setMenu(false)} />}
+      {menu.what && <MessageMenu key={menu.nth} message={message} tops={tops} onClose={menu.close} />}
       <Extras message={message} place="below" />
     </li>
   )

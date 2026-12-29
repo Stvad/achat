@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
 import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
-import {Sheet} from './Sheet'
+import {Sheet, useOpened} from './Sheet'
 
 it('gives no button the focus because the finger that opened the sheet is lifted over it', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -35,5 +35,34 @@ it('closes for a tap outside of it, but not for the second half of the double ta
   expect(sheet.open).toBe(false)
   await act(async () => root.unmount())
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+it('is open when it’s opened again before the browser has said that the last one closed', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  let opened!: ReturnType<typeof useOpened<string>>
+  const Menus = () => {
+    opened = useOpened<string>()
+    return opened.what && <Sheet key={opened.nth} label={opened.what} onClose={opened.close}>{close => <button onClick={close}>Mute</button>}</Sheet>
+  }
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<Menus />))
+  await act(async () => opened.open('Fay'))
+  const first = page.querySelector('dialog')!
+  // As a browser does it: at first it's only gone from the screen.
+  first.close = () => first.removeAttribute('open')
+  await act(async () => page.querySelector('button')!.click())
+  expect(first.open).toBe(false)
+  const {close} = opened
+  await act(async () => opened.open('Fay'))
+  await act(async () => {
+    first.dispatchEvent(new Event('close'))
+    close()
+  })
+  expect(page.querySelector('dialog')?.open).toBe(true)
+  await act(async () => opened.close())
+  expect(page.querySelector('dialog')).toBeNull()
+  await act(async () => root.unmount())
   vi.unstubAllGlobals()
 })

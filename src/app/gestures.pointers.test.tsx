@@ -32,6 +32,19 @@ it('is no longer a long press once the finger moves', async () => {
   expect(onHold).not.toHaveBeenCalled()
 })
 
+it.each([['before', 400], ['after', 460]])('opens once where the browser says itself that it was held, %s our own timer', async (_, ms) => {
+  const says = () => act(async () => void element.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})))
+  await pointer('pointerdown', 1, 5)
+  vi.advanceTimersByTime(ms)
+  await says()
+  vi.advanceTimersByTime(1000)
+  expect(onHold).toHaveBeenCalledOnce()
+  await pointer('pointerup', 1, 5)
+  await act(async () => void element.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse'})))
+  await says()
+  expect(onHold).toHaveBeenCalledTimes(2)
+})
+
 it('takes no notice of a mouse, which seems to move when the page scrolls under it', async () => {
   await pointer('pointerdown', 1, 5)
   await pointer('pointermove', 2, 40)

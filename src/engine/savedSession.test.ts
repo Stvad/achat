@@ -3,7 +3,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {createSavedSession} from './savedSession'
 
 /** What the engine saves, with these tokens for account x. */
-const login = (refresh?: string, more = '') => new TextEncoder().encode(JSON.stringify({more, accounts: refresh ? [{account_id: 'x', session: {credentials: {user: {access_token: `access-${refresh}`, refresh_token: refresh}}}}] : []}))
+const login = (refresh?: string, more = '', device = 'D1') => new TextEncoder().encode(JSON.stringify({more, accounts: refresh ? [{account_id: 'x', session: {credentials: {user: {user_id: '@me:x', device_id: device, access_token: `access-${refresh}`, refresh_token: refresh}}}}] : []}))
 const inStore = <T,>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>) => new Promise<T>(resolve => {
   const opening = indexedDB.open('achat-session', 1)
   opening.onsuccess = () => {
@@ -19,8 +19,8 @@ const there = async () => {
   return bytes && new TextDecoder().decode(bytes)
 }
 /** As public/sw/login.js does, for whomever. */
-const renewed = async (from: string, to: string) => {
-  await inStore('readwrite', store => store.put(login(to), 'current'))
+const renewed = async (from: string, to: string, device?: string) => {
+  await inStore('readwrite', store => store.put(login(to, '', device), 'current'))
   await inStore('readwrite', store => store.put({of: to, refresh_token: from}, 'before'))
 }
 const before = () => inStore('readonly', store => store.get('before') as IDBRequest<{of: string} | undefined>)
@@ -51,12 +51,13 @@ it('saves the tokens of somebody who has signed in, also into the same account a
   const mine = session()
   await mine.save(login('A'))
   await renewed('A', 'B')
-  await mine.save(login('signed in again'))
-  expect(await there()).toBe(text(login('signed in again')))
+  await mine.save(login('signed in again', '', 'D2'))
+  expect(await there()).toBe(text(login('signed in again', '', 'D2')))
   expect(await before()).toBeUndefined()
-  await renewed('signed in again', 'C')
-  await mine.save(login('signed in again', 'more'))
-  expect(await there()).toBe(text(login('C', 'more')))
+  await renewed('signed in again', 'C', 'D2')
+  await mine.save(login('signed in again', 'more', 'D2'))
+  expect(await there()).toBe(text(login('C', 'more', 'D2')))
+  expect(await before()).toMatchObject({of: 'C'})
 })
 
 it('knows new tokens that were saved although the browser never said so', async () => {
@@ -91,21 +92,15 @@ it('puts back what the browser has lost, but over nothing, and not after signing
   expect(await mine.putBack()).toBe(false)
 })
 
-it('tries again when it can’t be read just now whether new tokens were saved and renewed already', async () => {
+it('writes nothing over the login of somebody who has signed in since', async () => {
   const mine = session()
-  await mine.save(login())
-  await renewed('A', 'B') // A was saved by this, without the browser saying so
-  const get = IDBObjectStore.prototype.get
-  let fails = 2
-  vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
-    return key === 'before' && fails-- > 0 ? this.add('in the way', 'current') : get.call(this, key)
-  } as typeof get)
+  await mine.save(login('A'))
+  await inStore('readwrite', store => store.put(login('theirs', '', 'D2'), 'current'))
   await mine.save(login('A', 'more'))
-  vi.restoreAllMocks()
-  expect(await there()).toBe(text(login('B', 'more')))
+  expect(await there()).toBe(text(login('theirs', '', 'D2')))
 })
 
-it('saves a login also when the one before it can’t be read', async () => {
+it('needs no other entry for that, which could be broken', async () => {
   const mine = session()
   await mine.save(login('A'))
   const get = IDBObjectStore.prototype.get
@@ -114,7 +109,7 @@ it('saves a login also when the one before it can’t be read', async () => {
     // What a broken entry does: the request fails, and that ends the transaction, unless somebody deals with it.
     return this.add('in the way', 'current')
   } as typeof get)
-  await mine.save(login('B'))
+  await mine.save(login('B', '', 'D2'))
   vi.restoreAllMocks()
-  expect(await there()).toBe(text(login('B')))
+  expect(await there()).toBe(text(login('B', '', 'D2')))
 })
