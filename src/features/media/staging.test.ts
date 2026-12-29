@@ -567,7 +567,7 @@ describe('a video that can be smaller', () => {
     return {staging, sent, works, looked, only, device}
   }
   const turn = () => new Promise(resolve => setImmediate(resolve))
-  beforeEach(() => { localStorage.clear(); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  beforeEach(() => { localStorage.clear(); saveVideoSize('1080'); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => vi.restoreAllMocks())
 
   it('is made smaller as soon as it’s picked, and goes out in place of the original', async () => {

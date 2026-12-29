@@ -1,5 +1,5 @@
 // Runs in a worker of its own, which can be ended when it's stuck.
-import {BlobSource, BufferTarget, Conversion, Input, type InputAudioTrack, MP4, Mp4OutputFormat, Output, QTFF, Quality} from 'mediabunny'
+import {BlobSource, BufferTarget, Conversion, Input, type InputAudioTrack, type InputVideoTrack, MP4, Mp4OutputFormat, Output, QTFF, Quality} from 'mediabunny'
 import {smallerPictures} from './pictures'
 import type {Looked, Plan, Source} from './plan'
 
@@ -9,7 +9,12 @@ const SOUND_BITS = 128_000
 const PACKETS = 1000
 const isAac = async (track: InputAudioTrack) => await track.getCodec() === 'aac'
 
-const open = async <Result>(file: Blob, act: (opened: {input: Input; video: NonNullable<Awaited<ReturnType<Input['getPrimaryVideoTrack']>>>; sound: InputAudioTrack | null}) => Promise<Result>): Promise<Result> => {
+interface Opened {
+  input: Input
+  video: InputVideoTrack
+  sound: InputAudioTrack | null
+}
+export const open = async <Result>(file: Blob, act: (opened: Opened) => Promise<Result>): Promise<Result> => {
   const input = new Input({source: new BlobSource(file), formats: [MP4, QTFF]})
   try {
     const video = await input.getPrimaryVideoTrack()
@@ -40,6 +45,16 @@ export const look = (file: Blob): Promise<Looked> => open(file, async ({input, v
   }
 })
 
+/** What was measured can differ by the length of the last picture or piece of sound. */
+const MOST_OFF_SECONDS = 0.5
+/** So that nothing broken goes out: a browser can stop in the middle without a word. */
+export const checkWhole = (video: Blob, original: Pick<Opened, 'video' | 'sound'>): Promise<void> => open(video, async made => {
+  for (const kind of ['video', 'sound'] as const) {
+    const [before, after] = [await original[kind]?.computeDuration(), await made[kind]?.computeDuration()]
+    if (before !== undefined && (after === undefined || Math.abs(after - before) > MOST_OFF_SECONDS)) throw new Error(`The ${kind} is ${after ?? 'not there'} instead of ${before} seconds long.`)
+  }
+})
+
 /** The smaller video, as MP4. It says where it was taken if `file` does. */
 export const shrink = (file: Blob, plan: Plan, source: Pick<Source, 'seconds' | 'picturesPerSecond'>, onProgress: (done: number) => void): Promise<Blob> => open(file, async ({input, video, sound}) => {
   const target = new BufferTarget()
@@ -55,5 +70,7 @@ export const shrink = (file: Blob, plan: Plan, source: Pick<Source, 'seconds' | 
   await output.start()
   await Promise.all([pictures(), conversion?.execute()])
   await output.finalize()
-  return new Blob([target.buffer!], {type: 'video/mp4'})
+  const made = new Blob([target.buffer!], {type: 'video/mp4'})
+  await checkWhole(made, {video, sound})
+  return made
 })

@@ -8,8 +8,8 @@ import {readVideoSize, saveVideoSize} from './smaller/setting'
 import {isBeingMade, stagingOf, type Staged, type StagedVideo} from './staging'
 
 const SIZES: readonly {id: VideoSize; label: string; about: string}[] = [
-  {id: '1080', label: '1080p', about: 'Sharp. Up to about 40 MB a minute.'},
-  {id: '720', label: '720p', about: 'About half of that, like HD in WhatsApp.'},
+  {id: '720', label: '720p', about: 'Like HD in WhatsApp. Up to about 20 MB a minute.'},
+  {id: '1080', label: '1080p', about: 'Sharper, and twice as large, so it takes twice as long to send.'},
   {id: 'original', label: 'Original', about: 'As your camera made it. The server takes no more than about 100 MB, which can be less than a minute.'},
 ]
 
@@ -50,7 +50,7 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
           )
         })}
       </fieldset>
-      {isTooLarge && size === 'original' && <p className="quiet">Choose 1080p or 720p, and achat makes it small enough.</p>}
+      {isTooLarge && size === 'original' && <p className="quiet">Choose 720p or 1080p, and achat makes it small enough.</p>}
       {tooLong.length > 0 && <p className="quiet">{named(tooLong)} {tooLong.length > 1 ? 'are' : 'is'} too long to be made small enough.</p>}
       {failed.length > 0 && <p className="quiet" role="status">{named(failed)} couldn’t be made smaller on this device{failed.some(({refused}) => !refused) && (failed.length > 1 ? ', so they go as they are' : ', so it goes as it is')}.</p>}
       <Making items={videos} />

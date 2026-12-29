@@ -65,7 +65,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
 
   await pick()
   // Browsers on Linux may have no encoder. Then all goes as before.
-  const canShrink = await until('the video to be looked at', async () => (await size('1080p').count()) ? 'yes' : (await staging.getByText('Checking…').count()) ? null : page.evaluate(async () => {
+  const canShrink = await until('the video to be looked at', async () => (await size('720p').count()) ? 'yes' : (await staging.getByText('Checking…').count()) ? null : page.evaluate(async () => {
     const config = {codec: 'avc1.42401f', width: 320, height: 180, bitrate: 300_000}
     return globalThis.VideoEncoder && (await VideoEncoder.isConfigSupported(config).catch(() => ({}))).supported ? null : 'no'
   }), 20_000)
@@ -74,7 +74,7 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
     assert.deepEqual([body, bytes.length], ['walk.mov', walk.length])
     return step(`where ${browserName} has no encoder, a video goes as it is`)
   }
-  assert.ok(await size('1080p').isChecked())
+  assert.ok(await size('720p').isChecked())
   await bar.waitFor({state: 'detached'})
   await shot('sizes')
   const small = await next(send)

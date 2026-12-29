@@ -52,15 +52,15 @@ const paragraphs = () => [...dialog().querySelectorAll('p')].map(({textContent})
 
 it('shows what each size comes to, and how far it is', async () => {
   await open(40 * MB)
-  expect(sizes()).toEqual([['1080pabout 12.5 MB', true, false], ['720pabout 6.3 MB', false, false], ['Original40.0 MB', false, false]])
+  expect(sizes()).toEqual([['720pabout 6.3 MB', true, false], ['1080pabout 12.5 MB', false, false], ['Original40.0 MB', false, false]])
   expect(dialog().querySelector('progress')!.value).toBe(0)
-  await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 11 * MB})))
-  expect(sizes()[0][0]).toBe('1080p11.0 MB')
+  await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 5 * MB})))
+  expect(sizes()[0][0]).toBe('720p5.0 MB')
   expect(dialog().querySelector('progress')).toBeNull()
 })
 
 it('offers no sizes where none would change much', async () => {
-  await open(5 * MB)
+  await open(7 * MB)
   expect(sizes()).toEqual([])
 })
 
@@ -68,7 +68,7 @@ it('offers a smaller one for what’s too large as it is', async () => {
   const staging = await open(200 * MB)
   expect(sizes()[2]).toEqual(['Originaltoo large', false, true])
   await act(async () => staging.setSize('!r', 'original'))
-  expect(paragraphs()).toEqual(['walk.mov is too large.', 'Choose 1080p or 720p, and achat makes it small enough.'])
+  expect(paragraphs()).toEqual(['walk.mov is too large.', 'Choose 720p or 1080p, and achat makes it small enough.'])
   await act(async () => dialog().querySelector<HTMLInputElement>('.video-sizes input')!.click())
   expect(paragraphs().join()).not.toContain('is too large.')
   await act(async () => make.reject(new Error('Decoder failure')))
@@ -108,7 +108,7 @@ it('the setting is remembered, or says that it couldn’t be', async () => {
   await act(async () => root.render(<VideoSetting />))
   const [, second, third] = page.querySelectorAll('input')
   await act(async () => second.click())
-  expect(readVideoSize()).toBe('720')
+  expect(readVideoSize()).toBe('1080')
   expect(page.querySelector('[role=alert]')).toBeNull()
   vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }})
   await act(async () => third.click())

@@ -1,5 +1,7 @@
 /** What people choose from. */
 export type VideoSize = '1080' | '720' | 'original'
+/** For whoever has never chosen one in Settings. */
+export const DEFAULT_SIZE: VideoSize = '720'
 
 interface Step {
   /** Of the shorter side, in pixels. */

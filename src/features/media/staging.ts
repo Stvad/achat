@@ -1,7 +1,7 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
 import {hide, isHidden, keepFile, shownName, toFile} from '../keptFile'
-import {fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
+import {DEFAULT_SIZE, fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
 import {readVideoSize} from './smaller/setting'
 import {smaller as inBrowser, type Smaller} from './smaller/smaller'
 
@@ -83,7 +83,7 @@ export interface Staging {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, behind: false, size: '1080', error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, behind: false, size: DEFAULT_SIZE, error: ''}
 export const CAPTION = 'caption'
 const [FILES, MENTIONS, TRIES] = ['files', 'caption-mentions', 'video-tries']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
