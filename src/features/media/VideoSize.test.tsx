@@ -60,35 +60,42 @@ const open = async (size: number) => {
   return stagingOf(chat)
 }
 const dialog = () => page.querySelector('dialog')!
-const sizes = () => [...dialog().querySelectorAll('option')].map(({textContent, selected, disabled}) => [textContent, selected, disabled])
-const press = (name: string) => tap([...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!)
+const line = () => dialog().querySelector<HTMLElement>('.video-size')
+/** Opens the list, and closes it. */
+const sizes = async () => {
+  await tap(line()!)
+  const found = [...sheet()!.querySelectorAll('button')].map(button => [button.textContent, button.getAttribute('aria-pressed') === 'true', button.disabled])
+  await act(async () => sheet()!.close())
+  return found
+}
+const sheet = () => page.querySelector<HTMLDialogElement>('dialog dialog')
+const press = (name: string) => tap([...page.querySelectorAll('button')].find(button => [button.textContent, button.getAttribute('aria-label')].includes(name))!)
 const paragraphs = () => [...dialog().querySelectorAll('p')].map(({textContent}) => textContent)
 
 it('shows what each size comes to, and how far it is', async () => {
   await open(40 * MB)
-  expect(sizes()).toEqual([['720p, about 6.3 MB', true, false], ['1080p, about 12.5 MB', false, false], ['Original, 40.0 MB', false, false]])
+  expect(await sizes()).toEqual([['720p, about 6.3 MB', true, false], ['1080p, about 12.5 MB', false, false], ['Original, 40.0 MB', false, false]])
   expect(dialog().querySelector('progress')!.value).toBe(0)
   await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 5 * MB})))
-  expect(sizes()[0][0]).toBe('720p, 5.0 MB')
-  expect(dialog().querySelector('.video-size span')!.textContent).toBe('720p, 5.0 MB ▾')
+  expect((await sizes())[0][0]).toBe('720p, 5.0 MB')
+  expect(line()!.textContent).toBe('720p, 5.0 MB ▾')
   expect(dialog().querySelector('progress')).toBeNull()
 })
 
 it('offers no sizes where none would change much', async () => {
   await open(7 * MB)
-  expect(sizes()).toEqual([])
+  expect(line()).toBeNull()
 })
 
 it('offers a smaller one for what’s too large as it is', async () => {
   const staging = await open(200 * MB)
-  expect(sizes()[2]).toEqual(['Original, too large', false, true])
+  expect((await sizes())[2]).toEqual(['Original, too large', false, true])
   await act(async () => staging.setSize('!r', 'original'))
   expect(paragraphs()).toEqual(['walk.mov is too large.', 'Choose 720p or 1080p, and achat makes it small enough.'])
-  await act(async () => {
-    const list = dialog().querySelector('select')!
-    list.value = '720'
-    list.dispatchEvent(new Event('change', {bubbles: true}))
-  })
+  await tap(line()!)
+  await hand.pass(SECOND_TAP_MS)
+  await tap(sheet()!.querySelector('button')!)
+  expect(sheet()).toBeNull()
   expect(paragraphs().join()).not.toContain('is too large.')
   await act(async () => make.reject(new Error('Decoder failure')))
   expect(paragraphs()).toEqual(['walk.mov is too large.', '“walk.mov” couldn’t be made smaller on this device.'])
@@ -175,10 +182,34 @@ it('names only what goes out, and then what was added since', async () => {
   await vi.waitFor(() => expect(words()).toBe('“later.txt” wasn’t sent yet.'))
 })
 
+it('shows what’s added meanwhile by itself, says what it waits for, and Cancel takes out only that', async () => {
+  const staging = await open(40 * MB)
+  const names = () => staging.of('!r').items.map(({file}) => file.name)
+  await press('Send')
+  vi.mocked(smaller.takes).mockReturnValue(false)
+  const add = () => act(async () => void staging.add('!r', [new File(['x'], 'later.txt')]))
+  await add()
+  expect([...dialog().querySelectorAll('.staged-remove')].map(button => button.getAttribute('aria-label'))).toEqual(['Remove later.txt'])
+  expect(paragraphs()).toEqual(['You can send this once “walk.mov” is on the way.'])
+  await press('Cancel')
+  expect([dialog().open, names()]).toEqual([false, ['walk.mov']])
+  expect(page.querySelector('.behind p')!.textContent).toContain('Making “walk.mov” smaller')
+  await add()
+  await press('Remove later.txt')
+  expect([dialog().open, names()]).toEqual([false, ['walk.mov']])
+  await add()
+  send = async () => {}
+  await act(async () => make.resolve(new File(['x'], 'walk.mp4')))
+  await vi.waitFor(() => expect(paragraphs()).toEqual([]))
+  expect([dialog().open, names()]).toEqual([true, ['later.txt']])
+  await press('Send')
+  expect(names()).toEqual([])
+})
+
 it('shows the size of the original where a smaller one isn’t worth it', async () => {
   await open(40 * MB)
   await act(async () => make.resolve(Object.defineProperty(new File(['x'], 'walk.mp4'), 'size', {value: 39 * MB})))
-  expect(sizes()[0][0]).toBe('720p, 40.0 MB')
+  expect((await sizes())[0][0]).toBe('720p, 40.0 MB')
 })
 
 it('says above the text box that it wasn’t sent', async () => {

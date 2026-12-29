@@ -1,12 +1,13 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useChat} from '@/app/context'
 import {SettingsSection} from '@/app/SettingsSection'
+import {Sheet} from '@/app/Sheet'
 import {formatSize} from '../format'
 import {shownName} from '../keptFile'
 import {isInstalled} from '../pushSubscription'
 import {fits, planFor, type VideoSize} from './smaller/plan'
 import {readVideoSize, saveVideoSize} from './smaller/setting'
-import {isBeingMade, stagingOf, type Staged, type StagedVideo} from './staging'
+import {inDialog, isBeingMade, stagingOf, type Staged, type StagedVideo} from './staging'
 
 const SIZES: readonly {id: VideoSize; label: string; about: string}[] = [
   {id: '720', label: '720p', about: 'Like HD in WhatsApp. Up to about 20 MB a minute.'},
@@ -30,8 +31,10 @@ const named = (items: readonly Staged[]) => items.map(({file}) => `“${shownNam
 /** For what's about to be sent: how large its videos go out, and how far that is. */
 export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; items: readonly Staged[]; size: VideoSize; disabled: boolean}) => {
   const staging = stagingOf(useChat())
+  const [above, setAbove] = useState<DOMRect | null>(null)
   const videos = items.filter(hasVideo)
   if (!videos.some(item => planOf(item, '1080') || planOf(item, '720'))) return null
+  const title = videos.length > 1 ? 'Size of the videos' : 'Size of the video'
   const total = (id: VideoSize) => videos.map(item => expected(item, id, id === size)).reduce<number | null>((sum, one) => (sum === null || one === null ? null : sum + one), 0)
   const words = (id: VideoSize) => {
     const bytes = total(id)
@@ -43,12 +46,18 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
   const isTooLarge = videos.some(({refused, video}) => refused && video.plan === null)
   return (
     <>
-      <label className="staged-option video-size">
-        <span aria-hidden>{words(size)} ▾</span>
-        <select aria-label={videos.length > 1 ? 'Size of the videos' : 'Size of the video'} value={size} disabled={disabled} onChange={({target: {value}}) => staging.setSize(roomId, value as VideoSize)}>
-          {SIZES.map(({id}) => <option key={id} value={id} disabled={id !== size && total(id) === null}>{words(id)}</option>)}
-        </select>
-      </label>
+      <button className="staged-option video-size" aria-haspopup="dialog" aria-label={`${title}: ${words(size)}`} disabled={disabled} onClick={({currentTarget}) => setAbove(currentTarget.getBoundingClientRect())}>{words(size)} ▾</button>
+      {/* What's typed in there isn't for the caption. */}
+      {above && <div onKeyDown={event => event.stopPropagation()}>
+        <Sheet label={title} above={above} onClose={() => setAbove(null)}>{close => (
+          <ul className="actions">
+            {SIZES.map(({id}) => <li key={id}><button aria-pressed={id === size} disabled={disabled || (id !== size && total(id) === null)} onClick={() => {
+              staging.setSize(roomId, id)
+              close()
+            }}>{words(id)}</button></li>)}
+          </ul>
+        )}</Sheet>
+      </div>}
       {isTooLarge && size === 'original' && <p className="quiet">Choose 720p or 1080p, and achat makes it small enough.</p>}
       {tooLong.length > 0 && <p className="quiet">{named(tooLong)} {tooLong.length > 1 ? 'are' : 'is'} too long to be made small enough.</p>}
       {failed.length > 0 && <p className="quiet" role="status">{named(failed)} couldn’t be made smaller on this device{failed.some(({refused}) => !refused) && (failed.length > 1 ? ', so they go as they are' : ', so it goes as it is')}.</p>}
@@ -74,8 +83,9 @@ const Making = ({items}: {items: readonly Staged[]}) => {
 /** Above the text box, for what goes on after Send was pressed. */
 export const Behind = ({roomId}: {roomId: string}) => {
   const staging = stagingOf(useChat())
-  const {items: all, behind, sending, going, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  if (!behind) return null
+  const stage = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items: all, behind, sending, going, error} = stage
+  if (!behind || !all.length || inDialog(stage).length) return null
   // Others can have been added since.
   const items = sending ? all.filter(({id}) => going.includes(id)) : all
   const names = named(items)
@@ -83,7 +93,7 @@ export const Behind = ({roomId}: {roomId: string}) => {
     <aside className="unsent behind">
       <p role="status" className={error ? undefined : 'quiet'}>{!sending ? `${names} ${items.length > 1 ? 'weren’t' : 'wasn’t'} sent${error ? '' : ' yet'}.` : items.some(isBeingMade) ? `Making ${names} smaller, then achat sends ${items.length > 1 ? 'them' : 'it'}. Keep achat open.` : `Sending ${names}…`}</p>
       <Making items={items} />
-      <button className="chip" onClick={() => staging.setBehind(roomId, false)}>Show</button>
+      <button className="chip" onClick={() => staging.bringBack(roomId)}>Show</button>
     </aside>
   )
 }

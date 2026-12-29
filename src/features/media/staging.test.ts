@@ -8,7 +8,7 @@ import {hide, isHidden} from '../keptFile'
 import {saveVideoSize} from './smaller/setting'
 import {Stuck} from './smaller/safari'
 import type {Smaller} from './smaller/smaller'
-import {createStaging} from './staging'
+import {createStaging, inDialog} from './staging'
 
 const file = (name: string) => new File([name], name)
 const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}, device = createDevice()) => {
@@ -594,7 +594,7 @@ describe('a video that can be smaller', () => {
     void staging.add('!a', [film()], {body: 'look'})
     const sending = staging.send('!a', message, answered)
     await turn()
-    expect(staging.of('!a')).toMatchObject({sending: true, checking: true, behind: true})
+    expect(staging.of('!a')).toMatchObject({sending: true, checking: true, behind: 'away'})
     expect(answered).toHaveBeenCalled()
     await works[0].make()
     await sending
@@ -610,7 +610,7 @@ describe('a video that can be smaller', () => {
     await turn()
     await works[0].fail()
     await sending
-    expect(staging.of('!a')).toMatchObject({behind: true, sending: false, error: expect.stringContaining('Nothing was sent') as string, items: [{refused: 'long.mov is too large.', video: {failed: true}}]})
+    expect(staging.of('!a')).toMatchObject({behind: 'away', sending: false, error: expect.stringContaining('Nothing was sent') as string, items: [{refused: 'long.mov is too large.', video: {failed: true}}]})
     staging.setSize('!a', '720')
     await turn()
     await works[1].make()
@@ -691,7 +691,7 @@ describe('a video that can be smaller', () => {
     void staging.send('!a')
     await turn()
     await works[1].make()
-    await vi.waitFor(() => expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: true}))
+    await vi.waitFor(() => expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: 'away'}))
     fails = false
     await staging.send('!a')
     expect(sent.map(([name, {replyTo}]) => [name, replyTo])).toEqual([['1080.mp4', undefined], ['two', undefined]])
@@ -708,7 +708,7 @@ describe('a video that can be smaller', () => {
       await turn()
       await works[i].make()
       await sending
-      expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: true})
+      expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: 'away'})
       fails = false
       const answered = vi.fn()
       await staging.send('!a', second, answered)
@@ -885,7 +885,8 @@ describe('a video that can be smaller', () => {
     const sending = staging.send('!a')
     await turn()
     void staging.add('!a', [file('later')])
-    expect(staging.of('!a').behind).toBe(false)
+    expect(staging.of('!a').behind).toBe('added')
+    expect(inDialog(staging.of('!a')).map(({file: {name}}) => name)).toEqual(['later'])
     await works[0].make()
     await sending
     expect(sent.map(([name]) => name)).toEqual(['1080.mp4'])

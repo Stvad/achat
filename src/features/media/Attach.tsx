@@ -10,7 +10,7 @@ import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
 import {StuckNote, VideoSizes} from './VideoSize'
-import {isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
+import {inDialog, isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -43,13 +43,13 @@ const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Stag
   return (
     <>
       {(wasKept || items.some(({place}) => place === 'known')) && (
-        <label className="staged-option" title="Goes for this chat. Otherwise achat takes it out.">
+        <label className="staged-option">
           <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
             setKept(checked)
             setWasKept(was => was || checked)
             location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
           }} />
-          Include location
+          Include location in this chat
         </label>
       )}
       {unsaved && <p className="quiet" role="status">This couldn’t be saved, so it holds only until you close achat.</p>}
@@ -84,14 +84,19 @@ const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('F
 const CONVERSATIONS = '.conversation, .thread'
 
 const PATIENCE_MS = 500
+const waitsFor = (items: readonly Staged[]) => `You can send this once ${items.map(({file}) => `“${shownName(file)}”`).join(', ')} ${items.length > 1 ? 'are' : 'is'} on the way.`
 
 /** Files chosen, pasted or dropped are shown first, with room for a caption. */
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, mentions, sending, checking, behind, size, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const stage = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {caption, mentions, sending, checking, behind, going, size, error} = stage
+  const items = inDialog(stage)
+  /** What's in here was added while others go out, and has to wait for them. */
+  const isNext = behind === 'added' && sending
   /** Too late to change what goes out. */
-  const underway = sending && !checking
+  const underway = sending && !checking && !isNext
   const showsChecking = useLasting(items.some(item => !item.isChecked && !isBeingMade(item)), PATIENCE_MS) && !underway
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
@@ -106,7 +111,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const pressed = useRef<Parameters<typeof dropSecondTap>[0]>(null)
   /** When Enter or Tab took a suggestion, if no other key came since. */
   const tookAt = useRef(-Infinity)
-  const open = items.length > 0 && !behind
+  const open = items.length > 0
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
     if (!open) {
@@ -197,12 +202,11 @@ export const Attach = ({roomId}: {roomId: string}) => {
         event.preventDefault()
         // Also with the focus elsewhere in here, or by a phone's own way back.
         if (suggestions.putAway()) return
-        if (sending && behind !== null) staging.setBehind(roomId, true)
+        if (sending && behind) staging.putAway(roomId)
         else if (!underway) staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
-        const {items, behind} = staging.of(roomId)
-        if (items.length && !behind && !event.currentTarget.open) event.currentTarget.showModal()
+        if (inDialog(staging.of(roomId)).length && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
         <ul className="staged-files" {...settled}>
           {items.map(item => (
@@ -217,19 +221,20 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="staged-options">
-          <VideoSizes roomId={roomId} items={items} size={size} disabled={underway} />
+          <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} />
           <StuckNote items={items} />
           {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         </div>
-        <div className="staged-caption" onClick={event => {
+        {isNext && <p className="quiet" role="status">{waitsFor(stage.items.filter(({id}) => going.includes(id)))}</p>}
+        <div className="staged-caption" hidden={isNext} onClick={event => {
           // Under what was offered are the files, with the buttons that take them out.
           if ((event.target as Element).closest('[role=option]')) dropSecondTap(event)
         }}>
           {suggestions.list}
           <textarea ref={captionBox} rows={1} {...suggestions.field} placeholder="Caption" aria-label="Caption" onKeyDown={onKeyDown} />
         </div>
-        <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />
-        <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />
+        {!isNext && <TellsEveryone roomId={roomId} text={caption} mentions={mentions} />}
+        {!isNext && <GoesAsTyped roomId={roomId} text={caption} mentions={mentions} />}
         <div className="staging-actions">
           <button className="chip" disabled={underway} onClick={() => staging.clear(roomId)}>Cancel</button>
           {showsChecking && <small className="quiet" role="status">Checking…</small>}
@@ -237,7 +242,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
             const {timeStamp, clientX, clientY} = event
             pressed.current = {timeStamp, clientX, clientY}
             send()
-          }}>{sending ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
+          }}>{sending && !isNext ? 'Sending…' : items.length > 1 ? `Send ${items.length}` : 'Send'}</button>
         </div>
       </dialog>
     </>

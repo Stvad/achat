@@ -14,7 +14,7 @@ export interface Smaller {
   takes(file: File): boolean
   /** Null if this browser can't read it. Rejects when `signal` aborts, and with `Stuck` as `make`. */
   look(file: File, signal: AbortSignal): Promise<Looked | null>
-  /** One at a time. Rejects if it can't be done, or when `signal` aborts. With `Stuck` if nothing can be until Safari was closed. `onProgress` hears 0 each time that it begins. */
+  /** One at a time. Rejects if it can't be done, or when `signal` aborts. With `Stuck` only in Safari, if nothing can be until that was closed. `onProgress` hears 0 each time that it begins. */
   make(file: File, plan: Plan, source: Looked, signal: AbortSignal, onProgress: (done: number) => void): Promise<File>
 }
 
@@ -95,7 +95,7 @@ const persist = async <Result>(signal: AbortSignal, act: (gentle: boolean) => Pr
       if (error instanceof Stuck && isSafari() && !isHidden()) throw error
       failures = wasHidden || isHidden() ? 0 : failures + 1 // it can be hidden before the event says so
       console.warn(`A video couldn’t be made smaller${failures < TRIES ? ' yet' : ''}`, error)
-      if (failures >= TRIES) throw error
+      if (failures >= TRIES) throw error instanceof Stuck ? new Error(error.message) : error // elsewhere nothing says that it stays so
     } finally {
       watched.abort()
     }

@@ -7,7 +7,7 @@ import {createThreads} from '@/chat/threads'
 import {placeOf} from '@/chat/timeline'
 import {createAnswers, createCatcher, fuzz, mostly} from '@/fuzz.testing'
 import type {Smaller} from './smaller/smaller'
-import {createStaging, isBeingMade, type Stage, type Staging} from './staging'
+import {createStaging, inDialog, isBeingMade, type Stage, type Staging} from './staging'
 
 // Files that somebody picked, and the words they wrote under them, on a device where achat closes at
 // any moment, and is opened again. Each file and each word is sent once, or thrown away by them, or
@@ -220,7 +220,8 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
               wordsIn(caption).forEach(no => { words[no].is = 'in the box' })
               staging.setCaption(room, '')
             } else {
-              const taken = act === 'clear' ? items : [items[pick % items.length]]
+              const shown = inDialog(staging.of(room))
+              const taken = act === 'clear' ? shown.length ? shown : items : [items[pick % items.length]]
               taken.forEach(({file}) => { files[Number(file.name)].is = 'thrown away' })
               const expected = asked.get(place.name)
               if (expected) expected.files = expected.files.filter(no => files[no].is === 'here')

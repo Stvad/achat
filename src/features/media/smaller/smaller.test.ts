@@ -171,8 +171,10 @@ it('says at once that Safari is stuck, where trying again would help nobody', as
   const stuck: Told = {kind: 'failed', why: 'It got stuck.', isStuck: true}
   const elsewhere = make()
   ;(await work(1)).tell(stuck)
-  ;(await work(2)).tell(made)
-  await elsewhere
+  ;(await work(2)).tell(stuck)
+  const error = await elsewhere.catch((error: unknown) => error)
+  expect(error).toBeInstanceOf(Error)
+  expect(error, 'only Safari stays so').not.toBeInstanceOf(Stuck)
   vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Safari/605.1.15')
   const [making, looking] = [make(), smaller.look(file(), stop.signal)]
   ;(await work(4)).tell(stuck)

@@ -52,9 +52,9 @@ export interface Stage {
   checking: boolean
   /** Which of them go out with this Send. */
   going: readonly number[]
-  /** Out of the way, because a video was still being made smaller when Send was pressed, and also once that ended with an error.
-   *  Null if there was no reason for it. */
-  behind: boolean | null
+  /** Set once these are out of the way, because a video was still being made smaller when Send was pressed: whether the dialog shows
+   *  none, those that go out, or what was added since and waits for them. `away` also if it ended with an error. See `inDialog`. */
+  behind: 'away' | 'going' | 'added' | null
   /** For the videos in here. */
   size: VideoSize
   error: string
@@ -80,9 +80,12 @@ export interface Staging {
   setEvenWithPlace(roomId: string, send: boolean): void
   /** Makes the videos anew, also after Send was pressed, as long as nothing goes out. */
   setSize(roomId: string, size: VideoSize): void
-  setBehind(roomId: string, isBehind: boolean): void
+  /** For what's `behind`. */
+  putAway(roomId: string): void
+  bringBack(roomId: string): void
   /** Ends a sending of which nothing has gone out yet, that is while it's `checking`. The files stay. */
   stop(roomId: string): void
+  /** Takes out what the dialog shows, or everything if it shows nothing. */
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. With `replyTo` the first is the
    *  answer, so it has the caption, and `answered` is called once it's in line, or `behind`: then it stays an answer, also
@@ -103,6 +106,8 @@ const MOST_TRIES = 2
 const isOfThread = (place: string) => place.includes(' ')
 /** What goes out for it. */
 const outgoing = ({file, video}: Staged): File => video?.smaller ?? file
+export const inDialog = ({items, behind, going}: Stage): readonly Staged[] =>
+  behind === null ? items : behind === 'away' ? [] : items.filter(({id}) => going.includes(id) === (behind === 'going'))
 export const isBeingMade = ({video}: Staged): boolean => video !== null && video.done !== null
 
 const toMentions = (kept: unknown): Mention[] =>
@@ -268,8 +273,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
     const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, isStuck: false, video: null}))
-    const {items, behind} = of(roomId)
-    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: behind === null ? null : false, ...!items.length && {size: readVideoSize()}})
+    const {items, behind, sending} = of(roomId)
+    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: behind && sending ? 'added' : null, ...!items.length && {size: readVideoSize()}})
     if (!isOfThread(roomId)) added.forEach(one => prepare(roomId, one))
   }
 
@@ -364,13 +369,18 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
       videos.forEach(item => prepare(roomId, item))
     },
-    setBehind: (roomId, behind) => show(roomId, {behind}),
+    putAway: roomId => show(roomId, {behind: 'away'}),
+    bringBack: roomId => show(roomId, {behind: of(roomId).sending ? 'going' : null}),
     stop: roomId => {
       if (!of(roomId).checking) return
       sendings.delete(roomId)
       show(roomId, {sending: false, checking: false, going: [], behind: null})
     },
-    clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
+    clear: roomId => {
+      const stage = of(roomId)
+      const shown = inDialog(stage)
+      remove(roomId, (shown.length ? shown : stage.items).map(({id}) => id))
+    },
     send: async (roomId, answers, answered) => {
       const {items: chosen, caption, mentions, sending} = of(roomId)
       if (sending) return
@@ -388,7 +398,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         await Promise.all(chosen.map(({id}) => plans.get(id)))
         if (left().some(isBeingMade)) {
           setAnswering(roomId, {ids, to: replyTo})
-          show(roomId, {behind: true})
+          show(roomId, {behind: 'away'})
           letGo?.()
         }
         for (let known: readonly unknown[] = []; ;) {
@@ -424,7 +434,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       } catch (error) {
         change(roomId, {error: (error as Error).message})
       }
-      change(roomId, {sending: false, checking: false, going: []})
+      change(roomId, {sending: false, checking: false, going: [], ...of(roomId).behind !== 'away' && {behind: null}})
     },
   }
 }
