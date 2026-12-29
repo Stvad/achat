@@ -122,7 +122,7 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
 }
 
 const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect>) => {
-  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null> =>
+  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null> =>
     stayingDirect(address, () => rpc.rooms.join({address, via}), mayJoin).catch((error: unknown) => {
       throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
     })
@@ -133,8 +133,8 @@ const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect
 export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
-  /** The same as `join`, if `mayJoin` still says yes right before. Null if not. It's not `isSafe` if another direct chat could get lost by it. */
-  joinIf(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null>
+  /** The same as `join`, if `mayJoin` still says yes right before. Null if not. */
+  joinIf(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
 } => ({
   addressIn,
   // This account is in the room, so its server knows it.
