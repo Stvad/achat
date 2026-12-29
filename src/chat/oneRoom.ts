@@ -80,6 +80,7 @@ export const ACCESS = {
   search: {messages: 'open', index: 'open'},
   shared: {list: 'open', trustIssue: 'message'},
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
+  newReactions: {unseen: 'open', seen: 'closed', lookingAt: 'closed'},
   notifications: 'closed', reactionNotifications: 'closed', arrivals: 'closed',
   answers: {sentBy: 'message', send: 'closed'},
 } as const satisfies {readonly [Part in keyof ChatApi]-?: AccessTo<ChatApi[Part]>}
@@ -170,6 +171,7 @@ export const SCOPE = {
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
+  newReactions: {unseen: NOTHING, seen: 'never', lookingAt: 'never'},
   notifications: 'never', reactionNotifications: 'never',
 } as const satisfies {readonly [Part in keyof ChatApi]-?: ScopeOf<ChatApi[Part]>}
 

@@ -4,6 +4,7 @@ import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
 import {forgetLeftRooms} from '@/chat/invitationServers'
 import {forgetMarks} from '@/chat/keptMarks'
+import {forgetReactions} from '@/chat/keptReactions'
 import {forgetBecomingDirect} from '@/chat/staysDirect'
 import {createEngineChat} from '@/chat/engineChat'
 import {forgetUnstarted} from '@/chat/unstarted'
@@ -214,7 +215,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

@@ -264,6 +264,8 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     },
     /** One by its id alone. */
     quote: (roomId: string, id: string, loaded: Loaded): Quote => (areEdits.has(keyOf(roomId, id)) ? {id, ...GONE} : quoteOf(roomId, id, loaded)),
+    /** For one by its id alone, unless it's loaded. */
+    lookUp: async (roomId: string, id: string): Promise<void> => { if (isWorthALook(roomId, id)) await look(roomId, id) },
     /** Looks up those again that aren't loaded and were looked up before, for when that may have another answer. */
     lookAgain: (roomId: string, ids: readonly string[]) => {
       for (const id of ids) if (lookedUp.has(keyOf(roomId, id)) && isWorthALook(roomId, id)) look(roomId, id).catch(error => console.warn('A quote may be out of date', error))

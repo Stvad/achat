@@ -340,6 +340,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     vouch()
     goToBottom()
   }, [isOld, leave, callOff, vouch, goToBottom])
+  const goElsewhere = useJump()
   const ways: TimelineWays = {
     goToNewest,
     goBack: () => {
@@ -351,6 +352,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     goTo: ({eventId}) => {
       vouch()
       if (eventId !== null && loaded.some(known => known.eventId === eventId)) goToFound(eventId)
+    },
+    goToId: eventId => {
+      vouch()
+      void goElsewhere(roomId, eventId)
     },
   }
   useEffect(() => {

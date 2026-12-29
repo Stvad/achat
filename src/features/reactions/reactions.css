@@ -1,5 +1,8 @@
 .reactions { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: .2rem; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .reactions .chip { min-height: 32px; }
+/* One that nobody has seen. Once it was on the screen, that fades. */
+.reactions .chip { transition: box-shadow 2s 1s ease-in; }
+.reactions .chip[data-new] { box-shadow: 0 0 0 3px var(--accent); transition: none; }
 .reactions .chip.mine { background: var(--mine); }
 /* It waits a moment, so that a mouse on its way elsewhere doesn't leave a trail. */
 .who-tip { inset: auto; max-width: 16rem; margin: 0; padding: .3rem .6rem; border: 0; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: .85rem; overflow-wrap: anywhere; pointer-events: none; animation: appear .1s .3s backwards; }

@@ -7,7 +7,7 @@ import {arrangeRooms, withoutLeftBehind} from './arrangeRooms'
 import {hasListBeside} from './beside'
 import {Contributions} from './Boundary'
 import {useChat, useChatData, useDraft, useFacet, useRoomFacet, useRoomsWithDrafts, useShownRooms, useThreadDrafts, useWaitingFiles} from './context'
-import {roomFiltersFacet, roomListButtonsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
+import {roomFiltersFacet, roomListButtonsFacet, roomSignsFacet, roomWordsFacet, searchSectionsFacet, type RoomWords} from './extensionPoints'
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
@@ -54,6 +54,11 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
   const waiting = useWaiting(room, selected)
   const sources = useRoomFacet(roomWordsFacet, room.id)
   const says = waiting ?? sources.reduceRight<RoomWords | null>((said, {words}) => said ?? words({room, isOpen: selected}), null)
+  const signs = useRoomFacet(roomSignsFacet, room.id).flatMap(({id, sign}) => {
+    const shown = sign({room, isOpen: selected})
+    return shown ? [{...shown, id}] : []
+  })
+  const badge = room.invited ? <span className="badge">New</span> : <Badge room={room} />
   return (
     <li className={room.unread > 0 || room.markedUnread ? 'unread' : undefined}>
       <a href={roomHref(room.id)} aria-current={selected ? 'page' : undefined} draggable={false} {...hold}>
@@ -65,7 +70,12 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           <When at={room.lastActivity} />
         </span>
         <span className="preview">{says?.label && <><b>{says.label}{says.text && ':'}</b> </>}{says?.text}</span>
-        {room.invited ? <span className="badge">New</span> : <Badge room={room} />}
+        {signs.length === 0 ? badge : (
+          <span className="room-signs">
+            {signs.map(({id, text, label}) => <span key={id} className="room-sign" role="img" aria-label={label}>{text}</span>)}
+            {badge}
+          </span>
+        )}
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}

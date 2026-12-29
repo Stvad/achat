@@ -877,6 +877,14 @@ it('gives an extension nothing that it could change, and goes nowhere for a mess
   expect(loadBackTo).not.toHaveBeenCalled()
 })
 
+it('a button can lead to any message by its id, with a way back', async () => {
+  await open(lines(100), button({run: ({goToId}) => goToId('$30')}) as never)
+  await press('x')
+  expect(isOnScreen(30)).toBe(true)
+  await press('↓ Back')
+  expect(isOnScreen(99)).toBe(true)
+})
+
 it('counts one that’s longer than the screen as seen once it begins there', async () => {
   tall = 60
   unreadFrom = '$20'

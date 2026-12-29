@@ -67,7 +67,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `composerSuggestersFacet` | What to offer while writing a message or the caption of files, such as names after an @. With `atOnce` it isn't offered but takes the place of what was typed, as 🎉 does of `:tada:` |
 | `beforeSendingFacet` | Other words for what somebody typed, when it's sent as a message or an answer. While they differ, the text box shows what will be sent, and can send it as typed. Only for one's own extensions |
 | `roomStatusFacet` | A line above the text box, such as who is typing |
-| `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen |
+| `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen, and can lead to any message of the room |
 | `roomActionsFacet` | A control in the room's header |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
@@ -79,6 +79,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `listHeaderFacet` | A button at the top of the room list, beside the settings wheel |
 | `roomListButtonsFacet` | A button floating over the room list |
 | `roomWordsFacet` | What a room says under its name in the list, such as its newest message. An invitation, and what somebody hasn't sent, always come first, and no extension is asked then |
+| `roomSignsFacet` | Something short beside how much is unread in a room's row in the list, such as a heart for a new reaction ([decision 28](decisions/0028-reactions-you-have-not-seen.md)) |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space. It names the action that does it |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
 | `settingsFacet` | A section of the Settings screen. The shell adds the account, signing out and the source code after them |

@@ -379,6 +379,8 @@ export interface TimelineWays {
   goBack(): void
   /** To one of `below` or `mentions`, or another that's loaded. */
   goTo(message: Message): void
+  /** To any message of the room, by the server's id: also one that isn't loaded, or that's in a thread. `goBack` leads back from there. */
+  goToId(eventId: string): void
 }
 /** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the
  *  order they were contributed, and the last one is in the corner. */
@@ -540,6 +542,14 @@ export interface RoomWordsSource {
 }
 const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
 export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
+
+/** Something short at the end of a room's row in the list, before how much is unread, such as a heart for a new reaction. Of several, all show. */
+export interface RoomSign {
+  id: string
+  /** Asked when the row is drawn, as with `RoomWordsSource`. `text` is a sign or two, and `label` says it to a screen reader. */
+  sign(at: {room: RoomSummary; isOpen: boolean}): {text: string; label: string} | null
+}
+export const roomSignsFacet = Object.assign(listFacet<RoomSign>('room-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)}), {isReadPerRoom: true} as const)
 
 /** A button at the top of the room list, left of the settings wheel. There's room for one or two, 44 px wide (`.icon-button`). */
 export interface ListHeaderControl {
