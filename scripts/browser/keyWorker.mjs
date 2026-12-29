@@ -68,13 +68,13 @@ export const signInWithTokens = async ({page, app, gate, homeserver, me, bob, al
 }
 
 /** What the service worker makes of a message whose key isn't here, asked from a page of this address without achat in it: `text`, or `why` not. */
-export const readClosed = (beside, message) => beside.evaluate(async given => {
+export const readClosed = (beside, message, limitMs = 40_000) => beside.evaluate(async ({given, limitMs}) => {
   const {active} = await navigator.serviceWorker.ready
   const {port1, port2} = new MessageChannel()
   const answer = new Promise(resolve => { port1.onmessage = ({data}) => resolve(data) })
   active.postMessage({readWithKey: given}, [port2])
-  return Promise.race([answer, new Promise(resolve => setTimeout(resolve, 40_000, {why: 'no answer'}))])
-}, message)
+  return Promise.race([answer, new Promise(resolve => setTimeout(resolve, limitMs, {why: 'no answer'}))])
+}, {given: message, limitMs})
 
 /** Bob writes with a new key, and it arrives as the homeserver has it. */
 export const sayer = ({homeserver, alice, bob, roomId}) => async (body, {isNew = true} = {}) => {
