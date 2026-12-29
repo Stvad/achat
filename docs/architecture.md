@@ -211,6 +211,8 @@ The engine misses changes to a room's extensions in a gap in syncing, for exampl
 
 `focus.ts` says where the focus goes after something was opened or closed, but only if it was done with keys: on a phone, a focus in the text box would open the keyboard. Messages can have the focus only since they were reached by keys, one at a time.
 
+Since Safari 27.3, `interactive-widget` in `index.html` makes the page lower while a keyboard is on the screen, also for the small bar that an iPad shows for a real one. `src/app/keyboardRoom.ts` tells the stylesheet about it (`data-keyboard` and `--keyboard`): in the installed app, only the conversation makes room for that bar, and the room list stays as it is.
+
 [Decision 20](decisions/0020-keyboard.md) has the comparison with Slack, what browsers keep for themselves, and what an extension may change.
 
 ## What isn't sent yet
