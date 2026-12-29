@@ -111,9 +111,12 @@ fuzz('loses no words, sends none over newer ones, and leaves no room blocked, wh
       const one = news.shift()
       if (!one) return
       app.tellOfEdit(one)
-      if (one.fate !== 'sending') upTo(typed.find(({id}) => id === one.transactionId)!).forEach(edit => {
+      if (one.fate === 'sending') return
+      const answered = typed.find(({id}) => id === one.transactionId)!
+      upTo(answered).forEach(edit => {
         edit.isHeard = true
-        edit.isOver ||= one.fate === 'accepted'
+        // The server's yes to one that the engine takes back again leaves nobody with its words.
+        edit.isOver ||= one.fate === 'accepted' && (edit !== answered || edit.fate === 'accepted')
       })
     }
     const respond = (ok: boolean, goesOn: boolean) => {
@@ -437,6 +440,25 @@ describe('a refused one', () => {
     await tick()
     expect((await setUp()).cancelSend, 'and then no more').not.toHaveBeenCalled()
   })
+})
+
+it('keeps the words of one that goes out just as the engine is told to let go of it, because the engine takes that back', async () => {
+  const before = await setUp()
+  await before.change('B')
+  before.server('b', 'sending')
+  before.chat.dispose()
+  const {cancelSend, connect, server, failed} = await setUp()
+  let letGo = () => {}
+  cancelSend.mockReturnValueOnce(new Promise(resolve => { letGo = () => resolve(true) }))
+  await connect()
+  await tick()
+  expect(cancelSend).toHaveBeenCalledExactlyOnceWith({room_id: ROOM, transaction_id: 'b'})
+  server('b', 'sending')
+  letGo()
+  await tick()
+  server('b', 'accepted')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(failed()).toEqual(['B'])
 })
 
 it('doesn’t take news of another edit for its own', async () => {
