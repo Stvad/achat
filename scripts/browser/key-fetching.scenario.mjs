@@ -82,6 +82,7 @@ export const run = async world => {
   const push = ({eventId, sender, content: {algorithm, session_id, ciphertext}}) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify(
     {type: 'message', roomId, eventId, threadId: null, unread: 1, sender: {id: sender, name: 'Bob'}, event: {type: 'm.room.encrypted', content: {algorithm, session_id, ciphertext}}})})
   const shown = () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body}) => [title, body]))
+  const notes = () => worker.evaluate(async () => (await (await caches.open('achat-room-names-v1')).match('/texts'))?.json())
   await worker.evaluate(() => {
     const show = self.registration.showNotification.bind(self.registration)
     self.given = []
@@ -92,13 +93,13 @@ export const run = async world => {
   })
   auth.expireAll()
   await push(await say('See you at 7'))
-  await until('the text', async () => (await shown())[0]?.[1].includes('See you at 7'))
+  await until('the text', async () => (await shown())[0]?.[1].includes('See you at 7')).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify([await shown(), await notes()])}`) })
   assert.deepEqual(await worker.evaluate(() => self.given), [['New message from Bob', false], ['Bob: See you at 7', true]])
   assert.deepEqual(await shown(), [['Secret plans', 'Bob: See you at 7']])
-  const note = await until('the note', () => worker.evaluate(async () => {
-    const texts = await (await (await caches.open('achat-room-names-v1')).match('/texts'))?.json()
+  const note = await until('the note', async () => {
+    const texts = await notes()
     return texts?.filled && texts.notes.at(-1)
-  }))
+  })
   assert.equal(note.fetched.isRenewed, true)
   step(`a notification says “New message”, and the text without a sound after ${note.later} ms`)
 
