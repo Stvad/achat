@@ -3,9 +3,7 @@
 // nothing but the person may decide on a new one.
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, post, until} from './fixture.mjs'
-import {isUnlocked, newDevice, unlockWith} from './newcomer.mjs'
-
-const FOREIGN = {algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2', auth_data: {public_key: 'hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo', signatures: {}}}
+import {FOREIGN_BACKUP, isUnlocked, newDevice, unlockWith} from './newcomer.mjs'
 
 export const run = async world => {
   const {homeserver, gate, me, alice, bob, roomId, recoveryKey, step, shot} = world
@@ -39,7 +37,7 @@ export const run = async world => {
   await phone.close()
   step('a request that fails while unlocking costs nothing, and the next try opens the backup')
 
-  const {version: second} = await (await post(backups, token, FOREIGN)).json()
+  const {version: second} = await (await post(backups, token, FOREIGN_BACKUP)).json()
   const tablet = await newDevice(world, me)
   await unlockWith(tablet.page, recoveryKey)
   await tablet.page.getByText('it doesn’t open the backup of your messages').waitFor()
@@ -88,7 +86,7 @@ export const run = async world => {
   await isUnlocked(tablet.page)
   for (let version = third; version; version = await current()) await ask(`/${version}`, 'DELETE')
   await tablet.page.reload()
-  await tablet.page.getByText('it can’t open the backup of your messages').waitFor()
+  await tablet.page.getByText('not connected to the backup of your messages').waitFor()
   await unlockWith(tablet.page, recoveryKey)
   await tablet.page.getByText('your account has no backup').waitFor()
   await shot('none', tablet.page)

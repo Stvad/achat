@@ -89,14 +89,14 @@ it('asks about a backup that another app turned off, though it opens for a momen
   await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
 })
 
-it('says so when only the backup is missing, and then can be put off', async () => {
-  const {me} = new Account().device()
-  const status = async () => ({verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: false})
-  Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
-  page = document.body.appendChild(document.createElement('div'))
-  root = createRoot(page)
-  await act(async () => root.render(<RecoveryBanner me={me} />))
-  await shows('This device is verified, but it can’t open the backup')
+it('can be put off when only the backup is missing, also from the open form, until that is solved', async () => {
+  const {say} = await askedAboutBackup()
+  await press('Not now')
+  await press('Later')
+  expect(page.textContent).toBe('')
+  await say(true)
+  await say(false)
+  expect(page.textContent).toContain('This device is verified, but not connected to the backup')
   await press('Later')
   expect(page.textContent).toBe('')
 })

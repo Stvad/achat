@@ -1,20 +1,20 @@
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
 import type {Me} from '@/engine/recovery'
-import {isPutOff, putOff} from './recovery/later'
+import {forgetPutOffOf, isPutOff, putOff} from './recovery/later'
 import {UnlockForm} from './recovery/UnlockForm'
 import {UnlockWays} from './recovery/UnlockWays'
 import {useHeld, useRecovery, type RecoveryState} from './recovery/useRecovery'
 import {recoveryHref} from './route'
 import {useStill} from './still'
 
-/** `onLater` is there if this device is verified and only the backup is missing. */
-const Unlock = ({me, onHold, onLater}: {me: Me; onHold: (on: boolean) => void; onLater?: () => void}) => {
+const Unlock = ({me, text, onHold, onLater}: {me: Me; text: string; onHold: (on: boolean) => void; onLater?: () => void}) => {
   const [open, setOpen] = useState(false)
-  if (open) return <UnlockForm me={me} className="banner" onHold={onHold}><a href={recoveryHref}>I can’t find it</a></UnlockForm>
+  const later = onLater && <button type="button" className="chip" onClick={onLater}>Later</button>
+  if (open) return <UnlockForm me={me} className="banner" onHold={onHold}><a href={recoveryHref}>I can’t find it</a>{later}</UnlockForm>
   return (
     <aside className="banner">
-      <span>{onLater ? 'This device is verified, but it can’t open the backup of your messages. Older ones may stay locked.' : 'Unlock your encrypted history on this device.'}</span>
-      <span className="choices"><UnlockWays />{onLater && <button className="chip" onClick={onLater}>Later</button>}<button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button></span>
+      <span>{text}</span>
+      <span className="choices"><UnlockWays />{later}<button className="chip" onClick={() => setOpen(true)}>Enter recovery key</button></span>
     </aside>
   )
 }
@@ -33,13 +33,15 @@ export const RecoveryBanner = ({me}: {me: Me}) => {
   const state = useStill(held)
   const [, setPutOff] = useState(0)
   const userId = me.session.user_id
-  if (state === 'locked') return <Unlock me={me} onHold={hold} />
+  // Once it's solved, or it would hide the next time, too.
+  useEffect(() => { if (state && state !== 'unopened') forgetPutOffOf(userId, 'unopened') }, [state, userId])
+  if (state === 'locked') return <Unlock me={me} text="Unlock your encrypted history on this device." onHold={hold} />
   if (!state || isPutOff(userId, state)) return null
   const later = () => {
     putOff(userId, state)
     setPutOff(n => n + 1)
   }
-  if (state === 'unopened') return <Unlock me={me} onHold={hold} onLater={later} />
+  if (state === 'unopened') return <Unlock me={me} text="This device is verified, but not connected to the backup of your messages. Older ones may stay locked, and new ones may be lost with this device." onHold={hold} onLater={later} />
   const invitation = INVITATIONS[state]
   return invitation && (
     <aside className="banner">

@@ -87,12 +87,13 @@ const Steps = ({me}: {me: Me}) => {
       return (
         <div className="recovery">
           <h3>Enter your recovery key</h3>
-          {state === 'unopened' && <p>This device is verified, and new messages work. But it can’t open the backup of your messages, so older ones may stay locked. Your recovery key may open it.</p>}
+          {state === 'unopened' && <p>New messages work here, but this device isn’t connected to the backup of your messages. Older ones may stay locked, and new ones may be lost with this device.</p>}
           {problem}
           <UnlockForm me={me} className="recovery-form" onHold={hold} />
           <h3>Can’t find it?</h3>
-          <p>{state === 'unopened' ? 'If you still see your old messages on another phone or computer, make a new key there, and enter it here.'
-            : 'If you’re still signed in on another phone or computer, use that. You can also make a new key there.'} In achat it’s under “Recovery”.</p>
+          <p>{state === 'unopened'
+            ? 'If another phone or computer has recovery on, make a new key there and enter it here. In achat, Settings says so under “Recovery”.'
+            : 'If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.'}</p>
           <UnlockWays />
           {startOver}
         </div>

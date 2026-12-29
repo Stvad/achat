@@ -114,3 +114,6 @@ export const readsHistory = async page => {
   await openRoom(page, /Secret plans/)
   await inConversation(page, 'written before achat existed').waitFor()
 }
+
+/** One that another app made, and whose key nobody here has. */
+export const FOREIGN_BACKUP = {algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2', auth_data: {public_key: 'hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo', signatures: {}}}

@@ -16,7 +16,8 @@ export type EncryptionStatus =
   | 'ready'
   /** The account has a recovery key; this device needs it. */
   | 'locked'
-  /** This device holds the account's keys, but can't open its backup: comparing emoji gives only what the other device has. */
+  /** This device holds the account's keys, but uses no backup: comparing emoji gave it no key for that, or another app
+   *  replaced, deleted or turned off the backup. New keys aren't backed up then. */
   | 'unopened'
   /** The account has no keys at all. */
   | 'new'
@@ -27,13 +28,13 @@ export type EncryptionStatus =
 
 /** Null while the engine is still finding out. */
 export const toEncryptionStatus = (status: EncryptionStatusView): EncryptionStatus | null => {
-  const {verification, recovery, cross_signing_ready: holdsKeys, backup_unlocked: readsBackup} = status
+  const {verification, recovery, backup_unlocked: readsBackup} = status
   if (recovery === 'unknown') return null
   // An account without an identity has nothing that could be verified.
-  if (recovery === 'disabled') return verification === 'unknown' ? 'new' : verification === 'verified' && holdsKeys ? 'unfinished' : 'stranded'
+  if (recovery === 'disabled') return verification === 'unknown' ? 'new' : holdsKeys(status) ? 'unfinished' : 'stranded'
   if (verification === 'unknown') return null
-  if (verification !== 'verified') return 'locked'
-  return readsBackup ? 'ready' : holdsKeys ? 'unopened' : 'locked'
+  if (verification === 'verified' && readsBackup) return 'ready'
+  return holdsKeys(status) ? 'unopened' : 'locked'
 }
 
 /** Whether this device can verify others, which then get the account's keys from it. */
