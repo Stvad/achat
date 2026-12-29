@@ -3,10 +3,12 @@
 import {execFileSync} from 'node:child_process'
 
 const READERS = [
-  [/^public\//, ['manifest', 'service-worker', 'message-notification', 'reaction-notification', 'start', 'sw-decrypt.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^public\//, ['manifest', 'service-worker', 'login-orders.fuzz', 'message-notification', 'reaction-notification', 'start', 'missing-text', 'sw-decrypt.fuzz', 'sw-fetch-key.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
   [/^public\/_headers$/, ['src/engine/servers.test.ts']],
+  [/^src\/engine\/(renewals|savedSession|soleTab)\.ts$/, ['scripts/login-orders.fuzz.test.mjs']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
+  [/^\.github\/workflows\/fuzz-nightly\.yml$/, ['scripts/fuzz-issues.test.mjs']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^(scripts\/cloud-|worker\/claude\/task-prompt\.md$|docs\/asking-claude\.md$)/, ['scripts/cloud-hook.test.mjs', 'scripts/cloud-hook.fuzz.test.mjs']],
   [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],

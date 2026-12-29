@@ -302,10 +302,12 @@ it.each([
   ['reading it fails', async () => { throw new Error('no') }],
   ['its text can’t be trusted', async () => null],
   ['reading it takes too long', () => new Promise(() => {})],
-])('still shows one within a second when %s', async (_, decryptMessage) => {
-  const {push, now} = device({decryptMessage})
-  await push({roomId: SECRET, ...encrypted()}, 1000)
-  expect(now(SECRET)[1]).toBe('New message from Bob')
+])('still shows one within a second when %s, or three where it can’t change any more', async (_, decryptMessage) => {
+  for (const [isQuiet, wait] of [[true, 1000], [false, 3000]]) {
+    const {push, now} = device({decryptMessage, isQuiet})
+    await push({roomId: SECRET, ...encrypted()}, wait)
+    expect(now(SECRET)[1]).toBe('New message from Bob')
+  }
 })
 
 it('waits a moment for the key while achat is open somewhere, because it may be getting it', async () => {
