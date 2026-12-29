@@ -30,7 +30,7 @@ export const serverIn = (typed: string): string | null => {
 /** Other versions and apps can write both, too. */
 const serversIn = (content: unknown) => {
   const {servers} = fieldsOf(content)
-  return {servers: Array.isArray(servers) ? [...new Set(servers.filter(isServer))] : []}
+  return Array.isArray(servers) ? [...new Set(servers.filter(isServer))] : []
 }
 const leftIn = (content: unknown) => {
   const {rooms} = fieldsOf(content)
@@ -39,7 +39,9 @@ const leftIn = (content: unknown) => {
 
 /** From which servers this person wants invitations accepted, and which rooms they've said no to since. */
 export const createInvitationServers = (core: ChatCore) => {
-  const named = createAccountEntry(core, SERVERS, serversIn)
+  /** Not that one, also if it's on the list: everyone there could put them into rooms. */
+  const ownServer = serverOf(core.userId).toLowerCase()
+  const named = createAccountEntry(core, SERVERS, content => ({servers: serversIn(content).filter(server => server !== ownServer)}))
   const left = createAccountEntry(core, LEFT, leftIn)
   const kept = createKeptIds(LEFT_HERE, core.userId)
   /** The same, for a device with no room left. */
@@ -75,7 +77,7 @@ export const createInvitationServers = (core: ChatCore) => {
     add: async (typed: string) => {
       const server = serverIn(typed)
       if (!server) throw new Error('That isn’t the name of a server. It looks like bridge.example.org.')
-      if (server === serverOf(core.userId).toLowerCase()) throw new Error(`${server} is the server of your own account. Everyone with an account there could put you into conversations.`)
+      if (server === ownServer) throw new Error(`${server} is the server of your own account. Everyone with an account there could put you into conversations.`)
       await named.change(now => ({servers: [...new Set([...now.servers, server])]}))
     },
     remove: (server: string) => named.change(now => ({servers: now.servers.filter(each => each !== server)})),

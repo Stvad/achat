@@ -112,6 +112,8 @@ export const startGate = async homeserver => {
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** Gets what a sync brings, to change in place before the page hears of it. */
+    changeSync: null,
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
@@ -156,6 +158,14 @@ export const startGate = async homeserver => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
+      if (gate.changeSync && /\/sync\?/.test(incoming.url) && answer.statusCode === 200) {
+        const body = await text(answer).catch(() => '')
+        if (!body) return response.destroy() // the page was closed meanwhile
+        const sync = JSON.parse(body)
+        gate.changeSync(sync)
+        const changed = Buffer.from(JSON.stringify(sync))
+        return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
+      }
       response.writeHead(answer.statusCode, answer.headers)
       answer.pipe(response)
     })
@@ -410,14 +420,18 @@ export const happenedIn = async page => (await page.locator('.happened').allInne
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
+const hasOpenedPlus = new WeakSet()
 /** Right after a sheet has closed, achat drops a tap here: it could be the second half of a double tap. It goes by when the finger touched, and on
- *  a busy computer the page hears of both late. So this taps again if no menu came, as people do. */
+ *  a busy computer the page hears of both late. So this taps once more if no menu came, as people do. Not the first time on a page, when
+ *  none has closed: a button that never takes the first tap has to fail. */
 const openPlus = async where => {
-  const menu = (where.page?.() ?? where).getByRole('dialog', {name: 'Send', exact: true})
-  await until('the menu “Send”', async () => {
-    if (!await menu.isVisible()) await where.getByRole('button', {name: 'Photos, files and more'}).click()
-    return menu.waitFor({timeout: 1000}).then(() => true, () => false)
-  })
+  const page = where.page?.() ?? where
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  const tap = () => where.getByRole('button', {name: 'Photos, files and more'}).click()
+  await tap()
+  if (hasOpenedPlus.has(page)) await menu.waitFor({timeout: 1000 * PATIENCE}).catch(tap)
+  await menu.waitFor()
+  hasOpenedPlus.add(page)
 }
 /** `where` is the page, or the thread beside its room. */
 export const chooseFiles = async (where, files, kind = 'File') => {

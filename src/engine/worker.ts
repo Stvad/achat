@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
+import {addToDirectChats} from './directChats'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
@@ -19,7 +20,7 @@ const STORE_ID = 'achat'
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
 const renewals = rescueRenewals(self.fetch.bind(self), async refresh => (await session).before(refresh))
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(renewals.fetch)), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewals.fetch))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
