@@ -289,7 +289,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
 
   useEffect(() => {
     let engine: Engine | null = null
-    let stopHearing = () => {}
+    let hearing: ReturnType<typeof hearWhileAsleep> | undefined
     let mine: Claim | null = null
     let erased: Promise<unknown> | null = null
     let stopped = false
@@ -315,7 +315,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     }
     const stop = (atOnce = false) => {
       stopped = true
-      stopHearing()
+      hearing?.stop()
       // Only once the engine has finished writing may another one start, here or in another tab.
       return previousEnded.current = Promise.all([engine?.stop(atOnce), erased]).then(() => mine?.release())
     }
@@ -343,7 +343,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         show({kind: 'starting'})
       }
       const started = engine = startEngine()
-      stopHearing = hearWhileAsleep(started)
+      hearing = hearWhileAsleep(started)
       started.onLoaded(setLoaded)
       started.onCrash(message => show({kind: 'failed', message}))
       // As reloading the page would do. What's stored is fine, but the engine lost track of it.
@@ -363,7 +363,9 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) await arrive(await findSession(started, error ?? undefined))
+      const found = await findSession(started, error ?? undefined)
+      if (finishing || found.kind !== 'running') hearing.startsLate()
+      if (!stopped) await arrive(found)
     }
     run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()

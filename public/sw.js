@@ -536,9 +536,10 @@ const openText = async ({fetching, look, from, kept}) => {
   const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
   if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
   let [fetched, asked] = []
-  const asking = fetching(true).then(async more => {
+  const asking = fetching(true).then(more => {
     fetched = more.fetched
-    if (fetched?.why === 'achat is open') asked = await self.askAchat() // here its login was missing
+    // Here its login was missing. No text waits for the answer, only the note.
+    if (fetched?.why === 'achat is open' && !more.told) asked = self.askAchat()
     return more
   })
   const withText = [looking, asking].map(async one => {
@@ -871,7 +872,7 @@ const handleMessage = async push => {
   if (!isNotable) return
   const {soon, ...read} = await first
   delete read.isFetching
-  const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)})}))
+  const filled = soon?.then(async ({told, asked, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)}), ...(asked && {asked: await asked})}))
   if (filled) goOnWith(filled)
   await noteText?.({...read, soon: filled})
 }

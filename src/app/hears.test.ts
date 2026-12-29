@@ -14,8 +14,8 @@ let visibilityState: DocumentVisibilityState
 const held = new Set<string>()
 beforeEach(() => {
   vi.useFakeTimers({now: 1000})
-  visibilityState = 'visible'
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibilityState)
+  become('visible')
   vi.stubGlobal('BroadcastChannel', Channel)
   vi.stubGlobal('navigator', {locks: {request: async (name: string, _: unknown, hold: () => Promise<void>) => {
     held.add(name)
@@ -35,13 +35,13 @@ const become = (to: DocumentVisibilityState) => {
 const start = () => {
   let tell: (is: boolean) => void
   const stopTiming = vi.fn()
-  const end = hearWhileAsleep({onRoomsAnswered: listener => { tell = listener; return stopTiming }})
+  const {stop: end, startsLate} = hearWhileAsleep({onRoomsAnswered: listener => { tell = listener; return stopTiming }})
   const [channel] = channels
   const ask = () => {
     channel.onmessage!({data: {asks: 'one'}})
     return channel.said.at(-1)
   }
-  return {end, channel, ask, stopTiming, answered: (is = true) => tell(is)}
+  return {end, startsLate, channel, ask, stopTiming, answered: (is = true) => tell(is)}
 }
 
 it('says for how long nobody has looked, and for how long it was kept from doing anything', () => {
@@ -59,6 +59,17 @@ it('says for how long nobody has looked, and for how long it was kept from doing
   end()
 })
 
+it('goes on counting when its engine starts again', () => {
+  const first = start()
+  become('hidden')
+  vi.advanceTimersByTime(60_000)
+  first.end()
+  const {ask, end} = start()
+  vi.advanceTimersByTime(1000)
+  expect(ask()).toEqual({answers: 'one', isBusy: false, hidden: 61_000})
+  end()
+})
+
 it('says whether letting go would cut something off', () => {
   const {ask, end} = start()
   const done = stayOpen()
@@ -68,16 +79,22 @@ it('says whether letting go would cut something off', () => {
   end()
 })
 
-it('says how long the engine took to start, if somebody looked all that time', () => {
+it('says how long the engine took to start, unless something else took part of that time', () => {
   const looked = start()
-  vi.advanceTimersByTime(800)
-  looked.answered(false)
-  vi.advanceTimersByTime(1200)
+  vi.advanceTimersByTime(2000)
   looked.answered()
   vi.advanceTimersByTime(9000)
   looked.answered()
   expect(looked.ask()).toMatchObject({started: 2000})
   looked.end()
+
+  for (const other of [({startsLate}: ReturnType<typeof start>) => startsLate(), ({answered}: ReturnType<typeof start>) => answered(false)]) {
+    const late = start()
+    other(late)
+    late.answered()
+    expect(late.ask()).toEqual({answers: 'one', isBusy: false})
+    late.end()
+  }
 
   const left = start()
   become('hidden')
@@ -109,5 +126,5 @@ it('says that it knows the question for as long as its engine is there', async (
   end()
   await vi.advanceTimersByTimeAsync(0)
   expect([held.size, channels.size, stopTiming.mock.calls.length]).toEqual([0, 0, 1])
-  expect(listens.mock.calls.map(([, , options]) => (options as AddEventListenerOptions).signal?.aborted)).toEqual([true, true, true])
+  expect(listens.mock.calls.map(([, , options]) => (options as AddEventListenerOptions).signal?.aborted)).toEqual([true])
 })

@@ -59,7 +59,7 @@ const readTexts = async () => {
   const kept = await (await openKept()).match('/texts').then(all => all?.json()) as {since: number; shown: number; filled?: number; asked?: number; heard?: number; notes: MissingText[]} | undefined
   return {
     notes: kept?.notes ?? [],
-    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}${kept.filled ? `, and ${kept.filled} a moment later` : ''}${kept.asked ? `. For ${kept.asked} it would have taken the login of achat in the background, which heard that ${kept.heard ?? 0} times` : ''}`,
+    summary: kept && `Encrypted messages that came with their text since ${new Date(kept.since).toLocaleDateString()}: ${kept.shown}${kept.filled ? `, and ${kept.filled} a moment later` : ''}${kept.asked ? `. Would have taken achat’s own login: ${kept.asked}. Heard by achat in the background: ${kept.heard ?? 0}` : ''}`,
   }
 }
 

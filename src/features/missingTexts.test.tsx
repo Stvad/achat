@@ -55,11 +55,11 @@ it('says what became of getting the key', async () => {
 })
 
 it('says whether an achat in the background heard that its login was needed', async () => {
-  const page = await open({since: 1, shown: 40, asked: 4, heard: 3, notes: [
+  const page = await open({since: 1, shown: 40, asked: 4, heard: 2, notes: [
     {...ASLEEP, asked: {}}, {...ASLEEP, at: 3, asked: {ms: 12, isBusy: false, hidden: 45_000}},
     {...ASLEEP, at: 4, asked: {ms: 9, isBusy: true, hidden: 1_500_000, frozen: 1_440_000, started: 2150}}, {...ASLEEP, at: 5, asked: {ms: 3000, isBusy: false}},
   ]})
-  expect(page.textContent).toMatch(/: 40\. For 4 it would have taken the login of achat in the background, which heard that 3 times/)
+  expect(page.textContent).toMatch(/: 40\. Would have taken achat’s own login: 4\. Heard by achat in the background: 2/)
   const NEEDED = 'It would have taken achat’s own login\\. achat '
   expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual([
     expect.stringMatching(`${NEEDED}heard that after 3000\u00A0ms, on the screen again\\. Still`),

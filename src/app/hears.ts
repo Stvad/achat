@@ -13,40 +13,43 @@ interface Heard {
   frozen?: number
   /** Whether that would cut something off. */
   isBusy: boolean
-  /** From the engine's start until it had what's new. Missing if it hasn't, or if nobody looked at achat all that time: then a phone lets it wait. */
+  /** From the engine's start until it had what's new. Missing if something else took part of that time. */
   started?: number
 }
 
-/** Until what it returns is called. */
-export const hearWhileAsleep = (engine: Pick<Engine, 'onRoomsAnswered'>): (() => void) => {
+const isHidden = () => document.visibilityState !== 'visible'
+/** Of the page, whatever becomes of its engine. */
+const since: {hidden?: number; frozen?: number} = {hidden: isHidden() ? Date.now() : undefined}
+document.addEventListener('visibilitychange', () => { since.hidden = isHidden() ? Date.now() : undefined })
+document.addEventListener('freeze', () => { since.frozen = Date.now() })
+document.addEventListener('resume', () => { since.frozen = undefined })
+
+/** Until `stop`. `startsLate` says that the start waits for something else, such as for somebody to sign in. */
+export const hearWhileAsleep = (engine: Pick<Engine, 'onRoomsAnswered'>): {stop: () => void; startsLate: () => void} => {
   const {promise: isOver, resolve: end} = Promise.withResolvers<void>()
-  const listening = new AbortController()
-  const {signal} = listening
+  const watching = new AbortController()
   const from = Date.now()
-  const isHidden = () => document.visibilityState !== 'visible'
-  let [hidden, frozen, started, wasHidden]: [number | undefined, number | undefined, number | undefined, boolean] = [isHidden() ? from : undefined, undefined, undefined, isHidden()]
-  document.addEventListener('visibilitychange', () => {
-    hidden = isHidden() ? Date.now() : undefined
-    wasHidden ||= isHidden()
-  }, {signal})
-  document.addEventListener('freeze', () => { frozen = Date.now() }, {signal})
-  document.addEventListener('resume', () => { frozen = undefined }, {signal})
+  let started: number | undefined
+  let isTimed = !isHidden()
+  const startsLate = () => { isTimed = false }
+  document.addEventListener('visibilitychange', startsLate, {signal: watching.signal}) // a phone lets it wait in the background
   const stopTiming = engine.onRoomsAnswered(answered => {
-    if (answered && !wasHidden) started ??= Date.now() - from
+    if (answered && isTimed) started ??= Date.now() - from
+    startsLate() // or there was no connection at first
   })
 
   const channel = new BroadcastChannel(HEARS)
   channel.onmessage = ({data: {asks}}: MessageEvent<{asks?: string}>) => {
     if (!asks) return // another page's answer
     const now = Date.now()
-    const heard: Heard = {isBusy: !mayInterrupt(), ...(hidden && {hidden: now - hidden}), ...(frozen && {frozen: now - frozen}), ...(started !== undefined && {started})}
+    const heard: Heard = {isBusy: !mayInterrupt(), ...(since.hidden && {hidden: now - since.hidden}), ...(since.frozen && {frozen: now - since.frozen}), ...(started !== undefined && {started})}
     channel.postMessage({answers: asks, ...heard})
   }
   void navigator.locks?.request(HEARS, {mode: 'shared'}, () => isOver).catch(() => {}) // then nobody asks
-  return () => {
+  return {startsLate, stop: () => {
     end()
-    listening.abort()
+    watching.abort()
     stopTiming()
     channel.close()
-  }
+  }}
 }

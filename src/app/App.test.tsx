@@ -41,7 +41,7 @@ vi.mock('@/chat/engineChat', () => ({
 }))
 /** Says how syncing goes, as each engine that was started would. */
 const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
-const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
+const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void; answered?: (is: boolean) => void}[])
 /** Another tab wants its place. */
 const takeOver = vi.hoisted(() => ({now: () => {}}))
 /** What the engine says when it's asked who is signed in, if it can't start. */
@@ -50,7 +50,7 @@ vi.mock('@/engine/engine', () => ({
   startEngine: () => {
     const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set(), tell: new Set()}
     engines.push(own)
-    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onRoomsAnswered: () => () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
+    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onRoomsAnswered: (listener: (is: boolean) => void) => { own.answered = listener; return () => {} }, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
@@ -107,6 +107,16 @@ const changeRooms = (rooms: typeof chat.rooms) => act(async () => {
   chat.count++
   chat.listeners.forEach(listener => listener())
 })
+/** What the pages say to the service worker's question (public/sw/hears.js). */
+const askAsWorker = async () => {
+  const [channel, answers] = [new BroadcastChannel('achat-hears'), [] as object[]]
+  channel.onmessage = ({data}: MessageEvent<{answers?: string}>) => { if (data.answers === 'x') answers.push(data) }
+  channel.postMessage({asks: 'x'})
+  await settle()
+  await settle()
+  channel.close()
+  return answers
+}
 const open = async (hash = '') => {
   location.hash = hash
   vi.resetModules() // As after closing the app: storage survives, what's in memory doesn't.
@@ -298,6 +308,16 @@ describe('when syncing gets into trouble', () => {
     await failForAWhile()
     expect(engines.length).toBe(before + 1)
     expect(notice()).toContain('New messages aren’t arriving')
+  })
+
+  it('answers the service worker for as long as it has an engine', async () => {
+    await open()
+    expect(await askAsWorker()).toHaveLength(1)
+    await say('stuck')
+    await isRunning()
+    expect(await askAsWorker(), 'only by the new one').toHaveLength(1)
+    await act(async () => takeOver.now())
+    expect(await askAsWorker(), 'another tab has it').toEqual([])
   })
 
   it('starts none before the one before has finished writing', async () => {
@@ -909,6 +929,14 @@ describe('signing in again after the server ended the login', () => {
     await settle()
   }
   const asksForServer = () => page.textContent!.includes('Server')
+
+  it.each([true, false])('tells the service worker how long the engine took to start, but not how long somebody took to sign in: %s', async signedIn => {
+    account.signedIn = signedIn
+    await start()
+    engines.at(-1)!.answered!(true)
+    const [answer] = await askAsWorker()
+    expect('started' in answer).toBe(signedIn)
+  })
 
   it('happens on the same page', async () => {
     await start()

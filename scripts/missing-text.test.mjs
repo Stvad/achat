@@ -191,6 +191,41 @@ describe('a key that achat gets itself while it’s closed', () => {
       expect(channels.size).toBe(0)
     })
 
+    it('doesn’t count one that somebody has opened meanwhile as heard in the background', async () => {
+      const {phone} = beside({answer: ({asks}) => [{answers: asks, isBusy: false}]})
+      await run(phone)
+      expect(last(phone).asked).toEqual({ms: 30, isBusy: false})
+      expect(phone.kept['/texts']).toMatchObject({asked: 1, heard: 0})
+    })
+
+    it('holds up no text for the answer, and notes it all the same', async () => {
+      const {phone} = beside({decryptMessage: after(16)}) // achat gets the key after four seconds, and doesn't answer
+      await phone.push(encrypted, 1000)
+      await vi.advanceTimersByTimeAsync(4500)
+      expect(phone.now(SECRET)[1]).toBe(SAID)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(last(phone)).toMatchObject({isFilled: true, asked: {}})
+      expect(phone.kept['/texts']).toMatchObject({filled: 1, asked: 1, heard: 0})
+    })
+
+    it('asks nothing once the text is there, by whomever', async () => {
+      const slow = fetchKey({why: 'achat is open', ms: 5000, isRenewed: false}, 5000)
+      for (const over of [{decryptMessage: after(12), fetchKey: slow}, {decryptMessage: after(18), fetchKey: slow}]) {
+        const {phone, asked} = beside(over)
+        await run(phone)
+        expect(phone.now(SECRET)[1]).toBe(SAID)
+        expect(asked).toEqual([])
+      }
+    })
+
+    it('goes on without an answer if the browser doesn’t say who knows the question', async () => {
+      const {phone, asked} = beside()
+      phone.self.navigator.locks = {query: () => new Promise(() => {})}
+      await run(phone)
+      expect(asked).toEqual([])
+      expect(last(phone)).toMatchObject({why: 'no key', later: null, fetched: {why: 'achat is open'}})
+    })
+
     it('notes that nobody heard', async () => {
       const {phone, channels} = beside()
       await run(phone)
