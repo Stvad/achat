@@ -5,7 +5,7 @@ import {handOut} from './handedOut'
 import {fieldsOf, type Raw} from './raw'
 import {within} from './until'
 
-const TYPE = 'dev.achat.value'
+export const VALUE = 'dev.achat.value'
 /**
  * What each points at is the event that made the room, so the server can find them without reading them. It says that they
  * replace something, because people's push rules keep quiet about that, also where it's encrypted
@@ -63,7 +63,7 @@ const learn = (values: Values, name: string, person: string, known: Known) => {
 /** Adds what an event says. Everything in it may be anything. */
 export const learnFrom = (values: Values, event: unknown) => {
   const {type, sender, content} = fieldsOf(event)
-  if (type !== TYPE || !isText(sender)) return
+  if (type !== VALUE || !isText(sender)) return
   for (const [name, byPerson] of Object.entries(fieldsOf(fieldsOf(content).values))) {
     if (!isName(name)) continue
     for (const [person, text] of Object.entries(fieldsOf(byPerson))) {
@@ -93,10 +93,16 @@ export const toContent = (values: Values, me: string): Raw => {
   return {values: content}
 }
 
+/** By the room. It never changes, and the engine may ask the server for all of the room's state. */
+const beginnings = new WeakMap<Engine['rpc'], Map<string, string>>()
 const beginningOf = async ({rpc}: Engine, roomId: string): Promise<string> => {
+  const known = beginnings.get(rpc) ?? new Map<string, string>()
+  beginnings.set(rpc, known)
+  if (known.has(roomId)) return known.get(roomId)!
   const [event] = await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'})
   const {event_id: id} = fieldsOf(event)
   if (!isText(id)) throw new Error('This device doesn’t know the beginning of this conversation yet.')
+  known.set(roomId, id)
   return id
 }
 /** The events that have them, newest first, also those that can't be decrypted. */
@@ -137,7 +143,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       return (await askForValues(engine, roomId)).chunk
     } catch (error) {
       // Someone who joined later may not be allowed to see how the room began.
-      if (isRefused(error)) return timeline.events({room_id: roomId, event_type: TYPE, limit: PAGE})
+      if (isRefused(error)) return timeline.events({room_id: roomId, event_type: VALUE, limit: PAGE})
       throw error
     }
   }
@@ -147,11 +153,14 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     const readAll = async () => {
       for (const wait of [...KEY_WAITS_MS, null]) {
         const events = await within(ANSWER_MS, newestIn(roomId), 'The server didn’t answer in time.')
-        const locked = events.map(fieldsOf).filter(({type}) => type === 'm.room.encrypted')
+        const given = events.map(fieldsOf)
+        const isLocked = ({type}: Raw) => type === 'm.room.encrypted'
+        // The newest first, and each has all of its sender's own.
+        const isOwnLocked = given.filter(({sender}) => sender === userId).slice(0, 1).some(isLocked)
         events.forEach(event => learnFrom(room.values, event))
-        if (isNewest() && (wait === null || !locked.some(({sender}) => sender === userId))) Object.assign(room, {isKnown: true, failures: 0})
+        if (isNewest() && (wait === null || !isOwnLocked)) Object.assign(room, {isKnown: true, failures: 0})
         show(room)
-        if (wait === null || !locked.length) return
+        if (wait === null || !given.some(isLocked)) return
         await new Promise<void>(resolve => after(wait, resolve))
       }
     }
@@ -197,7 +206,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     }
     if (event.type !== 'widget_room_event') return
     const {type, room_id: roomId} = fieldsOf(event.event)
-    const room = type === TYPE ? rooms.get(roomId as string) : undefined
+    const room = type === VALUE ? rooms.get(roomId as string) : undefined
     if (!room) return
     learnFrom(room.values, event.event)
     show(room)
@@ -217,8 +226,8 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       }
       const content = toContent(values, userId)
       const relation = {rel_type: RELATION, event_id: await beginningOf(engine, roomId)}
-      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: TYPE, content: {...content, 'm.relates_to': relation}}), 'This couldn’t be sent in time.')
-      learnFrom(room.values, {type: TYPE, sender: userId, content})
+      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: VALUE, content: {...content, 'm.relates_to': relation}}), 'This couldn’t be sent in time.')
+      learnFrom(room.values, {type: VALUE, sender: userId, content})
     } finally {
       // Unless there's a newer one meanwhile. After a failure, what was there before shows again.
       for (const [name, put] of sent) if (room.own.get(name) === put) room.own.delete(name)

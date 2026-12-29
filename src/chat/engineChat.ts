@@ -61,7 +61,7 @@ import {createUnstarted} from './unstarted'
 import {createValues} from './values'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
-import {openTimeline, placeOf, type Timeline} from './timeline'
+import {openTimeline, placeOf, roomOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
 /** Rooms and threads kept up to date after leaving them, so going back is instant. */
@@ -142,7 +142,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const centres = createCentres()
   const openAround = (roomId: string, eventId: string, place: string): Timeline => {
     const centre = centres.take(eventId)
-    const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre})
+    const timeline = openTimeline(engine, roomId, () => changed(place), null, {centre, putRight: items => lockedValues(roomId, items)})
     timeline.opened.then(() => {
       centres.learn(centre, timeline.items)
       followReactions(roomId, eventId, timeline)
@@ -176,7 +176,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       // Not one that was closed meanwhile.
       if (threadId === null && open.get(place) === own) calls.follow(roomId, own)
       return changed(place, atOnce)
-    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow()})
+    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items)})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) {
@@ -196,6 +196,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return timeline
   }
   const sentAs = createSentAs()
+  const lockedValues = createLockedValues({engine, onDispose: act => endings.push(act)}, roomId => {
+    open.forEach((timeline, place) => { if (roomOf(place) === roomId) timeline.putRight() })
+    void changed(roomId)
+  })
   /** `threadId` is null for the room itself, here and below. */
   const openIn = (roomId: string, threadId: string | null, around: string | null = null): Timeline => {
     const timeline = keepOpen(roomId, threadId, around)
@@ -274,7 +278,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
   const {opened, ...values} = createValues(core)
-  const withoutValues = createLockedValues(core)
   const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
@@ -305,9 +308,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before
-    const inRoom = withoutValues(roomId, open.get(roomId)?.items ?? []).map(withOwn)
-    const listed = withoutValues(roomId, timeline.items)
-    const here = (around === null ? listed : listed.map(late.shown)).map(withOwn)
+    const inRoom = (open.get(roomId)?.items ?? []).map(withOwn)
+    const here = (around === null ? timeline.items : timeline.items.map(late.shown)).map(withOwn)
     const apart = withSendersApart([...inRoom, ...here])
     const items = here.map(apart)
     const usual = threadId === null && around === null ? items : inRoom.map(apart)

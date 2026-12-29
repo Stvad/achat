@@ -201,7 +201,7 @@ it('refuses what can’t be shared', async () => {
 
 it('lets nobody fill it up for the others, only for themselves', async () => {
   const many = Object.fromEntries(Array.from({length: 60}, (_, i) => [`@${i}:x`, 'x'.repeat(1000)]))
-  const {values, sent} = open([event(BEA, {m: {[BEA]: 1}}, 7), event(CEM, {n: many})])
+  const {values, sent} = open([event(BEA, {m: {[BEA]: 1}}, Number.MAX_SAFE_INTEGER), event(CEM, {n: many}, Number.MAX_SAFE_INTEGER - 1)])
   await values.put(ROOM, 'n', 1)
   expect(sent()[0]).toMatchObject({n: {[ME]: 1}, m: {[BEA]: 1}})
   expect(Object.keys(sent()[0].n).length).toBeGreaterThan(30)
@@ -224,6 +224,11 @@ it('waits for the keys to one’s own on a new device, and goes on without them 
   await values.put(ROOM, 'n', 51)
   expect(sent()).toEqual([{n: {[ME]: 51}}])
 
+  const some = open([event(ME, {n: {[ME]: 50}}), locked])
+  some.of()
+  await settle()
+  expect(some.of(), 'a newer one has all of them').toEqual([[ME, 50]])
+
   const without = open([locked])
   without.of()
   await vi.advanceTimersByTimeAsync(5000)
@@ -245,6 +250,21 @@ it('goes by one’s own word, however high a number others put on theirs', async
   await values.put(ROOM, 'n', 1)
   expect(of()).toEqual([[ME, 1]])
   expect(JSON.parse(sendRawEvent.mock.calls[0][0].content.values.n[ME])).toEqual([Date.now(), 1])
+})
+
+it('goes on from a device of theirs whose clock is ahead', async () => {
+  const later = Date.now() + 600_000
+  const {values, sendRawEvent} = open([event(ME, {n: {[ME]: 1}}, later)])
+  await values.put(ROOM, 'n', 2)
+  expect(JSON.parse(sendRawEvent.mock.calls[0][0].content.values.n[ME])).toEqual([later + 1, 2])
+})
+
+it('takes the newest even if it comes before an older one', async () => {
+  const {of, hear} = open([event(BEA, {n: {[BEA]: 5}}, 10)])
+  of()
+  await settle()
+  hear(event(BEA, {n: {[BEA]: 9}}, 9))
+  expect(of()).toEqual([[BEA, 5]])
 })
 
 it('never sends before anything is known, whichever answer fails', async () => {
