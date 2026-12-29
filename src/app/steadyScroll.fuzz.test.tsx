@@ -15,6 +15,8 @@ interface Row {
 type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'comeBackTo'; many: number} | {act: 'line'; above: number | null} | {act: 'resize'; id: number; height: number} | {act: 'tell' | 'newest' | 'startOver' | 'found' | 'leave' | 'comeBack' | 'goOn'}
 
 const VIEW = 400
+/** How high “New messages” is. */
+const LINE = 30
 let view = VIEW
 /** How far below the window's top the conversation begins, as other things above it take space. */
 let edge = 0
@@ -65,7 +67,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       scroller.current = found
       if (found && !element) layOut(element = found, rounds)
     }
-    return <div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={30} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
+    return <div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} isAway={isAway} line={line} />))
@@ -92,6 +94,8 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
           return !!at && at.top > edge - 30 && at.top < edge + view
         }
         if (isInSight('.unread-line') || (step.above !== null && isInSight(`[data-event="$${step.above}"]`))) continue
+        // As with `barGoes`: when the line goes from above, the browser moves the view to the end, and nobody can know any more that somebody scrolled.
+        if (line !== null && step.above === null && element!.scrollHeight - element!.clientHeight - element!.scrollTop <= LINE) await tell()
         line = step.above
         await draw(rows)
       } else if (step.act === 'comeBackTo') {

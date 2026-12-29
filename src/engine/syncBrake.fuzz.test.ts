@@ -55,10 +55,11 @@ const story = fc.record({
 const TOLD_MS = 75_000
 /** The server takes no longer than that for each answer, there and back, or messages don't come through as they are sent. */
 const SLOW_MS = 17_000
-/** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. */
-const CLOSED_MS = 24_000
 /** What's said for less time isn't shown (`src/app/connection.ts`). */
 const SHOWN_MS = 5000
+/** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. It's said a
+ *  minute after that at the earliest (`arrival.ts`), and the server may have held the next request for 30 seconds of it. */
+const CLOSED_MS = 60_000 + SHOWN_MS - SLOW_MS - 30_000
 /** After so long in which the server works for rooms, messages arrive soon, and nothing says that they don't. */
 const RECOVERED_MS = 120_000
 const SOON_MS = 60_000
