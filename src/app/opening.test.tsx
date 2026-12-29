@@ -7,11 +7,11 @@ import {TOP_GAP_PX} from './steadyScroll'
 
 let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
-let [isHeldUp, isBehind]: boolean[] = []
+let [isHeldUp, isBehind, hasOlder]: boolean[] = []
 let messages: Message[] = []
 const firstUnread = vi.fn(() => search.promise)
 const asked = vi.fn((): Promise<boolean> | null => missed && missed.promise)
-const chat = {messages: () => messages, reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind}}
+const chat = {messages: () => messages, reading: {firstUnread: () => firstUnread(), missed: () => asked()}, history: {isHeldUp: () => isHeldUp, isBehind: () => isBehind, hasOlder: () => hasOlder}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, goToBottom, goOn, atBottom] = [vi.fn(), vi.fn(), vi.fn(), {current: true}]
@@ -56,7 +56,7 @@ beforeEach(async () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     return this.className === 'unread-line' ? new DOMRect(0, -above, 300, 30) : new DOMRect(0, 0, 300, 600)
   })
-  isHeldUp = isBehind = false
+  isHeldUp = isBehind = hasOlder = false
   search = Promise.withResolvers()
   root = createRoot(document.body.appendChild(document.createElement('div')))
 })
@@ -734,6 +734,32 @@ describe('while somebody was away', () => {
     await comeBack()
     await find('$newest')
     expect(opening).toMatchObject({unreadFrom: '$newest', line: '$newest'})
+  })
+  describe('and the first unread one wasn’t here before they left', () => {
+    const [seen, late, latest] = ['$seen', '$late', '$latest'].map(eventId => ({eventId, mine: false}) as Message)
+    const comeBackTo = async (all: Message[]) => {
+      await open()
+      messages = [messages[0], seen]
+      await draw()
+      await leave()
+      messages = all
+      await comeBack()
+      await find('$late')
+    }
+    it('goes to it when it has come into the middle', async () => {
+      hasOlder = true
+      await comeBackTo([{eventId: '$old', mine: false} as Message, late, seen, latest])
+      expect(opening).toMatchObject({unreadFrom: '$late', line: '$late'})
+    })
+    it('goes to it when it has come to the beginning, and that’s all there is', async () => {
+      await comeBackTo([late, {eventId: '$old', mine: false} as Message, seen, latest])
+      expect(opening).toMatchObject({unreadFrom: '$late', line: '$late'})
+    })
+    it('goes to what they missed when older ones hadn’t been loaded, because it can have been left behind', async () => {
+      hasOlder = true
+      await comeBackTo([late, {eventId: '$old', mine: false} as Message, seen, latest])
+      expect(opening).toMatchObject({unreadFrom: '$late', line: '$latest'})
+    })
   })
   describe('and is back before all has come', () => {
     /** They're reading, and the line is far below. */

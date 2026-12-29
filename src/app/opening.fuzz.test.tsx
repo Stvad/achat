@@ -12,7 +12,7 @@ let search: PromiseWithResolvers<string | null>
 let missed: PromiseWithResolvers<boolean> | null = null
 let [isHeldUp, isMissing]: boolean[] = []
 let messages: object[] = []
-const chat = {messages: () => messages, reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isMissing}}
+const chat = {messages: () => messages, reading: {firstUnread: () => search.promise, missed: () => missed && missed.promise}, history: {isHeldUp: () => isHeldUp, isBehind: () => isMissing, hasOlder: () => false}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
