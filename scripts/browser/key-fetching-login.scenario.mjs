@@ -35,6 +35,15 @@ const sleep = async ({page, answers}) => {
   await until('the engine to sleep', () => isAsleep)
   return wakeUp
 }
+/** In a page beside it: whether the engine's keys can be read. Not while it sleeps in the middle of writing them. */
+const canReadKeys = () => Promise.race([new Promise(resolve => setTimeout(resolve, 2000, false)), (async () => {
+  const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
+  const database = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto')).name))
+  const reading = answer(database.transaction('core').objectStore('core').get('account'))
+  database.close()
+  await reading
+  return true
+})()])
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
@@ -134,7 +143,11 @@ export const run = async world => {
     assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
     step('while achat is open, the worker leaves the login alone')
-    const wakeUp = await sleep(world)
+    let wakeUp = await sleep(world)
+    while (!await beside.evaluate(canReadKeys)) {
+      wakeUp()
+      wakeUp = await sleep(world)
+    }
     const before = auth.renewals
     const {text, ...how} = await read(await say('asleep'))
     assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
