@@ -1,6 +1,7 @@
 import type {MouseEvent, ReactNode} from 'react'
 import type {Message} from '@/chat/api'
 import {doesApply, inOrder, runAction, useActions, usePlaceOf, type ActionAbout} from './actions'
+import {ActionIcon} from './ActionIcon'
 import {Contributions} from './Boundary'
 import {useFacet, useSheets} from './context'
 import {messageBarFacet} from './extensionPoints'
@@ -27,7 +28,7 @@ const Tools = ({message}: {message: Message}) => {
   return (
     <div className="tools">
       <Contributions items={useFacet(messageBarFacet)} props={{message}} />
-      {actions.map(action => <button key={action.id} data-action={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={event => run(action, event)}>{typeof action.inBar === 'object' ? <svg viewBox="0 0 24 24" aria-hidden><path d={action.inBar.path} /></svg> : action.inBar}</button>)}
+      {actions.map(action => <button key={action.id} data-action={action.id} tabIndex={-1} aria-label={action.label} title={titleOf(action)} onClick={event => run(action, event)}><ActionIcon icon={action.inBar!} /></button>)}
     </div>
   )
 }

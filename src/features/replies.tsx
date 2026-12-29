@@ -47,7 +47,7 @@ const QuotedMessage = ({message}: {message: Message}) => {
 export const repliesFeature = [
   messageExtrasFacet.of({fixed: true, id: 'quoted-message', place: 'top', Component: QuotedMessage}),
   actionsFacet.of({
-    about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: '↩', inBar: REPLY_ICON, applies: ({message, chat}) => chat.replies.canReply(message),
+    about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: REPLY_ICON, inBar: REPLY_ICON, applies: ({message, chat}) => chat.replies.canReply(message),
     run: ({message, compose}) => compose({
       id: 'reply', message,
       label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),

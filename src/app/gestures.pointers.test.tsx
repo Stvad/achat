@@ -1,11 +1,12 @@
 import {act} from 'react'
-import {createRoot} from 'react-dom/client'
+import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {useHold, useSwipe} from './gestures'
 
 const [onHold, onSwipe] = [vi.fn(), vi.fn()]
-const Row = () => <li {...useSwipe(onSwipe)}><p {...useHold(onHold)} /><pre /><dialog /></li>
+const Row = ({canSwipe = true}) => <li {...useSwipe(canSwipe ? onSwipe : null)}><p {...useHold(onHold)} /><pre /><dialog /></li>
 let element: HTMLElement
+let root: Root
 const pointer = (type: string, pointerId: number, clientX: number) =>
   act(async () => void element.dispatchEvent(new PointerEvent(type, {bubbles: true, pointerType: 'touch', isPrimary: true, pointerId, clientX})))
 
@@ -14,10 +15,12 @@ beforeEach(async () => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   const container = document.body.appendChild(document.createElement('div'))
-  await act(async () => createRoot(container).render(<><Row /><Row /></>))
+  root = createRoot(container)
+  await act(async () => root.render(<><Row /><Row /></>))
   element = container.querySelector('p')!
 })
 afterEach(() => {
+  vi.runOnlyPendingTimers() // or a swipe goes on in the next test
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -50,7 +53,7 @@ it('counts only the finger that began a swipe', async () => {
 describe('on a touchpad', () => {
   let time = 0
   /** Fingers that move to the right scroll to the left. */
-  const wheel = (right: number, {down = 0, after = 16, on = element, ...rest}: {down?: number; after?: number; on?: Element} & WheelEventInit = {}) => {
+  const wheel = (right: number, {down = 0, after = 16, on = element, ...rest}: {down?: number; after?: number; on?: Element; momentum?: boolean} & WheelEventInit = {}) => {
     time += after
     vi.advanceTimersByTime(after)
     const event = new WheelEvent('wheel', {bubbles: true, cancelable: true, deltaX: -right, deltaY: down, ...rest})
@@ -59,65 +62,75 @@ describe('on a touchpad', () => {
     on.dispatchEvent(event)
     return event
   }
+  const rest = (ms = 300) => {
+    time += ms
+    vi.advanceTimersByTime(ms)
+  }
   const row = () => element.closest('li')!
+  const other = () => document.querySelectorAll('p')[1]!
+  const FINGERS = [1, 7, 12, 24, 30, 28, 31]
+  const RUNNING_OUT = [30, 28, 26, 24, 23, 21, 20, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 3, 2, 2, 2, 1, 1, 1, 1]
   beforeEach(() => { time += 100_000 })
 
-  it('swipes once, however far it rolls on', () => {
+  it('waits until the fingers are lifted, and shows meanwhile that it’s ready', () => {
     wheel(40)
     expect(row().dataset.swipe).toBe('pulling')
     expect(parseFloat(row().style.getPropertyValue('--swipe'))).toBeGreaterThan(0)
     wheel(40)
-    expect(onSwipe).not.toHaveBeenCalled()
     wheel(40)
+    expect(row().dataset.swipe).toBe('ready')
+    for (let i = 0; i < 20; i++) wheel(i % 3, {after: 200})
+    expect(row().dataset.swipe).toBe('ready')
+    expect(onSwipe).not.toHaveBeenCalled()
+    rest()
     expect(onSwipe).toHaveBeenCalledOnce()
     expect(row().dataset.swipe).toBeUndefined()
-    for (let i = 0; i < 20; i++) expect(wheel(40).defaultPrevented, 'or the browser would go back').toBe(true)
-    expect(onSwipe).toHaveBeenCalledOnce()
-    for (let i = 0; i < 3; i++) wheel(40, {after: i ? 16 : 500})
+  })
+
+  it.each([['says', true], ['doesn’t say', false]])('swipes once, soon after the fingers are lifted, where the browser %s that', (_, says) => {
+    const [touching, lifted] = says ? [{momentum: false}, {momentum: true}] : [{}, {}]
+    for (let swipes = 1; swipes <= 2; swipes++) {
+      for (const right of FINGERS) wheel(right, touching)
+      expect(row().dataset.swipe).toBe('ready')
+      expect(onSwipe).toHaveBeenCalledTimes(swipes - 1)
+      const since = time
+      for (const [i, right] of RUNNING_OUT.slice(0, swipes === 1 ? 20 : undefined).entries()) {
+        expect(wheel(right, lifted).defaultPrevented, 'or the browser would go back').toBe(true)
+        if (says || time - since > 115) expect(onSwipe, `${i}`).toHaveBeenCalledTimes(swipes)
+      }
+    }
+    rest(1000)
     expect(onSwipe).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([['says', true], ['doesn’t say', false]])('counts only what the fingers did, not how far it rolls on, where the browser %s that', (_, says) => {
+    for (const right of [10, 20, 30]) wheel(right, says ? {momentum: false} : {})
+    for (const right of RUNNING_OUT) wheel(right, says ? {momentum: true} : {})
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it('goes back when it stops too early, and begins anew', () => {
     wheel(80)
-    vi.advanceTimersByTime(500)
+    rest()
     expect(row().dataset.swipe).toBeUndefined()
-    wheel(80, {after: 500})
+    wheel(80)
+    rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it('may begin slowly and a little slanted', () => {
     expect(wheel(2, {down: 2}).defaultPrevented).toBe(true)
     for (let i = 0; i < 4; i++) wheel(30, {after: 100})
+    rest()
     expect(onSwipe).toHaveBeenCalledOnce()
   })
 
   it('belongs to the message it began on', () => {
     wheel(60)
-    for (let i = 0; i < 3; i++) wheel(60, {on: document.querySelectorAll('p')[1]!})
-    expect(onSwipe).not.toHaveBeenCalled()
-  })
-
-  it('keeps the browser from going back also when the last bit is slanted', () => {
-    wheel(50)
-    expect(wheel(58, {down: -50}).defaultPrevented).toBe(true)
-    expect(onSwipe).toHaveBeenCalledOnce()
-  })
-
-  it('isn’t remembered as far enough when it got there over another message and was taken back', () => {
-    wheel(90)
-    wheel(20, {on: document.querySelectorAll('p')[1]!})
-    wheel(-60)
-    expect(onSwipe).not.toHaveBeenCalled()
-  })
-
-  it('stays pulled while fingers move slowly', () => {
-    wheel(40)
-    for (let i = 0; i < 4; i++) {
-      wheel(5, {after: 70})
-      vi.advanceTimersByTime(60)
-      expect(row().dataset.swipe).toBe('pulling')
-      time += 60
-    }
+    for (let i = 0; i < 3; i++) expect(wheel(60, {on: other()}).defaultPrevented).toBe(true)
+    expect(row().dataset.swipe).toBe('ready')
+    expect(document.querySelectorAll<HTMLElement>('li')[1]!.dataset.swipe).toBeUndefined()
   })
 
   it('is over when it turns out to be scrolling', () => {
@@ -125,11 +138,24 @@ describe('on a touchpad', () => {
     expect(wheel(5, {down: 100}).defaultPrevented).toBe(false)
     expect(row().dataset.swipe).toBeUndefined()
     wheel(200)
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('has to begin clearly to the side', () => {
+    wheel(30, {down: 25})
+    expect(row().dataset.swipe).toBeUndefined()
+  })
+
+  it('doesn’t take slow and steady fingers for the movement running out', () => {
+    for (const right of [...FINGERS, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3]) wheel(right)
+    expect(row().dataset.swipe).toBe('ready')
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it('takes more than one notch of a wheel that tilts', () => {
     wheel(120)
+    rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
@@ -139,31 +165,47 @@ describe('on a touchpad', () => {
     inner.remove()
     expect(wheel(5, {down: 4}).defaultPrevented).toBe(true)
     wheel(70)
+    rest()
     expect(onSwipe).toHaveBeenCalledOnce()
   })
 
-  it('can be taken back', () => {
-    wheel(80)
+  it('can be taken back, however far it went', () => {
+    for (let i = 0; i < 10; i++) wheel(90)
+    expect(row().dataset.swipe).toBe('ready')
     wheel(-70)
-    wheel(80)
+    expect(row().dataset.swipe).toBe('pulling')
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('does nothing any more once the message can’t be swiped', async () => {
+    wheel(60)
+    wheel(60)
+    await act(async () => root.render(<><Row canSwipe={false} /><Row /></>))
+    expect(row().dataset.swipe).toBeUndefined()
+    rest()
+    expect(wheel(60).defaultPrevented).toBe(false)
+    expect(row().dataset.swipe).toBeUndefined()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it('leaves scrolling alone, also when it turns sideways or comes to another message', () => {
     expect(wheel(5, {down: 40}).defaultPrevented).toBe(false)
-    wheel(300)
-    wheel(300)
-    for (let i = 0; i < 2; i++) wheel(300, {on: document.querySelectorAll('p')[1]!})
+    for (let i = 0; i < 2; i++) expect(wheel(300).defaultPrevented).toBe(false)
+    for (let i = 0; i < 2; i++) wheel(300, {on: other()})
+    rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it.each([['to the left', -300, {}], ['pinching', 300, {ctrlKey: true}], ['a wheel with Shift', 300, {shiftKey: true}], ['a wheel that counts lines', 300, {deltaMode: 1}]])('is not %s', (_, right, how) => {
     for (let i = 0; i < 3; i++) wheel(right, how)
+    rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 
   it.each(['pre', 'dialog'])('leaves a %s in it alone', tag => {
     for (let i = 0; i < 3; i++) expect(wheel(300, {on: row().querySelector(tag)!}).defaultPrevented).toBe(false)
+    rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })
 })

@@ -6,6 +6,7 @@ import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {dayOf, formatTime} from './dates'
 import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
+import {ActionIcon} from './ActionIcon'
 import {useHold, usePointedAt, useSwipe} from './gestures'
 import {Happened, useHappenings, weave} from './Happened'
 import {MessageBar} from './MessageBar'
@@ -40,10 +41,11 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const swiped = actions.findLast(action => action.swipeIcon)
   const swipe = useSwipe(swiped ? () => void runAction(swiped, start()) : null)
   return (
-    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} data-swipe-icon={swiped?.swipeIcon} {...swipe} {...pointed}>
+    <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} {...swipe} {...pointed}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
       <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
+        {swiped && <span className="swipe-icon" aria-hidden><ActionIcon icon={swiped.swipeIcon!} /></span>}
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{calledBy(message)}</p>}>
           {renderer ? <renderer.Component message={message} /> : <p className="text">{calledBy(message)}</p>}
