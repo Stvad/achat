@@ -149,6 +149,22 @@ it('ends its work at once in Safari when achat isn’t in front, and begins agai
   expect((await making).size).toBe(5)
 })
 
+it('takes it for an interruption also if achat is hidden already and hasn’t been told', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Safari/605.1.15')
+  const {make, work} = setUp()
+  const making = make()
+  ;(await work(1)).tell(failed)
+  const second = await work(2)
+  hidden = true // as an iPad does it: the event comes a moment later
+  second.tell({kind: 'progress', done: 0.1})
+  await turn()
+  setHidden(true)
+  await work(2)
+  setHidden(false)
+  ;(await work(3)).tell(made)
+  expect((await making).size).toBe(5)
+})
+
 it('ends one that’s stuck, but not because it stood still in the background', async () => {
   const {make, work, works} = setUp()
   const making = make()

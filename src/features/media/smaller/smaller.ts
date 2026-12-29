@@ -92,7 +92,7 @@ const persist = async <Result>(signal: AbortSignal, act: (gentle: boolean) => Pr
       signal.throwIfAborted()
       // Safari takes the decoder away when another app is in front, sometimes before it says that achat is hidden. Then the
       // failure before this one was that, too.
-      failures = wasHidden ? 0 : failures + 1
+      failures = wasHidden || isHidden() ? 0 : failures + 1 // it can be hidden before the event says so
       console.warn(`A video couldn’t be made smaller${failures < TRIES ? ' yet' : ''}`, error)
       if (failures >= TRIES) throw error
     } finally {
