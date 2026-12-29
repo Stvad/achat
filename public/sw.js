@@ -375,7 +375,7 @@ const REPORTS = 'achat-push-reports-v1'
  *  shows a bell for an installed app without it. */
 const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
 
-/** The service worker can't send anything, because it mustn't use the login. So this opens the app. iPhones and iPads show no buttons. */
+/** The service worker can't send anything: it uses the login only to get keys. So this opens the app. iPhones and iPads show no buttons. */
 const REPLY = {action: 'reply', title: 'Reply'}
 
 const readJson = data => {
@@ -528,12 +528,9 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
-/** Whether somebody has turned this on for this device (src/features/textsWhileAsleep.tsx). */
-const isOnTrial = async kept => (await self.notes.read(kept, '/texts-while-asleep').catch(() => null))?.on === true
 /** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, too, if it may use the login. */
 const openText = async ({fetching, look, from, kept}) => {
-  // Where a notification can't change, the text couldn't be put in.
-  if (!canChangeQuietly() || !await isOnTrial(kept)) return untilReadable(look, from, from + FOLLOW_MS, kept)
+  if (!canChangeQuietly()) return untilReadable(look, from, from + FOLLOW_MS, kept) // or the text couldn't be put in
   const soon = await untilReadable(look, from, from + PATIENT_MS, kept)
   if (soon.later !== null) return soon
   const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
