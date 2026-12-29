@@ -463,6 +463,8 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
+/** A bridge can send many at once, each for another room. */
+const isInvitation = ({event}) => event?.type === 'm.room.member'
 /** The message that somebody reacted to. Undefined if they didn't say. */
 const reactedTo = ({event: {content}}) => {
   const about = content?.['m.relates_to']?.event_id
@@ -809,7 +811,7 @@ const handleMessage = async push => {
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
-    const actions = isAboutReaction || push.event?.type === 'm.room.member' ? [] : [REPLY]
+    const actions = isAboutReaction || isInvitation(push) ? [] : [REPLY]
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
@@ -822,12 +824,15 @@ const handleMessage = async push => {
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told, show, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
+      // All invitations together count as one room for that.
       const now = Date.now()
-      const lastSound = kind => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (data?.roomId === roomId && data[kind] <= now ? data[kind] : 0)))
+      const isOfThese = known => known?.roomId === roomId || (isInvitation(push) && known?.isInvitation === true)
+      const lastSound = kind => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (isOfThese(data) && data[kind] <= now ? data[kind] : 0)))
       // A reaction is quiet after either, but the message that comes after it isn't.
       const sounded = Math.max(lastSound('sounded'), isAboutReaction ? lastSound('buzzed') : 0)
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
+      if (isInvitation(push)) data.isInvitation = true
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])

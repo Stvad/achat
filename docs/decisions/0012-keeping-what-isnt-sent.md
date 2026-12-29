@@ -22,6 +22,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room, or "Your extensions" |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
 | Your own name, from changing it until it's saved | Yes | The same place in Settings |
+| The name of a server whose invitations are to be accepted, until it's added | Yes | The same place in Settings |
 | The device's name for the notification test | Yes | The same place in Settings |
 | Messages, files, voice messages, changes and reactions the engine has, also from a time without a connection | By the engine | They go out by themselves once achat is open and has a connection, each room's in order. Refused messages stay, to try again |
 | A change to a message, from when the engine has it, because it doesn't give back the words of one that the server refuses | Yes, until the server has it. A refused one until someone takes it back into the text box or throws it away, a newer one was answered, or the message is deleted or says the same by now, such as from another device | The line above the text box, and "Not sent" in the room list |

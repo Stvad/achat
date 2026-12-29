@@ -282,6 +282,14 @@ export interface Invitation {
   reason: string
 }
 
+/** One that waits for an answer, also one to a space. */
+export interface WaitingInvitation {
+  roomId: string
+  /** The Matrix id of who sent it, and its server. */
+  from: string
+  server: string
+}
+
 /** What was said when a room was closed for a newer one. */
 export interface Replacement {
   /** Null if that names no room. */
@@ -820,6 +828,17 @@ export interface ChatApi {
     join(address: Pick<RoomAddress, 'address' | 'via'>): Promise<string>
     /** Also declines an invitation. */
     leave(roomId: string): Promise<void>
+  }
+  /** Invitations that are accepted without asking (src/chat/invitations.ts). */
+  invitations: {
+    /** Accepts those for which `accepts` says yes, the ones that wait already as well, until what it returns is called. It's asked again whenever
+     *  something changes. Never one to a room that this person has left or declined here: that no counts for more. */
+    acceptWhere(accepts: (invitation: WaitingInvitation) => boolean): () => void
+    /** The servers whose invitations this person wants accepted, on all of their devices. Null until it's known. */
+    servers(): readonly string[] | null
+    /** Takes what somebody typed, also a web address or somebody's Matrix id there. */
+    addServer(typed: string): Promise<void>
+    removeServer(server: string): Promise<void>
   }
   /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
   replaced: {

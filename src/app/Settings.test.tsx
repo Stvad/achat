@@ -51,7 +51,7 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
   const chat = standIn({
     subscribe: (listener: () => void) => (chatListeners.add(listener), () => chatListeners.delete(listener)), version: () => version,
     reading: {sharing: () => ({reading: true, typing: true})}, reminders: {list: () => reminders},
-    verification: {asked: () => null, current: () => null}, ownExtensions: {list: () => undefined},
+    verification: {asked: () => null, current: () => null}, ownExtensions: {list: () => undefined}, invitations: {servers: () => null},
     devices: {list: () => devices.promise, watch: () => () => {}},
     ownProfile: {current: () => you, saving: () => saving, load: () => profile.promise},
   })

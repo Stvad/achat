@@ -1,5 +1,5 @@
 import type {ComponentType} from 'react'
-import type {Arrival, ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary} from '@/chat/api'
+import type {Arrival, ChatApi, Happening, Mention, Message, OutgoingText, RoomPerson, RoomSummary, WaitingInvitation} from '@/chat/api'
 import {dedupById, defineFacet, type Facet} from '@/facets/facet.js'
 import type {ComposerMode} from './composers'
 import {unreadable} from './contrast'
@@ -637,6 +637,14 @@ const hears: Check<NewMessages['hear']> = (value, guard, before) => {
   return (arrival, {answer}) => hear(arrival, {answer: guard.answer(arrival, answer)})
 }
 export const newMessagesFacet = listFacet<NewMessages>('new-messages', 'room', {hear: hears})
+
+/** Which invitations are accepted without asking. One yes is enough. Asked again whenever something changes. */
+export interface AcceptedInvitations {
+  id: string
+  accepts(invitation: WaitingInvitation, chat: ChatApi): boolean
+}
+/** Only for achat itself: extensions change things only when the person pressed something. */
+export const acceptedInvitationsFacet = listFacet<AcceptedInvitations>('accepted-invitations', 'none', {accepts: asks(yes, false)})
 
 /** Work that goes on for as long as someone is signed in, whatever is on the screen. */
 export interface BackgroundWork {

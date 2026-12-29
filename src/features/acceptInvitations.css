@@ -1,0 +1,6 @@
+.own-servers { display: grid; justify-self: stretch; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.own-servers li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.own-servers li span { min-width: 0; overflow-wrap: anywhere; }
+.own-servers button { flex: none; }
+.own-server { display: flex; align-items: end; gap: .6rem; width: 100%; }
+.own-server label { display: grid; flex: 1; gap: .25rem; min-width: 0; }

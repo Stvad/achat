@@ -86,6 +86,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `themesFacet` | Other colours, for one room or for all of achat. Not where someone decides whom and what to trust: `[data-themed]` in `src/styles.css` |
 | `overlaysFacet` | Something over everything else, whatever is on the screen |
 | `newMessagesFacet` | Hears of messages as they come in, those in threads included, except what the person's settings keep quiet. Can answer one, if the person allowed that ([decision 18](decisions/0018-everything-can-be-changed.md#answering-by-itself)) |
+| `acceptedInvitationsFacet` | Which invitations are accepted without asking, such as those from a bridge of one's own ([decision 26](decisions/0026-accepting-invitations.md)). Only for achat itself |
 | `notificationLooksFacet` | How notifications about a room look: less of the message, no sound, an emoji for its picture, another name. Only for one's own extensions, and only as data, which the app leaves for the service worker ([below](#notifications)) |
 | `backgroundFacet` | Work that goes on for as long as someone is signed in, whatever is on the screen, such as keeping notifications registered. A setting's own component is there only while Settings is open |
 | `shortcutKeysFacet` | Other keys for an action, by its id, or none ([below](#the-keyboard)) |
@@ -305,7 +306,7 @@ The title says how many messages are in the notification, from two on: those tha
 
 "You were mentioned" stands above the messages while one of them says so by id (`m.mentions`), which an answer to somebody does, too. Not in a chat with one person, where that says nothing, and not for a mention of everyone: only the server knows who may do that. The app keeps this person's own id on the device for it.
 
-Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing.
+Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing. All invitations together count as one conversation for that, because a bridge can send dozens at once. With “Only that something came” the push doesn't say that it's one, so then each makes its own.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
 
