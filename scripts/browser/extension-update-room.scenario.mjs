@@ -34,7 +34,7 @@ export const run = async ({context, page, app, gate, alice, bob, friendsRecovery
 
   const robins = await (await context.browser().newContext({viewport: NARROW})).newPage()
   await robins.goto(app)
-  await robins.getByLabel('Server').fill(gate.url)
+  await robins.getByLabel('Server', {exact: true}).fill(gate.url)
   await robins.getByRole('button', {name: 'Continue'}).click()
   await robins.getByLabel('Username').fill(bob.getUserId().slice(1).split(':')[0])
   await robins.getByLabel('Password').fill(PASSWORD)

@@ -19,6 +19,7 @@ import {guardSending} from './guardSending'
 import {createHappenings} from './happenings'
 import {createHistory} from './history'
 import {createIdentities} from './identities'
+import {createInvitations} from './invitations'
 import {createJoining} from './joining'
 import {createLateReactions} from './lateReactions'
 import {toOutgoing} from '../../shared/markdown'
@@ -332,12 +333,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }
   const unstarted = createUnstarted(core, roomsChanged)
-  const {asEngine, ...joining} = createJoining(core, unstarted)
+  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted)
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => void listeners.delete(listener)
+  }
+  const {noteLeft, ...invitations} = createInvitations(core, {isLive: live.isLive, subscribe, join: joinIf})
   const chat: Omit<ChatApi, 'threads'> = {
-    subscribe: listener => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
+    subscribe,
     version: () => version,
     live: live.isLive,
     ready: isReady,
@@ -374,7 +377,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     devices: createDevices(core),
     verification: createVerification(core),
     people: createPeople(core),
-    joining,
+    joining: {
+      ...joining,
+      leave: async roomId => {
+        noteLeft(roomId) // first, because whoever invited them can do it again at once
+        await joining.leave(roomId)
+      },
+    },
+    invitations,
     identities,
     verifyPerson: createVerifyPerson(unguarded, {identities, chatWith: asEngine}),
     roomExtensions: createRoomExtensions(core),

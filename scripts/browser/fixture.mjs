@@ -169,7 +169,7 @@ export const startGate = async homeserver => {
 
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
-  await page.getByLabel('Server').fill(server)
+  await page.getByLabel('Server', {exact: true}).fill(server)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(user)
   await page.getByLabel('Password').fill(PASSWORD)
@@ -410,7 +410,15 @@ export const happenedIn = async page => (await page.locator('.happened').allInne
 /** Opens a room from the list, by any part of its name or preview. */
 export const openRoom = (page, name) => page.getByRole('link', {name}).click()
 
-const openPlus = where => where.getByRole('button', {name: 'Photos, files and more'}).click()
+/** Right after a sheet has closed, achat drops a tap here: it could be the second half of a double tap. It goes by when the finger touched, and on
+ *  a busy computer the page hears of both late. So this taps again if no menu came, as people do. */
+const openPlus = async where => {
+  const menu = (where.page?.() ?? where).getByRole('dialog', {name: 'Send', exact: true})
+  await until('the menu “Send”', async () => {
+    if (!await menu.isVisible()) await where.getByRole('button', {name: 'Photos, files and more'}).click()
+    return menu.waitFor({timeout: 1000}).then(() => true, () => false)
+  })
+}
 /** `where` is the page, or the thread beside its room. */
 export const chooseFiles = async (where, files, kind = 'File') => {
   await openPlus(where)
@@ -445,7 +453,7 @@ export const signOut = async page => {
     }),
     settings.getByRole('button', {name: 'Sign out'}).click(),
   ])
-  await page.getByLabel('Server').waitFor()
+  await page.getByLabel('Server', {exact: true}).waitFor()
   return question
 }
 

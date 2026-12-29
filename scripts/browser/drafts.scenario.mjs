@@ -258,6 +258,9 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await (await openSettings(page)).getByLabel('Your name').fill('Alice the Great')
   await page.reload()
   assert.equal(await page.getByLabel('Your name').inputValue(), 'Alice the Great')
+  await page.getByLabel('Name of the server').fill('bridge.example')
+  await page.reload()
+  assert.equal(await page.getByLabel('Name of the server').inputValue(), 'bridge.example')
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
   const about = page.getByRole('region', {name: 'About'})
   await about.getByRole('button', {name: 'Edit'}).click()
@@ -305,7 +308,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
   await page.getByRole('button', {name: 'Sign in again'}).click()
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)

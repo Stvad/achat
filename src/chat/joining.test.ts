@@ -404,7 +404,7 @@ it('makes another group when somebody was left out after the first try, because 
 })
 
 it('says in plain words that a room doesn’t let someone in, and passes on what else went wrong', async () => {
-  const joinWith = (error: Error) => joiningIn({engine: {rpc: {rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []}).join({address: '!r:x', via: []})
+  const joinWith = (error: Error) => joiningIn({engine: {rpc: {room_state: {eventsRaw: async () => []}, rooms: {join: () => Promise.reject(error)}}}, userId: '@me:x', rooms: () => []}).join({address: '!r:x', via: []})
   await expect(joinWith(refusal(403))).rejects.toThrow('You may need an invitation')
   await expect(joinWith(new Error('offline'))).rejects.toThrow('offline')
 })

@@ -607,6 +607,28 @@ describe('several quick messages in one chat', () => {
     expect(sounds(history)).toEqual([false, false, true, false])
   })
 
+  it('buzz once for all invitations, however many rooms they’re to, and still for a message elsewhere', async () => {
+    const {push, history} = device()
+    const invite = i => push({roomId: `!new${i}:x`, ...event({membership: 'invite'}, 'm.room.member')})
+    for (let i = 0; i < 5; i++) await invite(i)
+    await push(text('one'))
+    await invite(5)
+    await vi.advanceTimersByTimeAsync(60 * SECOND)
+    await invite(6)
+    expect(sounds(history)).toEqual([true, false, false, false, false, true, false, true])
+    await push({roomId: '!new5:x', ...text('one')})
+    expect(sounds(history).at(-1), 'the first message where the invitation made none').toBe(true)
+  })
+
+  it('buzz once for invitations also when each room’s first message takes the place of its own', async () => {
+    const {push, history} = device()
+    for (const i of [0, 1, 2]) {
+      await push({roomId: `!new${i}:x`, ...event({membership: 'invite'}, 'm.room.member')})
+      await push({roomId: `!new${i}:x`, ...text('one')})
+    }
+    expect(sounds(history).filter((_, i) => i % 2 === 0), 'the invitations').toEqual([true, false, false])
+  })
+
   it('buzz although the clock was set back', async () => {
     const {push, history} = device()
     await push(text('one'))

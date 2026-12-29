@@ -168,7 +168,7 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   })
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
-  await page.getByLabel('Server').waitFor({timeout: 30_000})
+  await page.getByLabel('Server', {exact: true}).waitFor({timeout: 30_000})
   assert.equal(await page.evaluate(() => 'stillOpen' in window), false, 'the index was not held open, so going on in a new page isn’t tested')
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')
   step('erasing this device erases the index, in a new page if something keeps it open')

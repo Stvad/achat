@@ -35,7 +35,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
 
   const page = await (await context.browser().newContext({viewport: {width: 1280, height: 800}})).newPage()
   await page.goto(app)
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)

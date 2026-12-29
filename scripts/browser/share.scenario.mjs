@@ -23,7 +23,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   const isKept = () => page.evaluate(async () => (await (await caches.open('achat-shared-v1')).keys()).length > 0)
 
   await page.goto(app)
-  await page.getByLabel('Server').waitFor()
+  await page.getByLabel('Server', {exact: true}).waitFor()
   await share(page, {title: 'Lake house', text: 'https://maps.example/lake'})
   await page.waitForURL(/#\/screen\/share$/)
   await signIn()

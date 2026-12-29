@@ -14,6 +14,9 @@ export const item = (id: string, over: object = {}) => ({
 export const refusal = (status: 403 | 404 | 502, errcode: string | null = {403: 'M_FORBIDDEN', 404: 'M_NOT_FOUND', 502: 'M_UNKNOWN'}[status]) =>
   new EngineError('request', JSON.stringify({code: {403: 'denied', 404: 'not_found', 502: 'unavailable'}[status], report: {frames: [], http: {status, errcode, message: null, body: null, url: null}}}))
 
+export const tooOften = (ms: number) => new EngineError('request', JSON.stringify({code: 'rate_limited', retry_after_ms: ms}))
+export const offline = () => new EngineError('request', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: null, errcode: null}}}))
+
 /** An engine that answers the calls given here, such as `{timeline: {subscribe: async () => …}}`, and can be made to emit events. */
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {
   const listeners = new Set<(event: CoreEvent) => void>()

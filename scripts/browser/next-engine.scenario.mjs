@@ -72,7 +72,7 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   assert.equal(await first.getByRole('button', {name: 'Try again'}).count(), 0)
   await shot('first-visit', first)
   slowAgain.rest()
-  await first.getByLabel('Server').waitFor()
+  await first.getByLabel('Server', {exact: true}).waitFor()
   await context.close()
   rmSync(profile, {recursive: true, force: true})
   step('a first visit says how much of achat has come')

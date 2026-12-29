@@ -84,7 +84,7 @@ const signedIn = async (browserName, account) => {
   try {
     const page = await world.launch()
     await page.goto(world.app)
-    await page.getByLabel('Server').fill(world.server)
+    await page.getByLabel('Server', {exact: true}).fill(world.server)
     await page.getByRole('button', {name: 'Continue'}).click()
     await page.getByLabel('Username').fill(account.user)
     await page.getByLabel('Password').fill(PASSWORD)

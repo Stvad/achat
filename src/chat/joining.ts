@@ -1,11 +1,12 @@
 import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink, serverOf} from './address'
-import type {ChatApi} from './api'
+import type {ChatApi, RoomAddress} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
 import {personIn} from './rooms'
+import {createStaysDirect} from './staysDirect'
 import {membershipIn, type StateEvent, type Unstarted} from './unstarted'
 
 type Rpc = ChatCore['engine']['rpc']
@@ -120,9 +121,20 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
   return {direct: personId => starting(personId, () => direct(personId)), asEngine: personId => starting(personId, () => asEngine(personId, askOnce(rpc)))}
 }
 
-export const createJoining = ({engine: {rpc}, userId, rooms, listed}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
+const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect>) => {
+  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null> =>
+    stayingDirect(address, () => rpc.rooms.join({address, via}), mayJoin).catch((error: unknown) => {
+      throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
+    })
+  const join: ChatApi['joining']['join'] = async address => (await joinIf(address, async () => true))!
+  return {join, joinIf}
+}
+
+export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
+  /** The same as `join`, if `mayJoin` still says yes right before. Null if not. It's not `isSafe` if another direct chat could get lost by it. */
+  joinIf(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null>
 } => ({
   addressIn,
   // This account is in the room, so its server knows it.
@@ -147,9 +159,7 @@ export const createJoining = ({engine: {rpc}, userId, rooms, listed}: ChatCore, 
       access: room.state === 'joined' ? 'joined' : room.join_rule === 'public' || room.state === 'invited' ? 'open' : 'maybe',
     }
   },
-  join: ({address, via}) => rpc.rooms.join({address, via}).catch((error: unknown) => {
-    throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
-  }),
+  ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose})),
   leave: async roomId => {
     // Not `rooms.leave`: that also leaves every room this one claims to replace, and whoever made it
     // can claim any. Removing yourself takes no rights, and works for an invitation too.
