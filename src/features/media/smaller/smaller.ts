@@ -1,5 +1,4 @@
-import type {Looked} from './convert'
-import type {Plan} from './plan'
+import type {Looked, Plan} from './plan'
 import type {Asked, Told} from './worker'
 
 /** Longer than a slow phone takes for the first pictures of a large video. */
@@ -8,9 +7,11 @@ export const STUCK_MS = 30_000
 const TRIES = 2
 
 export interface Smaller {
-  /** Null if it can't be made smaller here: it isn't a video, or not one that this browser can read. */
+  /** Whether it's worth a look. */
+  takes(file: File): boolean
+  /** Null if this browser can't read it. */
   look(file: File, signal: AbortSignal): Promise<Looked | null>
-  /** One at a time. Rejects if it can't be done, or when `signal` aborts. */
+  /** One at a time. Rejects if it can't be done, or when `signal` aborts. `onProgress` hears 0 each time that it begins. */
   make(file: File, plan: Plan, source: Looked, signal: AbortSignal, onProgress: (done: number) => void): Promise<File>
 }
 
@@ -71,6 +72,7 @@ export const createSmaller = (start: () => Work = startWorker, canWork = () => t
     for (let failures = 0; ;) {
       await visible(signal)
       signal.throwIfAborted()
+      onProgress(0)
       let wasHidden = false
       const watched = new AbortController()
       document.addEventListener('visibilitychange', () => { wasHidden ||= isHidden() }, {signal: watched.signal})
@@ -84,21 +86,18 @@ export const createSmaller = (start: () => Work = startWorker, canWork = () => t
         failures = wasHidden ? 0 : failures + 1
         console.warn('A video couldn’t be made smaller', error)
         if (failures >= TRIES) throw error
-        onProgress(0)
       } finally {
         watched.abort()
       }
     }
   }
   return {
-    look: async (file, signal) => {
-      if (!isVideo(file) || !canWork()) return null
-      return ask(start, {file}, 'looked', signal).then(({found}) => found, error => {
-        signal.throwIfAborted()
-        console.warn('A video can’t be made smaller here', error)
-        return null
-      })
-    },
+    takes: file => isVideo(file) && canWork(),
+    look: (file, signal) => ask(start, {file}, 'looked', signal).then(({found}) => found, error => {
+      signal.throwIfAborted()
+      console.warn('A video can’t be made smaller here', error)
+      return null
+    }),
     make: (...given) => {
       const made = last.then(() => makeNow(...given))
       last = made.catch(() => {})

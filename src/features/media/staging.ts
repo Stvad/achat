@@ -1,6 +1,9 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
-import {isHidden, keepFile, shownName, toFile} from '../keptFile'
+import {hide, isHidden, keepFile, shownName, toFile} from '../keptFile'
+import {fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
+import {readVideoSize} from './smaller/setting'
+import {smaller as inBrowser, type Smaller} from './smaller/smaller'
 
 export interface Staged {
   id: number
@@ -15,6 +18,22 @@ export interface Staged {
   /** Someone decided to send it although its place is `unclear`. */
   evenWithPlace: boolean
   unkept: Unkept | null
+  /** For a video that this device can make smaller. */
+  video: StagedVideo | null
+}
+
+export interface StagedVideo {
+  source: Looked
+  /** What the server takes, in bytes, if that's known. */
+  limit: number | null
+  /** What it becomes (`planFor`). */
+  plan: Plan | 'too long' | null
+  /** From 0 to 1 while that's being made or waits for its turn. */
+  done: number | null
+  /** What goes out in place of the file, once there is one. */
+  smaller: File | null
+  /** This device couldn't do it, so the file goes as it is. */
+  failed: boolean
 }
 
 /** Why a file isn't on the device, so that it's gone if achat closes: it's too large, or there's no space. */
@@ -28,6 +47,10 @@ export interface Stage {
   sending: boolean
   /** Sending waits until the files were looked through. Until then, they can still be taken out. */
   checking: boolean
+  /** Out of the way while it's sending and a video is still being made smaller, and also if that ended with an error. */
+  behind: boolean
+  /** For the videos in here. */
+  size: VideoSize
   error: string
 }
 
@@ -49,19 +72,28 @@ export interface Staging {
   mention(roomId: string, mention: Mention): void
   /** The answer about the files that are there now and whose place is `unclear`. */
   setEvenWithPlace(roomId: string, send: boolean): void
+  /** Makes the videos anew, also after Send was pressed, as long as nothing goes out. */
+  setSize(roomId: string, size: VideoSize): void
+  setBehind(roomId: string, isBehind: boolean): void
   clear(roomId: string): void
   /** Sends what's there now, in order, with the caption under the last. With `replyTo` the first is the
-   *  answer, so it has the caption, and `answered` is called once it's in line. What can't be sent stays,
-   *  and so does what was added meanwhile. Sends nothing while there's a file to decide about
-   *  (`setEvenWithPlace`). */
+   *  answer, so it has the caption, and `answered` is called once it's in line, or `behind`: then it stays an answer, also
+   *  if it's sent again. What can't be sent stays, and so does what was added meanwhile. Sends nothing while there's a file
+   *  to decide about (`setEvenWithPlace`). */
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, behind: false, size: '1080', error: ''}
 export const CAPTION = 'caption'
-const [FILES, MENTIONS] = ['files', 'caption-mentions']
+const [FILES, MENTIONS, TRIES] = ['files', 'caption-mentions', 'video-tries']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
+/** How often achat may close while it makes a video smaller. After that, it may be what ends achat. */
+const MOST_TRIES = 2
+
+/** What goes out for it. */
+const outgoing = ({file, video}: Staged): File => video?.smaller ?? file
+export const isBeingMade = ({video}: Staged): boolean => video !== null && video.done !== null
 
 const toMentions = (kept: unknown): Mention[] =>
   (Array.isArray(kept) ? kept : []).filter((mention): mention is Mention => typeof mention?.userId === 'string' && typeof mention.text === 'string')
@@ -75,27 +107,85 @@ export const stagingOf = (chat: ChatApi): Staging => {
 
 /** Files about to be sent, kept outside the page, one set for each room, so going elsewhere in the app
  *  loses nothing. They're on the device too, for when achat closes. */
-export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>): Staging => {
+export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments' | 'drafts'>, smaller: Smaller = inBrowser): Staging => {
   const listeners = new Set<() => void>()
   /** What to do when a file goes that couldn't be kept on the device. */
   const onlyHere = new Map<number, () => void>()
-  /** Done when it's known whether the server takes the file with this id. */
+  /** Done when it's known whether the server takes what goes out for the file with this id. */
   const limits = new Map<number, Promise<void>>()
-  const askLimit = async (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
+  const askLimit = async (roomId: string, id: number, file: File, signal?: AbortSignal) => {
     const refused = await attachments.refusal(isHidden(file) ? new File([file], shownName(file)) : file) // it names the file
-    if (!refused) return
+    if (!refused || signal?.aborted) return
     looks.get(id)?.stop.abort()
     update(roomId, id, {refused})
   }
   /** Done when that's known, and whether it says where it was taken. */
   const looks = new Map<number, {done: Promise<void>; stop: AbortController}>()
-  const look = (roomId: string, {id, file}: Pick<Staged, 'id' | 'file'>) => {
-    const stop = new AbortController()
-    const done = Promise.all([limits.get(id), attachments.location.look(file, stop.signal).then(place => update(roomId, id, {place}))])
-      .then(() => {}, () => { looks.delete(id) }) // it's looked at again before it's sent
-      .then(() => update(roomId, id, {isChecked: true}))
+  const look = (roomId: string, id: number, file: File | Promise<File>, stop = new AbortController()) => {
+    const {signal} = stop
+    const place = file instanceof File ? attachments.location.look(file, signal) : file.then(file => attachments.location.look(file, signal))
+    /** Another look has begun since, because something else is to go out. */
+    const isOld = () => looks.has(id) && looks.get(id)!.stop !== stop
+    const done = Promise.all([limits.get(id), place.then(place => update(roomId, id, {place}))])
+      .then(() => {}, () => { if (!isOld()) looks.delete(id) }) // it's looked at again before it's sent
+      .then(() => { if (!isOld()) update(roomId, id, {isChecked: true}) })
     looks.set(id, {done, stop})
     return done
+  }
+
+  /** Done when it's known what becomes of the video with this id. */
+  const plans = new Map<number, Promise<void>>()
+  const triesIn = (roomId: string) => ({...drafts.saved(TRIES).get(roomId) as Record<string, unknown>})
+  const setTries = (roomId: string, id: number, count: number) => {
+    const {[id]: before, ...others} = triesIn(roomId)
+    if (count || before !== undefined) drafts.save(TRIES, roomId, count ? {...others, [id]: count} : Object.keys(others).length ? others : null)
+  }
+  /** Resolves with what goes out for it. Rejects when `signal` aborts. */
+  const makeSmaller = async (roomId: string, {id, file, video: before}: Pick<Staged, 'id' | 'file' | 'video'>, signal: AbortSignal, onPlan: () => void): Promise<File> => {
+    const [source, limit] = await Promise.all([before?.source ?? smaller.look(file, signal), attachments.limit()])
+    signal.throwIfAborted()
+    if (!source) return file
+    const plan = planFor(source, of(roomId).size, limit)
+    const isToMake = plan !== null && plan !== 'too long'
+    const tries = Number(triesIn(roomId)[id] ?? 0)
+    const video: StagedVideo = {source, limit, plan, done: null, smaller: null, failed: isToMake && tries >= MOST_TRIES}
+    const show = (by: Partial<StagedVideo>, more: Partial<Staged> = {}) => { if (!signal.aborted) update(roomId, id, {...more, video: {...video, ...by}}) }
+    const begins = isToMake && !video.failed
+    show({done: begins ? 0 : null}, source.saysPlace ? {place: 'known'} : {})
+    onPlan()
+    if (!begins) return file
+    const letInterrupt = stayOpen()
+    try {
+      const made = await smaller.make(file, plan, source, signal, done => {
+        if (done === 0) setTries(roomId, id, tries + 1)
+        show({done})
+      }).finally(() => setTries(roomId, id, 0))
+      const better = isWorthIt(made.size, file.size) || !fits(file.size, limit) ? isHidden(file) ? hide(made) : made : null
+      show({smaller: better})
+      return better ?? file
+    } catch (error) {
+      signal.throwIfAborted()
+      console.warn('A video goes as it is', error)
+      show({failed: true})
+      return file
+    } finally {
+      letInterrupt()
+    }
+  }
+  /** Finds out all there is to know before it's sent. */
+  const prepare = (roomId: string, item: Pick<Staged, 'id' | 'file' | 'video'>) => {
+    const {id, file} = item
+    if (!smaller.takes(file)) {
+      limits.set(id, askLimit(roomId, id, file))
+      return void look(roomId, id, file)
+    }
+    looks.get(id)?.stop.abort()
+    const stop = new AbortController()
+    const {signal} = stop
+    let out!: Promise<File>
+    plans.set(id, new Promise(resolve => { out = makeSmaller(roomId, item, signal, resolve).finally(resolve) }))
+    limits.set(id, out.then(file => askLimit(roomId, id, file, signal), () => {}))
+    void look(roomId, id, out, stop)
   }
   const stages = new Map<string, Stage>()
   const of = (roomId: string) => stages.get(roomId) ?? EMPTY
@@ -112,6 +202,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const show = (roomId: string, by: Partial<Stage>) => {
     const {items, caption, ...stage} = {...of(roomId), ...by}
     const mentions = caption || items.length ? stage.mentions : [] // undo can bring an emptied caption back
+    if (!items.length) answering.delete(roomId)
     stages.set(roomId, {...items.length ? stage : EMPTY, items, caption, mentions})
     listeners.forEach(listener => listener())
   }
@@ -130,6 +221,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       looks.get(id)?.stop.abort()
       looks.delete(id)
       limits.delete(id)
+      plans.delete(id)
+      setTries(roomId, id, 0)
       void drafts.files.drop(FILES, roomId, id)
       onlyHere.get(id)?.()
       onlyHere.delete(id)
@@ -137,13 +230,10 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     change(roomId, {error: '', items: items.filter(({id}) => !ids.includes(id))})
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, video: null}))
     const {items} = of(roomId)
-    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added]})
-    added.forEach(one => {
-      limits.set(one.id, askLimit(roomId, one))
-      void look(roomId, one)
-    })
+    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: false, ...!items.length && {size: readVideoSize()}})
+    added.forEach(one => prepare(roomId, one))
   }
 
   /** Resolves once it wouldn't be lost if achat closed. */
@@ -168,7 +258,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const known = looks.get(item.id)
       if (known) return known.done
       update(roomId, item.id, {isChecked: false})
-      return look(roomId, item)
+      return look(roomId, item.id, outgoing(item))
     }))
     if (await attachments.location.isKept(roomId)) return [] // since then
     return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
@@ -177,6 +267,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const listed = (items: readonly Staged[]) => items.map(({file}) => shownName(file)).join(', ')
   /** The newest sending of each room. An older one can have been cancelled. */
   const sendings = new Map<string, symbol>()
+  /** What the files are an answer to, once the text box has let go of it because they're `behind`. */
+  const answering = new Map<string, Message>()
 
   const loaded = drafts.files.all(FILES).catch(error => {
     console.warn('Files that weren’t sent couldn’t be brought back', error)
@@ -186,6 +278,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const file = place === roomId && toFile(piece)
       return file ? [{id, file}] : []
     }), 'first'))
+    // Those of files that couldn't be kept.
+    drafts.saved(TRIES).forEach((_, roomId) => Object.keys(triesIn(roomId)).map(Number).filter(id => of(roomId).items.every(item => item.id !== id)).forEach(id => setTries(roomId, id, 0)))
     captions.forEach((_, roomId) => stages.set(roomId, {...of(roomId), ...withKept(roomId)}))
     captions.clear()
     listeners.forEach(listener => listener())
@@ -211,28 +305,56 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     setCaption: (roomId, caption) => change(roomId, {caption}),
     mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
     setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
+    setSize: (roomId, size) => {
+      const {sending, checking, items, size: before} = of(roomId)
+      const videos = items.filter(({video}) => video)
+      if (size === before || (sending && !checking)) return
+      videos.forEach(({id}) => setTries(roomId, id, 0))
+      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
+      videos.forEach(item => prepare(roomId, item))
+    },
+    setBehind: (roomId, behind) => show(roomId, {behind}),
     clear: roomId => remove(roomId, of(roomId).items.map(({id}) => id)),
-    send: async (roomId, replyTo, answered) => {
+    send: async (roomId, answers, answered) => {
       const {items: chosen, caption, mentions, sending} = of(roomId)
       if (sending) return
+      const replyTo = answers ?? answering.get(roomId)
       const mine = Symbol('sending')
       sendings.set(roomId, mine)
       change(roomId, {sending: true, checking: true, error: ''})
       /** Those that nobody has taken out since. */
       const left = () => of(roomId).items.filter(({id}) => chosen.some(item => item.id === id))
       try {
-        await Promise.all(chosen.map(({id}) => limits.get(id)))
-        const refused = left().filter(item => item.refused)
-        if (refused.length) throw new Error(`Nothing was sent. First take out ${listed(refused)}.`)
-        const asked = await undecided(roomId, left)
-        if (sendings.get(roomId) !== mine) return
-        if (asked.length) throw new Error(`Nothing was sent. First decide about ${listed(asked)} below.`)
+        await Promise.all(chosen.map(({id}) => plans.get(id)))
+        if (left().some(isBeingMade)) {
+          if (answers) answering.set(roomId, answers)
+          show(roomId, {behind: true})
+          answered?.()
+        }
+        for (let known: readonly unknown[] = []; ;) {
+          const now = () => left().map(({id}) => limits.get(id))
+          known = now()
+          await Promise.all(known)
+          if (sendings.get(roomId) !== mine) return
+          const refused = left().filter(item => item.refused)
+          if (refused.length) throw new Error(`Nothing was sent. First take out ${listed(refused)}.`)
+          const asked = await undecided(roomId, left)
+          if (sendings.get(roomId) !== mine) return
+          if (now().some(one => !known.includes(one))) continue // somebody chose another size
+          if (asked.length) throw new Error(`Nothing was sent. First decide about ${listed(asked)} below.`)
+          break
+        }
         const items = left()
         change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.length - 1
-        for (const [i, {id, file, evenWithPlace}] of items.entries()) {
+        for (const [i, item] of items.entries()) {
+          const {id, evenWithPlace} = item
+          const file = outgoing(item)
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
-          if (i === 0) answered?.()
+          if (i === 0) {
+            answering.delete(roomId)
+            answered?.()
+          }
           if (i === captioned) {
             const more = of(roomId).caption.slice(caption.length).trim() // added meanwhile
             change(roomId, {caption: more, mentions: more ? of(roomId).mentions : []})

@@ -1,5 +1,5 @@
-import {look, shrink, type Looked} from './convert'
-import type {Plan} from './plan'
+import {look, shrink} from './convert'
+import type {Looked, Plan} from './plan'
 
 export type Asked = {file: Blob; make?: {plan: Plan; source: Looked}}
 export type Told = {kind: 'looked'; found: Looked} | {kind: 'progress'; done: number} | {kind: 'made'; video: Blob} | {kind: 'failed'; why: string}

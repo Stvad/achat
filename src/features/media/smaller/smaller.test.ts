@@ -1,6 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {Looked} from './convert'
-import type {Plan} from './plan'
+import type {Looked, Plan} from './plan'
 import {createSmaller, STUCK_MS} from './smaller'
 import type {Asked, Told} from './worker'
 
@@ -134,14 +133,14 @@ it('ends one that’s stuck, but not because it stood still in the background', 
 })
 
 it('looks only at videos that it can change', async () => {
-  const {smaller, stop, work, works} = setUp()
-  for (const one of [file('a.jpg', 'image/jpeg'), file('a.webm', 'video/webm'), file('mp4', '')]) expect(await smaller.look(one, stop.signal)).toBeNull()
-  expect(works).toHaveLength(0)
-  const looking = smaller.look(file('a.MP4', ''), stop.signal)
+  const {smaller, stop, work} = setUp()
+  for (const one of [file('a.jpg', 'image/jpeg'), file('a.webm', 'video/webm'), file('mp4', '')]) expect(smaller.takes(one)).toBe(false)
+  expect([file('a.MP4', ''), file()].map(smaller.takes)).toEqual([true, true])
+  expect(createSmaller(undefined, () => false).takes(file())).toBe(false)
+  const looking = smaller.look(file(), stop.signal)
   ;(await work(1)).tell({kind: 'looked', found: source})
   expect(await looking).toBe(source)
   const broken = smaller.look(file(), stop.signal)
   ;(await work(2)).tell(failed)
   expect(await broken).toBeNull()
-  expect(await createSmaller(() => { throw new Error('not here') }, () => false).look(file(), stop.signal)).toBeNull()
 })

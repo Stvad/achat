@@ -1,12 +1,7 @@
 // Runs in a worker of its own, which can be ended when it's stuck.
 import {BlobSource, BufferTarget, Conversion, Input, type InputAudioTrack, MP4, Mp4OutputFormat, Output, QTFF, Quality} from 'mediabunny'
 import {smallerPictures} from './pictures'
-import type {Plan, Source} from './plan'
-
-export interface Looked extends Source {
-  /** It says where it was taken. If not, it still may in a way that isn't looked for here. */
-  saysPlace: boolean
-}
+import type {Looked, Plan, Source} from './plan'
 
 /** What sound becomes if it can't stay as it is. */
 const SOUND_BITS = 128_000

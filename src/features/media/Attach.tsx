@@ -9,7 +9,8 @@ import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
-import {stagingOf, type Staged, type Unkept} from './staging'
+import {VideoSizes} from './VideoSize'
+import {isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
@@ -87,10 +88,10 @@ const PATIENCE_MS = 500
 export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
-  const {items, caption, mentions, sending, checking, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
+  const {items, caption, mentions, sending, checking, behind, size, error} = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
   /** Too late to change what goes out. */
   const underway = sending && !checking
-  const showsChecking = useLasting(items.some(({isChecked}) => !isChecked), PATIENCE_MS) && !underway
+  const showsChecking = useLasting(items.some(item => !item.isChecked && !isBeingMade(item)), PATIENCE_MS) && !underway
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -102,7 +103,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const {leave} = suggestions
   /** When Enter or Tab took a suggestion, if no other key came since. */
   const tookAt = useRef(-Infinity)
-  const open = items.length > 0
+  const open = items.length > 0 && !behind
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
     if (!open) {
@@ -191,10 +192,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()
         // Also with the focus elsewhere in here, or by a phone's own way back.
-        if (!underway && !suggestions.putAway()) staging.clear(roomId)
+        if (underway || suggestions.putAway()) return
+        if (sending && items.some(isBeingMade)) staging.setBehind(roomId, true)
+        else staging.clear(roomId)
       }} onClose={event => {
         // The browser may close it whatever was answered. Then what's in it would be out of reach.
-        if (staging.of(roomId).items.length && !event.currentTarget.open) event.currentTarget.showModal()
+        const {items, behind} = staging.of(roomId)
+        if (items.length && !behind && !event.currentTarget.open) event.currentTarget.showModal()
       }}>
         <ul className="staged-files" {...settled}>
           {items.map(item => (
@@ -205,6 +209,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           ))}
         </ul>
         {items.map(({id, refused}) => refused && <p key={id} className="error" role="alert">{refused}</p>)}
+        <VideoSizes roomId={roomId} items={items} size={size} disabled={underway} />
         <FilesNotKept items={items.filter(({refused}) => !refused)} />
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}

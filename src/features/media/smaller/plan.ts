@@ -36,6 +36,10 @@ export interface Source {
   /** What its sound will need. */
   soundBitsPerSecond: number
 }
+export interface Looked extends Source {
+  /** It says where it was taken. If not, it still may in a way that wasn't looked for. */
+  saysPlace: boolean
+}
 
 export interface Plan {
   width: number

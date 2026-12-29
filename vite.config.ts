@@ -27,12 +27,13 @@ const speechModel: Plugin = {
   },
 }
 
-/** Its licence, and those of what it contains, have to come with it. */
+/** The licences of what others wrote, and of what that contains, have to come with it. */
 const licenses: Plugin = {
   name: 'licenses',
   generateBundle() {
     const source = ['LICENSE', 'THIRD_PARTY_LICENSES'].map(name => readFileSync(`node_modules/parakeet.wgsl/${name}`, 'utf8')).join('\n\n')
     this.emitFile({type: 'asset', fileName: 'licenses/parakeet.wgsl.txt', source})
+    this.emitFile({type: 'asset', fileName: 'licenses/mediabunny.txt', source: `Mediabunny, unchanged, from https://github.com/Vanilagy/mediabunny\n\n${readFileSync('node_modules/mediabunny/LICENSE', 'utf8')}`})
   },
 }
 
