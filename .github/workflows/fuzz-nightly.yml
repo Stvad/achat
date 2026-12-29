@@ -95,8 +95,9 @@ jobs:
   triage:
     name: Have Claude look into it
     needs: [fuzz, say]
-    # However `say` ended. The environment is only for `main`, and would fail the job elsewhere.
-    if: ${{ !cancelled() && needs.fuzz.result != 'success' && github.ref == 'refs/heads/main' }}
+    # However `say` ended, but only for the night's own run: each call starts a session, and one that starts this
+    # workflow to try its fix, or a re-run, would start the next.
+    if: ${{ !cancelled() && needs.fuzz.result != 'success' && github.event_name == 'schedule' && github.run_attempt == 1 }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}
@@ -104,14 +105,18 @@ jobs:
       name: fuzz-triage
       deployment: false
     steps:
-      # Once, because each call starts a session. The answer has a link to it, and a message of curl's could have
-      # the address, so neither gets into this log, which is public.
+      # The answer has a link to the session, and a message of curl's could have the address, so neither gets into
+      # this log, which is public.
       - run: |
           if [ -z "$FIRE_URL" ] || [ -z "$FIRE_TOKEN" ]; then
             echo 'Nobody looks into it by itself: the environment fuzz-triage has no FUZZ_TRIAGE_FIRE_URL or no FUZZ_TRIAGE_FIRE_TOKEN.'
             exit 0
           fi
-          curl --silent --fail --output /dev/null --write-out 'The answer was %{http_code}.\n' --proto '=https' --max-time 60 \
+          case "$FIRE_URL" in
+            https://api.anthropic.com/v1/claude_code/routines/*/fire) ;;
+            *) echo 'FUZZ_TRIAGE_FIRE_URL isn’t the address that starts a routine.'; exit 1 ;;
+          esac
+          curl --silent --fail --output /dev/null --write-out 'The answer was %{http_code}.\n' --max-time 60 \
             --header "Authorization: Bearer $FIRE_TOKEN" --header 'anthropic-version: 2026-10-21' --header 'Content-Type: application/json' \
             --data "{\"text\": \"Nightly fuzz run failed: $RUN\"}" --url "$FIRE_URL"
         env:

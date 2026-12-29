@@ -69,15 +69,13 @@ describe('starting the session that looks into it', () => {
     const {status, stdout} = spawnSync('bash', ['-e', '-c', script], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, RUN, ...env}})
     return {status, stdout, calls: readFileSync(join(folder, 'calls'), 'utf8').split('\n').filter(Boolean)}
   }
-  const secrets = {FIRE_URL: 'https://x.example/fire', FIRE_TOKEN: 'token'}
+  const secrets = {FIRE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire', FIRE_TOKEN: 'token'}
+  /** Its options are what keeps the answer and the address out of the log, and makes it fail for a refusal. */
+  const CALL = String.raw`--silent --fail --output /dev/null --write-out The answer was %{http_code}.\n --max-time 60 --header Authorization: Bearer token --header anthropic-version: 2026-10-21 --header Content-Type: application/json --data {"text": "Nightly fuzz run failed: ${RUN}"} --url ${secrets.FIRE_URL}`
 
-  it('calls once, and fails if that does', () => {
-    const {status, calls: [call, ...more]} = start(secrets)
-    expect([status, more]).toEqual([0, []])
-    expect(call).toContain(`Nightly fuzz run failed: ${RUN}`)
-    expect(call).toContain(' --proto =https ') // or an address without the s would have the token sent in the open
-    expect(call).toMatch(/--url https:\/\/x\.example\/fire$/)
-    expect(start(secrets, 22)).toMatchObject({status: 22, calls: [call]})
+  it('calls once, says nothing of its own, and fails if the call does', () => {
+    expect(start(secrets)).toEqual({status: 0, stdout: '', calls: [CALL]})
+    expect(start(secrets, 22)).toEqual({status: 22, stdout: '', calls: [CALL]})
   })
 
   it('says in one line that a secret is missing, and that’s fine', () => {
@@ -85,15 +83,24 @@ describe('starting the session that looks into it', () => {
       expect(start(env)).toEqual({status: 0, calls: [], stdout: expect.stringMatching(/^Nobody looks into it.*\n$/)})
   })
 
+  it('sends the token nowhere else', () => {
+    for (const url of ['http://api.anthropic.com/v1/claude_code/routines/trig_1/fire', 'https://api.anthropic.com.x.example/v1/claude_code/routines/trig_1/fire', 'https://claude.ai/code/routines/trig_1', `${secrets.FIRE_URL}\n`])
+      expect(start({...secrets, FIRE_URL: url})).toEqual({status: 1, calls: [], stdout: 'FUZZ_TRIAGE_FIRE_URL isn’t the address that starts a routine.\n'})
+  })
+
   it('has the token where nothing from the repository runs, and nothing else may be done', () => {
     expect(before).not.toMatch(/secrets\b|environment:/)
-    expect(job).toContain('\n    permissions: {}\n')
-    expect(job).toContain("&& github.ref == 'refs/heads/main' }}\n")
+    expect(job).toContain('\n    permissions: {}\n    environment:\n      name: fuzz-triage\n      deployment: false\n    steps:\n')
+    expect(job).not.toContain('continue-on-error')
     expect(job.match(/^ {6}- .*/gm)).toEqual(['      - run: |'])
   })
 
-  it('writes neither the answer nor an address into the log', () => {
-    expect(script).toContain('curl --silent --fail --output /dev/null ')
-    expect(script).not.toMatch(/--show-error|--verbose|--retry|--location|set -x/)
+  it('runs after the issues, once for each night with a failure', () => {
+    expect(job).toContain('\n    needs: [fuzz, say]\n')
+    const [, condition] = /^ {4}if: \$\{\{ (.*) \}\}$/m.exec(job)
+    const runs = (result, {event_name = 'schedule', run_attempt = 1, isCancelled = false} = {}) =>
+      new Function('needs', 'github', 'cancelled', `return ${condition}`)({fuzz: {result}}, {event_name, run_attempt}, () => isCancelled)
+    expect(['failure', 'cancelled', 'success'].map(result => runs(result))).toEqual([true, true, false])
+    expect([{event_name: 'workflow_dispatch'}, {run_attempt: 2}, {isCancelled: true}].map(how => runs('failure', how))).toEqual([false, false, false])
   })
 })
