@@ -42,6 +42,7 @@ export const signInWithTokens = async ({page, app, gate, homeserver, me, bob, al
   const login = await (await post(`${homeserver}/_matrix/client/v3/login`, null, {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD})).json()
   const server = startAuthServer({gate, token: login.access_token})
   await page.goto(app)
+  await page.evaluate(async () => { await navigator.serviceWorker.ready }) // WebKit on Linux can leave it half installed if its page goes away
   await page.evaluate(({gateUrl, clientId}) => localStorage.setItem('achat.oauth-pending', JSON.stringify({
     state: 'mine', homeserver: gateUrl, tokenEndpoint: `${gateUrl}/oauth2/token`, clientId, deviceId: 'unused', verifier: 'verifier',
   })), {gateUrl: gate.url, clientId: CLIENT})
