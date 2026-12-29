@@ -43,7 +43,7 @@ it('loses nothing that’s wanted when it’s told twice at once, nor after one 
 })
 
 it('keeps the notes about notifications for the same person, and not for the next one', async () => {
-  const notes = ['/taps', '/texts']
+  const notes = ['/taps', '/texts', '/pushes']
   await rememberRooms(openKept(), '@me:x', async () => [])
   notes.forEach(path => kept.set(path, Response.json([])))
   await rememberRooms(openKept(), '@me:x', async () => [])

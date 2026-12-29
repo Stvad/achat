@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -841,10 +841,11 @@ const fillAll = async (tag, {roomId}, texts) => {
 
 const handleMessage = async push => {
   const {roomId, unread} = push
-  const isAboutReaction = isReaction(push)
-  const looked = lookIn(roomId)
   const kept = caches.open(KEPT)
   kept.catch(() => {}) // whoever needs it finds out
+  const noteShown = self.notePush(kept, push.sentAt)
+  const isAboutReaction = isReaction(push)
+  const looked = lookIn(roomId)
   const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
   const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted, kept)))
     .catch(error => {
@@ -896,12 +897,13 @@ const handleMessage = async push => {
       if (!isOutdated) return
     }
   })
-  if (!isNotable) return
+  const noted = noteShown()
+  if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
   const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)})}))
   if (filled) goOnWith(filled)
-  await noteText?.({...read, soon: filled})
+  await Promise.all([noted, noteText?.({...read, soon: filled})])
 }
 
 const handlePush = async (data, receivedAt) => {
