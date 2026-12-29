@@ -7,6 +7,7 @@ import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
 import {expectFocus, letGoOfRows, noteUse, takeFocus, wakeTextBox} from './focus'
+import {noteKeyboard, notePointer} from './keyboards'
 import {isComposing, isMac} from './keys'
 import {entryOf} from './menu'
 import {Missed} from './Missed'
@@ -17,6 +18,7 @@ import {noteInput, noteKey} from './typing'
 
 export type {Bound, KeyAction} from './bind'
 export {goTo} from './focus'
+export {isOnlyTouched, isToSend, keyboards} from './keyboards'
 export {isComposing, showCombination} from './keys'
 export {labelHere} from './place'
 export {askTogether} from '../extensions/guard'
@@ -131,6 +133,7 @@ export const Shortcuts = () => {
       if (!event.isTrusted) return
       noteKey(event, event.timeStamp)
       noteKeys(event)
+      noteKeyboard(event)
     }
     const onFocus = (event: Event) => {
       noteUse(event)
@@ -143,16 +146,21 @@ export const Shortcuts = () => {
       takeFocus()
       letGoOfRows()
     }
+    const onPointer = (event: PointerEvent) => { if (event.isTrusted) notePointer(event) }
     addEventListener('keydown', note, true)
     addEventListener('input', onInput, true)
     addEventListener('keydown', onKeyDown)
     addEventListener('pointerdown', onPointerDown, true)
+    addEventListener('pointerdown', onPointer, true)
+    addEventListener('pointermove', onPointer, true)
     addEventListener('focusin', onFocus)
     return () => {
       removeEventListener('keydown', note, true)
       removeEventListener('input', onInput, true)
       removeEventListener('keydown', onKeyDown)
       removeEventListener('pointerdown', onPointerDown, true)
+      removeEventListener('pointerdown', onPointer, true)
+      removeEventListener('pointermove', onPointer, true)
       removeEventListener('focusin', onFocus)
     }
   }, [viewIn, wholeChat, shownRooms, sheets, run])

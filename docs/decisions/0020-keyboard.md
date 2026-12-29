@@ -80,11 +80,21 @@ A screen reader hears a message's row as one thing that can have the focus, with
 
 ## What's typed anywhere goes to the text box
 
-Since 2026-12-27, on a computer, as in Slack: after a click on a conversation or on a message, a letter would go nowhere. So the text box takes the focus with it, and the browser writes the letter there. ⌘V does the same. With a thread open, it's the thread's box, unless the room was used last.
+Since 2026-12-27, wherever there's a real keyboard, as in Slack: after a click on a conversation or on a message, a letter would go nowhere. So the text box takes the focus with it, and the browser writes the letter there. ⌘V does the same. With a thread open, it's the thread's box, unless the room was used last.
 
 Only for what nothing else has a use for: not in a field, not with a menu or anything else open over the page, not into a conversation behind a page, and not when the page beside the conversation was clicked last. While one conversation makes way for another, a letter is lost rather than written into the wrong one, for the moment that this takes. On a fast Mac, none of 50 letters a second was lost. Nor when the focus was brought to where it is by keys, because then somebody is on their way through the list, until they open one with Enter. A click on a conversation leaves the focus on it, too, and there it's meant to happen, so achat notes which of the two it was (`src/app/shortcuts/typeAnywhere.ts`). The space bar scrolls and presses buttons, and stays that way.
 
-Opening a conversation doesn't move the focus by itself. A screen reader would lose its place in the list, and on a phone the keyboard would come up. A tablet with a keyboard counts as a phone here, because a page can't tell.
+Opening a conversation doesn't move the focus by itself. A screen reader would lose its place in the list, and on a phone the keyboard would come up.
+
+## A tablet with a keyboard
+
+Since 2026-12-29. A page can't ask whether there's a keyboard, so achat goes by what was used since it was loaded (`src/app/shortcuts/keyboards.ts`):
+
+- **⌘ or Ctrl with Enter sends** everywhere. Enter alone stays a new line where the main pointer is a finger. Whether there's a keyboard may show only in the middle of a message, and then Enter mustn't begin to send.
+- **A real keyboard** is one that has ⌘, Ctrl or Alt, or writes while no field has the focus: hardly any on the screen does either. From then on, menus show their keys, the cursor goes to the text box of a thread that opens beside its conversation and to the caption of files (before that, the first letter brings it there), and emoji are offered by their names. That lasts until achat is loaded again, also if the keyboard is taken off meanwhile: a page isn't told. What's typed anywhere goes to the text box from the first letter on.
+- **A mouse or a touchpad** counts until a finger is used again. Meanwhile menus show their keys, a conversation in the list has its button, and a picture its arrows. Not decided by what the browser says of itself: some phones say they had a mouse (reasoned, not measured).
+
+Tried only with browsers that pretend to be a phone, not on an iPad.
 
 ## What an extension may do with keys
 

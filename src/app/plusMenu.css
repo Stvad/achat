@@ -1,3 +1,4 @@
 .plus-menu .plus-item { display: flex; align-items: center; gap: .9rem; min-height: 52px; color: var(--ink); font-size: 1rem; cursor: pointer; }
 .plus-item svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 @media (hover: hover) { .plus-item:hover { background: var(--mine); } }
+:root[data-mouse] .plus-item:hover { background: var(--mine); }

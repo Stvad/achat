@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent} from 'react'
 import {useAnswering, useChat} from '@/app/context'
 import {GoesAsTyped} from '@/app/Instead'
-import {isComposing} from '@/app/shortcuts'
+import {isComposing, isOnlyTouched, isToSend} from '@/app/shortcuts'
 import {useLasting} from '@/app/useLasting'
 import {dropSecondTap, SECOND_TAP_MS, useSettled} from '@/app/settled'
 import {useSuggestions} from '@/app/useSuggestions'
@@ -79,7 +79,6 @@ const CaptionNotKept = () => {
 
 const filesIn = (data: DataTransfer | null) => [...(data?.files ?? [])]
 const holdsFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes('Files')
-const touch = matchMedia('(pointer: coarse)')
 const CONVERSATIONS = '.conversation, .thread'
 
 const PATIENCE_MS = 500
@@ -113,7 +112,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       // Escape pressed twice closes it whatever the app says, so after sending, what's left has to show again.
       dialog.current?.showModal()
       // With a keyboard, so that the first space typed isn't a press of a button. On a phone the caption would bring up its keyboard, over the picture.
-      if (touch.matches) return sendButton.current?.focus()
+      if (isOnlyTouched()) return sendButton.current?.focus()
       const box = captionBox.current!
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
@@ -168,15 +167,26 @@ export const Attach = ({roomId}: {roomId: string}) => {
     const isSecond = event.timeStamp - tookAt.current < SECOND_TAP_MS
     const isTaken = suggestions.onKey(event)
     tookAt.current = isTaken ? event.timeStamp : -Infinity
-    if (isTaken || event.key !== 'Enter' || event.shiftKey || touch.matches) return
+    if (isTaken || !isToSend(event)) return
     event.preventDefault()
     if (!event.repeat && !isSecond) send() // it may have been pressed to choose the file
+  }
+  /** The focus is on a button if nothing said yet that there's a keyboard. What's typed then is for the caption: a space would press Send. */
+  const onKeyOutside = (event: KeyboardEvent) => {
+    const {key, ctrlKey, metaKey, target} = event
+    if (!(target instanceof HTMLButtonElement) || isComposing(event.nativeEvent)) return
+    if (key.length === 1 && key !== ' ' && !ctrlKey && !metaKey) captionBox.current!.focus() // and the browser writes it there
+    else if (target === sendButton.current && (ctrlKey || metaKey) && isToSend(event)) {
+      event.preventDefault()
+      if (!event.repeat) send()
+    }
   }
   return (
     <>
       {dropping && <div className="drop-here" style={{top: dropping.top, left: dropping.left, width: dropping.width, height: dropping.height}} aria-hidden>Drop to send</div>}
       <dialog className="sheet staging" ref={dialog} aria-label="Send files" onKeyDown={event => {
         if (event.key === 'Escape' && event.repeat) event.preventDefault() // held down since it put the suggestions away
+        onKeyOutside(event)
       }} onCancel={event => {
         // Closing follows from having no files. The dialog's own `close` event comes late, when others may have been chosen.
         event.preventDefault()

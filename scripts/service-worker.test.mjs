@@ -8,7 +8,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled, also what comes with the answer. */
-const start = ({windows = [], shown = [], reminders, rooms, show, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -19,7 +19,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, status = 204, 
   there.filter(({focus}) => focus).forEach((one, at) => { one.focus = async () => { windows[at].focus(); one.visibilityState = 'visible' } })
   const openWindow = vi.fn(async () => void there.push({url: 'https://achat.example/', visibilityState: 'visible'}))
   const setAppBadge = vi.fn()
-  if (show) stored.set('/show', new Response(JSON.stringify({show})))
+  if (show) stored.set('/show', new Response(JSON.stringify({show, opensAddress})))
   if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
@@ -231,6 +231,18 @@ it('goes to the message when a reminder is tapped', async () => {
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1'})
+})
+
+it('gives a reminder the address of its message where the system opens that itself', async () => {
+  const optionsOf = async given => {
+    const {fire, showNotification} = start({show: 'message', reminders: {one: {roomId: '!a:x', eventId: '$e/1', roomName: 'Dinner'}}, ...given})
+    await fire('push', reminder)
+    return showNotification.mock.calls[0][1]
+  }
+  expect((await optionsOf({opensAddress: true})).navigate).toBe('https://achat.example/#/room/!a%3Ax/message/%24e%2F1')
+  expect(await optionsOf({opensAddress: false})).not.toHaveProperty('navigate')
+  // The room list instead of what's open would be worse than only bringing achat up.
+  expect(await optionsOf({opensAddress: true, reminders: {}}), 'about nobody knows what').not.toHaveProperty('navigate')
 })
 
 const {share_target: target} = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'))

@@ -4,6 +4,7 @@ import {useChat, useChatData, useFacet, useKept} from '@/app/context'
 import {actionsFacet, newChatRowsFacet, roomListButtonsFacet, screensFacet, type NewChatRow} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
 import {goInstead, messageHref, roomHref, roomListHref, screenHref} from '@/app/route'
+import {isOnlyTouched} from '@/app/shortcuts'
 import type {Person, RoomAddress, RoomPreview} from '@/chat/api'
 import {nobodyAt} from '@/chat/words'
 import {onPlainClick} from './onPlainClick'
@@ -158,7 +159,7 @@ const Join = ({argument}: {argument: string | null}) => {
   const [asks, setAsks] = useState(argument === null)
   const box = useRef<HTMLInputElement>(null)
   // What had the focus may be gone, and what's typed then would go into the conversation. A phone would open its keyboard.
-  useEffect(() => { if (asks && document.activeElement === document.body && !matchMedia('(pointer: coarse)').matches) box.current!.focus() }, [asks])
+  useEffect(() => { if (asks && document.activeElement === document.body && !isOnlyTouched()) box.current!.focus() }, [asks])
   const [wanted, setWanted] = useState(argument)
   const address = useMemo(() => (wanted === null ? null : chat.joining.addressIn(wanted)), [chat, wanted])
   const [text, setText] = useState(address?.kind === 'person' ? address.id : '')

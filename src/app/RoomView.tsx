@@ -67,7 +67,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
       focusAt(readRoute(to), readRoute(from))
     }
     const eventId = arrived ?? argument
-    void (eventId ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
+    void (eventId && threadId === null ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
   }, [chat, jump, roomId, threadId, argument, asked, arrived, toWrite])
   const isPassing = leadsOn({panel, argument})
@@ -94,7 +94,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
         {isIn && <Contributions items={lines} props={{roomId}} />}
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
-        {room.invited ? <Invitation room={room} /> : isPassing ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+        {room.invited ? <Invitation room={room} /> : isPassing && threadId === null ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
           : <Conversation roomId={roomId} around={around} covered={(!!panel && !isPanelBeside) || isUnder} textBox={!isUnder} />}
       </section>
       {threadId === null ? <AroundProvider roomId={roomId} around={around}>{panelView}</AroundProvider> : (

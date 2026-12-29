@@ -93,6 +93,15 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
   })
 
+  it('leaves the address that a tap opens', async () => {
+    const phone = closed({opensAddress: true})
+    await phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+    expect(phone.history[0].navigate).toBeTruthy()
+    expect(phone.history[1].navigate).toBe(phone.history[0].navigate)
+  })
+
   it('waits for it where a notification can’t change, but not for long', async () => {
     const phone = closed({isQuiet: false})
     await phone.push(encrypted, 1000)

@@ -36,7 +36,7 @@ button.stage { position: relative; padding: 0; border: 0; background: none; curs
 .viewer-step { position: absolute; top: calc(50% - 44px); width: 44px; height: 64px; border: 0; border-radius: 10px; background: rgb(0 0 0 / .4); color: #fff; font-size: 1.8rem; }
 .viewer-step[data-side=left] { left: .5rem; }
 .viewer-step[data-side=right] { right: .5rem; }
-@media (hover: none) { .viewer-step:not(:focus-visible) { opacity: 0; pointer-events: none; } }
+@media (hover: none) { :root:not([data-mouse]) .viewer-step:not(:focus-visible) { opacity: 0; pointer-events: none; } }
 
 .sheet.staging { padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom)); }
 .staged-files { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .6rem; }
