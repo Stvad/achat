@@ -1,5 +1,5 @@
 import type {Looked, Plan} from './plan'
-import type {Asked, Told} from './worker'
+import type {Asked, Told} from './smallerWorker'
 
 /** Longer than a slow phone takes for the first pictures of a large video. */
 export const STUCK_MS = 30_000
@@ -16,7 +16,7 @@ export interface Smaller {
 }
 
 type Work = Pick<Worker, 'postMessage' | 'terminate' | 'onmessage' | 'onerror'>
-const startWorker = (): Work => new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
+const startWorker = (): Work => new Worker(new URL('./smallerWorker.ts', import.meta.url), {type: 'module'})
 
 const isVideo = ({type, name}: File) => /^video\/(mp4|quicktime|x-m4v)$/.test(type) || (!type && /\.(mp4|mov|m4v)$/i.test(name))
 const isHidden = () => document.visibilityState === 'hidden'

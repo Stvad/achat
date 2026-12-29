@@ -51,8 +51,8 @@ export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; ite
         })}
       </fieldset>
       {isTooLarge && size === 'original' && <p className="quiet">Choose 1080p or 720p, and achat makes it small enough.</p>}
-      {tooLong.length > 0 && <p className="quiet">{named(tooLong)} is too long to be made small enough.</p>}
-      {failed.length > 0 && <p className="quiet" role="status">{named(failed)} couldn’t be made smaller on this device{failed.some(({refused}) => !refused) && ', so it goes as it is'}.</p>}
+      {tooLong.length > 0 && <p className="quiet">{named(tooLong)} {tooLong.length > 1 ? 'are' : 'is'} too long to be made small enough.</p>}
+      {failed.length > 0 && <p className="quiet" role="status">{named(failed)} couldn’t be made smaller on this device{failed.some(({refused}) => !refused) && (failed.length > 1 ? ', so they go as they are' : ', so it goes as it is')}.</p>}
       <Making items={videos} />
     </>
   )
@@ -73,7 +73,7 @@ export const Behind = ({roomId}: {roomId: string}) => {
   const names = named(items)
   return (
     <aside className="unsent behind">
-      <p role="status" className={sending ? 'quiet' : undefined}>{!sending ? `${names} wasn’t sent.` : items.some(isBeingMade) ? `Making ${names} smaller, then achat sends it. Keep achat open.` : `Sending ${names}…`}</p>
+      <p role="status" className={sending ? 'quiet' : undefined}>{!sending ? `${names} ${items.length > 1 ? 'weren’t' : 'wasn’t'} sent.` : items.some(isBeingMade) ? `Making ${names} smaller, then achat sends ${items.length > 1 ? 'them' : 'it'}. Keep achat open.` : `Sending ${names}…`}</p>
       <Making items={items} />
       <button className="chip" onClick={() => staging.setBehind(roomId, false)}>Show</button>
     </aside>
@@ -99,7 +99,7 @@ export const VideoSetting = () => {
         ))}
       </fieldset>
       {unsaved && <p className="error" role="alert">That couldn’t be saved on this device.</p>}
-      <p className="quiet">achat makes them smaller on this device, before they’re sent. You can choose again for each video. Only for this device.</p>
+      <p className="quiet">achat does this before they’re sent. You can choose again for each video. Only for this device.</p>
       <p className="quiet"><small>With <a href="https://github.com/Vanilagy/mediabunny" target="_blank" rel="noreferrer noopener">Mediabunny</a> (<a href="/licenses/mediabunny.txt" target="_blank">licence</a>).</small></p>
     </SettingsSection>
   )

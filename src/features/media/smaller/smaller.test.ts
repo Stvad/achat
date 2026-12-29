@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {Looked, Plan} from './plan'
 import {createSmaller, STUCK_MS} from './smaller'
-import type {Asked, Told} from './worker'
+import type {Asked, Told} from './smallerWorker'
 
 const [plan, source] = [{height: 720} as Plan, {seconds: 9} as Looked]
 const file = (name = 'walk.mov', type = 'video/quicktime') => new File(['long'], name, {type, lastModified: 7})
