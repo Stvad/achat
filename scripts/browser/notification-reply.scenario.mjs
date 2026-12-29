@@ -18,7 +18,11 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   const inThread = thread.getByLabel('Reply in the thread', {exact: true})
   const hasCursor = box => until('the cursor in the text box', () => box.evaluateAll(([found]) => !!found && found === document.activeElement))
   const address = (...parts) => `#/room/${[id, ...parts].map(encodeURIComponent).join('/')}`
-  const isAt = async (...parts) => assert.equal(await page.evaluate(() => location.hash), address(...parts), 'the one that led here is gone')
+  /** Not at once: achat first has to look where the message is. */
+  const isAt = async (...parts) => {
+    const wanted = address(...parts)
+    await page.waitForFunction(there => location.hash === there, wanted).catch(async () => assert.equal(await page.evaluate(() => location.hash), wanted, 'the one that led here is gone'))
+  }
   /** As the service worker opens it while achat is closed. */
   const start = async (...parts) => {
     await page.goto('about:blank')
