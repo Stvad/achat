@@ -7,7 +7,7 @@ import {chooseFiles, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 /** The usual one has no H.264. */
 export const channel = 'chromium'
 
-/** The work can be held back, and fail as in Safari when another tab is in front. */
+/** The work can be held back, and fail as in Safari when another app is in front. */
 export const prepare = context => context.addInitScript(() => {
   const held = []
   window.videoWork = {isHeld: false, fails: 0, begun: 0, letGo: () => { window.videoWork.isHeld = false; held.splice(0).forEach(go => go()) }}

@@ -90,7 +90,7 @@ const persist = async <Result>(signal: AbortSignal, act: (gentle: boolean) => Pr
       return await act(failures > 0)
     } catch (error) {
       signal.throwIfAborted()
-      // Safari takes the decoder away when another tab is in front, sometimes before it says that this one is hidden. Then the
+      // Safari takes the decoder away when another app is in front, sometimes before it says that achat is hidden. Then the
       // failure before this one was that, too.
       failures = wasHidden ? 0 : failures + 1
       console.warn(`A video couldn’t be made smaller${failures < TRIES ? ' yet' : ''}`, error)
