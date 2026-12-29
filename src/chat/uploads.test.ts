@@ -146,6 +146,7 @@ it('forgets a file that the engine didn’t take, or the next of that name would
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   const takeBack = handOver('a', {name: 'film.mp4', size: 200}, null, 1)
   takeBack()
+  takeBack() // it's gone already
   going(100, 50)
   expect(api.share(message('a'))).toBe(0.5)
 })

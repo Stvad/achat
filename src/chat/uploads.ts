@@ -61,7 +61,10 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     void core.changed()
     if (news.state !== 'going') noteUpload(news, {readyMs: file?.readyMs ?? null, storedMs: file?.storedMs ?? null})
   }))
-  const remove = (file: HandedOver) => { handedOver.splice(handedOver.indexOf(file), 1) }
+  const remove = (file: HandedOver) => {
+    const at = handedOver.indexOf(file)
+    if (at >= 0) handedOver.splice(at, 1) // its message can have been given up before the engine refused it
+  }
   const waitingIn = (roomId: string) => itemsIn(roomId).filter(isPending)
   /** Several can have the same name, such as "image.jpg". The last of those that wait is the last that was handed over. */
   const recordOf = ({roomId, transactionId, attachment}: Pick<Message, 'roomId' | 'transactionId' | 'attachment'>): HandedOver | undefined => {
