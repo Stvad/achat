@@ -76,6 +76,12 @@ describe('a key that achat gets itself while it’s closed', () => {
   const fetchKey = (result, ms = 900) => vi.fn(() => new Promise(resolve => setTimeout(resolve, ms, result)))
   const nothing = saying(undefined, 'no key')
   const closed = (over = {}) => device({isQuiet: true, decryptMessage: nothing, fetchKey: fetchKey(opened), ...over})
+  /** With achat open in the background, on a device where the trial is on. */
+  const asleep = (over = {}) => {
+    const phone = closed({windows: [background], ...over})
+    phone.kept['/texts-while-asleep'] = {on: true}
+    return phone
+  }
   const [NEW, SAID] = ['New message from Bob', 'Bob: Dinner at 7?']
 
   it('puts the text into the notification that’s there, without a sound', async () => {
@@ -87,7 +93,7 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
     expect(phone.history[1].actions).toEqual(phone.history[0].actions)
-    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true})
+    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true, besideEngine: false})
     expect(last(phone)).toMatchObject({why: 'no key', later: 900, isFilled: true, fetched: {ms: 900, isRenewed: true}})
     expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
@@ -126,8 +132,60 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(last(phone)).not.toHaveProperty('later')
   })
 
-  it('leaves it alone while achat is open, if the key is here, or if the person wants no texts', async () => {
-    for (const over of [{windows: [background]}, {decryptMessage: saying(null, 'not sure')}, {show: 'name'}, {decryptMessage: async () => ({type: 'org.example.poll', content: {}})}]) {
+  it('gets it also while achat is open, if that doesn’t get it in three seconds, because it may be asleep', async () => {
+    const phone = asleep()
+    await phone.push(encrypted, 1000)
+    await vi.advanceTimersByTimeAsync(1900)
+    expect(phone.self.fetchKey).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+    expect(phone.self.fetchKey).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({besideEngine: true}))
+    expect(last(phone)).toMatchObject({why: 'no key', isFilled: true, fetched: {ms: 900, isRenewed: true}})
+  })
+
+  it('goes on looking for what the open achat gets, when it has found nothing itself', async () => {
+    const phone = asleep({decryptMessage: after(20), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)})
+    await phone.push(encrypted, 1000)
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+    expect(last(phone)).toMatchObject({isFilled: true, fetched: {why: 'achat is open'}})
+    const never = asleep({fetchKey: fetchKey({why: 'not there', ms: 5, isRenewed: false}, 5)})
+    await never.push(encrypted, 1000)
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(last(never)).toMatchObject({later: null, fetched: {why: 'not there'}})
+  })
+
+  it('goes on looking for what the open achat gets while the server takes its time', async () => {
+    const phone = asleep({decryptMessage: after(17), fetchKey: fetchKey({why: 'too slow', ms: 20_000, isRenewed: false}, 20_000)})
+    await phone.push(encrypted, 1000)
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('leaves it alone while achat is open, where a notification can’t change, or once somebody has signed out or is back', async () => {
+    for (const [over, act] of [[{isQuiet: false}, () => {}], [{}, phone => phone.signOut()], [{}, (_, windows) => { windows[0] = {...background, visibilityState: 'visible'} }]]) {
+      const windows = [background]
+      const phone = asleep({windows, ...over})
+      await phone.push(encrypted, 1000)
+      act(phone, windows)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(phone.self.fetchKey).not.toHaveBeenCalled()
+    }
+  })
+
+  it('leaves it alone while achat is open, unless somebody has turned that on here', async () => {
+    for (const choice of [undefined, {}, {on: 'yes'}, {on: false}]) {
+      const phone = asleep()
+      phone.kept['/texts-while-asleep'] = choice
+      await phone.push(encrypted, 1000)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(phone.self.fetchKey, JSON.stringify(choice)).not.toHaveBeenCalled()
+      expect(last(phone)).toMatchObject({later: null})
+    }
+  })
+
+  it('leaves it alone if the key is here, or if the person wants no texts', async () => {
+    for (const over of [{decryptMessage: saying(null, 'not sure')}, {show: 'name'}, {decryptMessage: async () => ({type: 'org.example.poll', content: {}})}]) {
       const phone = closed(over)
       await phone.push(encrypted, 1000)
       await vi.advanceTimersByTimeAsync(15_000)
@@ -252,6 +310,18 @@ it('also puts in the text when an open achat gets the key a little late', async 
   await vi.advanceTimersByTimeAsync(2000)
   expect(phone.now(SECRET)[1]).toBe('Bob: Dinner at 7?')
   expect(last(phone).isFilled).toBe(true)
+})
+
+it('puts in the text also when somebody leaves achat before the notification is there, and has none to put it in while achat is on the screen', async () => {
+  for (const leaves of [true, false]) {
+    const windows = [{visibilityState: 'visible', focused: true}]
+    const phone = device({isQuiet: true, windows, decryptMessage: after(12)})
+    if (leaves) setTimeout(() => { windows[0] = background }, 500)
+    await phone.push(encrypted, 1100)
+    expect(phone.shown.size).toBe(leaves ? 1 : 0)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect([phone.now(SECRET)?.[1], last(phone).isFilled]).toEqual(leaves ? ['Bob: Dinner at 7?', true] : [undefined, false])
+  }
 })
 
 it('gives up looking after a while', async () => {

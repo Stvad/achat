@@ -26,7 +26,35 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 - **Not a login that an achat from before this change saved last.** Such an achat keeps nothing beside the newest, so a renewal that comes late could sign it out. The service worker sees that nothing is there, and leaves the login alone until this achat has renewed it once. That happens while it's open, as soon as the access token has run out.
 - In any other doubt the service worker leaves the login alone, and it stays at "New message".
 
-**What's left.** An old version can still be signed out in one case: it's opened just while the service worker's own renewal is on its way, although this achat has renewed the login before. It doesn't wait for that, and then the server can end its login. That's very rare: old versions hardly open any more once this one has run, and it comes down to a fraction of a second. Where the storage takes more than ten seconds to save a new login, achat uses it all the same, and closing it just then can sign it out. A login server that never takes a used refresh token again would sign a device out whenever an answer is lost. matrix.org's isn't like that, and achat allows no other. Being signed out loses no keys: signing in again brings them back.
+**What's left.** An old version can still be signed out in one case: it's opened just while the service worker's own renewal is on its way, although this achat has renewed the login before. It doesn't wait for that, and then the server can end its login. That's very rare: old versions hardly open any more once this one has run, and it comes down to a fraction of a second. Where the storage takes more than ten seconds to save a new login, or achat falls asleep while it saves, achat uses it all the same, and closing it just then can sign it out. The service worker has no part in that. A login server that never takes a used refresh token again would sign a device out whenever an answer is lost. matrix.org's isn't like that, and achat allows no other. Being signed out loses no keys: signing in again brings them back.
+
+## While achat is open, but asleep
+
+2026-12-29. A phone stops an achat that's in the background, and then its engine gets no keys. If it hasn't got one after three seconds, the service worker tries, too. **Beside an engine, it never renews the login and saves nothing. And it uses the access token on the device only if that engine has had an answer with it before.**
+
+The second half matters as much as the first. The login server takes a used refresh token again only as long as nobody has used what it gave out for it. So the first use of an access token ends the login before it for good, and the engine may still have that one: the service worker can have renewed the login just before achat opened, and saved it too late for achat to read it. After its first use, using it again changes nothing on the server, whoever has which login. So the rule goes by that, and not by who did what in which order.
+
+The engine says which one it has used with a lock that has the token's hash in its name (`src/engine/usedLogin.ts`). The browser takes that back when the engine ends. If achat fell asleep in the middle of writing its keys, nobody else can read them until it wakes up. Then the service worker gives up after 25 seconds, and that notification stays without its text (tried in Chromium and WebKit).
+
+If there's no lock for exactly the token that's on the device, the service worker leaves the login alone. That's so beside an older achat, before the engine's first answer, after a renewal until the next answer, and with a login that isn't the engine's. In Safari it always does, because the text can't follow later there.
+
+**On trial.** Reading and testing had found two ways to lose the login after we thought that there was none. So this is off, unless somebody turns it on for their device (Settings → Notifications, `src/features/textsWhileAsleep.tsx`). If that goes well for about a week, it's turned on for everybody, and the switch goes. While it's off, `borrowLogin` refuses a login whenever an engine is there, as before. Only the engine's lock is there for everybody, and nothing goes by it.
+
+The switch is kept where the service worker can read it, in the browser's cache storage. An extension could turn it on there. There's no place that the service worker can read and an extension can't write: once turned on, its code runs in the page and reaches all that achat keeps on the device, the login included. So the switch gives it nothing that it doesn't have, and achat says so before one is turned on. What achat offers to extensions has no way to it.
+
+**A closed achat can't come into the same case.** There the service worker takes a login from the device only while it has `achat-login` and nobody has `achat-engine`. A new one it uses before it gives `achat-login` back, after looking for an engine once more. One that still works it uses after that, when an engine can have come. But that engine has read the device later, and so has the same login or a newer one. `scripts/login-orders.fuzz.test.mjs` tries it: at every moment of a renewal at which achat can open, with each side fast or slow, the service worker never makes the first use of a login while an achat has an older one. Without the look after saving, that test fails.
+
+That's as far as it goes. The login server gives an access token five minutes by default, and the engine gets a new one only when the last has run out. So when achat falls asleep, its token is good for between nothing and five more minutes. Of the messages that come one minute later, four of five can get their text this way, after two and a half minutes half, and after five minutes none.
+
+**Who may write the login** (`achat-session`), and what each has to know before:
+
+| Who | When | What it knows before |
+|---|---|---|
+| The engine's worker (`src/engine/savedSession.ts`) | Whenever the engine says so: after a renewal, at the start, on signing in or out | That it still has the lock `achat-engine`. It asks right before it writes. If the browser doesn't say within a second, it counts as a yes. |
+| The service worker (`renewLogin` in `public/sw/login.js`) | After the server has refused the access token | That it has the lock `achat-login`, that nobody has `achat-engine`, and, in the same transaction, that the login there is still the one that it renewed. It asks for the engine before it renews, after that, and after saving. |
+| The page (`src/engine/device.ts`), which deletes the whole database | On signing out, and on erasing this device | That somebody here has asked for it, by a note that stays until it's done. It ends the engine first, by force if that takes too long. |
+
+**Rejected: renewing it in the engine's place** ([pull request 781](https://github.com/Stvad/achat/pull/781)). It would bring nearly all texts. But then two that are alive renew and save one login. Reviews found four ways to lose the login that way, one after the other, each fixed and tested, and nobody could say that there's no fifth.
 
 ## Switching it off
 
@@ -40,4 +68,4 @@ Browsers deliver a push only once the one before is over. So the push ends as so
 
 The text can come up to 25 seconds after the notification. If its sender has deleted the message in that time, the text appears all the same. Asking the server about that would take another request with the login for each message.
 
-It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is open in the background but asleep. Settings → "Notifications without the text" says which it was.
+It stays at "New message" for the first key between two devices that never exchanged one, if more than 100 messages between devices wait on the server (the next ones could only be had by deleting these), if the key comes after the message, and while achat is asleep in the background, once its access token has run out. Settings → "Notifications without the text" says which it was.

@@ -524,16 +524,39 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
-  if (isRunning) return {...outcome, soon: inTime(untilReadable(look, from, kept))}
-  return {...outcome, isFetching: true, soon: inTime(lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content}).then(more => ({...found, looked, ...more})))}
+  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content, besideEngine})
+  if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
+  return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
+}
+/** Whether somebody has turned this on for this device (src/features/textsWhileAsleep.tsx). */
+const isOnTrial = async kept => (await self.notes.read(kept, '/texts-while-asleep').catch(() => null))?.on === true
+/** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, too, if it may use the login. */
+const openText = async ({fetching, look, from, kept}) => {
+  // Where a notification can't change, the text couldn't be put in.
+  if (!canChangeQuietly() || !await isOnTrial(kept)) return untilReadable(look, from, from + FOLLOW_MS, kept)
+  const soon = await untilReadable(look, from, from + PATIENT_MS, kept)
+  if (soon.later !== null) return soon
+  const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
+  if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
+  let fetched
+  const asking = fetching(true).then(more => {
+    fetched = more.fetched
+    return more
+  })
+  const withText = [looking, asking].map(async one => {
+    const more = await one
+    if (!more.told) throw new Error('no text')
+    return {fetched, ...more}
+  })
+  return Promise.any(withText).catch(async () => ({...await looking, fetched}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
-const lateText = async ({read, why, look, from, roomId, sender, content}) => {
+const lateText = async ({read, why, look, from, roomId, sender, content, besideEngine}) => {
   const {told, ...failure} = await read
   if (told?.text) return {told, later: Date.now() - from}
   // Only for a key that isn't here. Of one whose sender isn't sure, the server has nothing better.
   if (failure.why || why() !== 'no key') return failure
-  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly()})
+  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly(), besideEngine})
   const message = session && await self.openMessage(session, {roomId, ciphertext: content.ciphertext}).catch(() => undefined)
   // Without a key: achat may have opened meanwhile, and has it.
   const late = message ? await toldOfEncrypted(message, content) : session ? {} : await look().catch(() => undefined)
@@ -544,12 +567,14 @@ const toldOfEncrypted = async ({type, content}, {'m.relates_to': relation}) =>
   (type === 'm.room.member' ? {} : toldOf(type, {...content, 'm.relates_to': relation}))
 /** How long to go on looking in an open achat after the notification is there, and how often. */
 const [FOLLOW_MS, AGAIN_MS] = [10_000, 500]
+/** How long an open achat has to get a key itself. */
+const PATIENT_MS = 3000
 /** After that long nothing more comes of it: something hangs. */
 const GIVE_UP_MS = 30_000
-/** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not in all that time,
+/** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not until `end`,
  *  and nothing if nobody may look any more. */
-const untilReadable = async (look, from, kept) => {
-  while (Date.now() - from < FOLLOW_MS) {
+const untilReadable = async (look, from, end, kept) => {
+  while (Date.now() < end) {
     await pause(AGAIN_MS)
     if ((await self.notes.read(kept, '/show').catch(() => null))?.show !== 'message') return {} // signed out, or chose to see less
     // Also after an error, or while nobody knows yet whose key it is: that can come a moment after the key.

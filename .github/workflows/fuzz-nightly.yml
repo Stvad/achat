@@ -24,6 +24,8 @@ jobs:
           - {part: 4 of 4, what: --shard=4/4, ms: 20000}
           # What several tabs do to each other: slow to explore, and where a mistake costs keys.
           - {part: tabs, what: src/app/tabs.fuzz.test.tsx, ms: 120000}
+          # What achat and its service worker do to one login: the same, and it can sign a device out.
+          - {part: login, what: scripts/login-orders.fuzz.test.mjs, ms: 240000}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

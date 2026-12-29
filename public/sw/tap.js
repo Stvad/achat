@@ -40,7 +40,7 @@
           if (data === 'drawn' && isFor(client)) drawn.resolve(client)
           if (data === 'there') there.resolve(true)
         }
-        client.postMessage({isSeen: true, mayGo: mayGo(client), to: message}, [port2])
+        client.postMessage({isSeen: true, mayGo: mayGo(client), to: message, at}, [port2])
         asked.set(client.id, said)
         pages.push(said)
       }
@@ -130,7 +130,7 @@
     toFocus = inSight ?? (isFailing ? undefined : windows[0])
     let up
     if (toFocus) {
-      if (message) toFocus.postMessage(message)
+      if (message) toFocus.postMessage({...message, at}) // the page may hear it only much later
       void attempt('focus', () => toFocus.focus())
       up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))

@@ -1,4 +1,4 @@
-// Lets the service worker ask the homeserver while achat is closed, and renews the login for that. Being signed out by this must not
+// Lets the service worker ask the homeserver, and renews the login for that while achat is closed. Being signed out by this must not
 // happen, so in any doubt it gives nothing (docs/decisions/0025-fetching-keys-while-closed.md).
 //
 // A refresh token works once. matrix.org's login server takes a used one again only as long as nobody has used what it gave out for it, and
@@ -10,9 +10,12 @@
 // - The new login is saved before it's used, and used once before LOGIN is given back.
 // - A request that was given up, or whose service worker was ended, can reach the server late, and end a newer login. Then the one before
 //   works again. So that's kept beside the new one (BEFORE), here and for the engine (src/engine/renewals.ts).
+// - Beside an engine, which may be asleep, nothing is renewed or saved. And an access token is used only if that engine has had an answer with
+//   it already, which it says with the lock USED (src/engine/usedLogin.ts). Then using it once more changes nothing on the server. Used for
+//   the first time, it would end the login before it, and the engine could still have that.
 // - An achat from before this can't cope with that, and leaves nothing there. So a login that one of those saved last isn't renewed here.
 {
-  const [ENGINE, LOGIN] = ['achat-engine', 'achat-login']
+  const [ENGINE, LOGIN, USED] = ['achat-engine', 'achat-login', 'achat-used:']
   const [DATABASE, STORE, KEY, BEFORE] = ['achat-session', 'session', 'current', 'before']
   /** For all of it together. */
   const WITHIN_MS = 8000
@@ -24,6 +27,11 @@
   /** The browser's storage can hang for ever, and would keep the lock. */
   const until = (signal, work) => Promise.race([work, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))])
   const isEngineThere = async () => (await navigator.locks.query()).held.some(({name}) => name === ENGINE)
+
+  const isUsedByEngine = async token => {
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), byte => byte.toString(16).padStart(2, '0')).join('')
+    return (await navigator.locks.query()).held.some(({name}) => name === USED + hash)
+  }
 
   const withLogin = async (signal, use) => {
     if (!(await indexedDB.databases()).some(({name}) => name === DATABASE)) return null
@@ -122,16 +130,18 @@
     return NOT
   }
 
-  const alone = act => navigator.locks.request(LOGIN, () => {
+  const alone = (act, besideEngine = false) => navigator.locks.request(LOGIN, () => {
     const signal = AbortSignal.timeout(WITHIN_MS)
     return until(signal, (async () => {
-      if (await isEngineThere()) return OPEN
+      const isThere = await isEngineThere()
+      if (isThere && !besideEngine) return OPEN
       const login = await load(signal)
-      return login?.tokens?.access_token ? act(signal, login) : GONE
+      if (!login?.tokens?.access_token) return GONE
+      return isThere && !await isUsedByEngine(login.tokens.access_token) ? OPEN : act(signal, login)
     })())
   })
-  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. */
-  self.borrowLogin = () => alone(async (_, login) => known(login))
+  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there, if that has used it. */
+  self.borrowLogin = ({besideEngine}) => alone(async (_, login) => known(login), besideEngine)
   /** For when the server doesn't take the borrowed `token` any more. Gives what `use` gives with a new login, which is that of its first
    *  request to the homeserver, with its `status`. Or `{why}` there's none. */
   self.renewLogin = (token, use) => alone((signal, login) => (login.tokens.access_token === token ? renewed(signal, login, use) : use(known(login), signal)))

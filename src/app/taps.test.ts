@@ -114,13 +114,38 @@ it('tells a thread from its room', () => {
   expect(said.at(-1)).toBe('there')
 })
 
+it('goes nowhere when it comes to the screen long after the tap, because somebody opened achat by hand', () => {
+  const {ask, said, draw} = start()
+  vi.useFakeTimers({toFake: ['Date']})
+  location.hash = roomHref('!b:x')
+  ask({isSeen: true, mayGo: true, to})
+  vi.setSystemTime(Date.now() + 3_600_000)
+  draw()
+  draw()
+  vi.useRealTimers()
+  expect([roomNow(), said]).toEqual(['!b:x', ['heard']])
+})
+
+it('goes nowhere when it wakes up long after the tap, and hears of that only then', () => {
+  const {tell, ask, said, draw} = start()
+  location.hash = roomHref('!b:x')
+  const at = Date.now() - 3_600_000
+  tell({...to, at})
+  ask({isSeen: true, mayGo: true, to, at})
+  draw()
+  draw()
+  expect([roomNow(), said]).toEqual(['!b:x', []])
+  tell({...to, at: Date.now() - 5000})
+  expect(roomNow(), 'soon after').toBe('!a:x')
+})
+
 it('stops looking after a while', () => {
   const {ask, said, draw} = start()
   location.hash = roomHref('!b:x')
   ask({isSeen: true, to})
   draw()
   draw()
-  vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
   draw()
   draw()
   location.hash = roomHref('!a:x')
