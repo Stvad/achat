@@ -12,13 +12,11 @@ const waiting = {status: 'failed', recoverable: true, error: '', blocked: null}
 const film = (id: string, over: object = {}) => item(id, {is_own: true, transaction_id: id, event_id: null, send_state: waiting, content: {kind: 'video', filename: `${id}.mp4`}, ...over})
 const text = item('after', {is_own: true, transaction_id: 'after', event_id: null, send_state: {status: 'sending', progress: null}})
 let rooms: Record<string, TimelineItemView[]>
-/** Where the room list says that something waits, also in rooms that weren't opened. */
-let unsentIn: string[]
 const start = () => {
   const {engine, tellOfUpload} = fakeEngine({})
   const changed = vi.fn(async () => {})
   const read = (roomId: string, one: TimelineItemView) => toMessage(one, roomId, '@me:x')
-  const uploads = createUploads({engine, onDispose: () => {}, changed, rooms: () => ['a', 'b', 'c'].map(id => ({room_id: id, latest_event: unsentIn.includes(id) ? {sending: true, failed: false} : null}))} as unknown as ChatCore, {itemsIn: roomId => rooms[roomId] ?? [], read})
+  const uploads = createUploads({engine, onDispose: () => {}, changed} as unknown as ChatCore, {itemsIn: roomId => rooms[roomId] ?? [], read})
   const ended = {sendMs: 5, answerMs: 2}
   return {
     ...uploads, changed, message: (roomId: string, at = 0) => read(roomId, rooms[roomId][at]) as Message,
@@ -30,7 +28,6 @@ const start = () => {
 }
 beforeEach(async () => {
   rooms = {a: [film('film'), text], b: []}
-  unsentIn = ['a']
   await forgetUploadNotes()
 })
 afterEach(() => { vi.restoreAllMocks() })
@@ -129,16 +126,12 @@ it('doesn’t take a new file for one from before achat was started', () => {
   expect(api.stuck('b'), 'nor the other way round').toBeNull()
 })
 
-it('names nothing from before achat was started if something waits in several rooms', () => {
+it('says nothing about a file from before achat was started, which could be for any room', () => {
   const {api, fail, going, message} = start()
-  unsentIn = ['a', 'c']
   fail(100, null, 3)
   expect(api.stuck('a')).toBeNull()
   going(100, 50)
   expect(api.share(message('a'))).toBe(0)
-  unsentIn = ['a']
-  fail(100)
-  expect(api.stuck('a')?.message.body).toBe('film.mp4')
 })
 
 it('forgets a file that the engine didn’t take, or the next of that name would be taken for it', () => {
@@ -149,14 +142,6 @@ it('forgets a file that the engine didn’t take, or the next of that name would
   takeBack() // it's gone already
   going(100, 50)
   expect(api.share(message('a'))).toBe(0.5)
-})
-
-it('goes by the first file that waits, for one from before achat was started', () => {
-  const {api, fail} = start()
-  fail(100, null, 3)
-  expect([api.stuck('a')?.message.body, api.stuck('b')]).toEqual(['film.mp4', null])
-  rooms.a = [text]
-  expect(api.stuck('a'), 'a text has no file').toBeNull()
 })
 
 it('doesn’t count what fails without a connection, nor what the engine won’t try again', () => {
@@ -176,6 +161,7 @@ it('counts anew for a file that was given up or has arrived, and notes the first
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   fail(100, null, 3)
   givingUp(message('a'))()
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   expect(api.stuck('a')).toBeNull()
   expect(readUploadNotes()).toMatchObject([{tries: 3, end: 'cancelled'}])
   fail(100, null, 3)
@@ -183,8 +169,10 @@ it('counts anew for a file that was given up or has arrived, and notes the first
   const settle = givingUp(message('a'))
   settle()
   cancelled(100)
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
   expect(readUploadNotes()).toMatchObject([{tries: 3}, {tries: 4, end: 'cancelled'}])
   fail(100, null, 3)
+  expect(api.stuck('a')).not.toBeNull()
   arrive(100)
   fail(100, null, 2)
   expect(api.stuck('a')).toBeNull()

@@ -17,7 +17,7 @@ export interface UploadEnd {
 const [LOOK_EVERY_MS, MOST_LOOKS] = [10_000, 12]
 /** All counts as out once the last bytes are in the device's buffers, which hold a few MB. On a slow connection they're still on
  *  their way for minutes then, and ended, it would begin again from zero each time. A server can take a while to store a large
- *  file, too. Only what's so small that it gets through anyway waits no longer than usual, or a dead connection would hold it up. */
+ *  file, too. Only what's so small that it nearly always gets through waits no longer than usual, or a dead connection would hold it up. */
 const [LARGE, MOST_LOOKS_AFTER_LARGE] = [500_000, 60]
 /** WebKit says it thousands of times for one file. */
 const TELL_EVERY_MS = 100

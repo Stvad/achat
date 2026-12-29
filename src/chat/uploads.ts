@@ -34,8 +34,8 @@ interface HandedOver {
 /**
  * Files on their way to the server. Of an upload only the size is known (src/engine/uploads.ts), and of a film that waits to be
  * sent, not even that. So what was handed over is found again by its room, its name and its order. One from before achat was
- * started can be for any room, so the first file that waits in the open one is taken for it only if nothing waits in another.
- * The same film for two rooms counts as one.
+ * started could be for any room, and the engine's list of rooms doesn't always say where something waits. So nothing is said
+ * about it: by a guess, a healthy file could be given up. The same film for two rooms counts as one.
  * `itemsIn` and `read` are as for the outbox.
  */
 export const createUploads = (core: ChatCore, {itemsIn, read}: {
@@ -73,18 +73,16 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     const at = waiting.findIndex(item => item.transaction_id === transactionId)
     return at < 0 ? undefined : handedOver.filter(file => file.roomId === roomId && file.filename === filename).at(at - waiting.length)
   }
-  /** By the room list, which also knows of rooms that weren't opened, but not whether it's a file that waits there. */
-  const isWaitingBeside = (roomId: string) => core.rooms().some(({room_id, latest_event: last}) => room_id !== roomId && !!last && (last.sending || last.failed))
   /** The upload for the first message that waits in a room, if it has a file. */
   const uploadIn = (roomId: string): {message: OwnMessage; size: number; isCover: boolean; upload: Upload} | null => {
     const [first] = waitingIn(roomId)
     const message = first && read(roomId, first)
     if (!message?.attachment) return null
     const file = recordOf(message)
-    if (!file && isWaitingBeside(roomId)) return null
-    const isIts = (size: number) => (file ? size === file.size || size === file.cover : !handedOver.some(other => size === other.size || size === other.cover))
+    if (!file) return null
+    const isIts = (size: number) => size === file.size || size === file.cover
     const [size, upload] = [...uploads].findLast(([size]) => isIts(size)) ?? []
-    return size === undefined || !upload ? null : {message, size, isCover: size === file?.cover, upload}
+    return size === undefined || !upload ? null : {message, size, isCover: size === file.cover, upload}
   }
   const uploadOf = ({roomId, transactionId}: Message) => {
     const found = uploadIn(roomId)
