@@ -87,10 +87,10 @@ export const keyStore = async () => {
   return JSON.stringify([database.version, contents])
 }
 /** Until the engine has the key, and has found out whose device it came from. That can take it a moment longer. */
-export const untilKnown = async (beside, what, message) => {
+export const untilKnown = async (beside, what, message, how) => {
   await beside.evaluate(() => new Promise((resolve, reject) => {
     if (self.decryptMessage) return resolve()
     document.head.append(Object.assign(document.createElement('script'), {src: '/sw/decrypt.js', onload: resolve, onerror: reject}))
   }))
-  return untilKey(beside, what, message)
+  return untilKey(beside, what, message, how)
 }

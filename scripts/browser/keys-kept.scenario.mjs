@@ -79,7 +79,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   assert.ok(after.length > before.length)
   isBroken = false
   await page.goto(app)
-  await untilKey(beside, 'the key', message)
+  await untilKey(beside, 'the key', message, {mayBeUnsure: true})
   await Promise.all(checks)
   assert.ok(checks.length > 5, 'the engine asks from a position')
   assert.deepEqual(wrong, [])

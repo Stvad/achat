@@ -17,7 +17,7 @@ export const run = async world => {
   const opens = async message => {
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await untilKnown(beside, 'achat to have the key, and still be signed in', message)
+    await untilKnown(beside, 'achat to have the key, and still be signed in', message, {mayBeUnsure: true})
     await page.goto('about:blank')
   }
   await page.goto('about:blank')

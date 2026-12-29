@@ -34,8 +34,9 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
-/** Waits until the engine has stored the key of this message, and is sure whose it is. `beside` has public/sw/decrypt.js, which reads it. */
-export const untilKey = (beside, what, message, ms) => {
+/** Waits until the engine has stored the key of this message, and is sure whose it is, unless it `mayBeUnsure`: one that came from the backup
+ *  isn't surely its sender's. `beside` has public/sw/decrypt.js, which reads it. */
+export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
   let last
   return until(what, async () => {
     last = await beside.evaluate(async given => {
@@ -43,8 +44,8 @@ export const untilKey = (beside, what, message, ms) => {
       const read = await self.decryptMessage(given, (...said) => why.push(...said)).catch(error => { why.push(String(error)) })
       return {isThere: !!read, why}
     }, message)
-    return last.isThere
-  }, ms).catch(error => { throw new Error(`${error.message}: ${last ? last.why.join(', ') : 'the page didn’t answer'}`) })
+    return last.isThere || (mayBeUnsure && last.why.includes('not sure'))
+  }).catch(error => { throw new Error(`${error.message}: ${last ? last.why.join(', ') : 'the page didn’t answer'}`) })
 }
 
 /** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
