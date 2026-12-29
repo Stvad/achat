@@ -124,8 +124,12 @@
     const session = await findSession(roomId, sessionId)
     if (!session) return void say('no key')
     if (!isSure(session, roomId, sender)) return refuse('not sure')
+    return await self.openMessage(session, {roomId, ciphertext}) ?? refuse('error', 'AnotherRoom')
+  }
+  /** With a session that's surely the sender's. Undefined if it was written for another room. */
+  self.openMessage = async (session, {roomId, ciphertext}) => {
     const {type, content, room_id} = await open(session, bytes(ciphertext))
-    return room_id === roomId ? {type, content} : refuse('error', 'AnotherRoom')
+    return room_id === roomId ? {type, content} : undefined
   }
   /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
    *  found out about its key: anything else, also what's new there, isn't sure. */

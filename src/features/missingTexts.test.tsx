@@ -42,6 +42,18 @@ it('doesn’t say that achat was closed if the browser didn’t tell', async () 
   expect(page.querySelector('li')!.textContent).toContain('Windows: unknown')
 })
 
+it('says what became of getting the key', async () => {
+  const page = await open({since: 1, shown: 40, filled: 1, notes: [
+    {...CLOSED, later: 1900, isFilled: true, fetched: {ms: 1800, isRenewed: true}}, {...CLOSED, at: 2, fetched: {why: 'not renewed', ms: 8000, isRenewed: false}}, {...CLOSED, at: 3, fetched: {why: 'something new', ms: 1, isRenewed: false}},
+  ]})
+  expect(page.textContent).toMatch(/: 40, and 1 a moment later/)
+  expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual([
+    expect.stringMatching(/: the key wasn’t on this device yetW.*Getting the key: something new, 0\.0\u00A0s$/),
+    expect.stringMatching(/: the key wasn’t on this device yetW.*Getting the key: the login couldn’t be renewed, and was left as it was, 8\.0\u00A0s$/),
+    expect.stringMatching(/: the text came after 1\.9\u00A0sW.*Getting the key: done, 1\.8\u00A0s, login renewed$/),
+  ])
+})
+
 it('copies both', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', {clipboard: {writeText}})

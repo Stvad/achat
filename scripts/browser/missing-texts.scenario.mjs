@@ -10,9 +10,10 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:' && !localStorage.getItem('achat.notifications')) localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const run = async ({page, context, browserName, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, context, browserName, app, answers, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   if (browserName !== 'chromium') return step('only where pushes can be made')
   await context.grantPermissions(['notifications'])
+  answers.set('/sw/fetching.json', '{"on": false}') // or achat gets the key itself (key-fetching.scenario.mjs)
   await page.goto(app)
   await signIn()
   await unlock()
@@ -60,6 +61,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   const texts = page.locator('details', {hasText: 'Notifications without the text'})
   await texts.locator('summary').click()
   await texts.getByText('the key wasn’t on this device yet').waitFor()
+  await texts.getByText('it’s switched off for now').waitFor()
   await texts.scrollIntoViewIfNeeded()
   await shot('settings')
   await page.goBack()
