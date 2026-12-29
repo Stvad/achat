@@ -28,7 +28,7 @@ const sleep = async ({page, answers}) => {
   for (const worker of page.workers()) {
     void worker.evaluate(() => {
       const waiting = new XMLHttpRequest()
-      waiting.open('GET', '/asleep', false) // eslint-disable-line -- nothing else stops a whole worker
+      waiting.open('GET', '/asleep', false) // nothing else stops a whole worker
       waiting.send()
     }).catch(() => {}) // it can be closed meanwhile
   }

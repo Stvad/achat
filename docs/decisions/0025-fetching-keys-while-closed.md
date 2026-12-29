@@ -32,7 +32,7 @@ An access token lasts five minutes by default, so it usually has to be renewed, 
 
 2026-12-29. **Built, and waits for the owner's agreement**, because it touches the login.
 
-A phone stops an achat that's in the background, and then its engine gets no keys. It still has its place, so the service worker left the login alone, and the notification stayed at "New message". On the owner's phone that was three of four such notifications.
+A phone stops an achat that's in the background, and then its engine gets no keys. It still has its place, so the service worker left the login alone, and the notification stayed at "New message". On a real phone that was most of the notifications without a text.
 
 Now the service worker gets the key itself if an open achat hasn't got it after three seconds. It doesn't have to know whether achat is asleep. The two share the login in a way that's safe whenever either of them goes on:
 
