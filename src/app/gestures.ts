@@ -84,8 +84,8 @@ export const pull = (dragged: number): number => {
 
 const isSideways = (right: number, down: number) => right >= Math.abs(down) * 1.5
 
-/** One `wheel` of a swipe: how far it went, and how far all of it had come. */
-type Step = {time: number; by: number; right: number}
+/** One `wheel` of a swipe, and how far it went. */
+type Step = {time: number; by: number}
 const RUNNING_OUT_MS = 100
 /** Whether the last steps are only the movement running out, after the fingers were lifted. Then they get a little smaller all the time.
  *  Fingers tremble, and stop sooner. */
@@ -119,8 +119,12 @@ const isNewTouch = ({momentum, timeStamp}: WheelEvent, by: number) =>
   momentum === undefined ? wheeling.is === 'rolling' && by > 2 * Math.max(1, wheeling.by) * Math.max(1, (timeStamp - wheeling.last) / 16)
     : wheeling.momentum === true && !momentum
 
-// `deltaMode` is read first, or Firefox says that the wheel of a mouse counts pixels too.
-addEventListener('wheel', (event: WheelEvent) => {
+let followed: WheelEvent | undefined
+/** Each `wheel` counts once: where a message can be swiped, before that decides what to prevent, and otherwise once it has come all the way up. */
+const follow = (event: WheelEvent) => {
+  if (event === followed) return
+  followed = event
+  // `deltaMode` is read first, or Firefox says that the wheel of a mouse counts pixels too.
   const {deltaMode, deltaX, deltaY, ctrlKey, shiftKey, target, timeStamp, momentum} = event
   const by = -deltaX
   if (timeStamp - wheeling.last > (wheeling.is === 'swiping' ? REST_MS : QUIET_MS) || isNewTouch(event, by)) {
@@ -154,12 +158,14 @@ addEventListener('wheel', (event: WheelEvent) => {
 
   if (momentum !== undefined) return
   const {steps} = wheeling
-  steps.push({time: timeStamp, by, right: wheeling.right})
+  steps.push({time: timeStamp, by})
   while (steps.length > 1 && timeStamp - steps[1]!.time >= RUNNING_OUT_MS) steps.shift()
-  if (!isRunningOut(steps)) return
-  wheeling.right = steps[0]!.right // what came since then isn't the fingers' doing
-  letGo()
-}, {capture: true, passive: true})
+  // Some of the way wasn't the fingers' doing then, but nobody can tell how much, and what was shown is what has to happen.
+  if (isRunningOut(steps)) letGo()
+}
+addEventListener('wheel', follow, {passive: true})
+// Whoever presses something has moved on. Not `over`, because it may still roll.
+addEventListener('pointerdown', () => { if (wheeling.is === 'swiping') stopSwiping('rolling') }, true)
 
 /** The same swipe with two fingers on a touchpad. */
 const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
@@ -171,6 +177,7 @@ const useTouchpadSwipe = (onSwipe: (() => void) | null) => {
     if (!element || !canSwipe) return
     // Or Safari may go back a page. It has to be the first one already, which can be a little slanted, and what still rolls on afterwards.
     const onWheel = (event: WheelEvent) => {
+      follow(event)
       const [right, down] = [-event.deltaX, event.deltaY]
       const {is} = wheeling
       if (is === 'swiping' || is === 'new' && right > 0 && right >= Math.abs(down) || is === 'rolling' && isSideways(right, down)) event.preventDefault()

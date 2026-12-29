@@ -105,9 +105,12 @@ fuzz('a movement to the right swipes exactly when it goes far enough', 200, fc.p
   expect(swiped).toEqual(sum(steps) >= 100 ? [0] : [])
 }))
 
-/** Fingers that get faster and are lifted, and then what a touchpad still sends: each step a little smaller, until there's nothing left or somebody touches it again. */
+/** Fingers that get faster, perhaps a little slower again, and are lifted, and then what a touchpad still sends: each step a little smaller, until there's nothing left or somebody touches it again. */
 const swipe = fc.record({
-  fingers: fc.array(fc.integer({min: 11, max: 60}), {minLength: 9, maxLength: 15}).map(all => [2, 7, ...all.sort((a, b) => a - b)]),
+  fingers: fc.tuple(fc.uniqueArray(fc.integer({min: 11, max: 60}), {minLength: 9, maxLength: 15}), fc.integer({min: 0, max: 3})).map(([all, slower]) => {
+    const faster = [2, 7, ...all.sort((a, b) => a - b)]
+    return [...faster, ...Array.from({length: slower}, (_, i) => Math.round(faster.at(-1)! * .95 ** (i + 1)))]
+  }),
   slows: fc.double({min: .9, max: .95, noNaN: true}),
   touchedAfter: fc.integer({min: 8, max: 60}),
   pause: fc.integer({min: 16, max: 60}),

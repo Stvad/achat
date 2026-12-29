@@ -103,9 +103,66 @@ describe('on a touchpad', () => {
     expect(onSwipe).toHaveBeenCalledTimes(2)
   })
 
-  it.each([['says', true], ['doesn’t say', false]])('counts only what the fingers did, not how far it rolls on, where the browser %s that', (_, says) => {
-    for (const right of [10, 20, 30]) wheel(right, says ? {momentum: false} : {})
-    for (const right of RUNNING_OUT) wheel(right, says ? {momentum: true} : {})
+  it('counts only what the fingers did, not how far it rolls on, where the browser says that', () => {
+    for (const right of [10, 20, 30]) wheel(right, {momentum: false})
+    for (const right of RUNNING_OUT) wheel(right, {momentum: true})
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('counts at most a little of how far it rolls on where the browser doesn’t', () => {
+    for (const right of [2, 5, 8]) wheel(right)
+    for (const right of RUNNING_OUT.slice(13)) wheel(right) // more than 100 in all
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('does what it showed also when the fingers slowed down before they were lifted', () => {
+    for (const right of [10, 35, 45, 40, 35]) wheel(right)
+    expect(row().dataset.swipe).toBe('ready')
+    for (const right of [33, 31, 29, 28, 26, 25, 23]) wheel(right)
+    expect(onSwipe).toHaveBeenCalledOnce()
+  })
+
+  it('doesn’t guess where the browser says it', () => {
+    for (const right of [...FINGERS, ...RUNNING_OUT.slice(0, 20)]) wheel(right, {momentum: false})
+    expect(onSwipe).not.toHaveBeenCalled()
+    expect(row().dataset.swipe).toBe('ready')
+  })
+
+  it('notices the next swipe also when it gets faster only little by little', () => {
+    for (const right of [...FINGERS, ...RUNNING_OUT.slice(0, 12)]) wheel(right)
+    expect(onSwipe).toHaveBeenCalledOnce()
+    for (const right of [5, 8, 12, 18, 27, 40, 50]) wheel(right)
+    expect(row().dataset.swipe).toBe('ready')
+  })
+
+  it('doesn’t take a few steps in one for the next swipe', () => {
+    for (const right of [...FINGERS, ...RUNNING_OUT.slice(0, 18)]) wheel(right)
+    wheel(27, {after: 48})
+    expect(row().dataset.swipe).toBeUndefined()
+  })
+
+  it('lets one scroll while it rolls on', () => {
+    for (const right of FINGERS) wheel(right, {momentum: false})
+    wheel(30, {momentum: true})
+    expect(onSwipe).toHaveBeenCalledOnce()
+    expect(wheel(0, {down: 30}).defaultPrevented).toBe(false)
+  })
+
+  it('is off once somebody presses something', async () => {
+    for (let i = 0; i < 3; i++) wheel(40)
+    await act(async () => void other().dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse'})))
+    expect(row().dataset.swipe).toBeUndefined()
+    rest()
+    expect(onSwipe).not.toHaveBeenCalled()
+  })
+
+  it('leaves alone what keeps `wheel` to itself', () => {
+    const inner = element.appendChild(document.createElement('b'))
+    inner.addEventListener('wheel', event => event.stopPropagation())
+    for (let i = 0; i < 3; i++) expect(wheel(40, {on: inner}).defaultPrevented).toBe(false)
+    expect(row().dataset.swipe).toBeUndefined()
     rest()
     expect(onSwipe).not.toHaveBeenCalled()
   })

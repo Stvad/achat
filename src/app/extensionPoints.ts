@@ -224,17 +224,17 @@ interface WithKeys {
 /** Always the same words, because there's a list of all shortcuts, and nothing there that they're about. */
 type Named<Of extends About> = Omit<ActionOn<Of>, 'label'> & {label: string}
 /** The outline of an icon, filled in the colour of the text: the `d` of an SVG path in a square of 24 by 24. */
-export interface ActionIcon {
+export interface IconOutline {
   readonly path: string
 }
-const characterOrIcon: Check<string | ActionIcon> = (value, guard) => (typeof value === 'object' ? exactly<ActionIcon>({path: text}) : text)(value, guard)
+const characterOrIcon: Check<string | IconOutline> = (value, guard) => (typeof value === 'object' ? exactly<IconOutline>({path: text}) : text)(value, guard)
 export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character or icon meanwhile. With
    *  several, the last one that applies wins. */
-  swipeIcon?: string | ActionIcon
+  swipeIcon?: string | IconOutline
   /** Puts it into the bar at a message under a mouse, too, as this character or icon. Only for what people do all the time: the bar lies
    *  over what's around the message. The order is that of the menu. */
-  inBar?: string | ActionIcon
+  inBar?: string | IconOutline
 }
 export interface WritingAction extends Named<'writing'>, WithKeys {}
 export interface OpenRoomAction extends Named<'openRoom'>, WithKeys {}
