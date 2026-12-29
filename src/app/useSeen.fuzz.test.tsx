@@ -420,7 +420,15 @@ it.each<[string, Story]>([
     before: [both, both, both, both, both, both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [both]}, {act: 'touch'}, {act: 'arrive', kinds: [other, both, both, both, both], isDrawn: false}, {act: 'reconnect', kinds: [both, both], keeps: 1, isLiveFirst: false}, {act: 'touch'}],
   }],
-])('no mention is lost when %s', (_, story) => play(story))
+  ['one that was missing from a thread comes above the others while somebody is away', {
+    before: [mention, own, mention], readAtFirst: 0, gap: [0, 1], isKnown: false,
+    steps: [{act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'look', isVisible: false}, {act: 'arrive', kinds: [mention, own], isDrawn: false}],
+  }],
+  ['the same, and it mentions nobody', {
+    before: [other, own, mention], readAtFirst: 0, gap: [0, 1], isKnown: false,
+    steps: [{act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'look', isVisible: false}, {act: 'arrive', kinds: [mention, own], isDrawn: false}],
+  }],
+])('nothing is lost when %s', (_, story) => play(story))
 
 fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
   fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean(), isLiveAtFirst: fc.boolean()}), play))
