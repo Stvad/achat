@@ -18,7 +18,7 @@ export const run = async world => {
   auth.hold = null // only that one waits
   await page.goto(app)
   await page.getByRole('link', {name: /Secret plans/}).waitFor()
-  assert.equal(auth.renewals, 2)
+  await until('achat to have renewed it, too', () => auth.renewals === 2) // the list can be there before that
   goOn()
   const {why} = await reading
   step(`the worker said: ${why}`)
