@@ -13,6 +13,8 @@ export const ASK_AGAIN_MS = 5000
 /** After a short sleep nobody knows yet that there was one, and what it held up comes a moment later. */
 export const WAKE_MS = 1500
 
+/** What was in the list, and whether that was all from the beginning on. */
+interface Before { messages: readonly Message[]; isWhole: boolean }
 interface Opening {
   /** Once true it stays so, or the conversation would vanish in front of somebody. */
   showing: boolean
@@ -29,7 +31,7 @@ interface Opening {
   /** Somebody was away, and it isn't over yet. It is once all that they missed is here, the first of it was found, and the
    *  view has gone where it should. What they had on the screen before is where they were reading, and `before` is what was in
    *  the list then: undefined if nobody knows, and missing until something has come. */
-  absence: {before?: readonly Message[]} | null
+  absence: {before?: Before} | null
   /** Whether the view is still to go to the first unread message (`onward`: from the line it had), is where it
    *  should be, or stays because the person has done something. */
   view: 'ahead' | 'onward' | 'there' | 'theirs'
@@ -48,15 +50,17 @@ export const useTouched = (listens: boolean, tell: () => void) => useEffect(() =
 
 const newestIn = (messages: readonly Message[]) => messages.findLast(({eventId, mine}) => eventId !== null && !mine)?.eventId ?? null
 
-/** The first message of others that came after those of `before`, if that's further down than the first unread one. Not if that one
- *  wasn't there before either: it has come into the middle, and nobody has seen it. */
-const firstAfter = (messages: readonly Message[], before: readonly Message[], unreadFrom: string) => {
-  if (!before.some(({eventId}) => eventId === unreadFrom)) return null
-  const since = newestIn(before)
+/** The first message of others that came after those from before, if that's further down than the first unread one. Not if that one has
+ *  come meanwhile, too, between them or to the beginning: nobody has seen it. An older one can also only not have been loaded. */
+const firstAfter = (messages: readonly Message[], before: Before, unreadFrom: string) => {
+  const [known, unread] = [new Set(before.messages.map(({eventId}) => eventId)), messages.findIndex(({eventId}) => eventId === unreadFrom)]
+  const isOlder = unread < messages.findIndex(({eventId}) => eventId !== null && known.has(eventId))
+  if (!known.has(unreadFrom) && (before.isWhole || !isOlder)) return null
+  const since = newestIn(before.messages)
   const from = messages.findIndex(({eventId}) => eventId === since)
   if (since !== null && from < 0) return null
   const first = messages.findIndex(({eventId, mine}, i) => i > from && eventId !== null && !mine)
-  return first > messages.findIndex(({eventId}) => eventId === unreadFrom) ? messages[first].eventId : null
+  return first > unread ? messages[first].eventId : null
 }
 
 /** Another text if there are others, or more. */
@@ -103,9 +107,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => { if (isHidden) wasHidden.current = true }, [isHidden])
   const all = useChatData(c => allIn(c.messages(roomId)), [roomId])
   /** What was here before somebody was away. Nobody has seen what isn't drawn yet. */
-  const before = useRef<readonly Message[]>(undefined)
+  const before = useRef<Before>(undefined)
   const here = useChatData(c => c.messages(roomId), [roomId])
-  useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = here }, [isAway, behind, isAllDrawn, here])
+  const hasOlder = useChatData(c => c.history.hasOlder(roomId), [roomId])
+  useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = {messages: here, isWhole: !hasOlder} }, [isAway, behind, isAllDrawn, here, hasOlder])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
   const latest = useRef({isAway, isHidden, isAllDrawn, all, jumping, behind})
@@ -146,7 +151,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       before.current = undefined // here only the chat knows what was missing
       setBehind(true)
     }
-    const hasCome = !before.current || newestIn(chat.messages(roomId)) !== newestIn(before.current)
+    const hasCome = !before.current || newestIn(chat.messages(roomId)) !== newestIn(before.current.messages)
     setMissed(more ?? new Promise(resolve => setTimeout(resolve, wasHidden.current && !hasCome ? WAKE_MS : 0, false)))
   }, [chat, roomId, isBehind, behind, isAway, isHidden, missed])
   /** Another one whenever it has begun anew, because what was found before no longer holds. */
@@ -166,8 +171,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       const isVouched = vouchedFor.current === allIn(messages)
       // It can have been opened while it was hidden. Then nobody knows what it was before.
       const were = before.current
-      const hasMore = arrived || (were === undefined ? wasHidden.current : newestIn(were) !== newestIn(messages))
-      before.current = messages
+      const hasMore = arrived || (were === undefined ? wasHidden.current : newestIn(were.messages) !== newestIn(messages))
+      before.current = {messages, isWhole: !chat.history.hasOlder(roomId)}
       wasHidden.current = latest.current.isHidden
       // What was seen before says nothing about messages that came only then. Without any, what was found stands:
       // another search would begin after what has just been read.

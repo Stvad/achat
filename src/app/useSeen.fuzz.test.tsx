@@ -134,7 +134,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         return () => listeners.delete(listener)
       },
       version: () => version, live: () => isLive, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: drawnMark}),
-      history: {hasOlder: () => false, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return `${anew} ${id.slice(1)}` }, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
+      history: {hasOlder: () => loadedFrom > 0, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return `${anew} ${id.slice(1)}` }, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
       reading: {
         missed: () => {
           if (isBehind) return news.promise
@@ -424,8 +424,8 @@ it.each<[string, Story]>([
     before: [mention, own, mention], readAtFirst: 0, gap: [0, 1], isKnown: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'look', isVisible: false}, {act: 'arrive', kinds: [mention, own], isDrawn: false}],
   }],
-  ['the same, and it mentions nobody', {
-    before: [other, own, mention], readAtFirst: 0, gap: [0, 1], isKnown: false,
+  ['one that mentions nobody comes between them', {
+    before: [own, own, other, own, mention], readAtFirst: 0.2, gap: [0.4, 1], isKnown: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'look', isVisible: false}, {act: 'arrive', kinds: [mention, own], isDrawn: false}],
   }],
 ])('nothing is lost when %s', (_, story) => play(story))
