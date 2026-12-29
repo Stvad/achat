@@ -105,6 +105,17 @@ it('tells two of the same name in one room apart by their order', () => {
   expect(api.share(message('a')), 'that was the one before').toBe(0)
 })
 
+it('still tells them apart when a later one was given up', () => {
+  const {api, handOver, going, givingUp, message} = start()
+  rooms.a = [film('1'), film('2')].map(one => ({...one, content: {kind: 'video', filename: 'video.mp4'}}) as unknown as TimelineItemView)
+  for (const size of [100, 200]) handOver('a', {name: 'video.mp4', size}, null, 1)
+  const settle = givingUp(message('a', 1))
+  rooms.a = rooms.a.slice(0, 1)
+  settle()
+  going(100, 50)
+  expect(api.share(message('a'))).toBe(0.5)
+})
+
 it('doesn’t take a new file for one from before achat was started', () => {
   const {api, handOver, fail} = start()
   fail(300, null, 3)

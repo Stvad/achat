@@ -62,16 +62,18 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
   }))
   const waitingIn = (roomId: string) => itemsIn(roomId).filter(isPending)
   /** Several can have the same name, such as "image.jpg". The last of those that wait is the last that was handed over. */
-  const recordOf = (roomId: string, {filename}: {filename: string}): HandedOver | undefined => {
+  const recordOf = ({roomId, transactionId, attachment}: Pick<Message, 'roomId' | 'transactionId' | 'attachment'>): HandedOver | undefined => {
+    const filename = attachment?.filename
     const waiting = itemsIn(roomId).filter(item => (isPending(item) || didFail(item)) && read(roomId, item)?.attachment?.filename === filename)
-    return handedOver.filter(file => file.roomId === roomId && file.filename === filename).at(-waiting.length)
+    const at = waiting.findIndex(item => item.transaction_id === transactionId)
+    return at < 0 ? undefined : handedOver.filter(file => file.roomId === roomId && file.filename === filename).at(at - waiting.length)
   }
   /** The upload for the first message that waits in a room, if it has a file. */
   const uploadIn = (roomId: string): {message: OwnMessage; size: number; isCover: boolean; upload: Upload} | null => {
     const [first] = waitingIn(roomId)
     const message = first && read(roomId, first)
     if (!message?.attachment) return null
-    const file = recordOf(roomId, message.attachment)
+    const file = recordOf(message)
     const isIts = (size: number) => (file ? size === file.size || size === file.cover : !handedOver.some(other => size === other.size || size === other.cover))
     const [size, upload] = [...uploads].findLast(([size]) => isIts(size)) ?? []
     return size === undefined || !upload ? null : {message, size, isCover: size === file?.cover, upload}
@@ -100,8 +102,9 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     },
     /** Call it before a message is given up, and what it gives after that. If it's sent again, it begins anew. */
     givingUp: (message: Message) => {
-      const found = uploadOf(message)
+      const [found, file] = [uploadOf(message), recordOf(message)]
       return () => {
+        if (file) handedOver.splice(handedOver.indexOf(file), 1) // or those that wait with the same name would be taken for each other
         if (!found || uploads.get(found.size)?.isRunning) return // a try that's on its way says so itself
         if (uploads.delete(found.size)) noteGivenUp(found.size)
       }
