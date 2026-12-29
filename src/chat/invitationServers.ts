@@ -75,6 +75,7 @@ export const createInvitationServers = (core: ChatCore) => {
     add: async (typed: string) => {
       const server = serverIn(typed)
       if (!server) throw new Error('That isn’t the name of a server. It looks like bridge.example.org.')
+      if (server === serverOf(core.userId).toLowerCase()) throw new Error(`${server} is the server of your own account. Everyone with an account there could put you into conversations.`)
       await named.change(now => ({servers: [...new Set([...now.servers, server])]}))
     },
     remove: (server: string) => named.change(now => ({servers: now.servers.filter(each => each !== server)})),

@@ -48,10 +48,10 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
         said.set(room_id, invited.get(room_id) ?? null)
         return [{sender: invited.get(room_id), content: {membership: invited.has(room_id) ? 'invite' : 'leave'}}]
       }}})
-      const join = async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
+      const join = async ({address}: {address: string}, mayJoin: (isSafe: boolean) => Promise<boolean>) => {
         const {before, how, ms} = taken < answers.length ? answers[taken++] : {before: 0, how: 'in', ms: 0}
         await new Promise(resolve => { setTimeout(resolve, before) }) // others come first
-        if (!await mayJoin()) return null
+        if (!await mayJoin(true)) return null
         const by = said.get(address)
         expecting(() => {
           expect(by?.slice(by.indexOf(':') + 1), 'whose server').toSatisfy((server: string) => content.servers.includes(server))

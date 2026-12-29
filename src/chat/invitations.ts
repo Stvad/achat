@@ -9,6 +9,8 @@ import {within} from './until'
 const MINUTE_MS = 60_000
 /** Before each further try of one that failed. After the last, it waits for the person, or for achat's next start. */
 const AGAIN_MS = [1, 5, 30, 120].map(minutes => minutes * MINUTE_MS)
+/** Whoever is thrown out of a room and invited again and again is asked after that many times in an hour. */
+const [MOST_JOINS, HOUR_MS] = [3, 60 * MINUTE_MS]
 /** The server may have to ask others first. */
 const JOIN_MS = 2 * MINUTE_MS
 
@@ -26,12 +28,15 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   const seen = new Map<string, WaitingInvitation | null>()
   /** When to try next, for those that were tried. Never again if they're through. */
   const tries = new Map<string, {failed: number; next: number}>()
+  /** When each room was joined. */
+  const joins = new Map<string, readonly number[]>()
+  const lately = (roomId: string) => (joins.get(roomId) ?? []).filter(at => at > Date.now() - HOUR_MS)
   let quietUntil = 0
   let [isOver, isBusy] = [false, false]
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const waiting = () => rooms().filter(({state}) => state === 'invited').map(({room_id}) => room_id)
-  const isDue = (roomId: string) => (tries.get(roomId)?.next ?? 0) <= Date.now() && !hasLeft(roomId)
+  const isDue = (roomId: string) => (tries.get(roomId)?.next ?? 0) <= Date.now() && !hasLeft(roomId) && lately(roomId).length < MOST_JOINS
   /** One that isn't wanted is looked at only once. */
   const isWorthALook = (roomId: string) => {
     const known = seen.get(roomId)
@@ -53,8 +58,15 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   }
   const accept = async (roomId: string) => {
     try {
-      const joined = await within(JOIN_MS, join({address: roomId, via: []}, async () => isWanted(await look(roomId))), 'The server didn’t answer in time.')
-      if (joined !== null) tries.set(roomId, {failed: 0, next: Infinity}) // until the list says so, too
+      let isUnsafe = false
+      const joined = await within(JOIN_MS, join({address: roomId, via: []}, async isSafe => {
+        isUnsafe = !isSafe
+        return isSafe && isWanted(await look(roomId))
+      }), 'The server didn’t answer in time.')
+      if (isUnsafe) return fail(roomId)
+      if (joined === null) return
+      joins.set(roomId, [...lately(roomId), Date.now()])
+      tries.set(roomId, {failed: 0, next: Infinity}) // until the list says so, too
     } catch (error) {
       quietUntil = Date.now() + quietAfter(error)
       if (!waiting().includes(roomId)) return // another device was sooner, or it was withdrawn
@@ -108,7 +120,7 @@ interface Needed {
   isLive(): boolean
   subscribe(listener: () => void): () => void
   /** What the button for accepting does, but only if `mayJoin` still says yes right before. Null if not. */
-  join(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
+  join(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null>
   servers: Pick<ReturnType<typeof createInvitationServers>, 'isSure' | 'hasLeft'>
 }
 

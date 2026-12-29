@@ -18,16 +18,17 @@ For that, the bridge's own server has to add `m.bridge` to its invitations. In S
 What follows from it:
 
 - **Nobody on another server can look like it.** They can write any `m.bridge` and any name, but not an id on your server. A server can put a made-up invitation "from" somebody else beside its own. Synapse puts the real one last, and the engine goes by the last one (read in the source of both).
-- **Everyone with an account on that server can put you into a room**, not only the bridge's bot: a bridge has an account for each person elsewhere, and it may be theirs that invites. Which server the room itself is from doesn't count. So Settings says to add only a server that's your own.
+- **Everyone with an account on that server can put you into a room**, not only the bridge's bot: a bridge has an account for each person elsewhere, and it may be theirs that invites. Which server the room itself is from doesn't count. So Settings says to add only a server that's your own, and refuses that of your own account: there it would be everyone on matrix.org.
 - **A bridge doesn't always know that something is a request.** Then it gets accepted.
 
 **Your no counts for more.** Once you leave or decline a chat in achat, a new invitation to the same room asks. Otherwise a bridge could put you back in with each message. The device keeps the no until the account has it, and then all devices know. It's kept only once you've added a server, for the last 300 rooms, and not if you left in another app. A chat for which the bridge makes a new room is a new chat.
 
 ## How it accepts
 
-- **With the same function as the button**, one after the other. If the server says that it's too much, all wait for as long as it says. One that fails otherwise goes behind the others, and is tried again after 1, 5, 30 and 120 minutes. Then it waits for you, or for achat's next start.
+- **With the same function as the button**, one after the other. If the server says that it's too much, all wait for as long as it says. One that fails otherwise goes behind the others, and is tried again after 1, 5, 30 and 120 minutes. Then it waits for you, or for achat's next start. A room that throws you out and invites you again and again is accepted three times an hour, and then asks.
 - **Direct chats stay direct.** The engine writes the account's list of those from what it heard last. In our test, 3 to 6 of 18 chats accepted in a row fell out of it and became groups. Now the next one waits until the engine has heard of the one before, and achat puts in what's missing on the server, also after it was closed in the middle (`src/chat/staysDirect.ts`). That helps the button as well.
-- **Nothing counts as read**, and accepting makes no sound. The homeserver notifies about each invitation, whatever achat does. So on each device, all invitations together make one sound a minute, whoever they're from. They aren't silent, because while achat is closed everywhere, an invitation is the only sign of a new chat.
+- **A chat with a friend stays direct, too.** If it was begun on another device a moment ago, the engine doesn't have it in its list yet, and would write the list without it. So right before accepting, achat looks at what the server has and notes what the engine doesn't know. If that's gone afterwards, it goes back in, also after a restart. What the engine did know and is gone, somebody took out on purpose. If the server's list can't be read, nothing is accepted by itself.
+- **Nothing counts as read**, and accepting makes no sound. The homeserver notifies about each invitation, whatever achat does. So on each device, all invitations together make one sound a minute, whoever they're from. They aren't silent, because while achat is closed everywhere, an invitation is the only sign of a new chat. So a stranger's invitation can take the sound of a friend's that comes within that minute. That one still shows, and messages have their own sound.
 
 ## With several devices
 

@@ -30,9 +30,9 @@ const start = (invited: Record<string, string | null>, {servers = ['bridge.examp
     (event_type === 'm.bridge' ? await world.beforeBridge() : null, event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
   const rooms = () => Object.keys(world.invited).map(room_id => ({room_id, state: 'invited', room_kind: spaces.includes(room_id) ? 'space' : 'text'}))
   let [now, most] = [0, 0]
-  const join = vi.fn(async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
+  const join = vi.fn(async ({address}: {address: string}, mayJoin: (isSafe: boolean) => Promise<boolean>) => {
     await world.before()
-    if (!await mayJoin()) return null
+    if (!await mayJoin(true)) return null
     asked.push(address)
     most = Math.max(most, ++now)
     await new Promise(resolve => { setTimeout(resolve, 10) })
@@ -273,4 +273,34 @@ it('doesn’t take what it has from an earlier stay for an invitation', async ()
   world.isOld = true
   await soon()
   expect(joined()).toEqual([])
+})
+
+it('accepts the same room only a few times an hour, if a bridge throws the person out and invites them again and again', async () => {
+  const {world, tell, joined} = start({'!a:x': OWN})
+  for (let i = 0; i < 50; i++) {
+    await vi.advanceTimersByTimeAsync(100)
+    world.invited['!a:x'] = OWN
+    tell()
+  }
+  expect(joined()).toHaveLength(3)
+  world.invited['!b:x'] = OWN
+  tell()
+  await soon()
+  expect(joined().at(-1), 'others go on').toBe('!b:x')
+  await vi.advanceTimersByTimeAsync(60 * MINUTE)
+  tell()
+  await soon()
+  expect(joined().at(-1)).toBe('!a:x')
+})
+
+it('tries again later, not at once, where the list of direct chats couldn’t be read', async () => {
+  const {join, joined} = start({'!a:x': OWN})
+  join.mockImplementationOnce(async (_, mayJoin) => {
+    expect(await mayJoin(false)).toBe(false)
+    return null
+  })
+  await soon()
+  expect([joined(), join.mock.calls.length]).toEqual([[], 1])
+  await vi.advanceTimersByTimeAsync(MINUTE)
+  expect(joined()).toEqual(['!a:x'])
 })

@@ -1,7 +1,7 @@
 // Invitations from a server that the person named are accepted by themselves, except message requests. Bob stands in for the bot of a bridge. All here are on one
 // server, so that others aren't accepted shows while another name is set, and in src/chat/invitations.test.ts.
 import assert from 'node:assert/strict'
-import {fillSignIn, until} from './fixture.mjs'
+import {fillSignIn, hold, until} from './fixture.mjs'
 
 const [CHATS, GROUPS] = [18, 6]
 /** As mautrix's bridges write it. Only a request has the mark. */
@@ -78,6 +78,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   }
   await page.goto(`${app}/#/screen/settings`)
   await add('localhost')
+  await settings.getByRole('alert').getByText('localhost is the server of your own account.').waitFor()
+  // Everybody here is on that one, so for the rest it's put there past achat, as by another device.
+  await alice.setAccountData('dev.achat.invitations', {servers: ['bridge.example.org', 'localhost']})
   await settings.getByRole('listitem').getByText('localhost', {exact: true}).waitFor()
   await areIn('all that waited', [...chats, ...groups])
   await toList()
@@ -142,4 +145,17 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await invite({name: 'One more'})
   await page.getByRole('link', {name: /One more/}).getByText('You’re invited').waitFor()
   step('once the server is taken out, its invitations ask again')
+
+  const [byHand] = await many(1, chat('By hand'))
+  await page.getByRole('link', {name: /By hand/}).click()
+  const accept = page.getByRole('main').getByRole('button', {name: 'Accept'})
+  await accept.waitFor()
+  const hearAgain = hold(gate, 'syncsHeld')
+  const lists = await ask(`user/${encodeURIComponent(aliceId)}/account_data/m.direct`)
+  await alice.setAccountData('m.direct', {...lists, '@friend:example.org': ['!begun-elsewhere:example.org']})
+  await accept.click()
+  await areIn('the one accepted by hand', [byHand])
+  hearAgain()
+  await areDirect('that, and a chat with a friend that achat hadn’t heard of', [byHand, '!begun-elsewhere:example.org', ...chats, ...more])
+  step('accepting one never takes a chat with a friend out of the direct ones, although this device hasn’t heard of it')
 }

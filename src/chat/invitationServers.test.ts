@@ -220,3 +220,10 @@ it.each(['connection', 'time'])('saves a no that couldn’t be saved, by itself 
     vi.useRealTimers()
   }
 })
+
+it('refuses the server of the person’s own account, however it’s typed, and says why', async () => {
+  const {server, open} = account()
+  const device = open()
+  for (const typed of ['x', '@anna:x', 'https://X/']) await expect(device.add(typed)).rejects.toThrow('the server of your own account')
+  expect(server.writes).toBe(0)
+})
