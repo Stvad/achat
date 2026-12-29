@@ -15,9 +15,9 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
     put: async (key, value) => void stored.set(key, value), delete: async key => stored.delete(key),
   }
   const server = {status, fetch: vi.fn(async () => new Response(null, {status: server.status}))}
-  const there = windows.map(one => ({url: 'https://achat.example/', ...one}))
+  const there = windows.map(one => ({url: 'https://achat.example/', postMessage: () => {}, ...one}))
   there.filter(({focus}) => focus).forEach((one, at) => { one.focus = async () => { windows[at].focus(); one.visibilityState = 'visible' } })
-  const openWindow = vi.fn(async () => void there.push({url: 'https://achat.example/', visibilityState: 'visible'}))
+  const openWindow = vi.fn(async () => void there.push({url: 'https://achat.example/', visibilityState: 'visible', postMessage: () => {}}))
   const setAppBadge = vi.fn()
   if (show) stored.set('/show', new Response(JSON.stringify({show, opensAddress})))
   if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))

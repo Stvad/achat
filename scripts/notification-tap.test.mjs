@@ -16,7 +16,7 @@ it('brings up the window that’s there, tells it where to go, and opens no seco
   expect(opened).toEqual([])
 })
 
-it.each(['lies', 'hangs', 'gone'])('keeps the notification when the window that’s there doesn’t come up, and opens a new one with the next tap: focus %s', async focus => {
+it.each(['lies', 'pretends', 'hangs', 'gone'])('keeps the notification when the window that’s there doesn’t come up, and opens a new one with the next tap: focus %s', async focus => {
   const {tap, isUp, opened} = tapDevice({windows: [{focus}]})
   expect(await tap(), 'a tap allows only one call, so there is nothing left to try').toBe(false)
   expect(isUp()).toBe(false)
@@ -25,11 +25,50 @@ it.each(['lies', 'hangs', 'gone'])('keeps the notification when the window that�
   expect(opened).toEqual([ADDRESS])
 })
 
-it.each(['lies', 'hangs', 'gone'])('opens a new one with the same tap where the browser allows that: focus %s', async focus => {
+it.each(['lies', 'pretends', 'hangs', 'gone'])('opens a new one with the same tap where the browser allows that: focus %s', async focus => {
   const {tap, isUp, opened} = tapDevice({windows: [{focus}], isStrict: false})
   expect(await tap()).toBe(true)
   expect(isUp()).toBe(true)
   expect(opened).toEqual([ADDRESS])
+})
+
+it.each([['answers', [{visible: 0, heard: 0}]], ['sleeps', [{visible: 0}]]])('notes that the page drew nothing, though the browser calls it visible: it %s', async (page, pages) => {
+  const phone = tapDevice({windows: [{focus: 'pretends', page}]})
+  expect(await phone.tap()).toBe(false)
+  expect(phone.notes()).toEqual([expect.objectContaining({up: false, pages})])
+})
+
+it('opens one with the next tap also when the window still counts as visible, for as long as it’s known not to come up', async () => {
+  const phone = tapDevice({windows: [{focus: 'pretends', page: 'sleeps'}], opens: 'reuses'})
+  await phone.tap()
+  for (const times of [1, 2]) {
+    expect(await phone.tap()).toBe(true)
+    expect([phone.isUp(), phone.focused.length, phone.opened.length]).toEqual([true, 1, times])
+    phone.there[0].pretends = true // in the background again
+  }
+})
+
+it('waits for a page that was asleep and takes a moment', async () => {
+  const phone = tapDevice({windows: [{page: 'sleeps'}], takes: 1000})
+  expect(await phone.tap()).toBe(true)
+  expect([phone.opened, phone.notes()[0].pages]).toEqual([[], [{visible: expect.any(Number), heard: expect.any(Number), drawn: expect.any(Number)}]])
+})
+
+it('goes by what the browser says where the page is an older one, or a new one that’s still starting', async () => {
+  const old = tapDevice({windows: [{page: 'old'}]})
+  expect(await old.tap()).toBe(true)
+  expect(old.notes()[0].pages).toEqual([{visible: expect.any(Number), mayBeOld: true}])
+  const starts = tapDevice({windows: [{visibilityState: 'visible', readyAt: Date.now() + 5000}]})
+  expect(await starts.tap({wait: 1500})).toBe(true)
+  expect(starts.opened).toEqual([])
+})
+
+it('isn’t misled by a window that only counts as visible while a new one opens', async () => {
+  const phone = tapDevice({windows: [{focus: 'pretends'}], isStrict: false, takes: 3000})
+  await phone.tap({wait: 1800 + 2500})
+  expect(phone.notes()[0].up).toBe(null)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(phone.notes()[0].up).toBe(true)
 })
 
 it('opens one when somebody taps again before it’s clear that the window doesn’t come up', async () => {
@@ -284,8 +323,8 @@ it('notes what a tap led to, without saying which conversation it was about', as
   await tap()
   await tap()
   expect(notes()).toEqual([
-    {at: expect.any(Number), agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: expect.any(Number), tried: [{did: 'focus', ended: 'done', ms: expect.any(Number)}, {did: 'open', ended: 'InvalidAccessError', ms: expect.any(Number)}], up: false, ms: expect.any(Number)},
-    {at: expect.any(Number), agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: expect.any(Number), tried: [{did: 'open', ended: 'done', ms: expect.any(Number)}], up: true, ms: expect.any(Number)},
+    {at: expect.any(Number), agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: expect.any(Number), tried: [{did: 'focus', ended: 'done', ms: expect.any(Number)}, {did: 'open', ended: 'InvalidAccessError', ms: expect.any(Number)}], up: false, ms: expect.any(Number), pages: []},
+    {at: expect.any(Number), agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: expect.any(Number), tried: [{did: 'open', ended: 'done', ms: expect.any(Number)}], up: true, ms: expect.any(Number), pages: [{visible: expect.any(Number), mayBeOld: true}]},
   ])
   expect([...kept.values()].join()).not.toMatch(/!a/)
 })

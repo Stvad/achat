@@ -37,6 +37,20 @@ it('doesn’t claim that achat was there when only the browser says so', async (
   expect(page.querySelector('li')!.textContent).toMatch(/the browser said that achat was already on the screenWindows after 12 ms: visible\./)
 })
 
+it('says what the page itself said, which can differ from what the browser says', async () => {
+  const windows = [{visible: true, focused: false, frozen: false}]
+  const lines = [...(await open([
+    {...DEAD, windows, tried: [], pages: [{visible: 3, heard: 5}]},
+    {...DEAD, windows, tried: [], up: true, pages: [{visible: 3, heard: 5, drawn: 40}]},
+    {...DEAD, tried: [], pages: [{visible: 3}, {visible: 4, mayBeOld: true}]},
+  ])).querySelectorAll('li')].map(({textContent}) => textContent)
+  expect(lines).toEqual([
+    expect.stringMatching(/achat didn’t come up.*Visible for the browser after 3 ms, and the page didn’t answer\. Visible for the browser after 4 ms, and the page was an older one or still starting$/),
+    expect.stringMatching(/: achat was already on the screen.*and the page answered after 5 ms and had drawn after 40 ms$/),
+    expect.stringMatching(/: achat didn’t come up.*and the page answered after 5 ms and drew nothing$/),
+  ])
+})
+
 it('copies them with the browser’s version', async () => {
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', {clipboard: {writeText}})

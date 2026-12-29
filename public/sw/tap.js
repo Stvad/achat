@@ -1,7 +1,8 @@
 // Brings achat up after a tap on a notification.
 //
 // Neither `focus` nor `openWindow` can be trusted to say whether it worked. In Chrome on Android both can leave achat in the
-// background without an error, and the second never answers for an installed app. So this goes by what's on the screen. Chrome also
+// background without an error, and the second never answers for an installed app. Chrome also calls a window visible as soon as it's
+// asked to focus it, whether or not Android brings it up. So the page itself says when it's on the screen (src/app/onScreen.ts). Chrome
 // allows one of the two for each tap, whatever comes of it, so what's left to try waits for the next tap: the notification stays for that.
 {
   /** To look and to wait for a window that's there. Safari allows nothing any more 2 seconds after the tap. Firefox on a computer allows
@@ -16,13 +17,46 @@
   const AGAIN_MS = 100
 
   const {pause, within, windowsOfAchat, isVisible, seenAs, read: readKept, change} = self.notes
-  /** The window that's on the screen, as soon as there is one. */
-  const upBy = async end => {
-    for (;;) {
-      const up = (await within(end() - Date.now(), windowsOfAchat(), [])).find(isVisible)
-      if (up || Date.now() >= end()) return up
-      await pause(AGAIN_MS)
+  /** Each page that can say whether it's on the screen has one of these. Browsers don't say which page has it: Chrome gives another id than
+   *  for the window. */
+  const TELLS = 'achat-tells-if-seen'
+  const countTelling = async () => (await self.navigator.locks.query()).held.filter(({name}) => name === TELLS).length
+
+  /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
+   *  called it `visible`, and the page `heard` the question and had `drawn` something. */
+  const askPages = () => {
+    const [at, asked, pages] = [Date.now(), new Map(), []]
+    let haveDrawn
+    const drawn = new Promise(resolve => { haveDrawn = resolve })
+    const ask = client => {
+      if (asked.has(client.id)) return asked.get(client.id)
+      const {port1, port2} = new MessageChannel()
+      const said = {visible: Date.now() - at}
+      port1.onmessage = ({data}) => {
+        said[data === 'drawn' ? 'drawn' : 'heard'] = Date.now() - at
+        if (data === 'drawn') haveDrawn(client)
+      }
+      client.postMessage({isSeen: true}, [port2])
+      asked.set(client.id, said)
+      pages.push(said)
+      return said
     }
+    /** The one that the browser's word has to be enough for: an older page doesn't know the question, and one that's still starting can't hear it. */
+    const findOld = (windows, telling) => windows.filter(isVisible).find(client => {
+      const said = ask(client)
+      if (said.heard === undefined && telling < windows.length) said.mayBeOld = true
+      return said.mayBeOld
+    })
+    const look = async () => findOld(...await Promise.all([windowsOfAchat(), within(LOOK_MS, countTelling(), 0)]))
+    /** The window that's on the screen, as soon as there is one. */
+    const upBy = async end => {
+      for (;;) {
+        const up = await Promise.race([drawn, within(end() - Date.now(), look())])
+        if (up || Date.now() >= end()) return up
+        await Promise.race([drawn, pause(AGAIN_MS)])
+      }
+    }
+    return {pages, ask, upBy}
   }
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
@@ -57,9 +91,10 @@
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
     ])
+    const {pages, ask, upBy} = askPages()
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
-      windows: windows.map(seenAs),
+      windows: windows.map(seenAs), pages,
     }
     const attempt = (did, act) => {
       const [started, step] = [Date.now(), {did}]
@@ -69,8 +104,14 @@
       return answered
     }
 
-    const inSight = windows.find(isVisible)
-    const toFocus = inSight ?? (failed?.browser === browser && Date.now() < failed.until ? undefined : windows[0])
+    const isFailing = failed?.browser === browser && Date.now() < failed.until
+    windows.filter(isVisible).forEach(ask)
+    let inSight = windows.find(isVisible)
+    if (inSight && isFailing) { // it may only count as visible since then
+      const end = Date.now() + LOOK_MS
+      inSight = await upBy(() => end)
+    }
+    const toFocus = inSight ?? (isFailing ? undefined : windows[0])
     let up
     if (toFocus) {
       if (message) toFocus.postMessage(message)

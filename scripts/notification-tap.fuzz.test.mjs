@@ -5,11 +5,11 @@ import {expect, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
 import {tapDevice} from './tapDevice.mjs'
 
-const focus = fc.constantFrom('works', 'lies', 'hangs', 'gone')
+const focus = fc.constantFrom('works', 'lies', 'pretends', 'hangs', 'gone')
 
 fuzz('a notification goes only when achat is on the screen, and two taps are enough wherever a new window opens', 300, fc.asyncProperty(
   fc.record({
-    windows: fc.array(fc.record({focus, visibilityState: fc.constantFrom('hidden', 'hidden', 'visible'), url: fc.constantFrom('https://achat.example/', 'https://achat.example/?safe#/', 'https://achat.example/merge/')}), {maxLength: 3}),
+    windows: fc.array(fc.record({focus, page: fc.constantFrom('answers', 'sleeps'), pretends: fc.boolean(), visibilityState: fc.constantFrom('hidden', 'hidden', 'visible'), url: fc.constantFrom('https://achat.example/', 'https://achat.example/?safe#/', 'https://achat.example/merge/')}), {maxLength: 3}),
     opens: fc.constantFrom('works', 'silently', 'reuses', 'fails', 'hangs'), isStrict: fc.boolean(), looks: fc.constantFrom(0, 50, 150, 400, 3000), takes: fc.constantFrom(0, 300, 800, 3000, 6000),
   }),
   fc.array(fc.record({wait: fc.constantFrom(50, 300, 4000, 20_000), leaves: fc.boolean()}), {minLength: 1, maxLength: 6}),
@@ -18,7 +18,7 @@ fuzz('a notification goes only when achat is on the screen, and two taps are eno
     try {
       const isAchat = ({url}) => new URL(url).pathname === '/'
       const device = tapDevice(browser)
-      const isSeen = () => device.there.some(one => isAchat(one) && one.visibilityState === 'visible')
+      const isSeen = () => device.there.some(one => isAchat(one) && one.visibilityState === 'visible' && !one.pretends)
       let [missed, lost] = [0, 0]
       const [opensOne, isQuick] = [!['fails', 'hangs'].includes(browser.opens), browser.looks < 3000 && browser.takes < 1000]
       for (const {wait, leaves} of [...taps, {wait: 20_000}, {wait: 20_000}]) {
