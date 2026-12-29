@@ -69,7 +69,7 @@ export const ACCESS = {
   devices: 'closed', verification: 'closed', verifyPerson: 'closed',
   identities: {of: 'open', others: 'open', isAloneWith: 'open', doubts: 'open', mayWrite: 'open', look: 'tap', watch: 'open', acceptChange: 'closed'},
   joining: {addressIn: 'open', linkTo: 'open', invitation: 'open', look: 'tap', direct: 'tap', group: 'tap', join: 'tap', leave: 'tap'},
-  invitations: 'closed',
+  invitations: 'closed', bridgedChats: 'closed',
   replaced: {by: 'open', before: 'open', tooLate: 'open', settle: 'tap'},
   ownProfile: {current: 'open', load: 'open', saving: 'open', rename: 'tap', setPicture: 'tap'},
   roomSettings: {
@@ -159,7 +159,7 @@ export const SCOPE = {
   devices: 'never', verification: 'never', verifyPerson: 'never',
   identities: {of: 'any', others: {not: null}, isAloneWith: NO, doubts: NOTHING, mayWrite: NO, look: 'any', watch: {not: () => () => {}}, acceptChange: 'neverLater'},
   joining: {addressIn: 'any', linkTo: itsLink, invitation: 'later', leave: 'later', look: 'neverLater', direct: 'neverLater', group: 'neverLater', join: 'neverLater'},
-  invitations: 'never',
+  invitations: 'never', bridgedChats: 'never',
   replaced: {by: 'never', before: 'never', tooLate: NOTHING, settle: {not: undefined}},
   ownProfile: {current: 'any', load: 'any', saving: 'any', rename: 'neverLater', setPicture: 'neverLater'},
   roomSettings: {

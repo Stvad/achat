@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {FRIEND, SERVER, stateOf} from './bridgedChats.testing'
 import {refusal} from './engine.testing'
 import {joiningIn} from './joining.testing'
 
@@ -133,6 +134,19 @@ describe('with more than one chat with this person', () => {
   it.each(['join', 'invite'])('goes to the one that’s for the two of them alone, not where somebody else came later (%s)', async cleoIs => {
     expect(await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': cleoIs}})).toEqual(isNew)
     expect((await go([old, newer], {'!old:x': {[BEA]: 'join', '@c:x': 'leave'}})).roomId, 'somebody who left').toBe('!old:x')
+  })
+
+  it('doesn’t count the helpers of a bridge of the person’s own, and only of that', async () => {
+    const isOwn = (server: string) => server === SERVER
+    const open = (state: unknown[], named = isOwn, friend = FRIEND) => {
+      const rpc = {account: {data}, room_state: {fullState: async () => state}, members: {member: async () => ({membership: 'join'})}, rooms: {createDm: async () => '!as-engine:x'}}
+      return joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [chat('!bridged:x', 1, {direct_targets: [friend]})]}, undefined, named).direct(friend)
+    }
+    expect(await open(stateOf())).toBe('!bridged:x')
+    expect(await open(stateOf({more: [`@third:${SERVER}`]})), 'a third person').toBe('!as-engine:x')
+    expect(await open(stateOf(), () => false), 'a bridge that isn’t theirs').toBe('!as-engine:x')
+    const guest = stateOf({more: [BEA]}).filter(({state_key: id}) => id !== FRIEND)
+    expect(await open(guest, isOwn, BEA), 'somebody from elsewhere, who was invited into it').toBe('!as-engine:x')
   })
 
   it('asks them back if they left all, unless they’ve invited this person', async () => {

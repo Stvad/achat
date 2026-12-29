@@ -1,6 +1,6 @@
 # 26. Accepting the invitations of one's own server
 
-2026-12-28. **Proposed.** Built, and tried with a second local account in the place of a bridge ([#753](https://github.com/Stvad/achat/issues/753)).
+2026-12-28. **Proposed.** Built, and tried with local accounts in the place of a bridge ([#753](https://github.com/Stvad/achat/issues/753)).
 
 A bridge to another messenger makes a room for each chat there, and invites you to it. With a small server of your own for it, that's dozens of invitations at once, and one more for each new chat. The usual cure needs a token of your account on that server. The owner ruled that out and chose that achat accepts them by itself, and after a second thought, “All but requests”.
 
@@ -37,6 +37,18 @@ What follows from it:
 ## Where the setting is
 
 In the account's data (`dev.achat.invitations`), so it's for all devices. The rooms you said no to are in an entry of their own (`dev.achat.left_rooms`): achat saves those without anybody looking, and that must never bring back a server that another device has just taken out. It isn't encrypted, unlike reminders and extensions: it has to work on a device that isn't unlocked, and it gives your homeserver no new power. That server can put your account into any room anyway, and sees who invites you.
+
+## Chats of two become direct chats
+
+Matrix takes a bridged chat of two for a group, because four are in it: you, your friend's account, the bridge's bot, and a second account that stands for you. So it was listed under Groups and, where groups notify only for mentions, made no sound. For rooms of the servers that you named, also those accepted before or by hand, achat does what you'd otherwise do yourself (`src/chat/bridgedChats.ts`): it puts the chat on the account's list of direct ones, with your friend, and has it notify if your direct chats do.
+
+- **Which ones.** `m.bridge` was sent by an account on a server of your list, and says `com.beeper.room_type: "dm"`. Bridges say that of small groups without a name as well, so `com.beeper.room_type.v2` has to agree if it's there. Without you and the helpers, of which that server also has to say who they are (`io.element.functional_members`), exactly one account is left, and that's on the same server. Otherwise the room is left alone until achat's next start. Anybody can write such state in a room of their own, but not from an account on your server. “Send a message” leaves out the same helpers, by the same rule ([#583](https://github.com/Stvad/achat/issues/583)).
+- **Old messages make no sound.** A bridge fills a new room with old messages right after making it, and they arrive like new ones. So achat waits until nothing came for ten minutes. Each device notes the newest message and since when it's the newest, so time while achat is closed counts too, if that's still the newest one afterwards. Where it never gets that quiet, a day after you joined is enough. Until then the chat is where it was before, and quiet. Both steps wait, because the engine makes a chat notify in the moment in which it lists it as direct. A bridge that pauses for longer than ten minutes while it fills a room would still be heard.
+- **What you write elsewhere makes no sound either.** Without a token of your account, a bridge brings what you write in Messenger itself as messages of the second account. For Matrix that's somebody else, so each would ring. Two push rules keep that account silent, one for encrypted messages and one for others. They're for the whole bridge, and written before the first chat notifies. Because they count in all rooms, only the bridge's bot can say which account it is, there may be no helper in the chat besides those two (the bridge also counts an assistant such as Meta AI as one, once it has written there), and it's never somebody with whom you have a direct chat. They stay if you take the server off your list, and Settings says so: the chats stay direct and go on notifying, so without the rules your own words would ring. They name the kinds of messages because a rule without that could be about reactions, and then achat would leave those alone ([decision 24](0024-reactions-that-notify.md)).
+- **Once for each room.** That it's done is noted last, in the room's data in your account (`dev.achat.bridged_chat`), so no device does it again after you've changed something. If you had chosen something for the room before, that stays as well. Taking a server off your list changes nothing for chats that are direct already.
+- **Message requests that you accepted by hand stay as they are.** Elsewhere they make no sound either, also after you've looked at one. Once you've answered, mautrix's bridges take the mark away (read in their source, not tried), and within an hour achat treats it like the others.
+
+**A setting for each room, not one rule for the whole server.** One push rule for everything from that server would cover new chats at once, with fewer writes. But the page of a chat would go on saying “Mentions” while it notifies, old messages would ring, and turning one chat down would depend on the order of rules.
 
 ## Who else may decide
 
