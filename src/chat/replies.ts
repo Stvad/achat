@@ -242,11 +242,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   /** Neither what's loaded, nor what turned out to be gone for good. */
   const isWorthALook = (roomId: string, id: string) => !isLoaded(roomId, id) && (lookedUp.get(keyOf(roomId, id)) !== GONE || locked.has(keyOf(roomId, id)))
 
+  /** One by its id alone. */
+  const load = async (roomId: string, id: string): Promise<void> => { if (isWorthALook(roomId, id)) await look(roomId, id) }
+
   const api: ChatApi['replies'] = {
     canReply: message => !isClosed(core, message.roomId) && message.status === 'sent' && message.kind !== 'deleted',
     load: async ({roomId, replyTo, linked}) => {
       const quotes = replyTo ? [replyTo, ...linked] : linked
-      await Promise.all(quotes.filter(({id}) => isWorthALook(roomId, id)).map(({id}) => look(roomId, id)))
+      await Promise.all(quotes.map(({id}) => load(roomId, id)))
     },
   }
   type Loaded = ReadonlyMap<string | null, TimelineItemView>
@@ -258,6 +261,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   }
   return {
     api,
+    load,
     quoteIn: (roomId: string, item: TimelineItemView, loaded: Loaded): Quote | null => {
       const id = item.in_reply_to?.event_id
       return id ? quoteOf(roomId, id, loaded) : null

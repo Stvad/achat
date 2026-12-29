@@ -804,6 +804,7 @@ describe('after a while', () => {
       expect(chat.messages(ROOM)).toHaveLength(1)
       expect(listThreads).toHaveBeenCalled()
     })
+    counting.mockClear() // of who looks how far the room was read
     chat.dispose()
     answer({roots: [item('0', {...root, thread_summary: {num_replies: 1, latest_event_id: '$two', latest_timestamp: 4, latest_sender: '@b:x'}})], next_batch: null})
     await new Promise(resolve => setImmediate(resolve))

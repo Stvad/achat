@@ -3,7 +3,7 @@ import {contentOf, eventIdOf, fields, isClosed, type ChatCore} from './core'
 import {losesFormatting} from './formatting'
 import {textOf, type NewestEdits} from './newestEdits'
 import {inTime} from './people'
-import {fieldsOf} from './raw'
+import {fieldsOf, isRedacted} from './raw'
 import {toOutgoing} from '../../shared/markdown'
 
 const LOOK_UP_MS = 4000
@@ -66,7 +66,7 @@ export const createChanges = (core: ChatCore, {begin, mayWrite, mayDeleteOthers}
   /** Somebody else may have, or the server did and its answer got lost. */
   const isDeleted = async (message: Message): Promise<boolean> => {
     const {source} = await timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
-    return !!fieldsOf(fieldsOf(JSON.parse(source)).unsigned).redacted_because
+    return isRedacted(fieldsOf(JSON.parse(source)))
   }
   return {
     canEdit: message => !isClosed(core, message.roomId) && message.mine && message.kind === 'm.text' && message.status === 'sent',

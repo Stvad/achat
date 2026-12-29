@@ -328,3 +328,29 @@ it('notes a room that this person leaves, before anyone can invite them again', 
   await vi.waitFor(() => expect(order).toEqual(['["!left:x"]', '!left:x']))
   chat.dispose()
 })
+
+it('says of a new reaction what it’s to, without opening its room', async () => {
+  const mine = {event_id: '$mine', type: 'm.room.message', sender: '@me:x', content: {msgtype: 'm.text', body: 'See you at 8'}}
+  const subscribe = vi.fn(async () => ({subscription: 2, items: [item('mine', {sender: '@me:x', is_own: true, content: {kind: 'message', msgtype: 'text', body: 'See you at 9', html: 'See you at 9', edited: true}})]}))
+  const events = vi.fn<(where: {event_type: string}) => Promise<never[]>>(async () => [])
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    members: {list: async () => [{user_id: '@ann:x', display_name: 'Anna'}]},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe, unsubscribe: async () => null, events, eventSource: async () => ({source: JSON.stringify(mine)}), unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: []})},
+  })
+  localStorage.setItem('achat.reactions @me:x', JSON.stringify({since: 0, waiting: [], done: []}))
+  onTestFinished(() => localStorage.clear())
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  onTestFinished(() => chat.dispose())
+  await Promise.resolve()
+  emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{room_id: '!r:x', encrypted: false, display_name: 'Lake', state: 'joined', room_kind: 'text', direct_targets: [], tags: [], counts: {}, notification: {}, latest_event: null}]}]})
+  emit({type: 'widget_room_event', event: {event_id: '$r', type: 'm.reaction', room_id: '!r:x', sender: '@ann:x', origin_server_ts: 5, content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$mine', key: '❤️'}}}})
+  await vi.waitFor(() => expect(chat.rooms()[0].newReaction).toEqual({who: 'Anna', key: '❤️', text: 'See you at 8', at: 5}))
+  expect(subscribe).not.toHaveBeenCalled()
+  events.mockClear()
+  chat.messages('!r:x')
+  await vi.waitFor(() => expect(chat.rooms()[0].newReaction?.text, 'as it is in the open room').toBe('See you at 9'))
+  chat.newReactions.lookingAt('!r:x')
+  expect(chat.rooms()[0].newReaction).toBeNull()
+  await vi.waitFor(() => expect(events.mock.calls.map(([{event_type: type}]) => type), 'and it looks for more').toContain('m.reaction'))
+})

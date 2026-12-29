@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {useChat} from '@/app/context'
 import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
@@ -8,6 +8,7 @@ import type {ChatApi, Message, Reaction} from '@/chat/api'
 import {loadEarly} from '../loadEarly'
 import {useKnownNames, useNames} from '../names'
 import {REACT_ICON} from '../messageIcons'
+import {useSeenOnScreen, useUnseen} from '../newReactions/seen'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
 
@@ -53,13 +54,13 @@ const WhoTip = ({roomId, by, chip}: {roomId: string; by: readonly string[]; chip
   )
 }
 
-const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Message; reaction: Reaction; onHold: () => void}) => {
+const Chip = ({message, reaction: {key, count, mine, by}, isNew, onHold}: {message: Message; reaction: Reaction; isNew: boolean; onHold: () => void}) => {
   const chat = useChat()
   const hold = useHold(onHold)
   const [under, setUnder] = useState<DOMRect | null>(null)
   return (
     <>
-      <button className={mine ? 'chip mine' : 'chip'} aria-pressed={mine} aria-label={`${key} ${count}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}
+      <button className={mine ? 'chip mine' : 'chip'} data-new={isNew || undefined} aria-pressed={mine} aria-label={`${key} ${count}${isNew ? ', new' : ''}`} onClick={() => (chat.reactions.canReact(message) ? toggle(chat, message, key) : onHold())} {...hold}
         // Not `onPointerEnter`: in Chromium, React doesn't tell of that if the mouse was over something that's gone, such as the reaction before this one.
         onPointerOver={({pointerType, currentTarget}) => { if (pointerType === 'mouse') setUnder(currentTarget.getBoundingClientRect()) }}
         onPointerLeave={() => setUnder(null)}>{key} {count}</button>
@@ -68,16 +69,19 @@ const Chip = ({message, reaction: {key, count, mine, by}, onHold}: {message: Mes
   )
 }
 
-const Reactions = ({message}: {message: Message}) => {
+const Chips = ({message}: {message: Message}) => {
   const [who, setWho] = useState(false)
-  if (message.reactions.length === 0) return null
+  const chips = useRef<HTMLSpanElement>(null)
+  const unseen = useUnseen(message)
+  useSeenOnScreen(chips, message, unseen.length > 0)
   return (
-    <span className="reactions">
-      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} onHold={() => setWho(true)} />)}
+    <span className="reactions" ref={chips}>
+      {message.reactions.map(reaction => <Chip key={reaction.key} message={message} reaction={reaction} isNew={unseen.includes(reaction.key)} onHold={() => setWho(true)} />)}
       {who && <Sheet label="Who reacted" onClose={() => setWho(false)}>{() => <WhoReacted message={message} />}</Sheet>}
     </span>
   )
 }
+const Reactions = ({message}: {message: Message}) => message.reactions.length > 0 && <Chips message={message} />
 
 const AllEmoji = ({message, chat, byKeyboard, close}: {message: Message; chat: ChatApi; byKeyboard?: boolean; close: () => void}) => (
   <EmojiPicker byKeyboard={byKeyboard} frequent={chat.reactions.frequent} onPick={key => {

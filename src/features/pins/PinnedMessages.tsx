@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {useCarefulJump} from '@/app/carefulJump'
 import {useChat, useChatData} from '@/app/context'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {settle, useSettled} from '@/app/settled'
@@ -6,11 +7,10 @@ import type {Quote} from '@/chat/api'
 import {LoadQuotes} from '../replies'
 import {useAttempt} from '../useAttempt'
 import {useNearView} from '../useNearView'
-import {useGoToPin} from './goTo'
 
 const Pinned = ({roomId, quote, mayChange}: {roomId: string; quote: Quote; mayChange: boolean}) => {
   const chat = useChat()
-  const goTo = useGoToPin(roomId)
+  const goTo = useCarefulJump(roomId)
   const [isTooFar, setIsTooFar] = useState(false)
   const [row, isNear] = useNearView<HTMLLIElement>()
   const {busy, error, attempt} = useAttempt()

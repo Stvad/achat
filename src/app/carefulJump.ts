@@ -1,5 +1,5 @@
 import {useCallback} from 'react'
-import {useJump, useWholeChat} from '@/app/context'
+import {useJump, useWholeChat} from './context'
 import type {ChatApi} from '@/chat/api'
 
 const ANSWER_MS = 3000
@@ -16,9 +16,9 @@ export const hasUnreadBefore = async (chat: ChatApi, roomId: string, eventId: st
   return first < 0 || messages.findIndex(message => message.eventId === eventId) > first
 }
 
-/** Goes to a pinned message, unless something before it is unread: `Timeline` counts all of that as read once the view is there,
+/** Goes to a message of the room, unless something before it is unread: `Timeline` counts all of that as read once the view is there,
  *  though nobody has seen it. Says whether it could. */
-export const useGoToPin = (roomId: string) => {
+export const useCarefulJump = (roomId: string) => {
   const chat = useWholeChat()
   const jump = useJump()
   return useCallback(async (eventId: string): Promise<boolean> => {

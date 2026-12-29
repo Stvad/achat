@@ -76,8 +76,17 @@ describe('under a room’s name', () => {
     const page = document.body.appendChild(document.createElement('div'))
     const root = createRoot(page)
     await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={selected} /></AppProvider>))
-    return {composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
+    const signs = () => [...page.querySelectorAll('.rooms > li')].map(row => [...row.querySelectorAll('.room-sign, .badge')].map(sign => (sign.classList.contains('badge') ? sign.textContent : sign.getAttribute('aria-label'))))
+    return {signs, composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
   }
+
+  it('has signs beside how much is unread, each with a name, and one’s own extensions can add some', async () => {
+    const {signs, end} = await show([{...attic, unread: 3}, {...books, invited: true}, cellar], ({roomSignsFacet: facet}) => [
+      facet.of({id: 'heart', sign: ({room: {id}}) => ({text: '♥', label: `New in ${id}`})}), facet.of({id: 'none', sign: () => null}), facet.of({id: 'open', sign: ({isOpen}) => (isOpen ? {text: 'x', label: 'x'} : null)}),
+    ])
+    expect(signs()).toEqual([[`New in ${books.id}`, 'New'], [`New in ${attic.id}`, '3'], []])
+    await end()
+  })
 
   it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
     const {previews, end} = await show([attic, books, cellar, den], ({roomWordsFacet: words}) => words.of({id: 'loud', words: () => ({text: 'nothing to see'})}))
