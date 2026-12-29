@@ -49,7 +49,14 @@ button.stage { position: relative; padding: 0; border: 0; background: none; curs
 .staged-caption { position: relative; }
 /* Over the files, and never higher than they are: the dialog would cut it off. */
 .staged-caption .suggestions { right: 0; left: 0; max-height: min(11rem, 45vh); }
-.sheet .keep-place { display: flex; align-items: center; gap: .75rem; min-height: 48px; margin-top: .5rem; color: var(--ink); }
+.staged-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; }
+.staged-options:empty { display: none; }
+/* As quiet as they can be: most people never change them. */
+.staging .staged-option { display: flex; align-items: center; gap: .45rem; min-height: 36px; color: var(--quiet); font-size: .85rem; }
+.staging .staged-option input { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+/* What's to be said about them comes below both. */
+.staged-options > :not(.staged-option, div) { flex: 1 0 100%; order: 1; font-size: .85rem; }
+.sheet .keep-place { display: flex; align-items: center; gap: .75rem; min-height: 48px; color: var(--ink); font-size: 1rem; }
 .sheet .keep-place input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
 .keep-place small { display: block; }
 .staging-actions { display: flex; align-items: center; justify-content: space-between; margin-top: .75rem; }
@@ -57,3 +64,11 @@ button.stage { position: relative; padding: 0; border: 0; background: none; curs
 .staging .staging-actions .chip { padding: 0 1rem; border: 1px solid var(--line); }
 .staging .staging-actions .primary { padding: 0 1.25rem; background: var(--accent); text-align: center; }
 .drop-here { position: fixed; z-index: 4; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--bg) 85%, transparent); font-size: 1.4rem; pointer-events: none; }
+
+.staging button.staged-option { width: auto; padding: 0; text-align: left; }
+.staged-options .actions [aria-pressed=true]::after { content: "✓"; float: right; color: var(--accent); }
+.settings-section label small { display: block; }
+.making { display: block; width: 100%; height: 6px; margin-block: .2rem; accent-color: var(--accent); }
+.unsent.behind p { flex: 1 1 60%; }
+.unsent.behind p.quiet { color: var(--quiet); }
+.unsent.behind .making { order: 1; margin: 0; }

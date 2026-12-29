@@ -1,7 +1,7 @@
 import {expect, it, vi} from 'vitest'
 import {composersOf} from '@/app/context'
 import {actionsFacet, type OpenRoomAction, type Place} from '@/app/extensionPoints'
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, Message, PlaceIn} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -15,8 +15,8 @@ const threadDrafts = (drafts: ChatApi['drafts']): ChatApi['drafts'] => {
   return {...drafts, save: (part, place, value) => drafts.save(part, place + END, value),
     saved: part => new Map([...drafts.saved(part)].flatMap(([place, value]) => (place.endsWith(END) ? [[place.slice(0, -END.length), value]] : [])))}
 }
-const setUp = ({mayWrite = true, replaced = false, device = createDevice()} = {}) => {
-  const chat = standIn({room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look: async () => 'none' as const}}, drafts: device.reopen()})
+const setUp = ({mayWrite = true, replaced = false, device = createDevice(), look = (): Promise<PlaceIn> => Promise.resolve('none'), send = async () => {}} = {}) => {
+  const chat = standIn({room: () => ({replaced}), identities: {mayWrite: () => mayWrite}, attachments: {refusal: async () => null, location: {look, isKept: async () => false}, send}, drafts: device.reopen()})
   const inThread = {...chat, drafts: threadDrafts(chat.drafts)}
   Object.assign(chat, {threads: {in: () => inThread}})
   return {chat, inThread, composers: composersOf(chat), staged: () => stagingOf(chat).of('!a'), add: () => addHere(chat, '!a', [new File(['x'], 'one')])}
@@ -103,6 +103,16 @@ it('takes files along to the room where a chat goes on, with what’s written un
   expect([names('!a'), names('!new')]).toEqual([[], ['one', 'two']])
   expect([stagingOf(chat).of('!a').caption, stagingOf(chat).of('!new')]).toMatchObject(['', {caption: '@Bob look', mentions: [bob]}])
   expect([...chat.drafts.files.places()]).toEqual(['!new'])
+})
+
+it('takes along files that are still being looked through after Send, and sends them nowhere', async () => {
+  const send = vi.fn()
+  const {chat} = setUp({send, look: () => new Promise(() => {})})
+  await stagingOf(chat).add('!a', [new File(['x'], 'one')])
+  void stagingOf(chat).send('!a')
+  await carryFiles({chat, roomId: '!a'}, {chat, roomId: '!new'})
+  expect([stagingOf(chat).of('!a').items, stagingOf(chat).of('!new').items.length]).toEqual([[], 1])
+  expect(send).not.toHaveBeenCalled()
 })
 
 it('takes along what’s left of files that couldn’t be kept: the words that were typed for them', async () => {

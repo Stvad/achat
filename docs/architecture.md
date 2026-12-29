@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -223,6 +223,8 @@ Since Safari 27.3, `interactive-widget` in `index.html` makes the page lower whi
 The engine keeps an edit of a message until it's sent, but doesn't say what became of it, and of several it shows only the first. So its worker watches the requests that carry edits (`src/engine/editWatch.ts`), and until the server has answered the last one, achat shows what was typed last (`src/chat/newestEdits.ts`).
 
 It says nothing either when the server wouldn't delete a message: that just shows again. The worker watches for that, too (`src/engine/refusedDeletions.ts`), and achat says so wherever the person is by then. It doesn't for a deletion from before achat was closed.
+
+Files wait in `src/features/media/staging.ts`, with all there is to find out before they go: whether the server takes them, whether they say where they were taken, and for a video the smaller one that goes out in its place ([decision 27](decisions/0027-smaller-videos.md)).
 
 ## Chats that couldn't be started
 

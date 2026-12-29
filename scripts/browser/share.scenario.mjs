@@ -54,7 +54,7 @@ export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, 
   await screen.getByText('paris.jpg').waitFor()
   await screen.getByRole('button', {name: /Secret plans/}).click()
   const staging = page.getByRole('dialog', {name: 'Send files'})
-  await staging.getByRole('checkbox', {name: /Include where it was taken/}).waitFor()
+  await staging.getByRole('checkbox', {name: /Include location/}).waitFor()
   assert.equal(await staging.getByLabel('Caption').inputValue(), 'look where I am')
   await shot('photo')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()

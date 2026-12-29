@@ -197,7 +197,7 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.reload()
   step('on a computer, what’s typed after pasting a picture is its caption')
 
-  const place = staging.getByRole('checkbox', {name: /Include where it was taken/})
+  const place = staging.getByRole('checkbox', {name: /Include location/})
   const sendFromParis = async tick => {
     const name = `paris-${tick}.jpg`
     await chooseFiles(page, [jpeg(name, Buffer.from(fromParis))])

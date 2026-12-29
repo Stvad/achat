@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "blurhash": "^2.0.5",
+    "mediabunny": "1.66.8",
     "parakeet.wgsl": "1.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

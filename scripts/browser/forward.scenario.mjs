@@ -73,7 +73,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
 
   await (await pressLong(page, photo.nth(1))).getByRole('button', {name: 'Forward', exact: true}).click()
   await panel.getByRole('button', {name: /Family/}).click()
-  await staging.getByRole('checkbox', {name: /Include where it was taken/}).waitFor()
+  await staging.getByRole('checkbox', {name: /Include location/}).waitFor()
   step('a forwarded photo gets the same question about its place')
   await staging.getByRole('button', {name: 'Cancel'}).click()
   await staging.waitFor({state: 'hidden'})

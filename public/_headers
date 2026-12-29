@@ -23,3 +23,7 @@
 
 /assets/streaming-decoder.worker-*
   Content-Security-Policy: connect-src 'self'
+
+# This one makes videos smaller. It gets the file from the page, and needs nothing from anywhere.
+/assets/smallerWorker-*
+  Content-Security-Policy: connect-src 'none'

@@ -1,9 +1,14 @@
-import {expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Message, OutgoingAttachment, PlaceIn} from '@/chat/api'
 import {mayInterrupt, unsentHere} from '@/app/stayOpen'
+import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
-import {hide} from '../keptFile'
-import {createStaging} from './staging'
+import {createThreads} from '@/chat/threads'
+import {hide, isHidden} from '../keptFile'
+import {saveVideoSize} from './smaller/setting'
+import {Stuck} from './smaller/safari'
+import type {Smaller} from './smaller/smaller'
+import {createStaging, inDialog} from './staging'
 
 const file = (name: string) => new File([name], name)
 const setUp = (send: (sent: OutgoingAttachment) => Promise<void> = async () => {}, device = createDevice()) => {
@@ -529,4 +534,418 @@ it('says that files are safe once each is on the device, sent or taken out', asy
   await vi.waitFor(() => expect(safe).toEqual(['small', 'one, two']))
   await staging.send('!a')
   await vi.waitFor(() => expect(safe).toEqual(['small', 'one, two', 'three']))
+})
+
+describe('a video that can be smaller', () => {
+  const MB = 1_000_000
+  const LIMIT = 100 * MB
+  /** 20 s of what a phone writes. */
+  const film = (name = 'walk.mov', size = 40 * MB) => Object.defineProperty(new File([name], name, {type: 'video/quicktime'}), 'size', {value: size})
+  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name), look = undefined as Smaller['look'] | undefined} = {}) => {
+    const sent: [string, {replyTo?: unknown; caption?: string}][] = []
+    /** One for each time that a video was begun. */
+    const works: {name: string; height: number; signal: AbortSignal; on: (done: number) => void; make: (size?: number) => Promise<void>; fail: (error?: Error) => Promise<void>}[] = []
+    const smaller: Smaller = {
+      takes: ({type}) => type === 'video/quicktime',
+      look: look ?? (async ({size}) => (readable ? {width: 1920, height: 1080, picturesPerSecond: 30, seconds: Math.min(20, size / (2 * MB)), size, soundBitsPerSecond: 100_000, saysPlace} : null)),
+      make: ({name}, plan, _, signal, on) => new Promise((resolve, reject) => {
+        on(0)
+        signal.addEventListener('abort', () => reject(new Error('stopped')))
+        works.push({name, height: plan.height, signal, on, make: async (size = 13 * MB) => { resolve(Object.defineProperty(new File(['x'], `${plan.height}.mp4`, {type: 'video/mp4'}), 'size', {value: size})); await turn() }, fail: async (error = new Error('Decoder failure')) => { reject(error); await turn() }})
+      }),
+    }
+    const looked: string[] = []
+    const staging = createStaging({drafts: device.reopen(), attachments: {
+      limit, refusal: async ({name, size}: File) => {
+        await answered(name)
+        return size > LIMIT ? `${name} is too large.` : null
+      },
+      location: {look: async ({name}: File): Promise<PlaceIn> => { looked.push(name); return 'none' }, isKept: async () => keepsPlaces},
+      send: async (_: string, {file: {name}, replyTo, caption}: OutgoingAttachment) => {
+        await answered(`${name} sent`)
+        sent.push([name, {replyTo, caption}])
+      },
+    } as never}, smaller)
+    const only = () => staging.of('!a').items[0]
+    return {staging, sent, works, looked, only, device}
+  }
+  const turn = () => new Promise(resolve => setImmediate(resolve))
+  beforeEach(() => { localStorage.clear(); saveVideoSize('1080'); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('is made smaller as soon as it’s picked, and goes out in place of the original', async () => {
+    const {staging, sent, works, only, looked} = setUp()
+    void staging.add('!a', [film()])
+    await turn()
+    expect(works.map(({height}) => height)).toEqual([1080])
+    works[0].on(0.5)
+    expect(only().video).toMatchObject({done: 0.5, plan: {height: 1080}})
+    expect(mayInterrupt()).toBe(false)
+    await works[0].make()
+    expect(only()).toMatchObject({isChecked: true, video: {done: null, smaller: {name: '1080.mp4'}}})
+    expect(looked, 'the original goes nowhere').toEqual(['1080.mp4'])
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['1080.mp4'])
+  })
+
+  it('goes on out of the way after Send, and is sent once it’s done, as the answer it was meant to be', async () => {
+    const {staging, sent, works} = setUp()
+    const [message, answered] = [{eventId: '$1'} as Message, vi.fn()]
+    void staging.add('!a', [film()], {body: 'look'})
+    const sending = staging.send('!a', message, answered)
+    await turn()
+    expect(staging.of('!a')).toMatchObject({sending: true, checking: true, behind: 'away'})
+    expect(answered).toHaveBeenCalled()
+    await works[0].make()
+    await sending
+    expect(sent).toEqual([['1080.mp4', {replyTo: message, caption: 'look'}]])
+    expect(staging.of('!a')).toMatchObject({items: [], behind: null, sending: false})
+  })
+
+  it('is still the answer when it’s sent again after something went wrong', async () => {
+    const {staging, sent, works} = setUp()
+    const message = {eventId: '$1'} as Message
+    void staging.add('!a', [film('long.mov', 200 * MB)])
+    const sending = staging.send('!a', message)
+    await turn()
+    await works[0].fail()
+    await sending
+    expect(staging.of('!a')).toMatchObject({behind: 'away', sending: false, error: expect.stringContaining('Nothing was sent') as string, items: [{refused: 'long.mov is too large.', video: {failed: true}}]})
+    staging.setSize('!a', '720')
+    await turn()
+    await works[1].make()
+    await staging.send('!a')
+    expect(sent).toEqual([['720.mp4', {replyTo: message, caption: ''}]])
+  })
+
+  it('can be another size, also after Send, and what was begun ends', async () => {
+    const {staging, sent, works} = setUp()
+    void staging.add('!a', [film()])
+    const sending = staging.send('!a')
+    await turn()
+    staging.setSize('!a', '720')
+    await turn()
+    expect(staging.of('!a').items[0].isChecked).toBe(false)
+    expect(works.map(({height, signal}) => [height, signal.aborted])).toEqual([[1080, true], [720, false]])
+    staging.setSize('!a', 'original')
+    await sending
+    expect(works[1].signal.aborted).toBe(true)
+    expect(sent.map(([name]) => name)).toEqual(['walk.mov'])
+  })
+
+  it('goes out in the size that was chosen last, also where nobody has to ask about places', async () => {
+    const {staging, sent, works, only} = setUp({keepsPlaces: true})
+    void staging.add('!a', [film()])
+    const sending = staging.send('!a')
+    await turn()
+    staging.setSize('!a', 'original')
+    works[0].on(0.7) // said just before it ended
+    expect(only().video!.done).toBeNull()
+    staging.setSize('!a', '720')
+    await turn()
+    await works[1].make()
+    await sending
+    expect(sent.map(([name]) => name)).toEqual(['720.mp4'])
+  })
+
+  it('keeps its size once it’s on its way', async () => {
+    let letGo = () => {}
+    const {staging, works, sent} = setUp({answered: name => (name === '1080.mp4 sent' ? new Promise<void>(resolve => { letGo = resolve }) : Promise.resolve())})
+    void staging.add('!a', [film()])
+    await turn()
+    await works[0].make()
+    const sending = staging.send('!a')
+    await turn()
+    staging.setSize('!a', '720')
+    expect(staging.of('!a').size).toBe('1080')
+    letGo()
+    await sending
+    expect([sent.length, works.length]).toEqual([1, 1])
+  })
+
+  it('isn’t refused by what the server says late about the original', async () => {
+    let letGo = () => {}
+    saveVideoSize('original')
+    const {staging, works, only} = setUp({answered: name => (name === 'long.mov' ? new Promise<void>(resolve => { letGo = resolve }) : Promise.resolve())})
+    void staging.add('!a', [film('long.mov', 200 * MB)])
+    await turn()
+    staging.setSize('!a', '1080')
+    letGo()
+    await turn()
+    expect(only().refused).toBeNull()
+    await works[0].make()
+    expect(only()).toMatchObject({refused: null, video: {smaller: {name: '1080.mp4'}}})
+    staging.clear('!a')
+  })
+
+  it('isn’t an answer any more once it was given up, or after the first of several', async () => {
+    let fails = true
+    const {staging, sent, works} = setUp({answered: async name => { if (name === 'two sent' && fails) throw new Error('no connection') }})
+    const message = {eventId: '$1'} as Message
+    void staging.add('!a', [film()])
+    void staging.send('!a', message)
+    await turn()
+    staging.bringBack('!a')
+    staging.clear('!a')
+    await turn()
+    void staging.add('!a', [film(), file('two')])
+    void staging.send('!a')
+    await turn()
+    await works[1].make()
+    await vi.waitFor(() => expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: 'away'}))
+    fails = false
+    await staging.send('!a')
+    expect(sent.map(([name, {replyTo}]) => [name, replyTo])).toEqual([['1080.mp4', undefined], ['two', undefined]])
+  })
+
+  it('is still that answer, or none, when the text box is about something else by then', async () => {
+    let fails = true
+    const {staging, sent, works} = setUp({answered: async name => { if (/sent$/.test(name) && fails) throw new Error('no connection') }})
+    const [first, second] = [{eventId: '$1'}, {eventId: '$2'}] as Message[]
+    for (const [i, to] of [first, undefined].entries()) {
+      fails = true
+      void staging.add('!a', [film()])
+      const sending = staging.send('!a', to)
+      await turn()
+      await works[i].make()
+      await sending
+      expect(staging.of('!a')).toMatchObject({error: 'no connection', behind: 'away'})
+      fails = false
+      const answered = vi.fn()
+      await staging.send('!a', second, answered)
+      expect(answered).not.toHaveBeenCalled()
+      expect(sent.at(-1)![1].replyTo).toBe(to)
+    }
+  })
+
+  it('is still the answer after achat closed', async () => {
+    const device = createDevice()
+    const short = new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})
+    const [first, second] = [{roomId: '!a', eventId: '$1', senderId: '@b:x', content: {url: 'secret'}}, {roomId: '!a', eventId: '$2', senderId: '@b:x'}] as unknown as Message[]
+    const before = setUp({device})
+    await before.staging.add('!a', [short])
+    const answered = vi.fn(() => expect(JSON.stringify([...device.reopen().saved('files-answer')]), 'before the text box lets go').toContain('$1'))
+    void before.staging.send('!a', first, answered)
+    await turn()
+    expect(answered).toHaveBeenCalled()
+    expect(JSON.stringify([...device.reopen().saved('files-answer')])).not.toContain('secret')
+    const after = setUp({device})
+    await after.staging.loaded
+    await turn()
+    await after.works[0].make(1000)
+    await after.staging.send('!a', second)
+    expect(after.sent.map(([, {replyTo}]) => (replyTo as Message).eventId)).toEqual(['$1'])
+    expect(device.reopen().saved('files-answer').size).toBe(0)
+    before.staging.bringBack('!a')
+    before.staging.clear('!a')
+  })
+
+  it('keeps its caption when achat closed and something was added since, which goes without', async () => {
+    const device = createDevice()
+    const before = setUp({device})
+    await before.staging.add('!a', [new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})], {body: 'our walk'})
+    void before.staging.send('!a')
+    await turn()
+    await before.staging.add('!a', [file('photo')])
+    const after = setUp({device})
+    await after.staging.loaded
+    await turn()
+    const sending = after.staging.send('!a')
+    await turn()
+    await after.works[0].make(1000)
+    await sending
+    expect(after.sent.map(([name, {caption}]) => [name, caption])).toEqual([['1080.mp4', 'our walk'], ['photo', undefined]])
+    before.staging.bringBack('!a')
+    before.staging.clear('!a')
+  })
+
+  it('is taken out only from where it’s shown', async () => {
+    const {staging} = setUp()
+    void staging.add('!a', [film()])
+    void staging.send('!a')
+    await turn()
+    expect(staging.of('!a').behind).toBe('away')
+    staging.clear('!a')
+    expect(staging.of('!a').items).toHaveLength(1)
+    staging.bringBack('!a')
+    staging.clear('!a')
+    expect(staging.of('!a').items).toEqual([])
+  })
+
+  it.each([[null], [{ids: 'x'}], [{ids: [1], to: {eventId: 5}}]])('makes nothing of an answer that can’t be read (%j)', async kept => {
+    const device = createDevice()
+    device.reopen().save('files-answer', '!a', kept)
+    const {staging, sent} = setUp({device})
+    await staging.loaded
+    void staging.add('!a', [file('one')])
+    await staging.send('!a')
+    expect(sent.map(([, {replyTo}]) => replyTo)).toEqual([undefined])
+    expect(device.reopen().saved('files-answer').size).toBe(0)
+  })
+
+  it('takes no answer along to what was added after it, once it’s taken out', async () => {
+    const {staging, sent} = setUp()
+    const [first, second] = [{eventId: '$1'}, {eventId: '$2'}] as Message[]
+    void staging.add('!a', [film()])
+    const sending = staging.send('!a', first)
+    await turn()
+    void staging.add('!a', [file('later')])
+    staging.remove('!a', staging.of('!a').items[0].id)
+    await sending
+    await staging.send('!a', second)
+    expect(sent.map(([name, {replyTo}]) => [name, replyTo])).toEqual([['later', second]])
+  })
+
+  it('is planned again if it only turns out later what the server takes', async () => {
+    let limit: number | null = null
+    const {staging, works, sent} = setUp({limit: async () => limit})
+    void staging.add('!a', [Object.defineProperty(film('long.mov', 900 * MB), 'size', {value: 900 * MB})])
+    await turn()
+    limit = LIMIT
+    await works[0].make(150 * MB)
+    expect(works).toHaveLength(2)
+    await works[1].make(80 * MB)
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual([`${works[1].height}.mp4`])
+  })
+
+  it('in a thread is made there, and not by the whole chat as well', async () => {
+    const device = createDevice()
+    const inThread = () => ({reopen: () => createThreads(standIn({drafts: device.reopen()}), () => ({}) as never, {} as never).in('!a', '$t').drafts}) as typeof device
+    const short = () => new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})
+    const before = setUp({device: inThread()})
+    void before.staging.add('!a', [short()])
+    await turn()
+    expect(before.works).toHaveLength(1)
+    const whole = setUp({device})
+    await whole.staging.loaded
+    await turn()
+    expect(whole.staging.of('!a $t').items).toHaveLength(1)
+    expect(whole.works).toHaveLength(0)
+    const after = setUp({device: inThread()})
+    await after.staging.loaded
+    await turn()
+    expect(after.works).toHaveLength(1)
+    for (const {staging} of [before, after]) staging.clear('!a') // or it would go on in the next test
+  })
+
+  it('that’s too large is only refused as it is', async () => {
+    saveVideoSize('original')
+    const {staging, works, only, sent} = setUp()
+    void staging.add('!a', [film('long.mov', 200 * MB)])
+    await turn()
+    expect(only().refused).toBe('long.mov is too large.')
+    expect(works).toEqual([])
+    staging.setSize('!a', '1080')
+    await turn()
+    expect(only().refused).toBeNull()
+    await works[0].make()
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['1080.mp4'])
+  })
+
+  it('that’s barely too large goes out smaller, however little that saves', async () => {
+    const {staging, works, sent} = setUp()
+    void staging.add('!a', [film('long.mov', LIMIT + 1)])
+    await turn()
+    await works[0].make(0.9 * LIMIT)
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['1080.mp4'])
+  })
+
+  it('goes as it is if that fails, saves little, or can’t be done here', async () => {
+    const {staging, works, sent} = setUp()
+    void staging.add('!a', [film('1.mov'), film('2.mov')])
+    await turn()
+    await works[0].fail()
+    await works[1].make(39 * MB)
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['1.mov', '2.mov'])
+    const other = setUp({readable: false})
+    void other.staging.add('!a', [film()])
+    await other.staging.send('!a')
+    expect(other.sent.map(([name]) => name)).toEqual(['walk.mov'])
+    expect(other.works).toEqual([])
+  })
+
+  it('goes as it is, and says why, where Safari is stuck', async () => {
+    const look = vi.fn(() => Promise.reject(new Stuck()))
+    const first = setUp({look})
+    void first.staging.add('!a', [film()])
+    await first.staging.send('!a')
+    expect(first.sent.map(([name]) => name)).toEqual(['walk.mov'])
+    void first.staging.add('!a', [film('long.mov', 200 * MB)])
+    await turn()
+    expect(first.only()).toMatchObject({isStuck: true, refused: 'long.mov is too large.', video: null})
+    first.staging.clear('!a')
+    const second = setUp()
+    void second.staging.add('!a', [film()])
+    await turn()
+    await second.works[0].fail(new Stuck())
+    expect(second.only()).toMatchObject({isStuck: true, video: {failed: true}})
+    second.staging.setSize('!a', '720')
+    expect(second.only().isStuck).toBe(false)
+    second.staging.clear('!a')
+  })
+
+  it('stays hidden', async () => {
+    const {staging, works, only} = setUp()
+    void staging.add('!a', [hide(film())])
+    await turn()
+    await works[0].make()
+    expect(isHidden(only().video!.smaller!)).toBe(true)
+  })
+
+  it('stops when it’s taken out, and achat may start again', async () => {
+    const {staging, works, only} = setUp()
+    void staging.add('!a', [film()])
+    await turn()
+    staging.remove('!a', only().id)
+    await turn()
+    expect(works[0].signal.aborted).toBe(true)
+    expect(mayInterrupt()).toBe(true)
+  })
+
+  it('says that it knows the place before it’s made', async () => {
+    const {staging, only} = setUp({saysPlace: true})
+    void staging.add('!a', [film()])
+    await turn()
+    expect(only().place).toBe('known')
+  })
+
+  it('shows again with what’s added meanwhile, which waits for its own Send', async () => {
+    const {staging, sent, works} = setUp()
+    void staging.add('!a', [film()])
+    const sending = staging.send('!a')
+    await turn()
+    void staging.add('!a', [file('later')])
+    expect(staging.of('!a').behind).toBe('added')
+    expect(inDialog(staging.of('!a')).map(({file: {name}}) => name)).toEqual(['later'])
+    await works[0].make()
+    await sending
+    expect(sent.map(([name]) => name)).toEqual(['1080.mp4'])
+    expect(staging.of('!a')).toMatchObject({items: [{file: {name: 'later'}}], sending: false})
+  })
+
+  it('isn’t tried a third time by itself when achat closed twice while it was made', async () => {
+    const device = createDevice()
+    const first = setUp({device})
+    void first.staging.add('!a', [new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})]) // which can really be kept
+    await turn()
+    expect(first.works).toHaveLength(1)
+    const second = setUp({device})
+    await second.staging.loaded
+    await turn()
+    expect(second.works).toHaveLength(1)
+    const third = setUp({device})
+    await third.staging.loaded
+    await turn()
+    expect(third.works).toHaveLength(0)
+    expect(third.only().video).toMatchObject({failed: true})
+    third.staging.setSize('!a', '720')
+    await turn()
+    await third.works[0].make(1000)
+    expect(third.only().video).toMatchObject({failed: false, smaller: {name: '720.mp4'}})
+    expect(third.device.reopen().saved('video-tries').size).toBe(0)
+  })
 })

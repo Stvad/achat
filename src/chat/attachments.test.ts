@@ -87,6 +87,7 @@ const watched = (file: File) => {
 it('says whether a file is too large without reading it, also when it would have to be looked through', async () => {
   const {attachments} = setUp({upload_size: 5_000_000})
   const {file: video, seen} = watched(new File([new Uint8Array(5_000_001)], 'a.mp4', {type: 'video/mp4'}))
+  expect(await attachments.limit()).toBe(5_000_000)
   expect(await attachments.refusal(video)).toBe('a.mp4 is too large. This server takes up to 5 MB.')
   await expect(attachments.send('!r:x', {file: video})).rejects.toThrow('a.mp4 is too large')
   expect(seen.bytes).toBe(0)

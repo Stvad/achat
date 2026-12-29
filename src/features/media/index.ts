@@ -1,4 +1,4 @@
-import {actionsFacet, backgroundFacet, carriersFacet, composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, type PlusItem} from '@/app/extensionPoints'
+import {actionsFacet, backgroundFacet, carriersFacet, composerActionsFacet, messageExtrasFacet, messageRenderersFacet, panelsFacet, plusMenuFacet, roomStatusFacet, settingsFacet, type PlusItem} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {Attach} from './Attach'
 import {FileIcon, PhotoIcon} from './icons'
@@ -8,6 +8,7 @@ import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
 import {canOpen, openPdf} from './openPdf'
+import {Behind, VideoSetting} from './VideoSize'
 import {pictureId, Viewer} from './Viewer'
 import './media.css'
 
@@ -46,6 +47,8 @@ export const mediaFeature = [
     },
   }),
   composerActionsFacet.of({id: 'attach-file', Component: Attach}),
+  roomStatusFacet.of({id: 'videos-behind', Component: Behind}),
+  settingsFacet.of({id: 'video-size', Component: VideoSetting}),
   carriersFacet.of({id: 'files', carry: carryFiles}),
   backgroundFacet.of({id: 'words-without-files', start: takeAllBack}),
 ]

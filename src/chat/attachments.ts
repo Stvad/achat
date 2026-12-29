@@ -50,6 +50,8 @@ export interface Attachments {
   location: Location
   /** Why the server wouldn't take the file, in words to show. Null if it would, or if nobody knows. Never rejects. */
   refusal(file: File): Promise<string | null>
+  /** The most bytes that the server takes in a file. Null if nobody knows. Never rejects. */
+  limit(): Promise<number | null>
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
    *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
@@ -111,6 +113,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
   return {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
+    limit: uploadLimit,
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
       const began = performance.now()
       const redrawn = await showable(chosen)

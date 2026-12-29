@@ -47,7 +47,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   await context.setOffline(true)
   await restart()
   await chooseFiles(page, [{name: 'paris.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(fromParis)}])
-  await staging.getByRole('checkbox', {name: /Include where it was taken/}).waitFor() // that's asked before, not after
+  await staging.getByRole('checkbox', {name: /Include location/}).waitFor() // that's asked before, not after
   await staging.getByLabel('Caption').fill('from the tower')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   await staging.waitFor({state: 'hidden'})
