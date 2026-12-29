@@ -9,11 +9,11 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
 
 /** Each achat gets its own copy, with its own browser around it. */
-const engineCode = name => {
-  const code = stripTypeScriptTypes(readFileSync(`src/engine/${name}.ts`, 'utf8'))
+const engineCode = file => {
+  const code = stripTypeScriptTypes(readFileSync(file, 'utf8'))
   return `${code.replace(/^import .*$/gm, '').replace(/^export /gm, '')}\nreturn {${[...code.matchAll(/^export const (\w+)/gm)].map(([, one]) => one)}}`
 }
-const [RENEWALS, SOLE_TAB, SAVED_SESSION] = ['renewals', 'soleTab', 'savedSession'].map(engineCode)
+const [RENEWALS, SOLE_TAB, SAVED_SESSION] = ['src/engine/renewals.ts', 'src/engine/soleTab.ts', 'src/engine/savedSession.ts'].map(engineCode)
 const LOGIN = `${readFileSync('public/sw/login.js', 'utf8')}\nreturn self`
 const later = ms => new Promise(resolve => setTimeout(resolve, ms))
 const never = new Promise(() => {})
