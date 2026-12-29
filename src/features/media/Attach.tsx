@@ -110,7 +110,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const settled = useSettled<HTMLUListElement>()
   useEffect(() => {
     if (!open) {
-      if (dialog.current?.open && pressed.current) dropSecondTap(pressed.current) // the text box is there now
+      if (behind && dialog.current?.open && pressed.current) dropSecondTap(pressed.current) // the text box is there at once
       dialog.current?.close()
       leave() // or the next caption would have the cursor of this one
     } else if (!dialog.current?.open) {
@@ -122,7 +122,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
     }
-  }, [open, sending, leave])
+  }, [open, behind, sending, leave])
 
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 

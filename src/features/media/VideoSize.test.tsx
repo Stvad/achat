@@ -124,6 +124,30 @@ it('goes out of the way after Send, and going back from it again does the same, 
   expect([dialog().open, staging.of('!r').items.length, page.querySelector('.behind')]).toEqual([false, 0, null])
 })
 
+it('drops the second half of a double tap on Send, which would hit the text box, but nothing after a send without a video', async () => {
+  const staging = await open(40 * MB)
+  const under = page.appendChild(document.createElement('button'))
+  const tapped = vi.fn()
+  under.onclick = tapped
+  const sendButton = () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send')!
+  await hand.pass(SECOND_TAP_MS)
+  await hand.tap(sendButton())
+  await hand.tap(under, hand.now() + 100)
+  expect(tapped).not.toHaveBeenCalled()
+  await hand.tap(under, hand.now() + SECOND_TAP_MS)
+  expect(tapped).toHaveBeenCalledTimes(1)
+  await act(async () => staging.clear('!r'))
+  await hand.pass(10 * SECOND_TAP_MS)
+  vi.mocked(smaller.takes).mockReturnValue(false)
+  send = async () => {}
+  await act(async () => void staging.add('!r', [new File(['x'], 'a.txt')]))
+  await hand.pass(SECOND_TAP_MS)
+  await hand.tap(sendButton())
+  await vi.waitFor(() => expect(dialog().open).toBe(false))
+  await hand.tap(under, hand.now() + 100)
+  expect(tapped).toHaveBeenCalledTimes(2)
+})
+
 it('goes out of the way again also when it’s only being looked through', async () => {
   let answer = () => {}
   isKept = () => new Promise(resolve => { answer = () => resolve(true) })
