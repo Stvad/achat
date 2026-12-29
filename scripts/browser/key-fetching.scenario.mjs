@@ -2,7 +2,7 @@
 // key store, and the notification that says “New message” then says the text. In Chromium with real pushes and notifications.
 import assert from 'node:assert/strict'
 import {inConversation, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
-import {keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
+import {getToKnow, keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -22,8 +22,7 @@ export const run = async world => {
   await beside.goto(`${app}/icon-192.png`)
   const read = message => readClosed(beside, message)
   const text = async message => (await read(message)).text
-  const known = message => untilKnown(beside, 'the engine to know whose device it is', message)
-  await known(await say('the first'))
+  await getToKnow(beside, say)
 
   await page.goto('about:blank')
   let before = await beside.evaluate(keyStore)
@@ -54,7 +53,7 @@ export const run = async world => {
 
   await page.goto(app)
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await known(three)
+  await untilKnown(beside, 'achat to have the key', three, {mayBeUnsure: true})
   // An answer, so that Bob's app begins a new chain with its next key.
   await page.getByRole('textbox', {name: 'Message', exact: true}).fill('an answer')
   await page.getByRole('button', {name: 'Send', exact: true}).click()

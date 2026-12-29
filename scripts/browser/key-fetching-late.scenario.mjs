@@ -2,7 +2,7 @@
 // service worker waits only three seconds, and tries again at once.
 import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
-import {readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
+import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
@@ -12,8 +12,7 @@ export const run = async world => {
   const beside = await context.newPage()
   await beside.goto(`${app}/icon-192.png`)
   const read = message => readClosed(beside, message)
-  const first = await say('first')
-  await untilKnown(beside, 'the engine to know whose device it is', first)
+  await getToKnow(beside, say)
   const opens = async message => {
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()

@@ -2,7 +2,7 @@
 // middle, pushes come together, answers get lost or come late. Afterwards achat must still be signed in, and have every key.
 import assert from 'node:assert/strict'
 import {hold, inConversation, until} from './fixture.mjs'
-import {readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
+import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** In the page: the login that's saved, and the one before it. */
 const onDisk = async () => {
@@ -36,8 +36,7 @@ export const run = async world => {
     reading.catch(() => {}) // the page can be gone before it answers
     return reading
   }
-  await say('number 0')
-  await untilKnown(beside, 'the engine to know whose device it is', newest)
+  await getToKnow(beside, say)
   const devtools = browserName === 'chromium' ? await context.newCDPSession(beside) : null
   await devtools?.send('ServiceWorker.enable')
   const endWorker = () => devtools.send('ServiceWorker.stopAllWorkers')

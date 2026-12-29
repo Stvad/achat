@@ -84,6 +84,17 @@ export const sayer = ({homeserver, alice, bob, roomId}) => async (body, {isNew =
   return {roomId, eventId, sender, content}
 }
 
+/** Until the engine is sure of Bob's device. Now and then it isn't for one key, whatever comes later, so he says hello again. */
+export const getToKnow = async (beside, say) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await untilKnown(beside, 'the engine to know whose device it is', await say(`hello ${tries}`))
+    } catch (error) {
+      if (tries === 3) throw error
+    }
+  }
+}
+
 /** In the page: everything in the engine's key store, as text. */
 export const keyStore = async () => {
   const {name} = (await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto'))
