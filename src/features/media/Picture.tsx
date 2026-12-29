@@ -1,5 +1,5 @@
 import {useAction, usePlaceOf} from '@/app/actions'
-import {useEffect, useState, type ReactNode} from 'react'
+import {useEffect, useId, useState, type ReactNode} from 'react'
 import {useChat, useChatData} from '@/app/context'
 import {panelHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
@@ -101,6 +101,7 @@ const LOOK_AGAIN_MS = 250
 const UploadBar = ({way}: {way: UploadOnItsWay}) => {
   const [now, setNow] = useState(() => performance.now())
   const isDone = way.isIn
+  const wordsId = useId()
   useEffect(() => {
     if (isDone) return
     const timer = setInterval(() => setNow(performance.now()), LOOK_AGAIN_MS)
@@ -108,8 +109,8 @@ const UploadBar = ({way}: {way: UploadOnItsWay}) => {
   }, [isDone])
   const {share, words} = barOf(way, now)
   return <>
-    <progress max={1} value={share ?? undefined} aria-label="Uploading" />
-    {words && <small className="upload-words quiet">{words}</small>}
+    <progress max={1} value={share ?? undefined} aria-label="Uploading" aria-describedby={words ? wordsId : undefined} />
+    {words && <small id={wordsId} className="upload-words quiet">{words}</small>}
   </>
 }
 

@@ -78,6 +78,19 @@ it('says since when all of it is out, and when the server has it', () => {
   expect(api.of(message('a'))).toMatchObject({sent: 0, isIn: false, usualSpeed: 4e6 / .007})
 })
 
+it('begins anew for the same film in the next room', () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+  const {api, handOver, going, arrive, message} = start()
+  rooms.b = [film('film')]
+  handOver('a', {name: 'film.mp4', size: 100}, null, 1)
+  going(100, 100)
+  handOver('b', {name: 'film.mp4', size: 100}, null, 1)
+  arrive(100)
+  now.mockReturnValue(5000)
+  going(100)
+  expect(api.of(message('b'))).toMatchObject({sent: 0, beganAt: 5000, allOutAt: null})
+})
+
 it('names a film that keeps failing, with what the server said last', () => {
   const {api, handOver, fail} = start()
   handOver('a', {name: 'film.mp4', size: 100}, null, 1)

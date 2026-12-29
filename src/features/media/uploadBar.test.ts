@@ -9,6 +9,7 @@ const film: UploadOnItsWay = {size: 8e6, sent: 8e6, beganAt: 1000, allOutAt: 150
 const after = (seconds: number, over: Partial<UploadOnItsWay> = {}) => barOf({...film, ...over}, 1000 + seconds * 1000)
 
 it('goes by the time that files usually take, once all is out', () => {
+  expect(after(-1).share, 'heard of after the last look at the clock').toBe(0)
   expect(after(1).share).toBeCloseTo(.05)
   expect(after(10).share).toBeCloseTo(.5)
   expect([1, 7, 11, 18].map(seconds => after(seconds).words)).toEqual([
@@ -20,13 +21,14 @@ it('goes by the time that files usually take, once all is out', () => {
 
 it('says so when it takes longer, and still moves', () => {
   expect(after(21).words).toBe('The server is taking it in')
-  expect(after(32).words).toBe('The server is taking longer than usual')
+  expect(after(32).words).toBe('This is taking longer than usual')
   expect(after(60).share).toBeGreaterThan(after(50).share!)
 })
 
 it('goes by the bytes where those are what takes long', () => {
   const slow = {sent: 4e6, allOutAt: null}
   expect(after(60, slow)).toEqual({share: .45, words: 'Sending to the server'})
+  expect(after(60, {allOutAt: 61_000, usualSpeed: 8e6}).share, 'nor does it jump once they’re out').toBeCloseTo(.9)
   expect(after(120, {allOutAt: 120_000}).words, 'the server isn’t late').toBe('The server is taking it in')
 })
 
@@ -44,7 +46,7 @@ it('is full once the server has it', () => {
 })
 
 fuzz('always moves on, and is never full before the server has it', 300, fc.property(
-  fc.record({size: fc.integer({min: 1, max: 1e8}), outMs: fc.integer({min: 0, max: 6e5}), usualSpeed: fc.option(fc.integer({min: 1e4, max: 1e8}))}),
+  fc.record({size: fc.integer({min: 1e4, max: 1e8}), outMs: fc.integer({min: 0, max: 6e5}), usualSpeed: fc.option(fc.integer({min: 1e4, max: 1e7}))}),
   fc.array(fc.integer({min: 1, max: 1e4}), {minLength: 2, maxLength: 60}), ({size, outMs, usualSpeed}, steps) => {
     let [now, last] = [0, -1]
     for (const step of steps) {

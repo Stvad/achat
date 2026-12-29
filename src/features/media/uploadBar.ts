@@ -33,6 +33,7 @@ export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed}: UploadO
   // On a slow connection the bytes alone can take longer than files usually do, and then the server isn't late.
   const expectedMs = Math.max(usualMs, allOutAt - beganAt)
   const share = Math.min(byTime, nearing(SPARE_BYTES, (now - allOutAt) / expectedMs))
-  if (passed > expectedMs * LATE_BY + LATE_BY_MS) return say(share, 'The server is taking longer than usual')
+  // It can also be the connection: what's out may still be in this device's buffers.
+  if (passed > expectedMs * LATE_BY + LATE_BY_MS) return say(share, 'This is taking longer than usual')
   return say(share, passed < usualMs ? `${takingIn}, ${timeWords(usualMs - passed)}` : takingIn)
 }

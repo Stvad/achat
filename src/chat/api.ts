@@ -524,7 +524,8 @@ export interface Doubt extends Identity {
 /** `beganAt` and `allOutAt` are times of `performance.now()`. */
 export interface UploadOnItsWay {
   size: number
-  /** How many bytes have left this device. The server has them only a good while later. */
+  /** How many bytes are out as far as the browser knows. On a slow connection the last few MB can still be in this device's
+   *  buffers, and in any case the server has them only a good while later. */
   sent: number
   beganAt: number
   /** Since when all of them have. */

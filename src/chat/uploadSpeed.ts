@@ -35,10 +35,10 @@ export const noteUploadSpeed = (size: number, ms: number) => {
   }
 }
 
-/** The one in the middle, so that a single file on a bad connection changes nothing. Null if there was none yet. */
+/** The one in the middle, or the faster of two, so that a single file on a bad connection changes nothing once there was another. Null if there was none yet. */
 export const usualUploadSpeed = (): number | null => {
   const speeds = known().toSorted((a, b) => a - b)
-  return speeds[Math.floor((speeds.length - 1) / 2)] ?? null
+  return speeds[Math.floor(speeds.length / 2)] ?? null
 }
 
 export const forgetUploadSpeed = async (): Promise<void> => localStorage.removeItem(KEY)

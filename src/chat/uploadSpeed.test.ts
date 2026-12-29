@@ -10,6 +10,7 @@ it('knows how fast larger files usually are, whatever a single one was', () => {
   noteUploadSpeed(8e6, 20_000)
   expect(usualUploadSpeed()).toBe(400_000)
   noteUploadSpeed(2e6, 100_000) // on a train
+  expect(usualUploadSpeed()).toBe(400_000)
   noteUploadSpeed(8.6e6, 20_000)
   expect(usualUploadSpeed()).toBe(400_000)
 })
@@ -26,7 +27,7 @@ it('begins with what the notes about the last uploads say', async () => {
   noteUpload(sent(4e6, 10_000), {readyMs: null, storedMs: null})
   noteUpload({...sent(9e6, 1), state: 'failed'}, {readyMs: null, storedMs: null})
   expect(usualUploadSpeed()).toBe(400_000)
-  noteUploadSpeed(1e6, 1_000)
+  noteUploadSpeed(1e6, 10_000)
   await forgetUploadNotes()
   expect(usualUploadSpeed(), 'and keeps it once those are gone').toBe(400_000)
   await forgetUploadSpeed()
