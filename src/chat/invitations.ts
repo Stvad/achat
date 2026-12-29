@@ -29,7 +29,7 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   /** What was last known of those that wait. */
   const seen = new Map<string, WaitingInvitation | null>()
   /** When to try next, for those that were tried. Never again if they're through. */
-  const tries = new Map<string, {failed: number; next: number}>()
+  const tries = new Map<string, {failed: number; next: number; isLookedAgain?: true}>()
   /** When each room was joined. */
   const joins = new Map<string, readonly number[]>()
   const lately = (roomId: string) => (joins.get(roomId) ?? []).filter(at => at > Date.now() - HOUR_MS)
@@ -54,9 +54,10 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
     seen.set(roomId, invitation)
     return invitation
   }
-  const fail = (roomId: string, delays = AGAIN_MS) => {
+  const lookSoon = (roomId: string) => tries.set(roomId, {failed: 0, next: Date.now() + SOON_MS, isLookedAgain: true})
+  const fail = (roomId: string) => {
     const failed = tries.get(roomId)?.failed ?? 0
-    tries.set(roomId, {failed: failed + 1, next: Date.now() + (delays[failed] ?? Infinity)})
+    tries.set(roomId, {failed: failed + 1, next: Date.now() + (AGAIN_MS[failed] ?? Infinity), isLookedAgain: true})
   }
   const accept = async (roomId: string) => {
     try {
@@ -79,7 +80,7 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
       const next = nextOne()
       if (next === undefined) return
       const invitation = await look(next)
-      if (!invitation) fail(next, [SOON_MS, ...AGAIN_MS])
+      if (!invitation) (tries.get(next)?.isLookedAgain ? fail : lookSoon)(next)
       else if (isWanted(invitation)) await accept(next)
     }
   }

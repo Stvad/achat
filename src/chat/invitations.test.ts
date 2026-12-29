@@ -189,6 +189,17 @@ it('looks again a second later if the list has it before the engine knows more, 
   expect(joined()).toEqual(['!a:x'])
 })
 
+it('tries again after a minute if joining fails after that', async () => {
+  const {world, joined} = start({'!a:x': null})
+  world.refuse = () => refusal(403)
+  await vi.advanceTimersByTimeAsync(20)
+  world.invited['!a:x'] = OWN
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(joined()).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(MINUTE)
+  expect(joined()).toHaveLength(2)
+})
+
 it('goes by who sent it at that moment, not by who had sent one before', async () => {
   const {world, joined} = start({'!a:x': OWN, '!b:x': OWN})
   world.refuse = () => {

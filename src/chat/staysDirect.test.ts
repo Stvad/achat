@@ -87,6 +87,19 @@ it('puts in again what another device writes over later, but only in the first m
   expect(server.direct).toEqual([])
 })
 
+it('doesn’t go on for ever if it doesn’t get there, because whoever invited them is gone', async () => {
+  const {device} = world(ROOMS)
+  const {accept, data, setDirect} = device()
+  data.mockResolvedValue({[BOT]: []})
+  setDirect.mockImplementation(async () => {
+    setTimeout(() => listeners.forEach(listener => listener({type: 'account_data_changed', event_type: 'm.direct'})), 300)
+    return null
+  })
+  void accept('!a:x')
+  await vi.runAllTimersAsync()
+  expect(setDirect.mock.calls.length).toBeLessThanOrEqual(3)
+})
+
 it('puts one in at the next start if achat was closed right after the server let them in, and then thinks no more of it', async () => {
   const {server, device} = world(ROOMS)
   const first = device({writesAfter: 1000})

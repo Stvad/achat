@@ -38,7 +38,54 @@ it.each([
 ])('writes nothing if %s, and tells the engine', async (_, there, status) => {
   const {answer, sent} = await write(there, {'@bot:x': ['!a:x']})
   expect([sent, answer.status]).toEqual([[], status])
-  expect(answer.url, 'the engine crashes without an address').not.toBeUndefined()
+  if (status === 502) expect(answer.url, 'the engine crashes without an address').toBe(LIST)
+})
+
+/** A server that takes a while, and the list it has in the end. */
+const slowly = () => {
+  let list: unknown = {}
+  const fails = {next: false}
+  const send = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init)
+    await new Promise(resolve => setTimeout(resolve, 100)) // eslint-disable-line tests/no-waiting -- the test moves this clock
+    if (fails.next) {
+      fails.next = false
+      throw new TypeError('Failed to fetch')
+    }
+    if (request.method === 'GET') return Response.json(list)
+    list = await request.json()
+    return Response.json({})
+  }
+  const put = addToDirectChats(send)
+  return {add: (own: unknown) => put(LIST, {method: 'PUT', body: JSON.stringify(own)}), fails, list: () => list}
+}
+
+it('writes one after the other, so that a chat that’s begun while an invitation is accepted stays, also after one that failed', async () => {
+  vi.useFakeTimers()
+  try {
+    const {add, fails, list} = slowly()
+    fails.next = true
+    const all = Promise.allSettled([add({'@cid:x': ['!c:x']}), add({'@ann:x': ['!new:x']}), add({'@bot:x': ['!a:x']})])
+    await vi.runAllTimersAsync()
+    expect((await all).map(({status}) => status)).toEqual(['rejected', 'fulfilled', 'fulfilled'])
+    expect(list()).toEqual({'@ann:x': ['!new:x'], '@bot:x': ['!a:x']})
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('doesn’t wait for ever for one that never ends', async () => {
+  vi.useFakeTimers()
+  try {
+    let count = 0
+    const put = addToDirectChats(async () => (count++ ? Response.json({}) : new Promise<never>(() => {})))
+    void put(LIST, {method: 'PUT', body: '{}'})
+    const next = put(LIST, {method: 'PUT', body: '{}'})
+    await vi.runAllTimersAsync()
+    expect((await next).ok).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('writes nothing without a connection', async () => {

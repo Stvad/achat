@@ -8,6 +8,8 @@ const HEARD_MS = 60_000
 const LONGEST_MS = 80_000
 /** For how long another device that accepts the same ones can write over what this one wrote. After that, somebody made it a group. */
 const FRESH_MS = 60_000
+/** The server lists a chat by the people in it. If nobody is, it never gets there. */
+const MOST_TIMES = 3
 
 const KIND = 'achat.becomes-direct'
 /** For signing out. */
@@ -25,6 +27,7 @@ export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pi
   const notes = createKeptIds(KIND, userId)
   const accepted = new Map<string, number>()
   const fresh = () => [...accepted].filter(([, at]) => at > Date.now() - FRESH_MS).map(([roomId]) => roomId)
+  const putIn = new Map<string, number>()
   const isIn = (roomId: string, state: 'joined' | 'invited') => rooms().some(room => room.room_id === roomId && room.state === state)
 
   const finish = async () => {
@@ -33,7 +36,12 @@ export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pi
     await listed
     await until(() => begun.every(id => isIn(id, 'joined')), HEARD_MS) // one that isn't in the list may only not be there yet
     const kept = listedIn(await account.data({event_type: 'm.direct'}))
-    for (const room_id of begun) if (isIn(room_id, 'joined') && !kept.includes(room_id)) await account.setDirect({room_id, direct: true})
+    for (const room_id of begun) {
+      const times = putIn.get(room_id) ?? 0
+      if (!isIn(room_id, 'joined') || kept.includes(room_id) || times === MOST_TIMES) continue
+      putIn.set(room_id, times + 1)
+      await account.setDirect({room_id, direct: true})
+    }
     notes.remove(begun.filter(id => !isIn(id, 'invited')))
   }
   let [isFinishing, isAskedAgain] = [false, false]
