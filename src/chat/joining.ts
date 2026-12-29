@@ -166,7 +166,9 @@ const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatAp
     throw error
   })
   if (!wasInvited || await until(() => !isInvited(), refusal ? 0 : GONE_MS)) return
-  if (await replacesNone(rpc, roomId)) await rpc.rooms.leave({room_id: roomId})
+  const isSafe = await replacesNone(rpc, roomId)
+  if (!isInvited()) return // another device can have accepted a new one meanwhile
+  if (isSafe) await rpc.rooms.leave({room_id: roomId})
   else if (refusal) throw refusal
 }
 
