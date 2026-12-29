@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Smaller videos: a test for achat</title>
+<link rel="icon" href="data:,">
+<main>
+  <h1>Smaller videos: a test for achat</h1>
+  <p>This tries how well your phone can make a video smaller before it’s sent. <strong>The video stays on this device.</strong> The page can’t send anything anywhere.</p>
+  <p id="cannot" class="bad" hidden></p>
+  <section>
+    <h2>1. Pick a video</h2>
+    <p class="buttons">
+      <label class="button">Photos and videos<input id="photos" type="file" accept="video/*"></label>
+      <label class="button">Files<input id="files" type="file"></label>
+    </p>
+    <p id="picked" role="status">None yet.</p>
+  </section>
+  <section>
+    <h2>2. How small</h2>
+    <div id="steps" class="steps"></div>
+  </section>
+  <section>
+    <h2>3. Start</h2>
+    <p class="buttons"><button id="start" disabled>Start</button><button id="stop" hidden>Stop</button></p>
+    <progress id="bar" max="1" value="0" hidden></progress>
+    <p id="now" role="status"></p>
+  </section>
+  <section id="watch" hidden>
+    <h2>4. Compare</h2>
+    <div class="pair">
+      <figure><video id="before" controls playsinline preload="metadata"></video><figcaption id="before-size"></figcaption></figure>
+      <figure><video id="after" controls playsinline preload="metadata"></video><figcaption id="after-size"></figcaption></figure>
+    </div>
+    <p class="buttons"><button id="both">Play both</button><a id="save" class="button" download="smaller.mp4">Save the small one</a></p>
+  </section>
+  <section id="numbers" hidden>
+    <h2>5. The numbers</h2>
+    <p class="buttons"><button id="copy">Copy all numbers</button><button id="clear">Clear</button></p>
+    <p id="copied" role="status"></p>
+    <pre id="text"></pre>
+  </section>
+  <footer>Uses <a href="https://mediabunny.dev" rel="noreferrer">Mediabunny</a> (MPL 2.0). <a href="https://github.com/Stvad/achat/issues/764" rel="noreferrer">What this is for</a></footer>
+</main>
+<script type="module" src="/src/page.ts"></script>
+</html>

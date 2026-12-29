@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {"lib": ["ES2024", "DOM", "DOM.Iterable", "ESNext.Disposable"], "paths": {"@/*": ["../../src/*"]}},
+  "include": ["src", "vite.config.ts"]
+}

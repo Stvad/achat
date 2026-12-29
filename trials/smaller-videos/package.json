@@ -1,0 +1,14 @@
+{
+  "name": "smaller-videos",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "../../node_modules/.bin/vite build",
+    "test": "../../node_modules/.bin/vitest run",
+    "typecheck": "../../node_modules/.bin/tsc --noEmit"
+  },
+  "devDependencies": {
+    "mediabunny": "1.66.8"
+  }
+}
