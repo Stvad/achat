@@ -23,6 +23,9 @@
   scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
   font: 16px/1.45 system-ui, sans-serif;
 }
+/* What's kept free at the bottom of the screen. Nothing while a keyboard is there (`keyboardRoom.ts`), although the browser still reports it. */
+html { --below: env(safe-area-inset-bottom); }
+html[data-keyboard] { --below: 0px; }
 * { box-sizing: border-box; margin: 0; scrollbar-width: thin; }
 html, body, #root { height: 100%; overscroll-behavior: none; }
 body { background: var(--bg); color: var(--ink); }
@@ -208,7 +211,9 @@ label input { color: var(--ink); font-size: 1rem; }
 
 @keyframes busy { to { opacity: .45; } }
 
-.composer { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.composer { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; padding: .6rem 1rem calc(.6rem + var(--below)); border-top: 1px solid var(--line); }
+/* An iPad's line at the bottom is lower than what it reports. */
+@media (min-width: 701px) { .composer { padding-bottom: max(.6rem, var(--below) - .4rem); } }
 .composer textarea { flex: 1; width: auto; min-width: 0; min-height: 44px; max-height: 40vh; resize: none; field-sizing: content; }
 /* Above the text box, over the conversation, so nothing moves while writing. */
 .suggestions { position: absolute; right: 1rem; bottom: 100%; left: 1rem; max-height: 14rem; overflow-y: auto; margin-bottom: .3rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / .15); }
@@ -261,6 +266,14 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   .shell[data-view=list] > main, .shell[data-view=main] > nav { display: none; }
   .shell > nav { border: 0; padding-bottom: env(safe-area-inset-bottom); }
   .back { display: grid; }
+}
+
+/* The bar an iPad shows for a real keyboard is in the middle, so only the conversation makes room for it. The list does too in a narrower
+   window, where the bar would be over its buttons. */
+@media (min-width: 960px) {
+  :root[data-keyboard=bar] { overflow: hidden; } /* or the page could be scrolled by as much */
+  [data-keyboard=bar] .shell { height: calc(100dvh + var(--keyboard)); }
+  [data-keyboard=bar] .shell > main { margin-bottom: var(--keyboard); }
 }
 
 /* Whether to trust something, and what's decided about keys, devices and extensions, has to be readable whatever colours an
