@@ -375,7 +375,7 @@ const REPORTS = 'achat-push-reports-v1'
  *  shows a bell for an installed app without it. */
 const LOOK = {icon: '/icon-192.png', badge: '/badge-96.png'}
 
-/** The service worker can't send anything, because it mustn't use the login. So this opens the app. iPhones and iPads show no buttons. */
+/** The service worker can't send anything: it uses the login only to get keys. So this opens the app. iPhones and iPads show no buttons. */
 const REPLY = {action: 'reply', title: 'Reply'}
 
 const readJson = data => {

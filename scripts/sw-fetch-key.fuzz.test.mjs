@@ -89,8 +89,8 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   }})}
   const asked = []
   const server = {failures: 0, isOn: () => Response.json({on: true})}
-  const fetch = async (url, {body} = {}) => {
-    if (url === '/sw/fetching.json') return server.isOn()
+  const fetch = async (url, {body, cache} = {}) => {
+    if (url === '/sw/fetching.json') return cache === 'no-store' ? server.isOn() : Response.json({on: true}) // what a cache may still have
     asked.push(JSON.parse(body))
     if (server.failures-- > 0) throw new TypeError('Failed to fetch')
     return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
@@ -106,17 +106,25 @@ const forged = index => ({curve, ratchet}) => ({type: 'm.room.encrypted', sender
 
 const position = fc.record({isNewChain: fc.boolean(), stored: fc.nat(40), further: fc.nat(60), isFirst: fc.boolean()}).map(({stored, further, isNewChain, isFirst}) =>
   ({isNewChain, isFirst, stored: isNewChain ? 0 : stored, index: (isNewChain ? 0 : stored) + further}))
+
 it.each([
   ['it says so', () => Response.json({on: false})], ['it says anything else', () => Response.json({on: 'true'})], ['it’s no JSON', () => new Response('<p>')],
   ['it isn’t there', () => new Response('{"on": true}', {status: 404})], ['there’s no connection', () => { throw new TypeError('Failed to fetch') }],
-])('asks the homeserver nothing once it’s switched off for everybody, whether achat is closed or asleep: %s', async (_, isOn) => {
-  for (const besideEngine of [false, true]) {
-    const {read, asked, server} = await phone({isNewChain: true})
-    server.isOn = isOn
-    expect(await read({besideEngine})).toMatchObject({session: undefined, isRenewed: false})
-    expect(asked).toEqual([])
-    server.isOn = () => Response.json({on: true})
-  }
+])('asks the homeserver nothing while it’s switched off for everybody: %s', async (_, isOn) => {
+  const {read, asked, server} = await phone({isNewChain: true})
+  server.isOn = isOn
+  expect(await read()).toMatchObject({session: undefined, isRenewed: false})
+  expect(asked).toEqual([])
+})
+
+it('asks nothing more from when it’s switched off, also where it was on before', async () => {
+  const {read, asked, server} = await phone({isNewChain: true})
+  expect((await read()).why).toBeUndefined()
+  server.isOn = () => Response.json({on: false})
+  const answered = Date.now()
+  while (Date.now() === answered) await new Promise(setImmediate) // or the last answer counts as one to this
+  expect((await read({sessionId: 'another key'})).why).toBe('switched off')
+  expect(asked).toHaveLength(1)
 })
 
 it('says whether it may go on beside an open achat, and only if it was told so', async () => {

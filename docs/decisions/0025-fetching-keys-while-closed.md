@@ -1,6 +1,6 @@
 # 25. Getting keys while achat is closed
 
-2026-12-28. **Built, and waits for the owner's agreement**, because it touches the login. [#24](https://github.com/Stvad/achat/issues/24) has what was measured before.
+2026-12-28. **Built, and on for everybody.** It touches the login. [#24](https://github.com/Stvad/achat/issues/24) has what was measured before.
 
 A message can come with a key that this device doesn't have yet. While achat is closed, nothing fetched it, so the notification said only "New message". Now the service worker gets it.
 
