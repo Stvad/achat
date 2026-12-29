@@ -16,6 +16,8 @@
 
   /** After a failure of the server or the connection, for how long nobody tries again, unless the server says longer. */
   const REST_MS = 10_000
+  /** What a last try needs, with renewing the login (WITHIN_MS in login.js). */
+  const TAKES_MS = 8000
 
   const text = new TextEncoder()
   const bytes = base64 => Uint8Array.from(atob(base64.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0))
@@ -224,7 +226,7 @@
     for (;;) {
       const restsMs = failure.until - Date.now()
       if (restsMs > 0) {
-        if (!canWait || Date.now() + restsMs >= ends) return refuse(failure.why)
+        if (!canWait || Date.now() + restsMs + TAKES_MS >= ends) return refuse(failure.why)
         await new Promise(resolve => setTimeout(resolve, restsMs))
       }
       const {why, isRenewed, restMs = 0} = await until(signal, askAnew(signal)).catch(error => ({why: error?.name === 'TypeError' ? 'no connection' : reasonOf(error)}))

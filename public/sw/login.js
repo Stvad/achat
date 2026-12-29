@@ -69,8 +69,7 @@
       isMine = true
       Object.assign(tokens, after)
       store.put(new TextEncoder().encode(JSON.stringify(all)), KEY)
-      if (before) store.put({of: after.refresh_token, ...before}, BEFORE)
-      else store.delete(BEFORE)
+      if (before) store.put({of: after.refresh_token, ...before}, BEFORE) // or it stays: an engine may have read what this replaces
     }
     transaction.oncomplete = () => {
       signal.removeEventListener('abort', giveUp)

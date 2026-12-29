@@ -18,7 +18,8 @@ const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(rescueRenewals(self.fetch.bind(self)))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const renewals = rescueRenewals(self.fetch.bind(self), async refresh => (await session).before(refresh))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(renewals.fetch)), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
@@ -45,7 +46,7 @@ const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const session = place.then(async isMine => {
   await untilLoginIsFree()
-  return createSavedSession(isMine)
+  return createSavedSession(isMine, renewals.latest)
 })
 const engine = session.then(async saved => {
   await loading

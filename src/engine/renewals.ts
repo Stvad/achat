@@ -1,52 +1,5 @@
-/** The refresh token before the one that it's `of`. As the service worker leaves it, too (public/sw/login.js). */
-interface Before { of: string; refresh_token: string }
+import type {Before} from './savedSession'
 
-const [DATABASE, STORE, BEFORE] = ['achat-session', 'session', 'before']
-/** Undefined if there's no login on this device yet: the engine makes the database (savedSession.ts). */
-const withStore = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> => {
-  const answer = <A>(request: IDBRequest<A>) => new Promise<A>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  let isNew = false
-  const opening = indexedDB.open(DATABASE, 1)
-  opening.onupgradeneeded = () => {
-    isNew = true
-    opening.transaction!.abort()
-  }
-  const database = await answer(opening).catch(error => {
-    if (isNew) return undefined
-    throw error
-  })
-  if (!database) return undefined
-  try {
-    const transaction = database.transaction(STORE, mode, {durability: 'strict'})
-    const done = new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve()
-      transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up.'))
-    })
-    const [result] = await Promise.all([answer(act(transaction.objectStore(STORE))), done])
-    return result
-  } finally {
-    database.close()
-  }
-}
-export const kept = {
-  /** Rejects if the storage fails. */
-  before: async (refresh: string): Promise<string | undefined> => {
-    const before = await withStore('readonly', store => store.get(BEFORE) as IDBRequest<Before | undefined>)
-    return before?.of === refresh ? before.refresh_token : undefined
-  },
-  keep: async (before: Before): Promise<void> => { await withStore('readwrite', store => store.put(before, BEFORE)) },
-}
-
-/** Storage can fail, or never answer. */
-const STORAGE_MS = 3000
-const inTime = async <T>(work: Promise<T>): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The browser’s storage doesn’t answer.')), STORAGE_MS) })
-  return Promise.race([work, late]).finally(() => clearTimeout(timer))
-}
 const isForm = (input: RequestInfo | URL): input is Request =>
   input instanceof Request && input.method === 'POST' && !!input.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')
 interface Said { refresh_token?: unknown; error?: unknown }
@@ -61,28 +14,33 @@ const isRefusal = ({status}: Response, {error}: Said) => status === 400 && error
  * too, the engine hears of a refusal. Anything else is a failure to it, after which it asks again.
  *
  * Every other request goes on as it is: WebKit loses the signal to end one if it's wrapped in another (`held` in syncBrake.ts).
+ *
+ * `before` gives the token before this one from the storage, and rejects if that doesn't say. `latest` is for saving it together with the
+ * login that it's of (savedSession.ts): apart from each other, achat could be closed between the two, and neither would help.
  */
-export const rescueRenewals = (send: typeof fetch, storage = kept): typeof fetch => {
-  let last: Before | undefined
+export const rescueRenewals = (send: typeof fetch, before: (refresh: string) => Promise<string | undefined>): {fetch: typeof fetch; latest: () => Before | undefined} => {
+  let latest: Before | undefined
   const underway = new Set<Request>()
+  const ask = async (request: Request, token: string) => {
+    const answer = await send(request)
+    const said = await saidIn(answer)
+    if (answer.ok && typeof said.refresh_token === 'string') latest = {of: said.refresh_token, refresh_token: token}
+    return {answer, isRefused: isRefusal(answer, said)}
+  }
   const renew = async (request: Request, given: URLSearchParams, token: string) => {
     const again = request.clone()
     underway.add(again)
     try {
-      const answer = await send(request)
-      const said = await saidIn(answer)
-      if (answer.ok && typeof said.refresh_token === 'string') await noteBefore({of: said.refresh_token, refresh_token: token})
-      if (!isRefusal(answer, said)) return answer
-      const older = last?.of === token ? last.refresh_token : await inTime(storage.before(token))
+      const {answer, isRefused} = await ask(request, token)
+      if (!isRefused) return answer
+      const older = latest?.of === token ? latest.refresh_token : await before(token)
       if (!older) return answer
       given.set('refresh_token', older)
       const second = new Request(again.url, {method: 'POST', headers: again.headers, signal: again.signal, body: given.toString()})
       underway.add(second)
       try {
-        const rescued = await send(second)
-        const saidThen = await saidIn(rescued)
-        if (rescued.ok && typeof saidThen.refresh_token === 'string') await noteBefore({of: saidThen.refresh_token, refresh_token: older})
-        return isRefusal(rescued, saidThen) ? answer : rescued
+        const rescued = await ask(second, older)
+        return rescued.isRefused ? answer : rescued.answer
       } finally {
         underway.delete(second)
       }
@@ -90,14 +48,13 @@ export const rescueRenewals = (send: typeof fetch, storage = kept): typeof fetch
       underway.delete(again)
     }
   }
-  const noteBefore = async (before: Before) => {
-    last = before
-    await inTime(storage.keep(before)).catch(error => console.warn('What came before the login can’t be kept', error))
-  }
-  return async (input, init) => {
-    if (!isForm(input)) return send(input, init)
-    const given = new URLSearchParams(await input.clone().text())
-    const token = given.get('refresh_token')
-    return given.get('grant_type') === 'refresh_token' && token ? renew(input, given, token) : send(input, init)
+  return {
+    latest: () => latest,
+    fetch: async (input, init) => {
+      if (!isForm(input)) return send(input, init)
+      const given = new URLSearchParams(await input.clone().text())
+      const token = given.get('refresh_token')
+      return given.get('grant_type') === 'refresh_token' && token ? renew(input, given, token) : send(input, init)
+    },
   }
 }
