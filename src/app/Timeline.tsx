@@ -1,6 +1,7 @@
 import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import {useAway} from './away'
+import {useCarefulJump} from './carefulJump'
 import {forgetNewestJump, useChat, useChatData, useJump, useJumpTarget, useMove, useWholeChat} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {TimelineWays} from './extensionPoints'
@@ -340,7 +341,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     vouch()
     goToBottom()
   }, [isOld, leave, callOff, vouch, goToBottom])
-  const goElsewhere = useJump()
+  const jumpCarefully = useCarefulJump(roomId)
   const ways: TimelineWays = {
     goToNewest,
     goBack: () => {
@@ -355,7 +356,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     },
     goToId: eventId => {
       vouch()
-      void goElsewhere(roomId, eventId)
+      return jumpCarefully(eventId)
     },
   }
   useEffect(() => {

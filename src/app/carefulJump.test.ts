@@ -1,6 +1,6 @@
 import {expect, it} from 'vitest'
 import {standIn} from '@/chat/chat.testing'
-import {hasUnreadBefore} from './goTo'
+import {hasUnreadBefore} from './carefulJump'
 
 const ROOM = '!r:x'
 /** What's loaded of a place, and the first message there that's unread. */

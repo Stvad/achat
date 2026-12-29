@@ -29,7 +29,9 @@ const open = async (known: Record<string, unknown[]>, over: Record<string, (para
   const eventItems = vi.fn(async ({event_ids: [id]}: {event_ids: string[]}) => [call(id, {event_id: id, sender: '@cem:x', sender_name: 'Cem'})])
   const fake = fakeEngine({
     account: {setReadReceipts: async () => null},
-    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('1', {sender_name: 'Bea'})]}), unsubscribe: async () => null, events, eventItems, ...over},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('1', {sender_name: 'Bea'})]}), unsubscribe: async () => null, eventItems, ...over,
+      // Reactions are looked for too (src/chat/newReactions.ts).
+      events: async (where: {event_type: string}) => (where.event_type === 'm.reaction' ? [] : (over.events ?? events)(where as never))},
   })
   const chat = createEngineChat(fake.engine, {userId: '@me:x', deviceId: 'D'})
   await vi.waitFor(() => expect(chat.messages(ROOM)).toHaveLength(1))

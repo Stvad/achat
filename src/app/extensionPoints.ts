@@ -379,8 +379,9 @@ export interface TimelineWays {
   goBack(): void
   /** To one of `below` or `mentions`, or another that's loaded. */
   goTo(message: Message): void
-  /** To any message of the room, by the server's id: also one that isn't loaded, or that's in a thread. `goBack` leads back from there. */
-  goToId(eventId: string): void
+  /** To any message of the room, by the server's id: also one that isn't loaded, or that's in a thread. `goBack` leads back from there.
+   *  Doesn't go there, and gives false, if something before it is still unread: that would count as read then. */
+  goToId(eventId: string): Promise<boolean>
 }
 /** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the
  *  order they were contributed, and the last one is in the corner. */
