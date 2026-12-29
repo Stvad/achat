@@ -308,7 +308,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
   await page.getByRole('button', {name: 'Sign in again'}).click()
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)

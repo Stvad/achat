@@ -169,7 +169,7 @@ export const startGate = async homeserver => {
 
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
-  await page.getByLabel('Server').fill(server)
+  await page.getByLabel('Server', {exact: true}).fill(server)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(user)
   await page.getByLabel('Password').fill(PASSWORD)
@@ -445,7 +445,7 @@ export const signOut = async page => {
     }),
     settings.getByRole('button', {name: 'Sign out'}).click(),
   ])
-  await page.getByLabel('Server').waitFor()
+  await page.getByLabel('Server', {exact: true}).waitFor()
   return question
 }
 

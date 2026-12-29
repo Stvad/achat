@@ -1,5 +1,6 @@
 import type {ChatCore} from './core'
 import {PERSON_ID, serverOf} from './address'
+import {createKeptIds, forgetKeptIds} from './keptIds'
 import {fieldsOf} from './raw'
 import {within} from './until'
 
@@ -8,6 +9,11 @@ const TYPE = 'dev.achat.invitations'
 const ANSWER_MS = 15_000
 /** An entry in the account's data can have 64 KB. */
 const MOST_LEFT = 300
+const [AGAIN_MS, LONGEST_MS] = [60_000, 3_600_000]
+/** Rooms that were left here, until the account's data says so. */
+const LEFT = 'achat.left-room'
+/** For signing out. */
+export const forgetLeftRooms = forgetKeptIds(LEFT)
 
 /** As Matrix has them: a name or an address, and perhaps a port. */
 const SERVER = /^(?=.{1,253}$)(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/
@@ -35,12 +41,14 @@ const toKept = (content: unknown): Kept => {
 }
 
 /** From which servers this person wants invitations accepted, and what they've said no to since. */
-export const createInvitationServers = ({engine, changed, onDispose}: ChatCore) => {
+export const createInvitationServers = ({engine, userId, changed, onDispose}: ChatCore) => {
   const {account} = engine.rpc
   let known: Kept | null = null
-  /** These count at once: a new invitation can come before it's saved. */
-  const leftHere = new Set<string>()
+  const leftHere = createKeptIds(LEFT, userId)
   let [asked, answered] = [0, 0]
+  /** The first question whose answer has all that this device heard of. An older one may lack that a server was taken out. */
+  let newsSince = 1
+  const isSure = () => answered >= newsSince
   let last: Promise<unknown> = Promise.resolve()
 
   const learn = (kept: Kept, asking: number) => {
@@ -56,39 +64,74 @@ export const createInvitationServers = ({engine, changed, onDispose}: ChatCore) 
     learn(toKept(content), mine)
     return content
   }
-  /** Without a connection nothing can be accepted, either. It's asked again once there is one. */
-  const refresh = () => void read().catch(() => {})
-  refresh()
-  onDispose(engine.onEvent(event => {
-    if (event.type === 'account_data_changed' ? event.event_type === TYPE : event.type === 'sync_status' && event.state === 'live' && !known) refresh()
-  }))
-
-  /** One after the other. `make` gets what the server has now, because another device may have changed it. */
-  const change = (make: (now: Kept) => Partial<Kept>): Promise<void> => {
+  /** One after the other. `make` gets what the server has now, because another device may have changed it. Null changes nothing. */
+  const change = (make: (now: Kept) => Partial<Kept> | null): Promise<void> => {
     const mine = last.then(async () => {
       const content = await read()
-      const next = {...toKept(content), ...make(toKept(content))}
+      const now = toKept(content)
+      const made = make(now)
+      if (!made) return
+      const next = {...now, ...made}
       await within(ANSWER_MS, account.setData({event_type: TYPE, content: {...fieldsOf(content), ...next}}), 'The server doesn’t answer, so that may not be saved.')
       learn(next, ++asked)
     })
     last = mine.catch(() => {})
     return mine
   }
+  /** Only for who has such a server. For others there's nothing to keep. */
+  const saveLeft = async () => {
+    const ids = leftHere.all()
+    if (!ids.length) return
+    await change(({servers, left}) => (servers.length && !ids.every(id => left.includes(id)) ? {left: [...left.filter(id => !ids.includes(id)), ...ids].slice(-MOST_LEFT)} : null))
+    leftHere.remove(ids)
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let [failures, isOver] = [0, false]
+  const refresh = async () => {
+    clearTimeout(timer)
+    try {
+      await read()
+      await saveLeft()
+      failures = 0
+    } catch {
+      later()
+    }
+  }
+  const refreshIfNeeded = () => { if (!isSure() || leftHere.all().length) void refresh() }
+  /** Rarer each time. With the next connection it's asked again anyway. */
+  const later = () => {
+    clearTimeout(timer)
+    if (!isOver) timer = setTimeout(refreshIfNeeded, Math.min(AGAIN_MS * 2 ** failures++, LONGEST_MS))
+  }
+  void refresh()
+  onDispose(engine.onEvent(event => {
+    if (event.type === 'account_data_changed' && event.event_type === TYPE) {
+      newsSince = asked + 1
+      void refresh()
+    } else if (event.type === 'sync_status' && event.state === 'live') refreshIfNeeded()
+  }))
+  onDispose(() => {
+    isOver = true
+    clearTimeout(timer)
+  })
 
   return {
-    servers: () => known?.servers ?? null,
+    list: () => known?.servers ?? null,
+    /** Whether that's all that this device heard of. Until then, nothing may be accepted. */
+    isSure,
     add: async (typed: string) => {
       const server = serverIn(typed)
       if (!server) throw new Error('That isn’t the name of a server. It looks like bridge.example.org.')
       await change(({servers}) => ({servers: [...new Set([...servers, server])]}))
     },
     remove: (server: string) => change(({servers}) => ({servers: servers.filter(each => each !== server)})),
-    hasLeft: (roomId: string) => leftHere.has(roomId) || !!known?.left.includes(roomId),
-    /** Only for who has such a server. */
+    hasLeft: (roomId: string) => leftHere.all().includes(roomId) || !!known?.left.includes(roomId),
+    /** Counts at once, because a new invitation can come before it's saved, or achat be closed. */
     noteLeft: (roomId: string) => {
-      if (!known?.servers.length || known.left.includes(roomId)) return
+      if (known && (!known.servers.length || known.left.includes(roomId))) return
       leftHere.add(roomId)
-      change(({left}) => ({left: [...left.filter(id => id !== roomId), roomId].slice(-MOST_LEFT)})).catch(error => console.warn('That a room was left isn’t noted', error))
+      saveLeft().catch(later)
     },
   }
 }

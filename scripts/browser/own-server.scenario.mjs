@@ -1,9 +1,13 @@
-// Invitations from a server that the person named are accepted by themselves. Bob stands in for the bot of a bridge. All here are on one
+// Invitations from a server that the person named are accepted by themselves, except message requests. Bob stands in for the bot of a bridge. All here are on one
 // server, so that others aren't accepted shows while another name is set, and in src/chat/invitations.test.ts.
 import assert from 'node:assert/strict'
 import {fillSignIn, until} from './fixture.mjs'
 
 const [CHATS, GROUPS] = [18, 6]
+/** As mautrix's bridges write it. Only a request has the mark. */
+const says = isRequest => ({type: 'm.bridge', state_key: 'fi.mau.meta://facebook/7', content: {
+  bridgebot: '@bot:localhost', protocol: {id: 'facebook', displayname: 'Facebook Messenger'}, channel: {id: '7', ...(isRequest && {'com.beeper.message_request': true})},
+}})
 
 export const run = async ({page, app, gate, homeserver, alice, bob, me, context, signIn, unlock, step, shot}) => {
   const aliceId = alice.getUserId()
@@ -19,17 +23,19 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
       return !missing.length
     }, 30_000).catch(error => { throw new Error(`${error.message}: ${missing.length} of ${ids.length} aren’t, the first is number ${ids.indexOf(missing[0]) + 1}`) })
   }
-  const invite = async options => (await bob.createRoom({invite: [aliceId], ...options})).room_id
+  const invite = async ({bridge = says(false), ...options}) => (await bob.createRoom({invite: [aliceId], initial_state: bridge ? [bridge] : [], ...options})).room_id
   const many = (count, options) => Promise.all(Array.from({length: count}, (_, i) => invite(options(i))))
   const chat = kind => i => ({name: `${kind} ${i + 1}`, is_direct: true, preset: 'trusted_private_chat'})
-  const [chats, groups, declined, space] = await Promise.all([many(CHATS, chat('Friend')), many(GROUPS, i => ({name: `Group ${i + 1}`})), invite({name: 'Not for me'}), invite({name: 'The bridge', creation_content: {type: 'm.space'}})])
+  const [chats, groups, declined] = await Promise.all([many(CHATS, chat('Friend')), many(GROUPS, i => ({name: `Group ${i + 1}`})), invite({name: 'Not for me'}),
+    invite({name: 'A stranger', bridge: says(true), is_direct: true}), invite({name: 'Who knows', bridge: null}), invite({name: 'The bridge', bridge: null, creation_content: {type: 'm.space'}})])
+  const asking = 2
   await bob.sendTextMessage(chats[0], 'from before')
 
   await page.goto(app)
   await signIn()
   await unlock()
   const invited = on => on.getByText('You’re invited')
-  await until('all invitations', async () => await invited(page).count() === CHATS + GROUPS + 1)
+  await until('all invitations', async () => await invited(page).count() === CHATS + GROUPS + 1 + asking)
   await shot('waiting')
 
   const settings = page.getByRole('region', {name: 'Invitations from your own server'})
@@ -73,13 +79,16 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await page.goto(`${app}/#/screen/settings`)
   await add('localhost')
   await settings.getByRole('listitem').getByText('localhost', {exact: true}).waitFor()
-  await areIn('all that waited', [...chats, ...groups, space])
+  await areIn('all that waited', [...chats, ...groups])
   await toList()
-  await until('no invitation to be left', async () => await invited(page).count() === 0)
-  assert.equal(joins.length, CHATS + GROUPS + 2, 'each is asked for once, and the refused one again')
+  await until('the others to be left', async () => await invited(page).count() === asking)
+  for (const name of [/A stranger/, /Who knows/]) await page.getByRole('link', {name}).getByText('You’re invited').waitFor()
+  await page.getByText('invited you to the space “The bridge”').waitFor()
+  await shot('requests')
+  assert.equal(joins.length, CHATS + GROUPS + 1, 'each is asked for once, and the refused one again')
   assert.equal(most, 1, 'one after the other')
   assert.deepEqual(receipts, [], 'nothing counts as read')
-  step('all that wait are accepted one after the other, also after the server was asked too often')
+  step('all that wait are accepted one after the other, also after the server was asked too often, but no message request and nothing that the bridge says nothing about')
 
   await areDirect('Bob’s chats', chats)
   await page.getByRole('button', {name: 'People', exact: true}).click()
@@ -93,7 +102,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   const [later] = await many(1, () => ({name: 'Later'}))
   await areIn('a new one', [later])
   await page.getByRole('link', {name: /Not for me/}).getByText('You’re invited').waitFor()
-  await until('the list to say so', async () => await invited(page).count() === 1)
+  await until('the list to say so', async () => await invited(page).count() === 1 + asking)
   await shot('declined-before')
   step('a new one is accepted when it comes, but not to a chat that was declined')
 
@@ -120,7 +129,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await areDirect('they', more)
   await areDirect('those from before', chats)
   for (const device of [page, phone]) {
-    await until('it to show them', async () => await device.locator('.room-name').getByText(/^Colleague/).count() === more.length && await invited(device).count() === 1)
+    await until('it to show them', async () => await device.locator('.room-name').getByText(/^Colleague/).count() === more.length && await invited(device).count() === 1 + asking)
     assert.equal(await device.getByRole('alert').count(), 0)
   }
   await other.close()

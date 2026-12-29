@@ -1,7 +1,7 @@
 import {EngineError} from '@/engine/engine'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {addressIn, messageLink, serverOf} from './address'
-import type {ChatApi} from './api'
+import type {ChatApi, RoomAddress} from './api'
 import {eventIdOf, type ChatCore} from './core'
 import {inviting} from './inviting'
 import {inTime, toPerson} from './people'
@@ -121,30 +121,30 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
   return {direct: personId => starting(personId, () => direct(personId)), asEngine: personId => starting(personId, () => asEngine(personId, askOnce(rpc)))}
 }
 
-const createJoin = (core: Parameters<typeof createStaysDirect>[0]): Pick<ChatApi['joining'], 'join'> => {
-  const {rpc} = core.engine
-  const stayingDirect = createStaysDirect(core)
-  return {
-    join: ({address, via}) => stayingDirect(address, () => rpc.rooms.join({address, via})).catch((error: unknown) => {
+const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect>) => {
+  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null> =>
+    stayingDirect(address, () => rpc.rooms.join({address, via}), mayJoin).catch((error: unknown) => {
       throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
-    }),
-  }
+    })
+  const join: ChatApi['joining']['join'] = async address => (await joinIf(address, async () => true))!
+  return {join, joinIf}
 }
 
-export const createJoining = ({engine, userId, rooms, listed}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
+export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
+  /** The same as `join`, if `mayJoin` still says yes right before. Null if not. */
+  joinIf(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
 } => ({
   addressIn,
   // This account is in the room, so its server knows it.
   linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
-  ...createDirect(engine.rpc, userId, rooms, listed, unstarted),
-  group: createGroups(engine.rpc, userId, listed, unstarted),
+  ...createDirect(rpc, userId, rooms, listed, unstarted),
+  group: createGroups(rpc, userId, listed, unstarted),
   invitation: async roomId => {
-    const {account, members} = engine.rpc
-    const invitation = (await account.inviteTriage()).find(({room_id}) => room_id === roomId)
+    const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)
     const from = invitation?.inviter
-    const member = from ? await members.member({room_id: roomId, user_id: from}).catch(() => null) : null
+    const member = from ? await rpc.members.member({room_id: roomId, user_id: from}).catch(() => null) : null
     return {
       from: from ? toPerson(member ?? {user_id: from}, userId) : null,
       known: !!invitation?.shares_room,
@@ -152,17 +152,17 @@ export const createJoining = ({engine, userId, rooms, listed}: ChatCore, unstart
     }
   },
   look: async ({address, via}) => {
-    const room = await engine.rpc.rooms.preview({address, via})
+    const room = await rpc.rooms.preview({address, via})
     return {
       id: room.room_id, name: room.name ?? room.canonical_alias ?? address, topic: room.topic_preview ?? '', picture: room.avatar_url,
       people: room.num_joined_members, encrypted: room.encrypted, space: room.room_kind === 'space',
       access: room.state === 'joined' ? 'joined' : room.join_rule === 'public' || room.state === 'invited' ? 'open' : 'maybe',
     }
   },
-  ...createJoin({engine, userId, rooms, listed}),
+  ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose})),
   leave: async roomId => {
     // Not `rooms.leave`: that also leaves every room this one claims to replace, and whoever made it
     // can claim any. Removing yourself takes no rights, and works for an invitation too.
-    await engine.rpc.members.kick({room_id: roomId, user_id: userId})
+    await rpc.members.kick({room_id: roomId, user_id: userId})
   },
 })

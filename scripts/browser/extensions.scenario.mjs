@@ -10,7 +10,7 @@ const NEXT = CODE.replace('Stvad/achat/issues/\'', 'octocat/Hello-World/issues/\
 const openBobs = async ({context, app, gate, bob}) => {
   const page = await (await context.browser().newContext({viewport: {width: 390, height: 844}})).newPage()
   await page.goto(app)
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(bob.getUserId().slice(1).split(':')[0])
   await page.getByLabel('Password').fill(PASSWORD)

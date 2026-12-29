@@ -288,6 +288,9 @@ export interface WaitingInvitation {
   /** The Matrix id of who sent it, and its server. */
   from: string
   server: string
+  /** Set if it says that it's to a chat from elsewhere, and whether that's only somebody's request to write to this person. Anyone who
+   *  makes a room can say so. */
+  bridged: {isRequest: boolean} | null
 }
 
 /** What was said when a room was closed for a newer one. */

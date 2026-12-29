@@ -8,6 +8,7 @@ beforeEach(() => {
 })
 afterEach(() => void vi.useRealTimers())
 
+const onEvent = () => () => {}
 const BOT = '@bot:bridge.example.org'
 /** The account on its server, and devices that hear from it a moment later. The engine writes its list of direct chats as it does: from what it
  *  heard last (`set_is_direct` in matrix-rust-sdk). */
@@ -41,9 +42,9 @@ const world = (ids: readonly string[], isDirect: (id: string) => boolean = () =>
     })
     const eventsRaw = async ({room_id}: {room_id: string}) => [{sender: BOT, content: {membership: 'invite', is_direct: isDirect(room_id)}}]
     const data = vi.fn(async () => ({[BOT]: server.direct}))
-    const staying = createStaysDirect({engine: {rpc: {account: {data, setDirect}, room_state: {eventsRaw}}}, userId: '@me:x', rooms, listed: Promise.resolve()} as unknown as ChatCore)
+    const staying = createStaysDirect({engine: {onEvent, rpc: {account: {data, setDirect}, room_state: {eventsRaw}}}, userId: '@me:x', rooms, onDispose: () => {}, listed: Promise.resolve()} as unknown as ChatCore)
     sync()
-    return {accept: (id: string) => staying(id, () => join(id)), setDirect, data, close: () => { isClosed = true }}
+    return {accept: (id: string) => staying(id, () => join(id), async () => true), setDirect, data, close: () => { isClosed = true }}
   }
   const devices: (() => void)[] = []
   return {server, device}
@@ -69,6 +70,24 @@ it('puts in again what another device took out meanwhile', async () => {
   expect(server.direct.toSorted()).toEqual(ROOMS)
 })
 
+it('waits after putting one in, too, or the next would take it out again', async () => {
+  const {server, device} = world(ROOMS)
+  const {accept, setDirect} = device({writesAfter: 1000})
+  server.joined.add('!b:x') // by another device, whose list was written over
+  void accept('!a:x')
+  await vi.runAllTimersAsync()
+  void accept('!c:x')
+  await vi.runAllTimersAsync()
+  expect([server.direct.toSorted(), setDirect.mock.calls.length]).toEqual([['!a:x', '!b:x', '!c:x'], 1])
+})
+
+it('doesn’t join, and notes nothing, if that isn’t wanted any more once it’s its turn', async () => {
+  const accept = vi.fn(async () => 'in')
+  const staying = createStaysDirect({engine: {onEvent, rpc: {room_state: {eventsRaw: async () => [{sender: BOT, content: {membership: 'invite', is_direct: true}}]}}}, userId: '@me:x', onDispose: () => {}, listed: Promise.resolve(), rooms: () => []} as unknown as ChatCore)
+  expect(await staying('!a:x', accept, async () => false)).toBeNull()
+  expect([accept.mock.calls.length, localStorage.length]).toEqual([0, 0])
+})
+
 it('leaves a group a group, and asks nothing for it', async () => {
   const {server, device} = world(ROOMS, id => id !== '!b:x')
   const {accept, data} = device()
@@ -79,9 +98,9 @@ it('leaves a group a group, and asks nothing for it', async () => {
 
 it('passes on what went wrong, and doesn’t keep the next one waiting for ever', async () => {
   const never = () => new Promise<never>(() => {})
-  const staying = createStaysDirect({engine: {rpc: {account: {data: never}, room_state: {eventsRaw: async () => [{sender: BOT, content: {membership: 'invite', is_direct: true}}]}}}, userId: '@me:x', listed: Promise.resolve(), rooms: () => [{room_id: '!a:x', state: 'invited', is_direct: true}]} as unknown as ChatCore)
-  await expect(staying('!a:x', async () => { throw new Error('no') })).rejects.toThrow('no')
-  const next = staying('!a:x', async () => 'in')
+  const staying = createStaysDirect({engine: {onEvent, rpc: {account: {data: never}, room_state: {eventsRaw: async () => [{sender: BOT, content: {membership: 'invite', is_direct: true}}]}}}, userId: '@me:x', onDispose: () => {}, listed: Promise.resolve(), rooms: () => [{room_id: '!a:x', state: 'invited', is_direct: true}]} as unknown as ChatCore)
+  await expect(staying('!a:x', async () => { throw new Error('no') }, async () => true)).rejects.toThrow('no')
+  const next = staying('!a:x', async () => 'in', async () => true)
   await vi.advanceTimersByTimeAsync(20_000)
   expect(await next).toBe('in')
 })
@@ -111,4 +130,24 @@ it('leaves nothing on the device once all is done, or after signing out', async 
   expect(localStorage.length).toBe(1)
   await forgetBecomingDirect()
   expect(localStorage.length).toBe(0)
+})
+
+it('makes nobody wait for a chat that isn’t direct', async () => {
+  const never = () => new Promise<never>(() => {})
+  const staying = createStaysDirect({engine: {onEvent, rpc: {account: {data: never}, room_state: {eventsRaw: async ({room_id}: {room_id: string}) => [{sender: BOT, content: {membership: 'invite', is_direct: room_id === '!a:x'}}]}}}, userId: '@me:x', onDispose: () => {}, listed: Promise.resolve(), rooms: () => []} as unknown as ChatCore)
+  await staying('!a:x', async () => 'in', async () => true)
+  let group: string | null = null
+  void staying('!group:x', async () => 'in', async () => true).then(joined => { group = joined })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(group).toBe('in')
+})
+
+it('puts one in although the list says only much later that they’re in', async () => {
+  const {server, device} = world(ROOMS)
+  void device({hearsAfter: 15_000, writesAfter: 1000}).accept('!a:x')
+  await vi.advanceTimersByTimeAsync(500)
+  await vi.advanceTimersByTimeAsync(1000)
+  server.direct = []
+  await vi.runAllTimersAsync()
+  expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
 })

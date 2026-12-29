@@ -616,6 +616,8 @@ describe('several quick messages in one chat', () => {
     await vi.advanceTimersByTimeAsync(60 * SECOND)
     await invite(6)
     expect(sounds(history)).toEqual([true, false, false, false, false, true, false, true])
+    await push({roomId: '!new5:x', ...text('one')})
+    expect(sounds(history).at(-1), 'the first message where the invitation made none').toBe(true)
   })
 
   it('buzz although the clock was set back', async () => {

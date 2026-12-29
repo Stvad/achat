@@ -23,7 +23,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     ...(localStorage.getItem('achat.session') ? ['session'] : []),
     ...(await indexedDB.databases()).map(d => d.name).filter(name => /achat-(sync|crypto):/.test(name)),
   ])
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(me)
   await page.getByLabel('Password').fill(PASSWORD)
@@ -350,7 +350,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.evaluate(() => new Promise(resolve => { indexedDB.open('achat-session').onsuccess = ({target}) => { window.stillOpen = target.result; resolve() } }))
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
-  await page.getByLabel('Server').waitFor({timeout: 30_000}) // WebKit's storage can take its time
+  await page.getByLabel('Server', {exact: true}).waitFor({timeout: 30_000}) // WebKit's storage can take its time
   assert.deepEqual(await databases(), ['achat-session'])
   step('erasing goes on in a new page when something keeps a database open')
   await page.evaluate(() => new Promise(resolve => {
@@ -358,7 +358,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     indexedDB.open('achat-account-left').onsuccess = ({target}) => { target.result.close(); resolve() }
   }))
   await page.reload()
-  await page.getByLabel('Server').waitFor()
+  await page.getByLabel('Server', {exact: true}).waitFor()
   assert.deepEqual(await databases(), ['achat-session'])
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.erasing')), null)
   step('and at the next start if achat was closed meanwhile')

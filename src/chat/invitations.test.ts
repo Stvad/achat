@@ -1,15 +1,14 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
-import {EngineError} from '@/engine/engine'
-import {fakeEngine, refusal} from './engine.testing'
+import {fakeEngine, offline, refusal, tooOften} from './engine.testing'
 import {createInvitations} from './invitations'
 
 const MINUTE = 60_000
 const [OWN, OTHER] = ['@bot:bridge.example.org', '@bea:example.org']
-const tooOften = (ms: number) => new EngineError('join', JSON.stringify({code: 'rate_limited', retry_after_ms: ms}))
-const offline = () => new EngineError('join', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: null, errcode: null}}}))
+const [CHAT, REQUEST] = [{}, {'com.beeper.message_request': true}].map(more => ({protocol: {id: 'facebook'}, channel: {id: '7', ...more}}))
 
 beforeEach(() => {
+  localStorage.clear()
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
@@ -20,15 +19,20 @@ afterEach(() => {
 
 /** `invited` says who sent each invitation. */
 const start = (invited: Record<string, string | null>, {servers = ['bridge.example.org'], left = [] as string[], spaces = [] as string[]} = {}) => {
-  const world = {invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, content: {servers, left}}
+  const asked: string[] = []
+  const world = {before: async () => {}, isOld: false, invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, bridge: {} as Record<string, unknown[]>, content: {servers, left}}
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
   const {engine, emit} = fakeEngine({account: {
     data: async () => world.content, setData: async ({content}: {content: never}) => { world.content = content; return null },
-  }, room_state: {eventsRaw: async ({room_id}: {room_id: string}) => [{sender: world.invited[room_id], content: {membership: 'invite'}}]}})
+  }, room_state: {eventsRaw: async ({room_id, event_type, state_key}: {room_id: string; event_type: string; state_key?: string}) =>
+    (event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
   const rooms = () => Object.keys(world.invited).map(room_id => ({room_id, state: 'invited', room_kind: spaces.includes(room_id) ? 'space' : 'text'}))
   let [now, most] = [0, 0]
-  const join = vi.fn(async ({address}: {address: string}) => {
+  const join = vi.fn(async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
+    await world.before()
+    if (!await mayJoin()) return null
+    asked.push(address)
     most = Math.max(most, ++now)
     await new Promise(resolve => { setTimeout(resolve, 10) })
     now--
@@ -43,8 +47,8 @@ const start = (invited: Record<string, string | null>, {servers = ['bridge.examp
     listeners.add(listener)
     return () => void listeners.delete(listener)
   }})
-  const stop = invitations.acceptWhere(({server}) => !!invitations.servers()?.includes(server))
-  const joined = () => join.mock.calls.map(([{address}]) => address)
+  const stop = invitations.acceptWhere(({server, bridged}) => !!invitations.servers()?.includes(server) && !bridged?.isRequest)
+  const joined = () => [...asked]
   return {world, tell, emit, join, joined, stop, invitations, most: () => most}
 }
 const soon = () => vi.advanceTimersByTimeAsync(5000)
@@ -93,12 +97,13 @@ it('asks about a room that the person left or declined, whoever invites them aga
 })
 
 it('asks for one only once, also if the list says a moment later that they’re in', async () => {
-  const {world, tell, joined, join} = start({'!a:x': OWN})
-  join.mockImplementation(async ({address}) => address)
+  const {world, tell, join} = start({'!a:x': OWN})
+  const once = vi.fn(async ({address}: {address: string}) => address)
+  join.mockImplementation(once)
   await soon()
   tell()
   await soon()
-  expect([joined(), Object.keys(world.invited)]).toEqual([['!a:x'], ['!a:x']])
+  expect([once.mock.calls.length, Object.keys(world.invited)]).toEqual([1, ['!a:x']])
 })
 
 describe('when one can’t be accepted', () => {
@@ -125,19 +130,27 @@ describe('when one can’t be accepted', () => {
     expect(joined()).toEqual(['!a:x', '!a:x', '!b:x'])
   })
 
-  it('doesn’t count a lost connection as a try, and does nothing without one', async () => {
+  it('does nothing without a connection, and goes on once there is one', async () => {
     const {world, tell, joined} = start({'!a:x': OWN})
-    world.refuse = offline
-    await vi.advanceTimersByTimeAsync(12 * MINUTE)
-    expect(joined().length).toBeGreaterThan(5)
-    world.isLive = false
-    const before = joined().length
+    world.refuse = () => {
+      world.isLive = false
+      return offline()
+    }
     await vi.advanceTimersByTimeAsync(60 * MINUTE)
-    expect(joined()).toHaveLength(before)
+    expect(joined()).toEqual(['!a:x'])
     Object.assign(world, {isLive: true, refuse: () => null})
     tell()
     await soon()
     expect(world.invited).toEqual({})
+  })
+
+  it('doesn’t let the others wait for one that never gets an answer', async () => {
+    const {world, joined} = start({'!bad:x': OWN, '!a:x': OWN, '!b:x': OWN})
+    world.refuse = id => (id === '!bad:x' ? offline() : null)
+    await vi.advanceTimersByTimeAsync(MINUTE + 5000)
+    expect(joined().slice(0, 3)).toEqual(['!bad:x', '!a:x', '!b:x'])
+    await vi.advanceTimersByTimeAsync(24 * 60 * MINUTE)
+    expect(joined().filter(id => id === '!bad:x')).toHaveLength(5)
   })
 
   it('says nothing if another device was sooner', async () => {
@@ -154,7 +167,7 @@ describe('when one can’t be accepted', () => {
     const {join, joined} = start({'!a:x': OWN, '!b:x': OWN})
     join.mockImplementationOnce(() => new Promise<never>(() => {}))
     await vi.advanceTimersByTimeAsync(2 * MINUTE + 1000)
-    expect(joined()).toEqual(['!a:x', '!b:x'])
+    expect(joined()).toEqual(['!b:x'])
   })
 })
 
@@ -183,4 +196,70 @@ it('stops at once', async () => {
   stop()
   await vi.advanceTimersByTimeAsync(60 * MINUTE)
   expect(joined()).toEqual(['!a:x'])
+})
+
+describe('while one waits for its turn to be accepted', () => {
+  const meanwhile = async (what: (world: ReturnType<typeof start>) => void) => {
+    const all = start({'!a:x': OWN})
+    let isFirst = true
+    all.world.before = async () => {
+      if (isFirst) what(all)
+      isFirst = false
+      await Promise.resolve()
+    }
+    await soon()
+    return all.joined()
+  }
+  it.each<[string, Parameters<typeof meanwhile>[0]]>([
+    ['the person declines', ({invitations}) => invitations.noteLeft('!a:x')],
+    ['somebody else’s takes its place', ({world}) => { world.invited['!a:x'] = OTHER }],
+    ['it turns out to be a request', ({world}) => { world.bridge['!a:x'] = [REQUEST] }],
+    ['the setting may have changed on another device', ({world, emit}) => {
+      world.content = {servers: [], left: []}
+      emit({type: 'account_data_changed', event_type: 'dev.achat.invitations'})
+    }],
+    ['achat ends', ({stop}) => stop()],
+  ])('doesn’t accept it if %s', async (_, what) => {
+    expect(await meanwhile(what)).toEqual([])
+  })
+  it('accepts it if nothing happens', async () => {
+    expect(await meanwhile(() => {})).toEqual(['!a:x'])
+  })
+})
+
+it('leaves the server alone also if the invitation is gone by the time it says so', async () => {
+  const {world, tell, joined} = start({'!a:x': OWN})
+  world.refuse = id => {
+    delete world.invited[id]
+    return tooOften(10 * MINUTE)
+  }
+  await soon()
+  world.invited['!b:x'] = OWN
+  tell()
+  await vi.advanceTimersByTimeAsync(9 * MINUTE)
+  expect(joined()).toEqual(['!a:x'])
+})
+
+it('says what the bridge says of the chat, and nothing where that makes no sense', async () => {
+  const {world, invitations} = start({}, {servers: []})
+  const said: Record<string, unknown> = {}
+  const cases: [string, unknown[], unknown][] = [
+    ['!chat:x', [CHAT], {isRequest: false}], ['!no:x', [{...CHAT, channel: {id: '7', 'com.beeper.message_request': false}}], {isRequest: false}],
+    ['!request:x', [REQUEST], {isRequest: true}], ['!unclear:x', [{...CHAT, channel: {id: '7', 'com.beeper.message_request': 'no'}}], {isRequest: true}], ['!both:x', [CHAT, REQUEST], {isRequest: true}],
+    ['!nothing:x', [], null], ['!taken-back:x', [{}], null], ['!half:x', [CHAT, {}], null], ['!channel:x', [{protocol: {id: 'facebook'}}], null], ['!protocol:x', [{channel: {id: '7'}}], null], ['!text:x', ['x'], null], ['!null:x', [null], null], ['!number:x', [{protocol: {id: 1}, channel: {id: 7}}], null],
+  ]
+  for (const [id, events] of cases) Object.assign(world, {invited: {...world.invited, [id]: OWN}, bridge: {...world.bridge, [id]: events}})
+  invitations.acceptWhere(({roomId, bridged}) => {
+    said[roomId] = bridged
+    return false
+  })
+  await soon()
+  expect(said).toEqual(Object.fromEntries(cases.map(([id, , bridged]) => [id, bridged])))
+})
+
+it('doesn’t take what it has from an earlier stay for an invitation', async () => {
+  const {world, joined} = start({'!a:x': OWN})
+  world.isOld = true
+  await soon()
+  expect(joined()).toEqual([])
 })

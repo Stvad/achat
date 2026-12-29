@@ -12,7 +12,7 @@ const [entry] = readdirSync('dist/assets').filter(name => /^index-.+\.js$/.test(
 const sendPageForGood = response => response.writeHead(200, {'content-type': 'text/html', 'cache-control': 'public, max-age=31536000, immutable'}).end(readFileSync('dist/index.html'))
 
 export const run = async ({page, browserName, app, answers, step, shot}) => {
-  const signIn = on => on.getByLabel('Server').waitFor({timeout: 30_000})
+  const signIn = on => on.getByLabel('Server', {exact: true}).waitFor({timeout: 30_000})
   const starts = on => {
     let count = 0
     on.on('request', request => { if (request.isNavigationRequest()) count++ })

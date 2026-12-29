@@ -42,11 +42,13 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
 
 // A homeserver is one process that uses one processor, which a few scenarios keep busy.
 const PER_HOMESERVER = 3
+/** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
+const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 const homeservers = new Set()
 const withHomeserver = async use => {
   let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
   if (!homeserver) {
-    homeservers.add(homeserver = {users: 0, started: startHomeserver()})
+    homeservers.add(homeserver = {users: 0, started: startHomeserver(AS_A_BRIDGES)})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
   }
   homeserver.users++

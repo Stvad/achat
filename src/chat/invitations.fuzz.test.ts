@@ -1,9 +1,8 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
-import {EngineError} from '@/engine/engine'
 import {createCatcher, fuzz} from '@/fuzz.testing'
 import type {ChatCore} from './core'
-import {fakeEngine, refusal} from './engine.testing'
+import {fakeEngine, offline, refusal, tooOften} from './engine.testing'
 import {createInvitations} from './invitations'
 
 const MINUTE = 60_000
@@ -19,11 +18,12 @@ const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(1, 50, 1000, MINUTE, 40 * MINUTE)})},
 )
 /** What becomes of a request to join. `elsewhere`: another device was sooner, and the server refuses this one. */
-const answer = fc.record({how: fc.constantFrom('in', 'in', 'in', 'refused', 'too often', 'offline', 'elsewhere', 'lost'), ms: fc.constantFrom(0, 20, 5000)})
+const answer = fc.record({how: fc.constantFrom('in', 'in', 'in', 'refused', 'too often', 'offline', 'elsewhere', 'lost'), ms: fc.constantFrom(0, 20, 5000), before: fc.constantFrom(0, 0, 50, 5000)})
 
 fuzz('accepts exactly what’s from a named server and wasn’t declined, one at a time, whatever fails on the way', 400, fc.asyncProperty(
   fc.array(step, {minLength: 3, maxLength: 25}), fc.array(answer, {minLength: 1, maxLength: 12}), async (steps, answers) => {
     vi.useFakeTimers()
+    localStorage.clear()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const {expecting, rethrow} = createCatcher()
     try {
@@ -41,11 +41,15 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
       const tell = () => listeners.forEach(listener => listener())
       const {engine} = fakeEngine({account: {
         data: async () => structuredClone(content), setData: async (given: {content: {servers: string[]}}) => { content = structuredClone(given.content); return null },
-      }, room_state: {eventsRaw: async ({room_id}: {room_id: string}) => {
+      }, room_state: {eventsRaw: async ({room_id, event_type}: {room_id: string; event_type: string}) => {
+        if (event_type !== 'm.room.member') return []
         said.set(room_id, invited.get(room_id) ?? null)
         return [{sender: invited.get(room_id), content: {membership: invited.has(room_id) ? 'invite' : 'leave'}}]
       }}})
-      const join = async ({address}: {address: string}) => {
+      const join = async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
+        const {before, how, ms} = taken < answers.length ? answers[taken++] : {before: 0, how: 'in', ms: 0}
+        await new Promise(resolve => { setTimeout(resolve, before) }) // others come first
+        if (!await mayJoin()) return null
         const by = said.get(address)
         expecting(() => {
           expect(by?.slice(by.indexOf(':') + 1), 'whose server').toSatisfy((server: string) => content.servers.includes(server))
@@ -54,7 +58,6 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
           expect(Date.now(), 'the server is left alone').toBeGreaterThanOrEqual(quietUntil)
         })
         asked.set(address, (asked.get(address) ?? 0) + 1)
-        const {how, ms} = taken < answers.length ? answers[taken++] : {how: 'in', ms: 0}
         running++
         await new Promise(resolve => { setTimeout(resolve, ms) })
         running--
@@ -65,9 +68,9 @@ fuzz('accepts exactly what’s from a named server and wasn’t declined, one at
         if (how === 'refused' || how === 'elsewhere') throw refusal(403)
         if (how === 'too often') {
           quietUntil = Date.now() + 3 * MINUTE
-          throw new EngineError('join', JSON.stringify({code: 'rate_limited', retry_after_ms: 3 * MINUTE}))
+          throw tooOften(3 * MINUTE)
         }
-        if (how === 'offline' || how === 'lost') throw new EngineError('join', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: null, errcode: null}}}))
+        if (how === 'offline' || how === 'lost') throw offline()
         return address
       }
       const core = {engine, userId: '@me:x', rooms: () => [...invited.keys()].map(room_id => ({room_id, state: 'invited', room_kind: 'text'})), listed: Promise.resolve(), changed: async () => tell(), onDispose: () => {}} as unknown as ChatCore

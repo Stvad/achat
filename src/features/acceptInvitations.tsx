@@ -5,8 +5,10 @@ import {SettingsSection} from '@/app/SettingsSection'
 import './acceptInvitations.css'
 import {useAttempt} from './useAttempt'
 
-/** The whole name has to be the same: anybody can have a server whose name only ends like it. */
-export const isFromOwnServer: AcceptedInvitations['accepts'] = ({server}, {invitations}) => !!invitations.servers()?.includes(server)
+/** The whole name has to be the same: anybody can have a server whose name only ends like it. Without word from the bridge it could be a
+ *  message request, which people see only in a folder of its own elsewhere. */
+export const isFromOwnBridge: AcceptedInvitations['accepts'] = ({server, bridged}, {invitations}) =>
+  !!invitations.servers()?.includes(server) && bridged?.isRequest === false
 
 export const acceptAll: BackgroundWork['start'] = (chat, points) =>
   chat.invitations.acceptWhere(invitation => points.read(acceptedInvitationsFacet).some(({accepts}) => accepts(invitation, chat)))
@@ -18,7 +20,7 @@ const isWritten = ({name}: Partial<Written>) => typeof name === 'string' && name
 
 const OwnServers = () => {
   const {invitations} = useChat()
-  const servers = useStill(useChatData(chat => chat.invitations.servers(), [])) ?? []
+  const servers = useStill(useChatData(chat => chat.invitations.servers(), []))
   const [written, setWritten] = useKept<Written>('invitation-server', '', isWritten)
   const {busy, error, attempt} = useAttempt()
   const name = written?.name ?? ''
@@ -28,8 +30,9 @@ const OwnServers = () => {
   })
   return (
     <SettingsSection title="Invitations from your own server">
-      <p>A bridge brings chats from elsewhere, such as Messenger, and invites you to each. If you run one, achat can accept its invitations by itself, while it’s open on any of your devices.</p>
-      {servers.length > 0 && (
+      <p>A bridge brings chats from elsewhere, such as Messenger, and invites you to each. If you run one, achat can accept its invitations by itself, while it’s open on any of your devices. Message requests still ask, and so does whatever the bridge says nothing about.</p>
+      {!servers && <p className="quiet" role="status">Loading…</p>}
+      {!!servers?.length && (
         <ul className="own-servers" aria-label="Accepted without asking">
           {servers.map(server => (
             <li key={server}><span>{server}</span><button className="chip" disabled={busy} aria-label={`Remove ${server}`} onClick={() => void attempt(() => invitations.removeServer(server))}>Remove</button></li>
@@ -44,13 +47,13 @@ const OwnServers = () => {
         <button className="secondary" disabled={busy || !name.trim()}>Add</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
-      <p className="quiet">Only add a server that’s your own. Whoever runs it, and everyone with an account there, can put you into conversations without asking.</p>
+      <p className="quiet">The name is what comes after the colon in the bridge’s address, as in @bot:bridge.example.org. Only add a server that’s your own: whoever runs it, and everyone with an account there, can put you into conversations without asking.</p>
     </SettingsSection>
   )
 }
 
 export const acceptInvitationsFeature = [
-  acceptedInvitationsFacet.of({id: 'own-server', accepts: isFromOwnServer}),
+  acceptedInvitationsFacet.of({id: 'own-bridge', accepts: isFromOwnBridge}),
   backgroundFacet.of({fixed: true, id: 'accept-invitations', start: acceptAll}),
   settingsFacet.of({fixed: true, id: 'invitations', Component: OwnServers}, {precedence: 0.4}), // for few people
 ]

@@ -12,7 +12,7 @@ export default ({textLinksFacet}) => textLinksFacet.of({id: 'party/cake', find: 
 const openTablet = async ({context, app, gate, alice, unlock}) => {
   const page = await (await context.browser().newContext({viewport: {width: 390, height: 844}})).newPage()
   await page.goto(app)
-  await page.getByLabel('Server').fill(gate.url)
+  await page.getByLabel('Server', {exact: true}).fill(gate.url)
   await page.getByRole('button', {name: 'Continue'}).click()
   await page.getByLabel('Username').fill(alice.getUserId().slice(1).split(':')[0])
   await page.getByLabel('Password').fill(PASSWORD)

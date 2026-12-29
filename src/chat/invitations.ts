@@ -1,8 +1,8 @@
 import {EngineError} from '@/engine/engine'
 import {serverOf} from './address'
-import type {ChatApi, WaitingInvitation} from './api'
+import type {ChatApi, RoomAddress, WaitingInvitation} from './api'
 import type {ChatCore} from './core'
-import {invitationIn} from './invitationIn'
+import {bridgedIn, invitationIn} from './invitationIn'
 import {createInvitationServers} from './invitationServers'
 import {within} from './until'
 
@@ -12,14 +12,16 @@ const AGAIN_MS = [1, 5, 30, 120].map(minutes => minutes * MINUTE_MS)
 /** The server may have to ask others first. */
 const JOIN_MS = 2 * MINUTE_MS
 
-/** Not about this room, so the next one would fail as well. */
-const isAboutServer = (error: unknown): error is EngineError => error instanceof EngineError && (error.code === 'rate_limited' || error.isUnreachable)
+/** How long to leave the server alone after that. 0 if it's only about this room. */
+const quietAfter = (error: unknown): number =>
+  !(error instanceof EngineError) ? 0 : error.code === 'rate_limited' ? error.retryAfterMs ?? MINUTE_MS : error.isUnreachable ? MINUTE_MS : 0
+const isTooOften = (error: unknown) => error instanceof EngineError && error.code === 'rate_limited'
 
 /**
  * Accepts invitations without asking, those for which `accepts` says yes. One after the other, going by what the engine has of
  * each right before.
  */
-const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {isLive, subscribe, join, hasLeft}: Needed): ChatApi['invitations']['acceptWhere'] => accepts => {
+const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {isLive, subscribe, join, servers: {isSure, hasLeft}}: Needed): ChatApi['invitations']['acceptWhere'] => accepts => {
   /** What was last known of those that wait. */
   const seen = new Map<string, WaitingInvitation | null>()
   /** When to try next, for those that were tried. Never again if they're through. */
@@ -35,10 +37,13 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
     const known = seen.get(roomId)
     return !known || accepts(known)
   }
+  /** Those that failed come after the others. */
+  const nextOne = () => waiting().filter(roomId => isDue(roomId) && isWorthALook(roomId))
+    .sort((a, b) => (tries.get(a)?.failed ?? 0) - (tries.get(b)?.failed ?? 0)).at(0)
   /** Null if the engine can't say who sent it. Then it may later. */
   const look = async (roomId: string) => {
-    const found = await invitationIn({engine, userId}, roomId)
-    const invitation = found && {roomId, from: found.from, server: serverOf(found.from)}
+    const [found, bridged] = await Promise.all([invitationIn({engine, userId}, roomId), bridgedIn({engine}, roomId)])
+    const invitation = found && {roomId, from: found.from, server: serverOf(found.from), bridged}
     seen.set(roomId, invitation)
     return invitation
   }
@@ -48,31 +53,34 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   }
   const accept = async (roomId: string) => {
     try {
-      await within(JOIN_MS, join({address: roomId, via: []}), 'The server didn’t answer in time.')
-      tries.set(roomId, {failed: 0, next: Infinity}) // until the list says so, too
+      const joined = await within(JOIN_MS, join({address: roomId, via: []}, async () => isWanted(await look(roomId))), 'The server didn’t answer in time.')
+      if (joined !== null) tries.set(roomId, {failed: 0, next: Infinity}) // until the list says so, too
     } catch (error) {
+      quietUntil = Date.now() + quietAfter(error)
       if (!waiting().includes(roomId)) return // another device was sooner, or it was withdrawn
       console.warn('An invitation wasn’t accepted', error)
-      if (isAboutServer(error)) quietUntil = Date.now() + (error.retryAfterMs ?? MINUTE_MS)
-      else fail(roomId)
+      // Without an answer it can still be this room, and then the others mustn't wait for it.
+      if (!isTooOften(error)) fail(roomId)
     }
   }
-  const mayGoOn = () => !isOver && isLive() && quietUntil <= Date.now()
+  const mayGoOn = () => !isOver && isLive() && isSure() && quietUntil <= Date.now()
+  const isWanted = (invitation: WaitingInvitation | null): boolean => !!invitation && mayGoOn() && waiting().includes(invitation.roomId) && isDue(invitation.roomId) && accepts(invitation)
   const work = async () => {
     while (mayGoOn()) {
-      const next = waiting().find(roomId => isDue(roomId) && isWorthALook(roomId))
+      const next = nextOne()
       if (next === undefined) return
       const invitation = await look(next)
       if (!invitation) fail(next)
-      else if (mayGoOn() && waiting().includes(next) && isDue(next) && accepts(invitation)) await accept(next)
+      else if (isWanted(invitation)) await accept(next)
     }
   }
   const follow = () => {
-    if (isOver || isBusy) return
     const now = waiting()
+    // Also while it's busy, or a new invitation would be taken for the one before.
     for (const known of [seen, tries]) for (const roomId of [...known.keys()]) if (!now.includes(roomId)) known.delete(roomId)
+    if (isOver || isBusy) return
     clearTimeout(timer)
-    if (mayGoOn() && now.some(roomId => isDue(roomId) && isWorthALook(roomId))) {
+    if (mayGoOn() && nextOne() !== undefined) {
       isBusy = true
       void work().catch(error => {
         console.warn('Invitations couldn’t be looked at', error)
@@ -99,15 +107,15 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
 interface Needed {
   isLive(): boolean
   subscribe(listener: () => void): () => void
-  /** What the button for accepting does. */
-  join: ChatApi['joining']['join']
-  hasLeft(roomId: string): boolean
+  /** What the button for accepting does, but only if `mayJoin` still says yes right before. Null if not. */
+  join(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
+  servers: Pick<ReturnType<typeof createInvitationServers>, 'isSure' | 'hasLeft'>
 }
 
-export const createInvitations = (core: ChatCore, needed: Omit<Needed, 'hasLeft'>): ChatApi['invitations'] & {
+export const createInvitations = (core: ChatCore, needed: Omit<Needed, 'servers'>): ChatApi['invitations'] & {
   /** For when this person leaves a room or declines. */
   noteLeft(roomId: string): void
 } => {
-  const {servers, add, remove, hasLeft, noteLeft} = createInvitationServers(core)
-  return {servers, addServer: add, removeServer: remove, acceptWhere: createAccepting(core, {...needed, hasLeft}), noteLeft}
+  const servers = createInvitationServers(core)
+  return {servers: servers.list, addServer: servers.add, removeServer: servers.remove, noteLeft: servers.noteLeft, acceptWhere: createAccepting(core, {...needed, servers})}
 }

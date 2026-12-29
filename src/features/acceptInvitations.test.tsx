@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {backgroundFacet, settingsFacet, type Contributed} from '@/app/extensionPoints'
+import {acceptedInvitationsFacet, backgroundFacet, settingsFacet, type Contributed} from '@/app/extensionPoints'
 import type {WaitingInvitation} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -26,10 +26,16 @@ it('accepts what’s from a server on the list, whatever the rest of the address
   let servers: readonly string[] | null = null
   const chat = standIn({invitations: {servers: () => servers, acceptWhere: given => { accepts = given; return () => {} }}})
   for (const {start} of runtime.read(backgroundFacet)) start(chat, {read: (facet: never) => runtime.read(facet)} as unknown as Contributed)
-  const from = (server: string) => accepts({roomId: '!r:x', from: `@bot:${server}`, server})
+  const from = (server: string, bridged: WaitingInvitation['bridged'] = {isRequest: false}) => accepts({roomId: '!r:x', from: `@bot:${server}`, server, bridged})
   expect(from('bridge.example.org'), 'not known yet').toBe(false)
   servers = ['bridge.example.org']
-  expect(['bridge.example.org', 'x.bridge.example.org', 'example.org', 'bridge.example.org:8448', ''].map(from)).toEqual([true, false, false, false, false])
+  expect(['bridge.example.org', 'x.bridge.example.org', 'example.org', 'bridge.example.org:8448', ''].map(server => from(server))).toEqual([true, false, false, false, false])
+  expect([from('bridge.example.org', {isRequest: true}), from('bridge.example.org', null)], 'a message request, and one of which the bridge says nothing').toEqual([false, false])
+})
+
+it('is out of reach for extensions', () => {
+  expect(acceptedInvitationsFacet.openTo).toBe('none')
+  expect([backgroundFacet, settingsFacet].flatMap(point => runtime.read(point as typeof settingsFacet).map(({fixed}) => fixed))).toEqual([true, true])
 })
 
 const open = async (servers: string[], addServer = vi.fn<(typed: string) => Promise<void>>(async () => {})) => {

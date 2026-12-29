@@ -1,8 +1,9 @@
-import {expect, it, vi} from 'vitest'
+import {beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createInvitationServers, serverIn} from './invitationServers'
 
+beforeEach(() => localStorage.clear())
 const TYPE = 'dev.achat.invitations'
 /** The account's data on the server, which other devices can change. */
 const account = (content: unknown = null) => {
@@ -13,12 +14,12 @@ const account = (content: unknown = null) => {
       data: answer(() => structuredClone(server.content)),
       setData: async ({content}: {content: unknown}) => answer(() => { server.writes++; server.content = structuredClone(content); return null })(),
     }})
-    const kept = createInvitationServers({engine, changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
+    const kept = createInvitationServers({engine, userId: '@me:x', changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
     return {...kept, hear: () => emit({type: 'account_data_changed', event_type: TYPE}), connect: () => emit({type: 'sync_status', state: 'live'})}
   }
   return {server, open}
 }
-const known = (device: ReturnType<ReturnType<typeof account>['open']>) => vi.waitFor(() => expect(device.servers()).not.toBeNull())
+const known = (device: ReturnType<ReturnType<typeof account>['open']>) => vi.waitFor(() => expect(device.list()).not.toBeNull())
 
 it.each([
   ['bridge.example.org', 'bridge.example.org'], [' Bridge.Example.org ', 'bridge.example.org'], ['https://bridge.example.org/', 'bridge.example.org'],
@@ -34,10 +35,10 @@ it('knows on another device what was added, and removed, on this one', async () 
   await Promise.all([known(mac), known(phone)])
   await mac.add('bridge.example.org')
   phone.hear()
-  await vi.waitFor(() => expect(phone.servers()).toEqual(['bridge.example.org']))
+  await vi.waitFor(() => expect(phone.list()).toEqual(['bridge.example.org']))
   await phone.remove('bridge.example.org')
   mac.hear()
-  await vi.waitFor(() => expect(mac.servers()).toEqual([]))
+  await vi.waitFor(() => expect(mac.list()).toEqual([]))
 })
 
 it('keeps what another device has just added, which this one hasn’t heard of, and what a newer version put there', async () => {
@@ -58,7 +59,7 @@ it('says so when that’s no server, and saves nothing', async () => {
 it.each([7, 'x', {servers: 'example.org'}, {servers: [7, null, '*', 'Example.org', '']}])('names no server for what makes no sense (%j)', async content => {
   const device = account(content).open()
   await known(device)
-  expect(device.servers()).toEqual([])
+  expect(device.list()).toEqual([])
 })
 
 it('knows of none without a connection, and finds out once there is one', async () => {
@@ -66,10 +67,10 @@ it('knows of none without a connection, and finds out once there is one', async 
   server.isDown = true
   const device = open()
   await expect(device.add('two.example.org')).rejects.toThrow('offline')
-  expect(device.servers()).toBeNull()
+  expect(device.list()).toBeNull()
   server.isDown = false
   device.connect()
-  await vi.waitFor(() => expect(device.servers()).toEqual(['bridge.example.org']))
+  await vi.waitFor(() => expect(device.list()).toEqual(['bridge.example.org']))
 })
 
 it('remembers on all devices which rooms were left, at once on this one', async () => {
@@ -90,7 +91,6 @@ it('notes nothing for who has no such server, and no more than fits', async () =
   const device = none.open()
   await known(device)
   device.noteLeft('!left:x')
-  expect(device.hasLeft('!left:x')).toBe(false)
   const full = account({servers: ['bridge.example.org'], left: Array.from({length: 300}, (_, i) => `!${i}:x`)})
   const other = full.open()
   await known(other)
@@ -99,4 +99,62 @@ it('notes nothing for who has no such server, and no more than fits', async () =
   expect(none.server.writes).toBe(0)
   const {left} = full.server.content as {left: string[]}
   expect([left.length, left[0], left.at(-1)]).toEqual([300, '!1:x', '!left:x'])
+})
+
+it('isn’t sure from hearing that something changed until it knows what, and asks again if that fails', async () => {
+  vi.useFakeTimers()
+  try {
+    const {server, open} = account({servers: ['bridge.example.org']})
+    const device = open()
+    expect(device.isSure()).toBe(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(device.isSure()).toBe(true)
+    Object.assign(server, {content: {servers: []}, isDown: true})
+    device.hear()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([device.isSure(), device.list()]).toEqual([false, ['bridge.example.org']])
+    server.isDown = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([device.isSure(), device.list()]).toEqual([true, []])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('takes no older answer for the news', async () => {
+  const answers: ((content: unknown) => void)[] = []
+  const {engine, emit} = fakeEngine({account: {data: () => new Promise(resolve => answers.push(resolve))}})
+  const {isSure, list} = createInvitationServers({engine, userId: '@me:x', changed: async () => {}, onDispose: () => {}} as unknown as ChatCore)
+  emit({type: 'account_data_changed', event_type: TYPE})
+  answers[0]({servers: ['bridge.example.org']})
+  await vi.waitFor(() => expect(list()).toEqual(['bridge.example.org']))
+  expect(isSure()).toBe(false)
+  answers[1]({servers: []})
+  await vi.waitFor(() => expect([isSure(), list()]).toEqual([true, []]))
+})
+
+it('remembers a no from before it knows whether there’s such a server, and saves it if there is', async () => {
+  for (const servers of [['bridge.example.org'], []]) {
+    const {server, open} = account({servers})
+    const device = open()
+    device.noteLeft('!left:x')
+    expect(device.hasLeft('!left:x')).toBe(true)
+    await known(device)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(server.writes).toBe(servers.length)
+  }
+})
+
+it('saves a no at the next start if that didn’t work before, as when achat was closed', async () => {
+  const {server, open} = account({servers: ['bridge.example.org']})
+  const device = open()
+  await known(device)
+  server.isDown = true
+  device.noteLeft('!left:x')
+  await new Promise(resolve => setImmediate(resolve))
+  server.isDown = false
+  const next = open()
+  expect(next.hasLeft('!left:x')).toBe(true)
+  await vi.waitFor(() => expect(server.content).toEqual({servers: ['bridge.example.org'], left: ['!left:x']}))
+  await vi.waitFor(() => expect(localStorage.length).toBe(0))
 })

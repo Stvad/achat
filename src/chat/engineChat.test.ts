@@ -314,3 +314,17 @@ describe('starting a chat before the engine has said which rooms there are', () 
     expect(createDm).toHaveBeenCalledOnce()
   })
 })
+
+it('notes a room that this person leaves, before anyone can invite them again', async () => {
+  const order: string[] = []
+  const {engine} = fakeEngine({
+    timeline: {subscribeRoomList: async () => 1, unsubscribe: async () => null},
+    account: {setReadReceipts: async () => null, data: async () => ({servers: ['bridge.example.org']}), setData: async ({content}: {content: {left: string[]}}) => { order.push(...content.left); return null }},
+    members: {kick: async () => { order.push(localStorage.getItem('achat.left-room @me:x') ?? 'not noted'); return null }},
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  await vi.waitFor(() => expect(chat.invitations.servers()).toEqual(['bridge.example.org']))
+  await chat.joining.leave('!left:x')
+  await vi.waitFor(() => expect(order).toEqual(['["!left:x"]', '!left:x']))
+  chat.dispose()
+})

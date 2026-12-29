@@ -1,5 +1,6 @@
 import type {ChatCore} from './core'
 import {invitationIn} from './invitationIn'
+import {createKeptIds, forgetKeptIds} from './keptIds'
 import {inTime} from './people'
 import {until} from './until'
 
@@ -9,30 +10,10 @@ const LONGEST_MS = 20_000
 /** After a start it can take a while until the engine has heard what became of a room. */
 const AFTER_START_MS = 60_000
 
-/** Then the user: the direct chats that are being accepted here. achat can be closed after the server let them in, before the rest is done. */
-const KEY = 'achat.becomes-direct '
+/** The direct chats that are being accepted here. achat can be closed after the server let them in, before the rest is done. */
+const KIND = 'achat.becomes-direct'
 /** For signing out. */
-export const forgetBecomingDirect = async (): Promise<void> => Object.keys(localStorage).filter(key => key.startsWith(KEY)).forEach(key => localStorage.removeItem(key))
-const createNotes = (userId: string) => {
-  const key = KEY + userId
-  const read = (): string[] => {
-    try {
-      const ids: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-      return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []
-    } catch {
-      return []
-    }
-  }
-  const write = (ids: readonly string[]) => {
-    try {
-      if (ids.length) localStorage.setItem(key, JSON.stringify(ids))
-      else localStorage.removeItem(key)
-    } catch (error) {
-      console.warn('That a chat is direct isn’t noted', error)
-    }
-  }
-  return {read, add: (roomId: string) => write([...new Set([...read(), roomId])]), remove: (roomIds: readonly string[]) => write(read().filter(id => !roomIds.includes(id)))}
-}
+export const forgetBecomingDirect = forgetKeptIds(KIND)
 
 const listsIn = (content: unknown): string[] => Object.values(Object(content) as Record<string, unknown>).flatMap(ids => (Array.isArray(ids) ? ids as string[] : []))
 
@@ -44,9 +25,9 @@ const listsIn = (content: unknown): string[] => Object.values(Object(content) as
  * So the next one waits until the engine has heard of the one before. And after each, this looks at what the server has, and
  * puts in what's missing: of several devices, whichever wrote last looks last.
  */
-export const createStaysDirect = ({engine, userId, rooms, listed}: Pick<ChatCore, 'engine' | 'userId' | 'rooms' | 'listed'>) => {
+export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pick<ChatCore, 'engine' | 'userId' | 'rooms' | 'listed' | 'onDispose'>) => {
   const {account} = engine.rpc
-  const notes = createNotes(userId)
+  const notes = createKeptIds(KIND, userId)
   /** The direct chats that this device was invited to, until no invitation to one waits any more. */
   const direct = new Set<string>()
   let settled: Promise<unknown> = Promise.resolve()
@@ -65,26 +46,36 @@ export const createStaysDirect = ({engine, userId, rooms, listed}: Pick<ChatCore
   const settle = async (roomId: string) => {
     await until(() => isHeard(roomId), HEARD_MS)
     if (await putInMissing()) await until(() => isHeard(roomId), HEARD_MS)
-    if (!isInvited(roomId)) notes.remove([roomId])
+    if (isInvited(roomId)) finishLater() // the list can take longer to say that they're in
+    else notes.remove([roomId])
     if (!waiting().length) direct.clear()
   }
   const failed = (error: unknown) => console.warn('Whether chats are still direct isn’t known', error)
 
-  const finishLast = async () => {
-    const begun = new Set(notes.read())
+  const finish = async () => {
+    const begun = new Set(notes.all())
     if (!begun.size) return
     await listed
     await until(() => joined(begun).length === begun.size, AFTER_START_MS) // one that isn't in the list may only not be there yet
     await putInMissing(begun)
     notes.remove([...begun].filter(id => !isInvited(id)))
   }
-  void finishLast().catch(failed) // then at the next start
+  let isFinishing = false
+  /** What couldn't be done before. If it fails, again with the next connection. */
+  const finishLater = () => {
+    if (isFinishing) return
+    isFinishing = true
+    void finish().catch(failed).finally(() => { isFinishing = false })
+  }
+  finishLater()
+  onDispose(engine.onEvent(event => { if (event.type === 'sync_status' && event.state === 'live') finishLater() }))
 
-  /** `accept` joins that room, which may be any. */
-  return async <T>(roomId: string, accept: () => Promise<T>): Promise<T> => {
-    await settled
-    waiting().forEach(id => direct.add(id))
+  /** `accept` joins that room, which may be any. Null if `mayJoin` says no by the time that it can. */
+  return async <T>(roomId: string, accept: () => Promise<T>, mayJoin: () => Promise<boolean>): Promise<T | null> => {
     const isDirect = !!(await invitationIn({engine, userId}, roomId))?.isDirect
+    if (isDirect) await settled
+    waiting().forEach(id => direct.add(id)) // another device may be accepting them, and this one's list can lack those
+    if (!await mayJoin()) return null
     if (isDirect) {
       direct.add(roomId)
       notes.add(roomId)

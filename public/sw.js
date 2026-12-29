@@ -824,15 +824,15 @@ const handleMessage = async push => {
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told, show, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
-      // All invitations together count as one room for that.
       const now = Date.now()
-      const isOfThese = known => known?.roomId === roomId || (isInvitation(push) && known?.isInvitation === true)
-      const lastSound = kind => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => (isOfThese(data) && data[kind] <= now ? data[kind] : 0)))
+      const lastSound = (kind, isAnywhere = false) => Math.max(0, ...[...there.map(one => one.data), ...coming.values()].map(data => ((isAnywhere || data?.roomId === roomId) && data?.[kind] <= now ? data[kind] : 0)))
       // A reaction is quiet after either, but the message that comes after it isn't.
       const sounded = Math.max(lastSound('sounded'), isAboutReaction ? lastSound('buzzed') : 0)
-      const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
+      // All invitations together make one, and quiet nothing else.
+      const invited = isInvitation(push) ? lastSound('invited', true) : 0
+      const isSilent = inUse || room.look?.silent === true || isRepeated || now - Math.max(sounded, invited) < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
-      if (isInvitation(push)) data.isInvitation = true
+      if (isInvitation(push)) data.invited = isSilent ? invited : now
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
