@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {followUploads, type UploadNews} from './uploads'
 
 const URL_ = 'https://one.example/_matrix/media/v3/upload?filename=x'
@@ -48,6 +48,7 @@ it('says how much has gone out, and gives the engine the answer as fetch would',
   const {answer, sending} = await begin()
   expect([sending.open.mock.calls[0], sending.headers.authorization, await sending.body!.text()]).toEqual([['POST', URL_], 'Bearer t', 'abcdef'])
   sending.upload.onprogress!({loaded: 4})
+  sending.upload.onprogress!({loaded: 5}) // too soon to say again
   sending.upload.onprogress!({loaded: 6})
   sending.upload.onload!()
   sending.answer(200, '{"content_uri":"mxc://a/b"}')
@@ -81,7 +82,7 @@ it('ends when the engine gives it up, also before it began', async () => {
   expect([sending.abort.mock.calls.length, news.at(-1)?.state]).toEqual([1, 'cancelled'])
   Sending.last = undefined!
   await expect(followUploads(direct, () => {})(new Request(URL_, {method: 'POST', body: 'a', signal: AbortSignal.abort()}))).rejects.toMatchObject({name: 'AbortError'})
-  expect((Sending.last as Sending | undefined)?.body ?? null, 'nothing goes out').toBeNull()
+  expect(Sending.last, 'nothing goes out').toBeUndefined()
 })
 
 it('passes on what the server says, also that the login has run out', async () => {
@@ -95,4 +96,45 @@ it.each([['<html>413 Request Entity Too Large</html>', 'M_TOO_LARGE'], ['', 'M_T
   const {answer, sending} = await begin()
   sending.answer(413, body)
   expect(await (await answer).json()).toMatchObject({errcode})
+})
+
+describe('one that hangs', () => {
+  beforeEach(() => { vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']}) })
+  afterEach(() => { vi.useRealTimers() })
+  const MINUTE = 60_000
+
+  it('fails after two minutes in which nothing more went out, so that the engine tries again', async () => {
+    const {answer, sending} = await begin()
+    vi.advanceTimersByTime(MINUTE * 1.5)
+    sending.upload.onprogress!({loaded: 3})
+    vi.advanceTimersByTime(MINUTE * 1.5)
+    expect(sending.abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(MINUTE)
+    await expect(answer).rejects.toBeInstanceOf(TypeError)
+    expect(news.at(-1)).toMatchObject({state: 'failed', sent: 3, status: null})
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits for the server once all of it is out, which would get the whole file again', async () => {
+    const {sending} = await begin()
+    sending.upload.onload!()
+    vi.advanceTimersByTime(MINUTE * 30)
+    expect(sending.abort).not.toHaveBeenCalled()
+  })
+})
+
+it('answers or fails whatever the status is, or the room would wait for ever', async () => {
+  const none = await begin()
+  none.sending.answer(204, '')
+  expect((await none.answer).status).toBe(204)
+  Sending.last = undefined!
+  const withBody = await begin()
+  withBody.sending.answer(205, 'x')
+  expect((await withBody.answer).status).toBe(205)
+  Sending.last = undefined!
+  const odd = await begin()
+  vi.stubGlobal('Response', class { constructor() { throw new RangeError('no such status') } }) // as browsers do
+  odd.sending.answer(999, '')
+  await expect(odd.answer).rejects.toBeInstanceOf(TypeError)
+  expect(news.at(-1)).toMatchObject({state: 'failed', status: 999})
 })

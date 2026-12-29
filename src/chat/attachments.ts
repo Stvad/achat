@@ -97,7 +97,7 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }
 
-export const createAttachments = (core: ChatCore, ready: (size: number, ms: number) => void = () => {}): Attachments => {
+export const createAttachments = (core: ChatCore, handingOver: (roomId: string, size: number, cover: number | null, readyMs: number) => void = () => {}): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
   // Asked again while it isn't known. The server refuses files that are too large anyway.
@@ -129,7 +129,7 @@ export const createAttachments = (core: ChatCore, ready: (size: number, ms: numb
       refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
-      ready(file.size, performance.now() - began)
+      handingOver(roomId, file.size, thumbnail && thumbnail.file.size, performance.now() - began)
       await engine.sendAttachment({
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},

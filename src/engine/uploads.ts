@@ -12,6 +12,13 @@ export interface UploadEnd {
   status: number | null
 }
 
+/** With so many looks in a row at which nothing more had gone out, the connection is dead, and only a new one helps. Counted, not
+ *  measured, because in the background time goes on and nothing else does. After the last byte the server may take its time. */
+const [LOOK_EVERY_MS, MOST_LOOKS] = [10_000, 12]
+/** WebKit says it thousands of times for one file. */
+const TELL_EVERY_MS = 100
+const HAS_NO_BODY = new Set([204, 205, 304])
+
 const IS_UPLOAD = /\/media\/.*upload/
 
 const headersOf = (request: XMLHttpRequest) =>
@@ -43,6 +50,7 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
   const request = input instanceof Request && !init ? input : new Request(input, init)
   const {signal, headers} = request
   const file = await request.blob()
+  if (signal.aborted) throw new DOMException('The upload was cancelled', 'AbortError')
   const {size} = file
   return new Promise((resolve, reject) => {
     const sending = new XMLHttpRequest()
@@ -50,6 +58,8 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
     const began = performance.now()
     let sent = 0
     let allOut: number | null = null
+    let [looks, toldAt] = [0, -Infinity]
+    const looking = setInterval(() => { if (allOut === null && ++looks >= MOST_LOOKS) sending.abort() }, LOOK_EVERY_MS)
     const end = (state: UploadEnd['state'], status: number | null = null) => {
       const now = performance.now()
       const out = allOut ?? now
@@ -59,26 +69,38 @@ export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => vo
     sending.responseType = 'arraybuffer'
     headers.forEach((value, name) => sending.setRequestHeader(name, value))
     sending.upload.onprogress = ({loaded}) => {
-      sent = loaded
+      sent = Math.min(loaded, size)
+      looks = 0
+      const now = performance.now()
+      if (now - toldAt < TELL_EVERY_MS && sent < size) return
+      toldAt = now
       tell({size, sent, state: 'going'})
     }
     sending.upload.onload = () => { allOut = performance.now() }
     sending.onload = () => {
       const {status, statusText} = sending
-      const answer = new Response(inMatrixWords(status, sending.response as ArrayBuffer), {status, statusText, headers: headersOf(sending)})
-      end(answer.ok ? 'sent' : 'failed', status)
-      resolve(Object.defineProperty(answer, 'url', {value: sending.responseURL || href})) // the engine crashes without an address
+      try {
+        const body = HAS_NO_BODY.has(status) ? null : inMatrixWords(status, sending.response as ArrayBuffer)
+        const answer = new Response(body, {status, statusText, headers: headersOf(sending)})
+        end(answer.ok ? 'sent' : 'failed', status)
+        resolve(Object.defineProperty(answer, 'url', {value: sending.responseURL || href})) // the engine crashes without an address
+      } catch (error) { // such as a status that there isn't
+        end('failed', status)
+        reject(new TypeError('The answer makes no sense', {cause: error}))
+      }
     }
     sending.onerror = () => {
       end('failed')
       reject(new TypeError('Failed to fetch'))
     }
     sending.onabort = () => {
-      end('cancelled')
-      reject(new DOMException('The upload was cancelled', 'AbortError'))
+      end(signal.aborted ? 'cancelled' : 'failed')
+      reject(signal.aborted ? new DOMException('The upload was cancelled', 'AbortError') : new TypeError('The upload got no further'))
     }
-    sending.onloadend = () => request.signal.removeEventListener('abort', giveUp) // `request`, so that it's kept until then
-    if (signal.aborted) return reject(new DOMException('The upload was cancelled', 'AbortError'))
+    sending.onloadend = () => {
+      clearInterval(looking)
+      request.signal.removeEventListener('abort', giveUp) // `request`, so that it's kept until then
+    }
     signal.addEventListener('abort', giveUp)
     tell({size, sent, state: 'going'})
     sending.send(file)

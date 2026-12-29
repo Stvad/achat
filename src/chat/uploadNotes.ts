@@ -23,10 +23,15 @@ const [MOST_NOTES, MOST_TRIES] = [10, 5]
 /** Smaller ones that arrived say nothing, and there are many: the preview of each photo is one. */
 const WORTH_NOTING = 1_000_000
 
+/** Another version of achat can have written them. */
+const isNote = (note: Partial<UploadNote> | null): note is UploadNote => typeof note?.at === 'number' && typeof note.size === 'number' && Array.isArray(note.last)
+/** The one whose tries go on. Others can fail in between. */
+const openOne = (notes: readonly UploadNote[], size: number) => notes.findLastIndex(note => note.size === size && note.end === null)
+
 export const readUploadNotes = (): UploadNote[] => {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown
-    return Array.isArray(kept) ? kept as UploadNote[] : []
+    return Array.isArray(kept) ? kept.filter(isNote) : []
   } catch {
     return []
   }
@@ -45,9 +50,9 @@ const keep = (notes: readonly UploadNote[]) => {
 export const noteUpload = (news: Exclude<UploadNews, {state: 'going'}>, prepared: Pick<UploadNote, 'readyMs' | 'storedMs'>) => {
   const {size, state, sent, sendMs, answerMs, status} = news
   const notes = readUploadNotes()
-  const isSame = notes.at(-1)?.size === size && notes.at(-1)?.end === null
-  if (state === 'sent' && size < WORTH_NOTING && !isSame) return
-  const known = isSame ? notes.pop()! : {at: Date.now(), agent: navigator.userAgent, size, ...prepared, tries: 0, last: []}
+  const open = openOne(notes, size)
+  if (state === 'sent' && size < WORTH_NOTING && open < 0) return
+  const known = open >= 0 ? notes.splice(open, 1)[0] : {at: Date.now(), agent: navigator.userAgent, size, ...prepared, tries: 0, last: []}
   const note: UploadNote = {
     ...known, tries: known.tries + 1, last: [...known.last, {sent, sendMs, answerMs, status}].slice(-MOST_TRIES),
     end: state === 'failed' ? null : state,
@@ -58,6 +63,6 @@ export const noteUpload = (news: Exclude<UploadNews, {state: 'going'}>, prepared
 /** Someone gave a file up between two tries. */
 export const noteGivenUp = (size: number) => {
   const notes = readUploadNotes()
-  const last = notes.at(-1)
-  if (last?.size === size && last.end === null) keep([...notes.slice(0, -1), {...last, end: 'cancelled'}])
+  const open = openOne(notes, size)
+  if (open >= 0) keep(notes.with(open, {...notes[open], end: 'cancelled'}))
 }

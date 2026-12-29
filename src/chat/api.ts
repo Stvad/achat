@@ -663,8 +663,8 @@ export interface ChatApi {
     /** How much of a message's file has gone out in this try, 0 to 1. Each try begins anew. */
     share(message: Message): number
     /** The message there whose file keeps failing although there's a connection. The engine goes on trying.
-     *  `status` is what the server answered last, null if it broke off. `holdsUp`: something else waits for it. */
-    stuck(roomId: string): {message: Message; failures: number; status: number | null; holdsUp: boolean} | null
+     *  `status` is what the server answered last, null if it broke off or hung. `holdsUp`: something else waits for it. */
+    stuck(roomId: string): {message: Message; status: number | null; holdsUp: boolean} | null
     /** The last larger or failed ones on this device, the newest last (src/chat/uploadNotes.ts). */
     notes(): UploadNote[]
   }

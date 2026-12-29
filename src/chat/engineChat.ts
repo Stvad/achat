@@ -360,7 +360,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: message => fetchFile(engine, message),
-    attachments: createAttachments(core, uploads.ready),
+    attachments: createAttachments(core, uploads.handOver),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
@@ -375,8 +375,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     outbox: {
       ...outbox,
       drop: async message => {
+        const settle = uploads.givingUp(message)
         await outbox.drop(message)
-        uploads.forget(message)
+        settle()
       },
     },
     uploads: uploads.api,

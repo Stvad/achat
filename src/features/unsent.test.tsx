@@ -82,14 +82,14 @@ it('says nothing while everything goes out or goes on trying', async () => {
 
 it('says that an upload keeps breaking off or failing, and can let it go', async () => {
   const film = message('hike.mp4', 'waiting')
-  const stuck = (over: object) => ({uploads: {stuck: () => ({message: film, failures: 3, status: null, holdsUp: true, ...over})}})
+  const stuck = (over: object) => ({uploads: {stuck: () => ({message: film, status: null, holdsUp: true, ...over})}})
   const {outbox} = await show([film], {}, null, stuck({}))
-  expect(words()).toBe('“hike.mp4” wasn’t sent yet: The upload broke off 3 times. achat goes on trying while it’s open. A better connection or a smaller file may help. What you wrote after it waits.')
+  expect(words()).toBe('“hike.mp4” wasn’t sent yet: The upload keeps breaking off. achat goes on trying while it’s open. A better connection or a smaller file may help. What you wrote after it waits.')
   vi.stubGlobal('confirm', () => true)
   await press('Don’t send')
   expect(outbox.drop).toHaveBeenCalledWith(film)
   await show([film], {}, null, stuck({status: 502, holdsUp: false}))
-  expect(words()).toBe('“hike.mp4” wasn’t sent yet: The server failed 3 times (error 502). achat goes on trying while it’s open.')
+  expect(words()).toBe('“hike.mp4” wasn’t sent yet: The server can’t take it right now (error 502). achat goes on trying while it’s open.')
 })
 
 it('tries again or gives up the one it names, and says when that doesn’t work', async () => {

@@ -16,7 +16,7 @@ const detailsOf = ({readyMs, storedMs, last}: UploadNote) =>
 
 const LastUploads = () => {
   const {uploads} = useChat()
-  return <SettingsSection title="Sending files"><NotificationNotes title="Last uploads" about="If a photo or video was slow or didn’t get through, this can help to find out why." read={async () => ({notes: uploads.notes()})} outcomeOf={outcomeOf} detailsOf={detailsOf} /></SettingsSection>
+  return <SettingsSection title="Sending files"><NotificationNotes title="Last uploads" about="The last that were large or failed. If a video was slow or didn’t get through, this can help to find out why." read={async () => ({notes: uploads.notes()})} outcomeOf={outcomeOf} detailsOf={detailsOf} /></SettingsSection>
 }
 
 export const uploadNotesFeature = settingsFacet.of({id: 'last-uploads', Component: LastUploads})
