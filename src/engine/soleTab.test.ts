@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {claimTab as claim, replaceWorker, untilLoginIsFree, type Claim} from './soleTab'
+import {claimTab as claim, replaceWorker, sayThatItKeeps, type Claim} from './soleTab'
 
 /** The browser's lock, as every tab sees it. `page` is whose turn it is to do something. */
 const setUp = () => {
@@ -232,21 +232,10 @@ it('asks once more after it was frozen, whatever it had been told before', async
   vi.useRealTimers()
 })
 
-it('waits while the login is being renewed, but not for ever', async () => {
+it('says that its engine gets the login from the device, for as long as it’s there', async () => {
   setUp()
-  const abort = new AbortController()
-  vi.stubGlobal('AbortSignal', {timeout: () => abort.signal})
-  await untilLoginIsFree() // nobody renews it
-  let renewed!: () => void
-  void navigator.locks.request('achat-login', {}, () => new Promise<void>(resolve => { renewed = resolve }))
-  let isFree = false
-  const waiting = untilLoginIsFree().then(() => { isFree = true })
-  await pass(500)
-  expect(isFree).toBe(false)
-  renewed()
-  await waiting
-  void navigator.locks.request('achat-login', {}, () => new Promise<void>(() => {}))
-  const inVain = untilLoginIsFree()
-  abort.abort()
-  await inVain
+  await sayThatItKeeps()
+  expect((await navigator.locks.query()).held!.map(({name}) => name)).toEqual(['achat-keeps-login'])
+  await pass(60_000)
+  expect((await navigator.locks.query()).held).toHaveLength(1)
 })

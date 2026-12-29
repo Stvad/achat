@@ -5,15 +5,13 @@
  */
 const NAME = 'achat-client'
 const ENGINE = 'achat-engine'
-const LOGIN = 'achat-login'
+const KEEPS = 'achat-keeps-login'
 const [PLEASE, ALIVE] = ['hand over', 'alive']
 const ASK_AGAIN_MS = 1000
 /** Asked this often without an answer, the tab with the claim must be frozen. */
 const UNANSWERED = 7
 /** Ending an engine or finishing an erasing takes less. After that the tab must be stuck. */
 const ENDS_WITHIN_MS = 30_000
-/** Usually it takes much less. Somebody waits for achat meanwhile, and both sides cope with an engine that doesn't wait (renewals.ts). */
-const RENEWS_WITHIN_MS = 3000
 /** Much less than it takes to be thought frozen. */
 const FRESH_MS = 2000
 /** After that long the browser doesn't say. */
@@ -127,9 +125,13 @@ export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boo
   }).catch(error => (running ? onReplaced() : failed(error)))
 })
 
-/** While achat is closed, the service worker may be renewing the login (public/sw/login.js). An engine that read the old one meanwhile would
- *  use it a second time. For a worker that has the engine's place already: then no other renewal begins. */
-export const untilLoginIsFree = (): Promise<void> =>
-  navigator.locks.request(LOGIN, {signal: AbortSignal.timeout(RENEWS_WITHIN_MS)}, async () => {}).catch(() => {})
+/** Tells the service worker that this worker's engine gets its login from the device (public/sw/login.js), unlike one from before that. For as
+ *  long as the worker is there, and before it has its place. */
+export const sayThatItKeeps = (): Promise<void> => new Promise((said, failed) => {
+  navigator.locks.request(KEEPS, {mode: 'shared'}, () => {
+    said()
+    return new Promise<never>(() => {})
+  }).catch(failed)
+})
 
 export const isTabFree = async (): Promise<boolean> => (await holder(NAME)) === undefined

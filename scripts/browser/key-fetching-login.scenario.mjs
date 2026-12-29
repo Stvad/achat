@@ -120,21 +120,19 @@ export const run = async world => {
     const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
     const reading = read(await say('number 4'))
     await until('the renewal to be asked for', () => auth.renewals > before)
-    // achat, if it doesn't wait, now has the old login, and only finds out later that it has run out.
-    const [letOldGo, asked] = [hold(auth, 'holdOld'), auth.oldAsked]
+    // achat has the old login now, and gets the new one from the device once the server doesn't take that any more.
     const opening = opens()
     opening.catch(() => {}) // looked at below
-    await Promise.race([until('achat to ask with the old login', () => auth.oldAsked > asked, 3000).catch(() => {}), pause(3000)])
-    assert.equal(auth.oldAsked, asked, 'it doesn’t have the old login')
+    await pause(700)
     goOn()
     await reading
-    letOldGo()
     await opening
-    step('achat waits for a renewal before it reads the login')
+    assert.equal(auth.renewals, before + 1)
+    step('achat that opens during a renewal goes on with what that brings')
   }
   {
     // achat is open, and slow to notice that its login has run out.
-    const goOn = hold(auth, 'holdOld')
+    const [goOn, sofar] = [hold(auth, 'holdOld'), auth.renewals]
     auth.expireAll()
     const push = await say('number 5')
     const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
@@ -143,12 +141,15 @@ export const run = async world => {
     assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
     step('while achat is open, the worker leaves the login alone')
-    await until('achat to have used its login', () => beside.evaluate(async () => (await navigator.locks.query()).held.some(({name}) => name.startsWith('achat-used:'))))
-    let wakeUp = await sleep(world)
-    while (!await beside.evaluate(canReadKeys)) {
-      wakeUp()
-      wakeUp = await sleep(world)
+    await until('achat to have a login that works', async () => auth.renewals > sofar && (await beside.evaluate(onDisk)).now === auth.newest)
+    const fallAsleep = async () => {
+      for (;;) {
+        const wakeUp = await sleep(world)
+        if (await beside.evaluate(canReadKeys)) return wakeUp
+        wakeUp()
+      }
     }
+    const wakeUp = await fallAsleep()
     const before = auth.renewals
     assert.equal((await read(await say('as if achat were closed'))).why, 'achat is open')
     answers.set('/sw/fetching.json', '{"on": false}')
@@ -157,12 +158,30 @@ export const run = async world => {
     const {text, ...how} = await read({...await say('asleep'), besideEngine: true})
     assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
     auth.expireAll()
-    assert.equal((await read({...await say('asleep for longer'), besideEngine: true})).why, 'achat is open')
-    assert.equal(auth.renewals, before)
+    for (const [i, body] of ['asleep for longer', 'and longer still'].entries()) {
+      const {text, ...how} = await read({...await say(body), besideEngine: true})
+      assert.deepEqual([text, how.isRenewed, auth.renewals], [body, true, before + i + 1], JSON.stringify(how))
+      if (!i) auth.expireAll()
+    }
     wakeUp()
     await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})
+    assert.deepEqual([auth.renewals, auth.refusals], [before + 2, 0], 'achat takes the login that’s there')
+
+    // The one that the worker got last can have run out as well. The engine would take that for a failure, and wait, longer each time.
+    const wakeAgain = await fallAsleep()
+    auth.expireAll()
+    auth.lastsMs = 31_000 // achat hands over none that has less than half a minute left
+    assert.equal((await read({...await say('asleep once more'), besideEngine: true})).isRenewed, true)
+    const runsOut = auth.nameOf(auth.newest)
+    await pause(1500)
+    auth.expireAll()
+    auth.lastsMs = 300_000
+    auth.triedInVain.clear()
+    wakeAgain()
+    await untilKnown(beside, 'achat to wake up again', await say('awake again'), {mayBeUnsure: true})
+    assert.deepEqual([auth.renewals, auth.triedInVain.has(runsOut)], [before + 4, false], [...auth.triedInVain].join())
     await opens()
-    step('while achat sleeps, the worker reads for as long as the login is good, and achat has every key once it wakes up')
+    step('while achat sleeps, the worker reads and renews the login, and achat goes on with that and has every key once it wakes up')
     await closes()
   }
 

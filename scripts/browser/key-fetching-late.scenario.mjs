@@ -6,7 +6,7 @@ import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown}
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
-  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
+  serveWorker(answers, {changes: [['login', 'withinMs: 8000', 'withinMs: 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()
@@ -34,10 +34,10 @@ export const run = async world => {
   letLateGo()
   await until('the late one', () => auth.renewals === 2)
   letAnswerGo()
-  assert.equal((await second).why, 'not renewed')
+  assert.equal((await second).text, 'one')
   assert.equal(auth.refusals, 1, 'the server says that the second is over, too')
   await opens(one)
-  step('a renewal that arrives late ends the next one, and the login from before that is put back')
+  step('a renewal that arrives late ends the next one, and it goes on with the login from before that')
 
   /** The first renewal is given up, and `then` begins with the second one on its way. */
   const withALateOne = async (message, then) => {

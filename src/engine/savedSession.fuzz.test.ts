@@ -16,6 +16,10 @@ const TOLD_MS = 10_000
 /** How long the storage may have worked again before the login is saved. */
 const SOON_MS = 20_000
 
+/** One that says which it is. */
+const login = (which: number) => new TextEncoder().encode(JSON.stringify({which}))
+const whichIn = (bytes: Uint8Array | null | undefined) => (bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as {which: number}).which : null)
+
 const createDevice = () => {
   let now = 0
   let timers: {at: number; run: () => void}[] = []
@@ -48,7 +52,7 @@ const createDevice = () => {
   let saved = -1
   /** Which change the code that runs belongs to. */
   const asking = new AsyncLocalStorage<number>()
-  const written = new Map<IDBTransaction, number>()
+  const [begun, written] = [new Map<IDBTransaction, number | undefined>(), new Map<IDBTransaction, number>()]
   const storage = {
     /** What happens to the next tries. After these it works. */
     troubles: [] as Trouble[],
@@ -75,6 +79,7 @@ const createDevice = () => {
   const begin = IDBDatabase.prototype.transaction
   vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (this: IDBDatabase, ...given: Parameters<typeof begin>) {
     const transaction = begin.apply(this, given)
+    begun.set(transaction, asking.getStore())
     transaction.addEventListener('complete', () => {
       const change = written.get(transaction)
       if (change === undefined) return
@@ -100,7 +105,7 @@ const createDevice = () => {
   for (const kind of ['put', 'delete'] as const) {
     const write = IDBObjectStore.prototype[kind] as (...given: unknown[]) => IDBRequest
     vi.spyOn(IDBObjectStore.prototype, kind).mockImplementation(function (this: IDBObjectStore, ...given: unknown[]) {
-      written.set(this.transaction, asking.getStore()!)
+      written.set(this.transaction, begun.get(this.transaction)!)
       return write.apply(this, given)
     } as never)
   }
@@ -116,7 +121,7 @@ const createDevice = () => {
   const ask = (change: 'login' | 'deletion') => {
     const which = changes.push(change) - 1
     const result = {saved: false}
-    const bytes = Uint8Array.of(which)
+    const bytes = login(which)
     inTime(asking.run(which, () => (change === 'login' ? session.save(bytes) : session.clear())), () => {
       result.saved = true
       if (saved < which) wrong.push('It was said to be saved, and wasn’t')
@@ -133,7 +138,7 @@ const createDevice = () => {
       let isDone = false
       void session.load().then(found => {
         isDone = true
-        if ((found?.[0] ?? null) !== onDisk()) wrong.push('It found something other than what is saved')
+        if (whichIn(found) !== onDisk()) wrong.push('It found something other than what is saved')
       })
       // The engine does nothing else with it meanwhile. The storage works again at some time.
       for (let i = 0; i < 40 && !isDone; i++) await pass(3000 * 2 ** i)
@@ -193,7 +198,7 @@ fuzz('has the newest login on disk soon after storage works again, and never say
       answerLate()
       await device.pass(1000)
       expect(device.isSaved(), 'and stays').toBe(true)
-      expect((await device.session.load())?.[0] ?? null).toBe(device.newest())
+      expect(whichIn(await device.session.load())).toBe(device.newest())
       expect(device.wrong).toEqual([])
     } finally {
       vi.restoreAllMocks()
@@ -204,9 +209,9 @@ fuzz('has the newest login on disk soon after storage works again, and never say
 it('saves a login after all when the storage fails once', async () => {
   const device = createDevice()
   device.storage.troubles = ['undone']
-  const login = device.login()
+  const asked = device.login()
   await device.pass(1000)
-  expect(login.saved).toBe(true)
+  expect(asked.saved).toBe(true)
   expect(device.wrong).toEqual([])
 })
 
@@ -224,13 +229,13 @@ it('saves the next login although the browser never answers about the one before
 it('says after a while that a login isn’t saved, and saves it once the storage works, minutes later', async () => {
   const device = createDevice()
   device.storage.troubles = Array.from({length: 200}, () => 'the open fails' as const)
-  const told = device.session.save(Uint8Array.of(7)).then(() => 'saved', () => 'not saved')
+  const told = device.session.save(login(7)).then(() => 'saved', () => 'not saved')
   await device.pass(TOLD_MS)
   expect(await Promise.race([told, 'nothing'])).toBe('not saved')
   await device.pass(300_000)
   device.storage.troubles = []
   await device.pass(SOON_MS)
-  expect(await device.session.load()).toEqual(Uint8Array.of(7))
+  expect(whichIn(await device.session.load())).toBe(7)
 })
 
 it('doesn’t end the engine while a login isn’t saved yet', async () => {
@@ -273,9 +278,9 @@ it('doesn’t save a login any more once another engine took its place', async (
 it('saves a login on storage that is only slow', async () => {
   const device = createDevice()
   device.storage.troubles = Array.from({length: 20}, () => 'slow' as const)
-  const login = device.login()
+  const asked = device.login()
   await device.pass(TOLD_MS)
-  expect(login.saved).toBe(true)
+  expect(asked.saved).toBe(true)
   expect(device.wrong).toEqual([])
 })
 
@@ -287,5 +292,5 @@ it('reads a login from storage that takes half a minute for it', async () => {
   device.storage.troubles = Array.from({length: 20}, () => 'slow' as const)
   const read = device.session.load()
   await device.pass(120_000)
-  expect(await Promise.race([read, 'nothing'])).toEqual(Uint8Array.of(0))
+  expect(whichIn(await Promise.race([read, undefined]))).toBe(0)
 })

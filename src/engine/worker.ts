@@ -8,21 +8,24 @@ import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
-import {replaceWorker, untilLoginIsFree} from './soleTab'
-import {rescueRenewals} from './renewals'
+import {replaceWorker, sayThatItKeeps} from './soleTab'
+import {renewFromDevice, type KeepLogin} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
 import {followUploads} from './uploads'
-import {sayWhatIsUsed} from './usedLogin'
 import {keepVerificationOrder} from './verificationOrder'
+import '../../public/sw/login.js'
 
 const STORE_ID = 'achat'
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
-const renewals = rescueRenewals(followUploads(self.fetch.bind(self), upload => send({upload})), async refresh => (await session).before(refresh))
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(sayWhatIsUsed(renewals.fetch)))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const place = sayThatItKeeps().then(() => replaceWorker(() => self.close()))
+const session = place.then(isMine => createSavedSession(isMine))
+const {keepLogin} = self as unknown as {keepLogin: KeepLogin}
+const renewing = renewFromDevice(followUploads(self.fetch.bind(self), upload => send({upload})), keepLogin, session)
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
@@ -44,13 +47,8 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
-const place = replaceWorker(() => self.close())
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
-const session = place.then(async isMine => {
-  await untilLoginIsFree()
-  return createSavedSession(isMine, renewals)
-})
 const engine = session.then(async saved => {
   await loading
   setPanicHandler((message: string) => send({crashed: message}))
