@@ -11,7 +11,7 @@ const only = (allowed, message) => ({
 })
 
 export default tseslint.config(
-  {ignores: ['dist/**', '.local/**', '.wrangler/**', '.claude/**', 'src/facets/**', 'src/engine/generated/**']},
+  {ignores: ['**/dist/**', '.local/**', '.wrangler/**', '.claude/**', 'src/facets/**', 'src/engine/generated/**']},
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

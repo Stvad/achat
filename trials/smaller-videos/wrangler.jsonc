@@ -1,0 +1,10 @@
+// An address of its own for this page: only files, with no code on the server and nothing of achat's within reach.
+// Put live and taken away by hand (README.md).
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "achat-smaller-videos",
+  "compatibility_date": "2026-12-01",
+  "assets": {"directory": "./dist"},
+  "workers_dev": true,
+  "preview_urls": false
+}

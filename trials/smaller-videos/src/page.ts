@@ -1,6 +1,6 @@
 import './style.css'
 import {STEPS} from './plan'
-import {doneAt, inBackground, lines, megabytes, newRun, type Run} from './report'
+import {behindWords, doneAt, inBackground, lines, megabytes, newRun, type Run} from './report'
 import type {Way} from './shrink'
 import type {Asked, Told} from './worker'
 
@@ -125,7 +125,7 @@ const showProgress = (run: Run) => {
   const behind = inBackground(run)
   now.textContent = `${Math.round(done * 100)} % after ${Math.round((Date.now() - run.started) / 1000)} s.`
     + (quiet > QUIET_FOR ? ` Nothing has happened for ${Math.round(quiet / 1000)} s. If that goes on, press Stop.` : '')
-    + (behind ? ` In the background it ${behind.done > 0.01 ? 'went on' : 'stood still'}.` : '')
+    + (behind ? ` In the background: ${behindWords(behind)}.` : '')
   localStorage.setItem(UNFINISHED, [...lines(run), `FAILED: the browser closed the page at ${Math.round(done * 100)} %${hiddenSince === null ? '' : ', in the background'}.`].join('\n'))
 }
 

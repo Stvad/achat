@@ -14,7 +14,15 @@ it('says how much was done while the page was out of sight', () => {
 
 it('sees that it stood still', () => {
   const paused = progress.map(({at, done}) => ({at: done > 0.2 ? at + 60_000 : at, done}))
-  expect(inBackground(run({progress: paused, ended: 71_000, hidden: [{from: 3000, to: 63_000}]}))).toEqual({seconds: 60, done: 0})
+  expect(inBackground(run({progress: paused, ended: 71_000, hidden: [{from: 3000, to: 63_000}]}))).toEqual({seconds: 60, done: 0, wentOnFor: 0})
+})
+
+it('says for how long it went on, which on an iPhone is a moment', () => {
+  const frozen = progress.map(({at, done}) => ({at: done > 0.2 ? at + 60_000 : at, done}))
+  const behind = inBackground(run({progress: frozen, ended: 71_000, hidden: [{from: 1500, to: 62_000}]}))
+  expect(behind?.wentOnFor).toBe(1.5)
+  expect(behind?.done).toBeCloseTo(0.15)
+  expect(lines(run({original: null, progress: frozen, ended: 71_000, hidden: [{from: 1500, to: 62_000}]})).join()).toContain('In the background: 60.5 s. It went on for 1.5 s and did 15 %, then stood still')
 })
 
 it('counts only what was out of sight during the work, also if it ended there', () => {

@@ -41,8 +41,8 @@ export const speedBetween = (progress: Progress[], seconds: number, from: number
   return first && last && last.at - first.at >= 200 ? (last.done - first.done) * seconds / ((last.at - first.at) / 1000) : null
 }
 
-export type Behind = {seconds: number, done: number}
-/** How long the page was out of sight during the work, and how much of it was done in that time. */
+export type Behind = {seconds: number, done: number, wentOnFor: number}
+/** How long the page was out of sight during the work, how much of it was done in that time, and for how long that went on. */
 export const inBackground = ({progress, hidden, started, ended}: Pick<Run, 'progress' | 'hidden' | 'started' | 'ended'>): Behind | null => {
   if (started === null) return null
   const until = ended ?? progress.at(-1)?.at ?? started
@@ -50,6 +50,7 @@ export const inBackground = ({progress, hidden, started, ended}: Pick<Run, 'prog
   return during.length ? {
     seconds: during.reduce((sum, {from, to}) => sum + (to - from) / 1000, 0),
     done: during.reduce((sum, {from, to}) => sum + (to === ended ? 1 : doneAt(progress, to)) - doneAt(progress, from), 0),
+    wentOnFor: during.reduce((sum, {from, to}) => sum + (Math.max(from, to === ended ? to : 0, ...progress.map(({at}) => at).filter(at => at > from && at <= to)) - from) / 1000, 0),
   } : null
 }
 
@@ -62,6 +63,11 @@ export const describeLine = ({bytes, seconds: long, container, video, sound}: De
   `${container} ${video.codec}`, megabits(video.bitsPerSecond), video.hdr ? `HDR ${video.hdr}` : 'no HDR', video.turned ? `turned ${video.turned}°` : 'not turned',
   sound ? `sound ${sound.codec} ${sound.channels} ch ${Math.round(sound.bitsPerSecond / 1000)} kbit/s` : 'no sound',
 ].join(', ')
+
+/** Less than this between the last sign of work and coming back is no standstill. */
+const STILL = 3
+export const behindWords = ({seconds: long, done, wentOnFor}: Behind): string =>
+  wentOnFor < 0.1 ? 'It stood still' : `It went on${long - wentOnFor > STILL ? ` for ${seconds(wentOnFor)}` : ''} and did ${Math.round(done * 100)} %${long - wentOnFor > STILL ? ', then stood still' : ''}`
 
 const speed = (value: number | null) => (value === null ? '?' : `${value.toFixed(1)}×`)
 
@@ -77,9 +83,9 @@ export const lines = (run: Run): string[] => {
   if (original && started !== null && ended !== null) {
     const took = (ended - started) / 1000
     all.push(`Time: ${seconds(took)}${run.failed ? '' : `, ${(took / original.seconds).toFixed(2)} s for each second of video`}; speed at first ${speed(speedBetween(progress, original.seconds, 0, 0.25))}, at the end ${speed(speedBetween(progress, original.seconds, 0.75, 1))}`)
-    const behind = inBackground(run)
-    all.push(behind ? `In the background: ${seconds(behind.seconds)}, ${behind.done > 0.01 ? `it went on and did ${Math.round(behind.done * 100)} %` : 'it stood still'}` : 'In the background: not tried')
   }
+  const behind = inBackground(run)
+  if (ended !== null) all.push(`In the background: ${behind ? `${seconds(behind.seconds)}. ${behindWords(behind)}` : 'not tried'}`)
   if (!run.failed) all.push(`Chip for writing: ${run.hardware === null ? 'not told' : run.hardware ? 'yes' : 'no'}; memory at most: ${run.memory === null ? 'not told' : `${megabytes(run.memory)}, without pictures in work`}; screen kept on: ${run.screenKeptOn ? 'yes' : 'no'}`)
   if (run.failed) all.push(`FAILED at ${Math.round(doneAt(progress, Infinity) * 100)} %: ${run.failed}`)
   return all
