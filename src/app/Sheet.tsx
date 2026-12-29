@@ -1,7 +1,20 @@
-import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {SECOND_TAP_MS} from './settled'
 import {isEnterFromBefore} from './shortcuts/typing'
+
+let nthOpened = 0
+/** `what` a menu is open for, or null. The browser says that a sheet has closed only a moment after it did, and by then the same menu can be
+ *  open again. So each opening gets a number, which has to be the sheet's `key`, and `close` is only for that one. */
+export const useOpened = <What,>() => {
+  const [now, setNow] = useState<{what: What; nth: number} | null>(null)
+  const nth = now?.nth
+  return {
+    what: now?.what ?? null, nth,
+    open: useCallback((what: What) => setNow({what, nth: ++nthOpened}), []),
+    close: () => setNow(latest => (latest?.nth === nth ? null : latest)),
+  }
+}
 
 /** Comes up from the bottom on a phone, and sits in the middle of a big screen, or `above` something
  *  there. Tapping outside it or going back closes it. `children` gets a function that closes it.

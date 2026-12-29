@@ -12,6 +12,7 @@ import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
 import {readRoute, roomHref} from './route'
+import {useOpened} from './Sheet'
 import {focusAt} from './shortcuts/focus'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
@@ -122,8 +123,8 @@ export const RoomList = ({selected}: {selected: string | null}) => {
   const [query, setQuery] = useState('')
   const [filterId, setFilterId] = useState<string | null>(null)
   const filter = filters.find(({id}) => id === filterId)
-  const [menuFor, setMenuFor] = useState<string | null>(null)
-  const menuRoom = rooms.find(({id}) => id === menuFor)
+  const menu = useOpened<string>()
+  const menuRoom = rooms.find(({id}) => id === menu.what)
   const chat = useChat()
   const drafts = useRoomsWithDrafts()
   const {main, low} = useMemo(() => {
@@ -157,13 +158,13 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       <div className="rooms-area">
         <div className="rooms-scroller" onClick={endSearch}>
           <ul className="rooms">
-            {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={setMenuFor} />)}
-            {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={setMenuFor} />}
+            {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={menu.open} />)}
+            {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={menu.open} />}
             {!main.length && !low.length && <li className="quiet pad">{!rooms.length ? 'No conversations yet.' : query ? 'No conversation with that name.' : 'Nothing here.'}</li>}
           </ul>
           {query.trim() && <Contributions items={sections} props={{query: query.trim()}} />}
         </div>
-        {menuRoom && <RoomMenu room={menuRoom} onClose={() => setMenuFor(null)} />}
+        {menuRoom && <RoomMenu key={menu.nth} room={menuRoom} onClose={menu.close} />}
         <div className="floating"><Contributions items={buttons} props={{}} /></div>
       </div>
     </>
