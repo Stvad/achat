@@ -313,14 +313,15 @@ describe('two rooms', () => {
   })
 })
 
-it('counts as opened if the room was, even if only while the reaction was looked up', async () => {
+it.each([true, false])('counts as opened if the room was, even if only while the reaction was looked up (or before: %s)', async isFirst => {
   const {world, say, react, open} = createWorld()
   const mine = say(ME)
   const chat = open()
   const slow = Promise.withResolvers<void>()
   world.answer = () => slow.promise
+  if (isFirst) chat.lookingAt(ROOM)
   chat.hear(react(mine, '❤️'))
-  chat.lookingAt(ROOM)
+  if (!isFirst) chat.lookingAt(ROOM)
   chat.lookingAt(null)
   slow.resolve()
   await settle()
