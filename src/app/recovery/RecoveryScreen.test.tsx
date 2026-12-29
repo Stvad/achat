@@ -67,9 +67,9 @@ it('offers once to start over when a new key failed because the backup was lost 
   vi.stubGlobal('fetch', account.fetch)
   await account.setUpElsewhere()
   const {me} = account.device()
-  let tell: (event: CoreEvent) => void = () => {}
-  const say = (backup: boolean) => act(async () => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent))
-  Object.assign(me.engine, {onEvent: (listener: typeof tell) => { tell = listener; return () => {} }})
+  const listeners: ((event: CoreEvent) => void)[] = []
+  const say = (backup: boolean) => act(async () => listeners.forEach(tell => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent)))
+  Object.assign(me.engine, {onEvent: (listener: (typeof listeners)[0]) => { listeners.push(listener); return () => {} }})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<RecoveryScreen me={me} />))
@@ -80,6 +80,7 @@ it('offers once to start over when a new key failed because the backup was lost 
     expect(page.textContent).toContain('Nothing was changed')
   })
   await say(false)
+  expect(page.textContent).toContain('isn’t connected to the backup')
   expect(page.textContent).toContain('Nothing was changed')
   expect(page.textContent.split('I can’t get my keys back')).toHaveLength(2)
   await act(async () => root.unmount())
