@@ -97,10 +97,7 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     shown.clear()
   }
   const signOut = () => {
-    delete kept['/show']
-    delete kept['/rooms']
-    delete kept['/me']
-    delete kept['/texts']
+    for (const path of Object.keys(kept)) delete kept[path]
     shown.clear()
   }
   /** Something that the app does. */

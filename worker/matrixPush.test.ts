@@ -43,7 +43,7 @@ describe('the Matrix push gateway', () => {
     expect(pushes.map(push => push.url)).toEqual([ENDPOINT])
     return JSON.parse(await decrypt(pushes[0].init.body as Uint8Array<ArrayBuffer>, phone)) as Record<string, unknown> & {event?: {type: string; content: {body?: string}}}
   }
-  const base = {type: 'message', roomId: '!room:x', eventId: '$event', unread: 2}
+  const base = {type: 'message', roomId: '!room:x', eventId: '$event', unread: 2, sentAt: expect.any(Number) as number}
   const from = {sender: '@bob:x', sender_display_name: 'Bob', room_name: 'Dinner'}
   const [sender, room, threadId] = [{id: '@bob:x', name: 'Bob'}, 'Dinner', null]
 

@@ -87,7 +87,9 @@ const pushFromHomeserver = async phone => {
   assert.doesNotMatch(JSON.stringify(calls), /the secret text|@bob|"bob[": ]/)
   assert.equal(sent[0].url, endpoint)
   const payload = await decrypt(sent[0].body, phone)
-  assert.deepEqual(JSON.parse(payload), {type: 'message', roomId, eventId, unread: 1})
+  const {sentAt, ...ids} = JSON.parse(payload)
+  assert.deepEqual(ids, {type: 'message', roomId, eventId, unread: 1})
+  assert.ok(Math.abs(Date.now() - sentAt) < 60_000, `${sentAt}`)
   step('a real homeserver’s push reaches the phone, without who wrote it or what they said if it asked for that')
 
   await setPusher()
@@ -104,13 +106,13 @@ const pushFromHomeserver = async phone => {
     const pushes = await Promise.all(sent.map(async ({body}) => decrypt(body, phone)))
     return pushes.find(push => JSON.parse(push).eventId === id)
   }
-  const named = {type: 'message', roomId: group, threadId: null, unread: ignored, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
+  const named = {type: 'message', roomId: group, threadId: null, unread: ignored, sentAt: ignored, sender: {id: '@bob:localhost', name: 'bob'}, room: 'Bob’s birthday'}
   const text = await read(toGroup)
-  assert.deepEqual({...JSON.parse(text), unread: ignored}, {...named, eventId: toGroup, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'to all of you'}}})
+  assert.deepEqual({...JSON.parse(text), unread: ignored, sentAt: ignored}, {...named, eventId: toGroup, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'to all of you'}}})
   const sealed = {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: 'AwgAEn'}
   const {event_id: toRead} = await matrix('PUT', `rooms/${encodeURIComponent(group)}/send/m.room.encrypted/3`, {...sealed, device_id: 'BOBSPHONE'}, bob)
   const encrypted = await until('the encrypted message', () => read(toRead))
-  assert.deepEqual({...JSON.parse(encrypted), unread: ignored}, {...named, eventId: toRead, event: {type: 'm.room.encrypted', content: sealed}})
+  assert.deepEqual({...JSON.parse(encrypted), unread: ignored, sentAt: ignored}, {...named, eventId: toRead, event: {type: 'm.room.encrypted', content: sealed}})
   step('with who, where and the message, encrypted if it is')
 
   const relation = {rel_type: 'm.thread', event_id: toGroup, is_falling_back: true, 'm.in_reply_to': {event_id: toGroup}}
@@ -127,7 +129,7 @@ const pushFromHomeserver = async phone => {
   const silent = [await react('👀'), await react('🤔', {'dev.achat.reacts_to': '@carol:localhost'})]
   const loud = await react('👍', {'dev.achat.reacts_to': '@alice:localhost'})
   const reaction = await until('the reaction', () => read(loud))
-  assert.deepEqual({...JSON.parse(reaction), unread: ignored}, {type: 'message', roomId: group, eventId: loud, unread: ignored, sender: named.sender, room: named.room,
+  assert.deepEqual({...JSON.parse(reaction), unread: ignored, sentAt: ignored}, {type: 'message', roomId: group, eventId: loud, unread: ignored, sentAt: ignored, sender: named.sender, room: named.room,
     event: {type: 'm.reaction', content: {'m.relates_to': {event_id: mine, key: '👍'}, 'dev.achat.reacts_to': '@alice:localhost'}}})
   // The homeserver tells of what happens in this order.
   assert.ok(!calls.some(({body}) => silent.includes(body.notification.event_id)))

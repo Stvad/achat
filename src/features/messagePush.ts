@@ -198,7 +198,7 @@ export interface KnownRoom {
 export const openKept = (): Promise<Cache> => caches.open(KEPT)
 
 /** What the service worker noted about notifications (public/sw/notes.js). */
-const NOTES = ['/taps', '/texts']
+const NOTES = ['/taps', '/texts', '/pushes']
 const isSomebodyElses = async (cache: Cache, me: string): Promise<boolean> => {
   const before = await (await cache.match('/me'))?.json() as {id?: string} | undefined
   return before !== undefined && before.id !== me

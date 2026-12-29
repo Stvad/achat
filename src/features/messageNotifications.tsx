@@ -15,6 +15,7 @@ import {PushFailure} from './PushFailure'
 import {BLOCKED} from './pushTrouble'
 import {LastTaps} from './notificationTaps'
 import {MissingTexts} from './missingTexts'
+import {LastPushes} from './lastPushes'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
@@ -160,7 +161,7 @@ const Notifications = () => {
       )}
       {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
       <AboutReactions />
-      {kind === 'on' && <><MissingTexts /><LastTaps /></>}
+      {kind === 'on' && <><MissingTexts /><LastPushes /><LastTaps /></>}
       <PushFailure failure={failure} />
     </SettingsSection>
   )

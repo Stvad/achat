@@ -69,7 +69,7 @@ fuzz('the gateway answers any call, and passes on nothing it needn’t', 200, fc
       const payload = await decrypt(body, phone)
       expect(payload).not.toContain(secret)
       const {sender, room, event, threadId, ...sent} = JSON.parse(payload) as Record<string, unknown>
-      expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, eventId: (given as {event_id: string}).event_id, unread: expect.any(Number)})
+      expect(sent).toEqual({type: 'message', roomId: (given as {room_id: string}).room_id, eventId: (given as {event_id: string}).event_id, unread: expect.any(Number), sentAt: expect.any(Number)})
       if (threadId !== undefined && threadId !== null) expect(threadId).toMatch(/^\$/)
       for (const named of [sender, event]) expect([undefined, 'object']).toContain(named && typeof named)
       expect([undefined, 'string']).toContain(room && typeof room)
@@ -114,7 +114,7 @@ fuzz('each device hears who wrote and where, and all of the message that fits', 
     const shown = 'ciphertext' in parts ? parts : {body: start(parts.body, 500), filename: start(parts.filename ?? '', 500)}
     for (const payload of heard.values()) {
       const {event, ...rest} = JSON.parse(payload) as {event?: object}
-      expect(rest).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread, threadId: thread?.startsWith('$') ? thread : null, sender: {id: '@bob:x', name: start(name, 100)}, room: start(room, 100)})
+      expect(rest).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread, sentAt: expect.any(Number), threadId: thread?.startsWith('$') ? thread : null, sender: {id: '@bob:x', name: start(name, 100)}, room: start(room, 100)})
       if (event) expect(event).toEqual({type, content: {...shown, ...(isReply && {'m.relates_to': {'m.in_reply_to': {}}})}})
       else expect(new TextEncoder().encode(JSON.stringify(shown)).length).toBeGreaterThan(SURELY_FITS)
     }

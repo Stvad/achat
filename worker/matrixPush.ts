@@ -18,6 +18,8 @@ export interface MessagePush {
   roomId: string
   eventId: string
   unread: number
+  /** When we sent it, for the device to note how long it was on its way. */
+  sentAt: number
   /** The first message of the thread that it's in, or null if it's in the room itself. Missing if nobody says: the
    *  homeserver sent only ids, or it's a reaction, which names only its message. */
   threadId?: string | null
@@ -92,7 +94,7 @@ export const notify = async (
   if (!isId(eventId) || !isId(roomId)) return {status: 200, body: {rejected: []}}
 
   const {unread} = fields(counts)
-  const payload = toPayload({type: 'message', roomId, eventId, unread: Number.isSafeInteger(unread) ? unread as number : 1}, notification)
+  const payload = toPayload({type: 'message', roomId, eventId, unread: Number.isSafeInteger(unread) ? unread as number : 1, sentAt: Date.now()}, notification)
   const outcomes = await Promise.all(devices.map(async device => {
     const {pushkey, data} = fields(device)
     const {endpoint, auth} = fields(data)
