@@ -1103,11 +1103,11 @@ it('carries the address of its conversation or thread where the system opens tha
   const [room, thread] = [{eventId: '$a/1', threadId: null}, {eventId: '$b', threadId: '$t/1'}]
   const base = 'https://achat.example/#/room/!group%3Ax'
   const {tell, all} = await addresses({opensAddress: true}, room, {...room, eventId: '$c'}, thread)
-  expect(all()).toEqual([`${base}/arrived/%24a%2F1`, `${base}/arrived/%24c`, `${base}/thread/%24t%2F1`])
+  expect(all()).toEqual([`${base}/arrived/%24a%2F1`, `${base}/arrived/%24c`, `${base}/thread/%24t%2F1/arrived/%24b`])
   await tell(GROUP, ['$a/1', '$c'], 1, {threads: {'$t/1': {left: 1, heard: ['$b']}}})
   expect(all().slice(3), 'shown again with another number').toEqual([`${base}/arrived/%24c`])
   // Which thread it is isn't told, so the app looks for it.
   expect((await addresses({opensAddress: true, show: 'name'}, {eventId: '$e'})).all()).toEqual([`${base}/arrived/%24e`])
-  expect((await addresses({opensAddress: false}, room)).all()).toEqual([undefined])
+  expect((await addresses({opensAddress: true}, {...thread, threadId: '$\ud800'})).all(), 'an id that can’t be in one').toEqual([undefined])
   expect((await addresses({}, room)).all()).toEqual([undefined])
 })

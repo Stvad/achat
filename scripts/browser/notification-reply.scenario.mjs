@@ -1,4 +1,5 @@
-// Where “Reply” in a notification leads: to the text box of the room or thread that the message is in.
+// Where “Reply” in a notification leads: to the text box of the room or thread that the message is in. And where the address leads
+// that the system itself opens on iPhones and iPads.
 import assert from 'node:assert/strict'
 import {plainText, sendInThread, until} from './fixture.mjs'
 
@@ -46,15 +47,22 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
 
   // On an iPhone or iPad, the system itself sends the open window to the notification's address.
   await page.evaluate(() => { window.isSame = true })
-  const goTo = (...parts) => page.evaluate(href => { location.href = href }, `${app}/${address(...parts)}`)
+  const goTo = (...parts) => page.goto(`${app}/${address(...parts)}`)
   await goTo('arrived', root)
   await thread.waitFor({state: 'detached'})
   await isAt()
   await goTo('arrived', answer)
   await thread.getByText('I do').waitFor()
   await isAt('thread', root)
+  await inThread.fill('half a sen')
+  await room.locator('.timeline').evaluate(one => { one.isSame = true })
+  await goTo('thread', root, 'arrived', answer)
+  await until('the thread itself', () => page.evaluate(at => location.hash === at, address('thread', root)))
+  assert.equal(await inThread.inputValue(), 'half a sen')
+  await inThread.fill('')
+  assert.equal(await room.locator('.timeline').evaluate(one => one.isSame), true, 'the room beside it would lose its place')
   assert.equal(await page.evaluate(() => window.isSame), true, 'achat would start anew')
-  step('an address that the system opens leads there in the open app, without starting it anew')
+  step('an address that the system opens leads there in the open app, without starting it anew, also to the thread that’s open')
 
   if (browserName !== 'chromium') return
   await page.evaluate(async () => { await navigator.serviceWorker.ready })

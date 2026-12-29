@@ -431,19 +431,30 @@ const lookIn = async roomId => {
   return typeof icon === 'string' && icon.startsWith('data:image/') ? {...LOOK, icon} : LOOK
 }
 
-/** For iPhones and iPads, as the app has noted: the address that a tap opens there. The system does that itself, and `notificationclick`
- *  never comes. Without it, it often doesn't come either if achat was opened from its icon (https://bugs.webkit.org/show_bug.cgi?id=268797).
- *  Older versions of the system don't know it, and go on as before. */
-const addressFor = async data => (data.roomId && await stored(KEPT, '/show', 'opensAddress') === true ? {navigate: self.location.origin + leadTo(data).address} : {})
+/** The address that the system itself opens after a tap. Only on iPhones and iPads, where `notificationclick` often doesn't come
+ *  (https://bugs.webkit.org/show_bug.cgi?id=268797): with an address it never does, and other devices need tap.js.
+ *  None without a room, because that would lead away from what's open. Others chose the ids, and one that can't be in an address must
+ *  not keep a message from being shown. */
+const addressFor = ({roomId, eventId, threadId, arrived}, {opensAddress}) => {
+  if (!roomId || !opensAddress) return {}
+  try {
+    // Not the thread's own address: to one that's open already, Safari would load achat anew.
+    const place = !eventId && threadId ? [roomId, 'thread', threadId, 'arrived', arrived] : undefined
+    return {navigate: self.location.origin + (place ? addressOf(place) : leadTo({roomId, eventId, arrived}).address)}
+  } catch {
+    return {}
+  }
+}
 
 // What it's about, only this device knows (src/features/reminderPush.ts).
 const handleReminder = async ({id}) => {
   const {roomName = 'achat', roomId, eventId} = await stored('achat-reminders-v1', '/reminders', id) ?? {}
-  const {room, show} = await knownOf(roomId)
+  const known = await knownOf(roomId)
+  const {room, show} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
   await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
-    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...await addressFor({roomId, eventId}),
+    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
   })
 }
 
@@ -559,9 +570,9 @@ const leastOf = (show, most) =>
 /** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [show, known] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
+  const [show, opensAddress, known] = await Promise.all([chosen(), stored(KEPT, '/show', 'opensAddress'), stored(KEPT, '/rooms', roomId)])
   const room = known ?? {}
-  return {room, show: leastOf(show, room.look?.show)}
+  return {room, show: leastOf(show, room.look?.show), opensAddress}
 }
 
 /** What a notification says, by its data: as many of its messages as aren't read yet. */
@@ -648,7 +659,7 @@ const give = (tag, data, options) => {
   given++
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
-  return addressFor(data).then(address => self.registration.showNotification(title, {...options, body, tag, data, ...address}))
+  return self.registration.showNotification(title, {...options, body, tag, data})
     .finally(() => onItsWay.get(tag) === data && onItsWay.delete(tag))
 }
 
@@ -658,13 +669,13 @@ const miscounted = async (isSure, done) => {
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const {tag, data} = one
     if (!data?.had || done.has(tag) || coming.has(tag)) continue
-    const {room: {counts}, show} = await knownOf(data.roomId)
+    const {room: {counts}, show, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
     if (known.left === 0 && data.isCorrected) one.close()
     // What says too much by now isn't shown again. The app takes it down.
-    if (count !== data.count && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count, isCorrected: true}}
+    if (count !== data.count && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }
 /** Corrects the numbers, because some were read elsewhere. */
@@ -674,13 +685,13 @@ const countAgain = ({isSure}) => inTurn(async () => {
     const before = given
     const found = await miscounted(isSure, done)
     if (!found) return
-    const {one, tag, data} = found
+    const {one, tag, data, opensAddress} = found
     const look = isOpen(data.show) ? await lookIn(data.roomId) : LOOK
     const [still] = await self.registration.getNotifications({tag})
     if (given !== before) continue // One that came later didn't wait for this any more.
     done.add(tag)
     if (still?.data?.arrived !== data.arrived) continue // dismissed or read
-    await give(tag, data, {...look, renotify: false, silent: true, actions: (one.actions ?? []).map(({action, title}) => ({action, title}))})
+    await give(tag, data, {...look, ...addressFor(data, {opensAddress}), renotify: false, silent: true, actions: (one.actions ?? []).map(({action, title}) => ({action, title}))})
     const {show} = await knownOf(data.roomId)
     if (SAYS.indexOf(show) < SAYS.indexOf(data.show)) (await self.registration.getNotifications({tag})).forEach(shown => shown.close()) // signed out meanwhile, or chose to see less
   }
@@ -723,7 +734,7 @@ const handleMessage = async push => {
       const isSilent = inUse || room.look?.silent === true || isRepeated || now - sounded < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
       isNotable = show === 'message' && !isRepeated
-      await give(tag, data, {...(isOpen(show) ? look : LOOK), renotify: !isSilent, silent: isSilent, actions})
+      await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
@@ -753,13 +764,14 @@ self.addEventListener('message', event => {
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })
 
+const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`
 /** Where a tap leads: as an address, and as a message for a window that's there. */
 const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   if (!roomId) return {address: '/'}
   // As `messageHref`, `threadHref`, `arrivedHref` and `writeHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
   const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
   return {
-    address: `/#/room/${place.map(encodeURIComponent).join('/')}`,
+    address: addressOf(place),
     message: {openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})},
   }
 }
