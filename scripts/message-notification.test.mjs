@@ -2,7 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
-import {BOB, CHAT, device, GROUP, ME, ROOMS, SECRET} from './notificationDevice.mjs'
+import {BOB, CHAT, device, GROUP, ICON, ME, ROOMS, SECRET} from './notificationDevice.mjs'
 
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -189,7 +189,7 @@ it('isn’t kept busy by a message made for that', async () => {
 it('shows the picture the app left for the room, unless nothing may be said', async () => {
   const picture = 'data:image/webp;base64,AAAA'
   const pictures = {[GROUP]: picture, [CHAT]: 'https://elsewhere.example/x.png'}
-  for (const [show, icon] of [['message', picture], ['name', picture], ['nothing', '/icon-192.png'], [null, '/icon-192.png']]) {
+  for (const [show, icon] of [['message', picture], ['name', picture], ['nothing', ICON], [null, ICON]]) {
     const {push, history} = device({show, pictures})
     await push(text('Hi'))
     expect(history[0].icon, show).toBe(icon)
@@ -197,7 +197,7 @@ it('shows the picture the app left for the room, unless nothing may be said', as
   const {push, history} = device({pictures})
   await push({roomId: CHAT, ...encrypted()})
   await push({roomId: SECRET, ...encrypted()})
-  expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual(['/icon-192.png', '/icon-192.png'])
+  expect(history.map(({icon}) => icon), 'one that isn’t the app’s, and none').toEqual([ICON, ICON])
 })
 
 it('has a button for answering, but not an invitation', async () => {
@@ -835,7 +835,7 @@ describe('the number of messages in the title', () => {
     await push({threadId: '$one', ...named('a')})
     await tell(GROUP, ['$two'], 1, {threads: {$one: {left: 1, heard: ['$a']}}})
     expect(now(GROUP)).toEqual(['achat', '2 new messages'])
-    expect(history.at(-1).icon).toBe('/icon-192.png')
+    expect(history.at(-1).icon).toBe(ICON)
   })
 
   it('is lowered once, also where the browser goes on telling of the old one', async () => {
@@ -1051,7 +1051,7 @@ describe('how a person’s own extension wants a conversation’s notifications'
     const {push, history} = device({rooms: {[SECRET]: {...ROOMS[SECRET], look: {show: 'nothing'}}}, pictures: {[SECRET]: 'data:image/webp;base64,x'}, decryptMessage})
     await push({roomId: SECRET, ...encrypted()})
     expect(decryptMessage).not.toHaveBeenCalled()
-    expect(history).toMatchObject([{title: 'achat', icon: '/icon-192.png'}])
+    expect(history).toMatchObject([{title: 'achat', icon: ICON}])
   })
 
   it('shows less at once when that changes while it’s being put together', async () => {

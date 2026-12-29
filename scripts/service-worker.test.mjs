@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The parts of public/sw.js that scripts/push-test.mjs can't reach in a real browser.
 import {createHash} from 'node:crypto'
-import {existsSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
@@ -283,10 +283,9 @@ it('keeps what was shared before, and says so when something can’t be kept', a
 
 it.each([
   ['a message', message], ['a reminder', reminder], ['a test', {data: {json: () => ping}}], ['anything else', {data: null}],
-])('shows achat’s own icons on a notification for %s, not Android’s bell', async (_, push) => {
+])('brings achat’s own icons along with a notification for %s: Android would show its bell without, and Chrome wait for the network with an address', async (_, push) => {
   const {fire, showNotification} = start()
   await fire('push', push)
   const [, {icon, badge}] = showNotification.mock.calls[0]
-  expect([icon, badge]).toEqual(['/icon-192.png', '/badge-96.png'])
-  expect([icon, badge].filter(path => !existsSync(`public${path}`))).toEqual([])
+  expect([icon, badge], 'node scripts/icons.mjs').toEqual(['icon-192', 'badge-96'].map(name => `data:image/png;base64,${readFileSync(`public/${name}.png`, 'base64')}`))
 })
