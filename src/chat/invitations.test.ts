@@ -20,14 +20,14 @@ afterEach(() => {
 /** `invited` says who sent each invitation. */
 const start = (invited: Record<string, string | null>, {servers = ['bridge.example.org'], left = [] as string[], spaces = [] as string[]} = {}) => {
   const asked: string[] = []
-  const world = {before: async () => {}, isOld: false, invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, bridge: {} as Record<string, unknown[]>, content: {servers}}
+  const world = {before: async () => {}, beforeBridge: async () => {}, isOld: false, invited: {...invited}, isLive: true, refuse: (() => null) as (roomId: string) => Error | null, bridge: {} as Record<string, unknown[]>, content: {servers}}
   const listeners = new Set<() => void>()
   const tell = () => listeners.forEach(listener => listener())
   const {engine, emit} = fakeEngine({account: {
     data: async ({event_type}: {event_type: string}) => (event_type === 'dev.achat.left_rooms' ? {rooms: left} : world.content),
     setData: async ({event_type, content}: {event_type: string; content: never}) => { if (event_type !== 'dev.achat.left_rooms') world.content = content; return null },
   }, room_state: {eventsRaw: async ({room_id, event_type, state_key}: {room_id: string; event_type: string; state_key?: string}) =>
-    (event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
+    (event_type === 'm.bridge' ? await world.beforeBridge() : null, event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
   const rooms = () => Object.keys(world.invited).map(room_id => ({room_id, state: 'invited', room_kind: spaces.includes(room_id) ? 'space' : 'text'}))
   let [now, most] = [0, 0]
   const join = vi.fn(async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
@@ -256,6 +256,16 @@ it('says what the bridge says of the chat, and nothing where that makes no sense
   })
   await soon()
   expect(said).toEqual(Object.fromEntries(cases.map(([id, , bridged]) => [id, bridged])))
+})
+
+it.each([['fails', async () => { throw new Error('busy') }], ['never ends', () => new Promise<never>(() => {})]])('looks again later if looking at what the bridge says %s', async (_, how) => {
+  const {world, joined} = start({'!a:x': OWN})
+  world.beforeBridge = how
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(joined()).toEqual([])
+  world.beforeBridge = async () => {}
+  await vi.advanceTimersByTimeAsync(MINUTE + 5000)
+  expect(joined()).toEqual(['!a:x'])
 })
 
 it('doesn’t take what it has from an earlier stay for an invitation', async () => {

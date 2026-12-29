@@ -2,7 +2,7 @@ import type {ChatCore} from './core'
 import {invitationIn} from './invitationIn'
 import {createKeptIds, forgetKeptIds} from './keptIds'
 import {inTime} from './people'
-import {until} from './until'
+import {until, within} from './until'
 
 /** What the engine heard from the server comes within a second or so. */
 const HEARD_MS = 5000
@@ -66,7 +66,7 @@ export const createStaysDirect = ({engine, userId, rooms, listed, onDispose}: Pi
     isAskedAgain = isFinishing
     if (isFinishing) return
     isFinishing = true
-    void finish().catch(failed).finally(() => {
+    void within(AFTER_START_MS + LONGEST_MS, finish(), 'The server doesn’t answer.').catch(failed).finally(() => {
       isFinishing = false
       if (isAskedAgain) finishLater()
     })

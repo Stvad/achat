@@ -158,12 +158,12 @@ it('puts one in although the list says only much later that they’re in', async
   expect([server.direct, localStorage.length]).toEqual([['!a:x'], 0])
 })
 
-it('puts one in with the next connection if achat was started without one', async () => {
+it.each([['fails', () => Promise.reject(new Error('offline'))], ['never ends', () => new Promise<never>(() => {})]])('puts one in with the next connection if the first request after a start %s', async (_, how) => {
   localStorage.setItem('achat.becomes-direct @me:x', '["!a:x"]')
   const {server, device} = world(ROOMS)
   server.joined.add('!a:x')
   const {data} = device()
-  data.mockRejectedValueOnce(new Error('offline'))
+  data.mockImplementationOnce(how)
   vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
   await vi.runAllTimersAsync()
   expect(server.direct).toEqual([])

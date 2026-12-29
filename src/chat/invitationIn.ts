@@ -3,6 +3,7 @@ import type {ChatCore} from './core'
 import {PERSON_ID} from './address'
 import {inTime} from './people'
 import {fieldsOf} from './raw'
+import {within} from './until'
 
 /** It's on this device already, so it normally takes no time. */
 const LOOK_MS = 5000
@@ -17,9 +18,9 @@ export const invitationIn = async ({engine: {rpc}, userId}: Pick<ChatCore, 'engi
 }
 
 /** What a bridge says of a chat in the invitation to it, if the server it runs on adds that to invitations. Whoever made the room can write
- *  anything there. Null if there's nothing, or something that no bridge would say. */
+ *  anything there. Null if there's nothing, or something that no bridge would say. Rejects if the engine can't say. */
 export const bridgedIn = async ({engine: {rpc}}: Pick<ChatCore, 'engine'>, roomId: string): Promise<WaitingInvitation['bridged']> => {
-  const events = await inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.bridge'}), [], LOOK_MS)
+  const events = await within(LOOK_MS, rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.bridge'}), 'What the bridge says took too long.')
   const chats = events.map(event => {
     const {protocol, channel} = fieldsOf(fieldsOf(event).content)
     const [{id: network}, {id, 'com.beeper.message_request': mark}] = [fieldsOf(protocol), fieldsOf(channel)]

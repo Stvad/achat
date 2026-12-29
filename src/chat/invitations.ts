@@ -40,10 +40,10 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   /** Those that failed come after the others. */
   const nextOne = () => waiting().filter(roomId => isDue(roomId) && isWorthALook(roomId))
     .sort((a, b) => (tries.get(a)?.failed ?? 0) - (tries.get(b)?.failed ?? 0)).at(0)
-  /** Null if the engine can't say who sent it. Then it may later. */
+  /** Null if the engine can't say who sent it, or what it carries. Then it may later. */
   const look = async (roomId: string) => {
-    const [found, bridged] = await Promise.all([invitationIn({engine, userId}, roomId), bridgedIn({engine}, roomId)])
-    const invitation = found && {roomId, from: found.from, server: serverOf(found.from), bridged}
+    const [found, bridged] = await Promise.all([invitationIn({engine, userId}, roomId), bridgedIn({engine}, roomId).catch(() => undefined)])
+    const invitation = found && bridged !== undefined ? {roomId, from: found.from, server: serverOf(found.from), bridged} : null
     seen.set(roomId, invitation)
     return invitation
   }

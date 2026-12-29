@@ -2,6 +2,7 @@
 import {useChat, useChatData, useKept, useStill} from '@/app/context'
 import {acceptedInvitationsFacet, backgroundFacet, settingsFacet, type AcceptedInvitations, type BackgroundWork} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
+import {useSettled} from '@/app/settled'
 import './acceptInvitations.css'
 import {useAttempt} from './useAttempt'
 
@@ -23,6 +24,7 @@ const OwnServers = () => {
   const servers = useStill(useChatData(chat => chat.invitations.servers(), []))
   const [written, setWritten] = useKept<Written>('invitation-server', '', isWritten)
   const {busy, error, attempt} = useAttempt()
+  const settled = useSettled<HTMLUListElement>()
   const name = written?.name ?? ''
   const add = () => attempt(async () => {
     await invitations.addServer(name)
@@ -33,7 +35,7 @@ const OwnServers = () => {
       <p>A bridge brings chats from elsewhere, such as Messenger, and invites you to each. If you run one, achat can accept its invitations by itself, while it’s open on any of your devices. Message requests still ask, and so does whatever the bridge says nothing about.</p>
       {!servers && <p className="quiet" role="status">Loading…</p>}
       {!!servers?.length && (
-        <ul className="own-servers" aria-label="Accepted without asking">
+        <ul className="own-servers" aria-label="Accepted without asking" {...settled}>
           {servers.map(server => (
             <li key={server}><span>{server}</span><button className="chip" disabled={busy} aria-label={`Remove ${server}`} onClick={() => void attempt(() => invitations.removeServer(server))}>Remove</button></li>
           ))}
