@@ -20,16 +20,19 @@ export const run = async world => {
   await unlockWith(other, friendsRecoveryKey)
   await other.getByRole('button', {name: 'Unlock'}).waitFor({state: 'detached'})
   const pages = [page, other]
-  const shows = (on, count) => on.getByRole('button', {name: `Cheers · ${count}`, exact: false}).and(on.locator(':enabled')).filter({hasText: new RegExp(`· ${count}$`)}).waitFor()
+  const shows = (on, count) => on.getByRole('button', {name: new RegExp(`Cheers · ${count}$`), disabled: false}).waitFor()
   const press = async (on, times) => { for (let i = 0; i < times; i++) await on.getByRole('button', {name: /Cheers/}).click() }
   const isUsable = on => until('what has just come to take taps', async () => await on.locator('[data-settling]').count() === 0)
 
-  for (const on of pages) {
-    await openRoom(on, /Workshop/)
+  const turnOn = async on => {
     await on.getByRole('link', {name: 'This conversation has an extension'}).click()
     await on.locator('.extensions section', {hasText: 'Cheers'}).getByRole('button', {name: 'Turn on'}).click()
     await on.getByRole('button', {name: 'Back to the conversation'}).click()
     await on.getByRole('region', {name: 'Extensions'}).waitFor({state: 'detached'})
+  }
+  for (const on of pages) {
+    await openRoom(on, /Workshop/)
+    await turnOn(on)
     await shows(on, 0)
     await isUsable(on)
   }
@@ -40,10 +43,10 @@ export const run = async world => {
   await shot('both')
   step('two people press at the same time, and both see all of it')
 
-  // What the server has: nothing that says what it is, and nothing to notify anybody of.
+  // What the server has: nothing that it can read, and nothing to notify anybody of.
   const ask = async (client, path) => (await fetch(`${homeserver}/_matrix/client/v3/${path}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).json()
-  const {chunk} = await ask(alice, `rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50`)
-  const values = chunk.filter(({content}) => content?.['m.relates_to']?.rel_type === 'm.replace')
+  const valuesThere = async () => (await ask(alice, `rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50`)).chunk.filter(({content}) => content?.['m.relates_to']?.rel_type === 'm.replace')
+  const values = await valuesThere()
   assert.ok(values.length >= 3 && values.length < 13, `several presses go together: ${values.length}`)
   assert.deepEqual([...new Set(values.map(({type}) => type))], ['m.room.encrypted'])
   const notified = await Promise.all([alice, bob].map(async client => (await ask(client, 'notifications?limit=50')).notifications.map(({event: {event_id: id}}) => id)))
@@ -56,7 +59,7 @@ export const run = async world => {
   await until('the other chat to be first', async () => /^Secret plans/.test(await rowsAre()))
   await press(other, 2)
   await shows(other, 15)
-  await until('it to be sent', async () => (await ask(alice, `rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50`)).chunk.filter(({content}) => content?.['m.relates_to']?.rel_type === 'm.replace').length > values.length)
+  await until('it to be sent', async () => (await valuesThere()).length > values.length)
   assert.match(await rowsAre(), /^Secret plans/)
   await bob.sendTextMessage(roomId, 'a message after it')
   const row = page.getByRole('link', {name: /Workshop/})
@@ -72,4 +75,22 @@ export const run = async world => {
   await shot('after-reload')
   step('it’s still there after a restart')
   await close()
+
+  const {page: fresh, close: closeFresh} = await newDevice(world, friend)
+  await openRoom(fresh, /Workshop/)
+  const lockedOnes = fresh.locator('.message', {hasText: 'Can’t decrypt this yet'})
+  await lockedOnes.first().waitFor()
+  await until('only the two real messages to be there', async () => await lockedOnes.count() === 2)
+  await fresh.getByRole('link', {name: 'Back to rooms'}).click()
+  await unlockWith(fresh, friendsRecoveryKey)
+  await fresh.getByRole('button', {name: 'Unlock'}).waitFor({state: 'detached'})
+  await openRoom(fresh, /Workshop/)
+  await fresh.locator('.message', {hasText: 'a message after it'}).waitFor()
+  await turnOn(fresh)
+  await shows(fresh, 15)
+  await isUsable(fresh)
+  await press(fresh, 1)
+  await shows(page, 16)
+  step('a new device shows nothing of it as a locked message, and goes on from the same count once it’s unlocked')
+  await closeFresh()
 }

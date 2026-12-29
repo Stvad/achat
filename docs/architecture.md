@@ -164,7 +164,7 @@ When one doesn't work, messages show as if it weren't there:
 | never comes back | Only the next start helps, and it's off there. A note names it while its code runs (`src/app/extensions/watch.ts`) |
 | hangs in something it started itself, such as a timer | The same, if that was within three seconds. Later, the next start asks before it runs any: a note is there while extensions run on the screen, and only a page that still answers takes it away. Adding `?safe` to achat's address does the same |
 
-**What everybody shares** is in `chat.values` (`src/chat/values.ts`): under each name, each person in the conversation has a value of their own, which only their achat sets. They travel as events of the type `dev.achat.value`, encrypted where the room is, and show as no message. While someone changes theirs again and again, at most one is sent every five seconds. Each one has all that its sender knew, so the newest hundred are enough to read. They follow changes while the conversation is open, and are asked for again when it opens. [Decision 28](decisions/0028-values-that-people-share.md) has the reasons.
+**What everybody shares** is in `chat.values` (`src/chat/values.ts`): under each name, each person in the conversation has a value of their own. They travel as events of the type `dev.achat.value`, which show as no message and notify nobody. A device that can't decrypt them yet asks the server which of the locked messages they are, and leaves those out (`src/chat/lockedValues.ts`). [Decision 28](decisions/0028-values-that-people-share.md) has the format, the limits and the reasons.
 
 ### A person's own
 

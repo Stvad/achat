@@ -1,3 +1,4 @@
+import {EngineError, type Engine} from '@/engine/engine'
 import type {ChatApi, PersonValue} from './api'
 import {isRefused, type ChatCore} from './core'
 import {handOut} from './handedOut'
@@ -17,182 +18,210 @@ const [LONGEST_NAME, LONGEST_VALUE] = [100, 1000]
 const MOST_BYTES = 45_000
 /** Synapse lets nobody send faster than that for long, and messages count for that, too. */
 const BETWEEN_MS = 5000
-const ANSWER_MS = 30_000
-const TRY_AGAIN_MS = 30_000
+/** The engine sets no limit. */
+const [ANSWER_MS, SEND_MS] = [30_000, 60_000]
+const [FIRST_WAIT_MS, LONGEST_WAIT_MS] = [30_000, 600_000]
+/** The engine gets a key only once it couldn't read something, and doesn't tell. */
+const KEY_WAITS_MS = [1000, 4000]
 
 type Value = PersonValue['value']
-/** By the name, and then by the person. */
-type Values = ReadonlyMap<string, ReadonlyMap<string, Value>>
-/** All that its sender knew when they sent it, so the newest few have everything. */
-interface Entry {
-  sender: string
-  values: Values
+/** What somebody set. `at` goes up with each change, so the order in which these arrive doesn't matter. */
+interface Known {
+  at: number
+  value: Value
+  /** They said so themselves. Otherwise somebody who knew it did. */
+  isOwnWord: boolean
 }
+/** By the name, and then by the person. */
+type Values = Map<string, Map<string, Known>>
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const isName = (value: unknown): value is string => isText(value) && value.length <= LONGEST_NAME
 const isValue = (value: unknown): value is Value => (typeof value === 'string' ? value.length <= LONGEST_VALUE : typeof value === 'boolean' || Number.isFinite(value))
 
 /** As JSON in a text, because an event can't have a number such as 1.5. */
-const readValue = (text: unknown): [Value] | [] => {
+const written = ({at, value}: Known) => JSON.stringify([at, value])
+const read = (text: unknown): Pick<Known, 'at' | 'value'> | null => {
   try {
-    const value: unknown = JSON.parse(text as string)
-    return typeof text === 'string' && isValue(value) ? [value] : []
+    const [at, value] = JSON.parse(text as string) as unknown[]
+    return Number.isSafeInteger(at) && isValue(value) ? {at: at as number, value} : null
   } catch {
-    return []
+    return null
   }
 }
-const toEntry = (event: unknown): Entry | null => {
-  const {type, sender, content} = fieldsOf(event)
-  if (type !== TYPE || !isText(sender)) return null
-  return {sender, values: new Map(Object.entries(fieldsOf(fieldsOf(content).values)).filter(([name]) => isName(name)).map(([name, byPerson]) =>
-    [name, new Map(Object.entries(fieldsOf(byPerson)).flatMap(([person, text]) => readValue(text).map(value => [person, value] as const)))]))}
-}
-const toContent = (values: Values): Raw => ({
-  values: Object.fromEntries([...values].map(([name, byPerson]) => [name, Object.fromEntries([...byPerson].map(([person, value]) => [person, JSON.stringify(value)]))])),
-})
 
-/** The last of each person, in the same order. */
-const lastOfEach = (entries: readonly Entry[]) => {
-  const last = new Map(entries.map(entry => [entry.sender, entry]))
-  return entries.filter(entry => last.get(entry.sender) === entry)
+const isNewer = (one: Known, other: Known) => {
+  if (one.isOwnWord !== other.isOwnWord) return one.isOwnWord
+  if (one.at !== other.at) return one.at > other.at
+  return written(one) > written(other) // set by two devices at the same moment: all have to agree on one
 }
-/** `entries` has the newest last. What somebody says of themselves counts, and what others say of them only if they aren't in there. */
-export const together = (entries: readonly Entry[]): Values => {
-  const all = new Map<string, Map<string, Value>>()
-  const speaking = new Set(entries.map(({sender}) => sender))
-  for (const {sender, values} of lastOfEach(entries)) {
-    for (const [name, byPerson] of values) {
-      const known = all.get(name) ?? new Map<string, Value>()
-      byPerson.forEach((value, person) => { if (person === sender || !speaking.has(person)) known.set(person, value) })
-      all.set(name, known)
+const learn = (values: Values, name: string, person: string, known: Known) => {
+  const byPerson = values.get(name) ?? new Map<string, Known>()
+  const before = byPerson.get(person)
+  if (!before || isNewer(known, before)) values.set(name, byPerson.set(person, known))
+}
+/** Adds what an event says. Everything in it may be anything. */
+export const learnFrom = (values: Values, event: unknown) => {
+  const {type, sender, content} = fieldsOf(event)
+  if (type !== TYPE || !isText(sender)) return
+  for (const [name, byPerson] of Object.entries(fieldsOf(fieldsOf(content).values))) {
+    if (!isName(name)) continue
+    for (const [person, text] of Object.entries(fieldsOf(byPerson))) {
+      const found = read(text)
+      if (found) learn(values, name, person, {...found, isOwnWord: person === sender})
     }
   }
-  return all
 }
 
+const lengthOf = (text: string) => new TextEncoder().encode(text).length
+/** All of one's own, and of what's known of others the newest that fits, so that nobody can fill it up for the rest. */
+export const toContent = (values: Values, me: string): Raw => {
+  const all = [...values].flatMap(([name, byPerson]) => [...byPerson].map(([person, known]) => ({name, person, known, isMine: person === me})))
+  const content: Record<string, Record<string, string>> = {}
+  let bytes = 0
+  for (const {name, person, known, isMine} of all.toSorted((one, other) => Number(other.isMine) - Number(one.isMine) || other.known.at - one.known.at)) {
+    const text = written(known)
+    bytes += lengthOf(JSON.stringify([name, person, text])) + 10
+    if (bytes > MOST_BYTES) {
+      if (isMine) throw new Error('Your extensions keep too much in this conversation already.')
+      break
+    }
+    // Also for a name such as `__proto__`.
+    if (!Object.hasOwn(content, name)) Object.defineProperty(content, name, {value: {}, enumerable: true})
+    Object.defineProperty(content[name], person, {value: text, enumerable: true})
+  }
+  return {values: content}
+}
+
+const beginningOf = async ({rpc}: Engine, roomId: string): Promise<string> => {
+  const [event] = await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'})
+  const {event_id: id} = fieldsOf(event)
+  if (!isText(id)) throw new Error('This device doesn’t know the beginning of this conversation yet.')
+  return id
+}
+/** The events that have them, newest first, also those that can't be decrypted. */
+export const askForValues = async (engine: Engine, roomId: string, from: string | null = null) =>
+  engine.rpc.timeline.roomEventRelations({room_id: roomId, event_id: await beginningOf(engine, roomId), rel_type: RELATION, limit: PAGE, from})
+
 interface Room {
-  entries: readonly Entry[]
+  values: Values
+  /** Whether that's all there is, as far as the server says. */
   isKnown: boolean
-  /** Counts what was asked of the server. Only the newest answer counts. */
-  asked: number
-  /** What came in since then. The answer may be from before. */
-  heard: Entry[]
   looking: Promise<void> | null
+  failures: number
+  /** After a failure, before it's tried again by itself. */
+  isWaiting: boolean
   /** This person's own that aren't sent yet. */
-  own: Map<string, Value>
+  own: Map<string, {value: Value}>
   /** Everything put until it begins goes out with it. */
   next: Promise<void> | null
   last: Promise<void>
-  shown: Map<string, readonly PersonValue[]>
+  shown: ReadonlyMap<string, readonly PersonValue[]> | null
 }
+const NONE: readonly PersonValue[] = handOut([])
 
 export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId: string): void} => {
   const {engine, userId, changed, onDispose, onGap} = core
-  const {messages, room_state, timeline, widgets} = engine.rpc
+  const {messages, timeline, widgets} = engine.rpc
   const rooms = new Map<string, Room>()
-  const waits = new Set<ReturnType<typeof setTimeout>>()
   let isOver = false
-  onDispose(() => {
-    isOver = true
-    waits.forEach(clearTimeout)
-  })
-  const after = (ms: number, act: () => void) => {
-    const timer = setTimeout(() => {
-      waits.delete(timer)
-      act()
-    }, ms)
-    waits.add(timer)
-  }
+  onDispose(() => { isOver = true })
+  const after = (ms: number, act: () => void) => void setTimeout(() => { if (!isOver) act() }, ms)
 
   const show = (room: Room) => {
-    room.shown.clear()
+    room.shown = null
     void changed()
   }
-  const take = (room: Room, entry: Entry) => {
-    room.entries = lastOfEach([...room.entries, entry])
-    room.heard.push(entry)
-    show(room)
-  }
-  const beginningOf = async (roomId: string): Promise<string> => {
-    const [event] = await room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'})
-    const {event_id: id} = fieldsOf(event)
-    if (!isText(id)) throw new Error('This device doesn’t know the beginning of this conversation yet.')
-    return id
-  }
-  /** Newest first, as the server gives them. */
   const newestIn = async (roomId: string): Promise<readonly unknown[]> => {
     try {
-      return (await within(ANSWER_MS, timeline.roomEventRelations({room_id: roomId, event_id: await beginningOf(roomId), rel_type: RELATION, limit: PAGE}), 'The server didn’t answer in time.')).chunk
+      return (await askForValues(engine, roomId)).chunk
     } catch (error) {
       // Someone who joined later may not be allowed to see how the room began.
       if (isRefused(error)) return timeline.events({room_id: roomId, event_type: TYPE, limit: PAGE})
       throw error
     }
   }
+  /** Resolves once this person's own are known, or it's clear that they can't be read. */
   const look = (roomId: string, room: Room): Promise<void> => {
-    const nth = ++room.asked
-    room.heard = []
-    const looking = newestIn(roomId).then(events => {
-      if (nth !== room.asked) return room.looking ?? undefined
-      room.entries = lastOfEach([...room.entries, ...events.flatMap(event => toEntry(event) ?? []).toReversed(), ...room.heard])
-      room.isKnown = true
-      show(room)
-    })
+    const isNewest = () => room.looking === looking
+    const readAll = async () => {
+      for (const wait of [...KEY_WAITS_MS, null]) {
+        const events = await within(ANSWER_MS, newestIn(roomId), 'The server didn’t answer in time.')
+        const locked = events.map(fieldsOf).filter(({type}) => type === 'm.room.encrypted')
+        events.forEach(event => learnFrom(room.values, event))
+        if (isNewest() && (wait === null || !locked.some(({sender}) => sender === userId))) Object.assign(room, {isKnown: true, failures: 0})
+        show(room)
+        if (wait === null || !locked.length) return
+        await new Promise<void>(resolve => after(wait, resolve))
+      }
+    }
+    const looking = Promise.resolve().then(readAll).finally(() => { if (isNewest()) room.looking = null })
     room.looking = looking
     looking.catch(error => {
-      if (nth !== room.asked) return
+      if (room.isKnown || room.looking) return
       console.warn('What people share in a room couldn’t be read', error)
-      room.looking = null
-      after(TRY_AGAIN_MS, () => { if (nth === room.asked) void look(roomId, room) })
+      room.isWaiting = true
+      const wait = Math.min(FIRST_WAIT_MS * 2 ** room.failures++, LONGEST_WAIT_MS)
+      after(Math.max(wait, (error instanceof EngineError && error.retryAfterMs) || 0), () => {
+        room.isWaiting = false
+        show(room) // whoever shows it asks again
+      })
     })
     return looking
   }
 
   let hears: Promise<unknown> | null = null
   const follow = (roomId: string): Room => {
-    const known = rooms.get(roomId)
-    if (known) return known
-    const room: Room = {entries: [], isKnown: false, asked: 0, heard: [], looking: null, own: new Map(), next: null, last: Promise.resolve(), shown: new Map()}
+    const room = rooms.get(roomId) ?? {values: new Map(), isKnown: false, looking: null, failures: 0, isWaiting: false, own: new Map(), next: null, last: Promise.resolve(), shown: null}
     rooms.set(roomId, room)
-    hears ??= widgets.setWidgetFeed({enabled: true}).catch(error => console.warn('What others share won’t show at once', error))
-    void look(roomId, room)
+    hears ??= widgets.setWidgetFeed({enabled: true}).catch(error => {
+      hears = null
+      console.warn('What others share won’t show at once', error)
+    })
     return room
   }
-  const lookAgain = (roomId: string) => {
+  /** Something may have been missed, also from another device of this person. Only what's still shown is asked for again. */
+  const forget = (roomId: string) => {
     const room = rooms.get(roomId)
-    if (room) void look(roomId, room)
+    if (!room) return
+    Object.assign(room, {isKnown: false, looking: null, failures: 0, isWaiting: false})
+    show(room)
   }
-  onGap(lookAgain)
+  onGap(forget)
   let wasLive = true
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state !== 'syncing') {
       const isLive = event.state === 'live'
-      if (isLive && !wasLive) [...rooms.keys()].forEach(lookAgain)
+      if (isLive && !wasLive) [...rooms.keys()].forEach(forget)
       wasLive = isLive
     }
     if (event.type !== 'widget_room_event') return
-    const room = rooms.get(fieldsOf(event.event).room_id as string)
-    const entry = room && toEntry(event.event)
-    if (entry) take(room, entry)
+    const {type, room_id: roomId} = fieldsOf(event.event)
+    const room = type === TYPE ? rooms.get(roomId as string) : undefined
+    if (!room) return
+    learnFrom(room.values, event.event)
+    show(room)
   }))
 
-  const valuesIn = ({entries, own}: Room): Values => {
-    const all = new Map(together(entries))
-    own.forEach((value, name) => all.set(name, new Map(all.get(name)).set(userId, value)))
-    return all
-  }
   const send = async (roomId: string, room: Room) => {
-    if (!room.isKnown) await (room.looking ?? look(roomId, room)) // or it could go back to an older one of theirs
-    const sent = [...room.own]
+    const sent = [...room.own] // now, because what's put from here on goes out with the next one
     try {
-      const content = toContent(valuesIn(room))
-      if (new TextEncoder().encode(JSON.stringify(content)).length > MOST_BYTES) throw new Error('The extensions of this conversation keep too much in it already.')
-      await messages.sendRawEvent({room_id: roomId, event_type: TYPE, content: {...content, 'm.relates_to': {rel_type: RELATION, event_id: await beginningOf(roomId)}}})
-      take(room, {sender: userId, values: toEntry({type: TYPE, sender: userId, content})!.values})
+      while (!room.isKnown) await (room.looking ?? look(roomId, room)) // or it could go back to something older
+      if (isOver) throw new Error('achat was closed or signed out.')
+      const values: Values = new Map([...room.values].map(([name, byPerson]) => [name, new Map(byPerson)]))
+      for (const [name, {value}] of sent) {
+        const byPerson = values.get(name) ?? new Map<string, Known>()
+        const before = byPerson.get(userId)
+        // By the clock, too, for a device that can't read what was there.
+        values.set(name, byPerson.set(userId, {at: Math.max(Date.now(), before?.isOwnWord ? before.at + 1 : 0), value, isOwnWord: true}))
+      }
+      const content = toContent(values, userId)
+      const relation = {rel_type: RELATION, event_id: await beginningOf(engine, roomId)}
+      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: TYPE, content: {...content, 'm.relates_to': relation}}), 'This couldn’t be sent in time.')
+      learnFrom(room.values, {type: TYPE, sender: userId, content})
     } finally {
       // Unless there's a newer one meanwhile. After a failure, what was there before shows again.
-      for (const [name, value] of sent) if (room.own.get(name) === value) room.own.delete(name)
+      for (const [name, put] of sent) if (room.own.get(name) === put) room.own.delete(name)
       show(room)
     }
   }
@@ -200,25 +229,32 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
   return {
     of: (roomId, name) => {
       const room = follow(roomId)
-      if (!room.isKnown) return null
-      const shown = room.shown.get(name) ?? handOut([...valuesIn(room).get(name) ?? []].map(([personId, value]) => ({personId, value})))
-      room.shown.set(name, shown)
-      return shown
+      if (!room.isKnown) {
+        if (!room.looking && !room.isWaiting) void look(roomId, room)
+        return null
+      }
+      room.shown ??= new Map([...new Set([...room.values.keys(), ...room.own.keys()])].map(each => {
+        const byPerson = new Map([...room.values.get(each) ?? []].map(([person, {value}]) => [person, value]))
+        const own = room.own.get(each)
+        if (own) byPerson.set(userId, own.value)
+        return [each, handOut([...byPerson].map(([personId, value]) => ({personId, value})))]
+      }))
+      return room.shown.get(name) ?? NONE
     },
     put: async (roomId, name, value) => {
       if (!isName(name)) throw new Error(`A value needs a name of at most ${LONGEST_NAME} characters.`)
       if (!isValue(value)) throw new Error(`Only a number, true, false or a text of at most ${LONGEST_VALUE} characters can be shared.`)
       const room = follow(roomId)
-      room.own.set(name, value)
+      room.own.set(name, {value})
       show(room)
       room.next ??= room.last.then(() => {
         room.next = null
         const sending = send(roomId, room)
-        room.last = Promise.allSettled([sending]).then(() => new Promise<void>(resolve => { if (!isOver) after(BETWEEN_MS, resolve) }))
+        room.last = Promise.allSettled([sending]).then(() => new Promise<void>(resolve => after(BETWEEN_MS, resolve)))
         return sending
       })
       return room.next
     },
-    opened: lookAgain,
+    opened: forget,
   }
 }

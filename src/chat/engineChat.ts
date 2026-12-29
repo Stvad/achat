@@ -9,6 +9,7 @@ import {createAttachments, fetchFile} from './attachments'
 import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
+import {createLockedValues} from './lockedValues'
 import {createNewestEdits} from './newestEdits'
 import {remembered, type ChatCore} from './core'
 import {handOut} from './handedOut'
@@ -273,6 +274,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
   const {opened, ...values} = createValues(core)
+  const withoutValues = createLockedValues(core)
   const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
@@ -303,8 +305,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const encrypted = isEncrypted(roomId)
     const before = shown.get(place)
     if (before?.encrypted === encrypted) return before
-    const inRoom = (open.get(roomId)?.items ?? []).map(withOwn)
-    const here = (around === null ? timeline.items : timeline.items.map(late.shown)).map(withOwn)
+    const inRoom = withoutValues(roomId, open.get(roomId)?.items ?? []).map(withOwn)
+    const listed = withoutValues(roomId, timeline.items)
+    const here = (around === null ? listed : listed.map(late.shown)).map(withOwn)
     const apart = withSendersApart([...inRoom, ...here])
     const items = here.map(apart)
     const usual = threadId === null && around === null ? items : inRoom.map(apart)

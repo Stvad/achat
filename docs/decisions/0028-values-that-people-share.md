@@ -15,13 +15,19 @@ An extension of a conversation could send messages and reactions, and nothing el
 
 It isn't an edit in Matrix's sense, because the first event is somebody else's and of another type. Apps should ignore it then. That was tried only with achat's own engine.
 
-**Each event has all that its sender knew,** of all names. What somebody says of themselves counts before what others say of them. So one page of the newest hundred is enough.
+**Each value has a number that goes up** with each change, and the higher one counts. So it doesn't matter in which order events arrive, how often, or how late: an echo from before, an old answer of the server, or a laptop that was asleep can't put a value back. The number is the time in milliseconds, or one more than the last one if that's higher.
+
+**Each event has all that its sender knew,** of all names. What somebody says of themselves counts before what others say of them. So one page of the newest hundred is enough among people who mean well.
+
+**A device without the keys sees locked messages** where these are, because the engine lists all that it can't decrypt. So achat asks the server which of them are values, and leaves those out.
 
 ## What it doesn't do
 
-- **Prove anything.** Somebody can change their achat to say anything, also about people who haven't set anything lately. It's for games and counts among friends, not for what matters.
-- **Hide who and when.** The server sees that somebody sent something, as with messages.
-- **Hold much:** 45 KB for a whole conversation, and 1000 characters for a value.
+- **Prove anything.** Somebody can change their achat to say anything, also about people who haven't set anything lately, or who don't exist. It's for games and counts among friends, not for what matters.
+- **Hide who and when.** The server sees that it's a value, who set it and when, but not its name or what it is.
+- **Join what one person does on two devices at the same moment.** Of one name, the later value counts, so a press can be lost.
+- **Hold much:** 45 KB for a whole conversation, and 1000 characters for a value. If others' don't fit any more, the oldest of them are left out, so nobody can stop the rest from sharing.
 - **Hand on anything but numbers, true, false and texts.** What the chat gives out counts as its own (`src/chat/handedOut.ts`), so an object that somebody made up could pass for a message or a picture.
-- **Reach back for people who joined later** and can't read what was before. They see a value once somebody who knows it sets one of theirs. If they themselves send a hundred before that, others who open achat anew miss the older ones until then.
-- **Keep one that wasn't sent.** If achat is closed within five seconds of the last change, that one can be lost.
+- **Work without the keys.** A device waits five seconds for those to the person's own values. If they don't come, because it wasn't unlocked, the person starts over with the next change, and that counts for everybody.
+- **Reach back for people who joined later** and can't read what was before. They see a value once somebody who knows it sets one of theirs. If they themselves send a hundred before that, others who open achat anew miss the older ones until then. Where the server doesn't show them how the conversation began, they have only what's on their device.
+- **Keep one that wasn't sent.** At most one goes out every five seconds, so if achat is closed right after a change, that one can be lost.

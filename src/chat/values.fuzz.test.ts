@@ -1,23 +1,32 @@
 import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {together} from './values'
+import {learnFrom, toContent} from './values'
 
+type Values = Parameters<typeof learnFrom>[0]
 const PEOPLE = ['@a:x', '@b:x', '@c:x', '@d:x']
-/** Each step, somebody presses. They know of all but the last few of the others' events. */
-const presses = fc.array(fc.record({by: fc.nat(PEOPLE.length - 1), late: fc.nat(3)}), {minLength: 1, maxLength: 40})
+/** Somebody presses, and has heard of all but the last few events, apart from their own. */
+const presses = fc.array(fc.record({by: fc.nat(PEOPLE.length - 1), late: fc.nat(3), name: fc.constantFrom('n', 'm')}), {minLength: 1, maxLength: 40})
+const learned = (events: readonly unknown[]): Values => {
+  const values: Values = new Map()
+  events.forEach(event => learnFrom(values, event))
+  return values
+}
+const counts = (values: Values) => Object.fromEntries([...values].flatMap(([name, byPerson]) => [...byPerson].map(([person, {value}]) => [`${name} ${person}`, value])))
 
-fuzz('counts every press, whoever pressed at once, also from only the newest events', 300, fc.property(presses, fc.integer({min: 4, max: 40}), (steps, kept) => {
-  type Entry = Parameters<typeof together>[0][number]
-  const events: Entry[] = []
-  const pressed = new Map<string, number>()
-  for (const {by, late} of steps) {
-    const sender = PEOPLE[by]
-    const known = events.filter((event, i) => event.sender === sender || i < events.length - late)
-    const mine = (pressed.get(sender) ?? 0) + 1
-    pressed.set(sender, mine)
-    events.push({sender, values: new Map([['n', new Map(together(known).get('n')).set(sender, mine)]])})
-  }
-  // With at least four of the newest there's always one by somebody who knew of all that came before those.
-  expect(new Map(together(events.slice(-kept)).get('n'))).toEqual(pressed)
-}))
+fuzz('counts every press, whoever pressed at once, from only the newest events, in any order and however often they come', 300,
+  fc.property(presses, fc.integer({min: 4, max: 40}), fc.infiniteStream(fc.nat()), (steps, kept, order) => {
+    const events: unknown[] = []
+    const pressed: Record<string, number> = {}
+    for (const {by, late, name} of steps) {
+      const sender = PEOPLE[by]
+      const values = learned(events.filter((event, i) => (event as {sender: string}).sender === sender || i < events.length - late))
+      const count = pressed[`${name} ${sender}`] = (pressed[`${name} ${sender}`] ?? 0) + 1
+      const byPerson = values.get(name) ?? new Map()
+      values.set(name, byPerson.set(sender, {at: (byPerson.get(sender)?.at ?? 0) + 1, value: count, isOwnWord: true}))
+      events.push({type: 'dev.achat.value', sender, content: toContent(values, sender)})
+    }
+    const newest = events.slice(-kept)
+    const shuffled = [...newest, ...newest].map(event => ({event, at: order.next().value as number})).sort((one, other) => one.at - other.at).map(({event}) => event)
+    expect(counts(learned(shuffled))).toEqual(pressed)
+  }))

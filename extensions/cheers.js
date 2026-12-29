@@ -7,13 +7,15 @@ export default ({roomBannersFacet, React: {createElement: h}, useChatData}) => [
     id: 'cheers/button',
     Component: ({roomId}) => {
       const chat = useChatData(chat => chat, [])
-      // Each person has a number of their own, so nothing is lost when two press at once. Null until it's known.
+      // Each person has a number of their own, so nothing is lost when two people press at once. Null until it's known.
       const counts = useChatData(chat => chat.values.of(roomId, 'cheers/count'), [roomId])
       const numberOf = value => (Number.isSafeInteger(value) && value > 0 ? value : 0) // somebody else may have written anything
       const all = counts?.reduce((sum, {value}) => sum + numberOf(value), 0)
       const press = () => {
         // Asked now, because a second press can come before this is drawn again.
-        const mine = chat.values.of(roomId, 'cheers/count').find(({personId}) => personId === chat.people.me)
+        const now = chat.values.of(roomId, 'cheers/count')
+        if (!now) return
+        const mine = now.find(({personId}) => personId === chat.people.me)
         return chat.values.put(roomId, 'cheers/count', numberOf(mine?.value) + 1)
       }
       return h('div', {style: {display: 'grid', justifyItems: 'center', padding: '.5rem', pointerEvents: 'none'}},
