@@ -9,6 +9,8 @@ import {within} from './until'
 const MINUTE_MS = 60_000
 /** Before each further try of one that failed. After the last, it waits for the person, or for achat's next start. */
 const AGAIN_MS = [1, 5, 30, 120].map(minutes => minutes * MINUTE_MS)
+/** The list of rooms can have one for a moment before the engine knows who sent it. */
+const SOON_MS = 1000
 /** Whoever is thrown out of a room and invited again and again is asked after that many times in an hour. */
 const [MOST_JOINS, HOUR_MS] = [3, 60 * MINUTE_MS]
 /** The server may have to ask others first. */
@@ -27,7 +29,7 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
   /** What was last known of those that wait. */
   const seen = new Map<string, WaitingInvitation | null>()
   /** When to try next, for those that were tried. Never again if they're through. */
-  const tries = new Map<string, {failed: number; next: number}>()
+  const tries = new Map<string, {failed: number; next: number; isLookedAgain?: true}>()
   /** When each room was joined. */
   const joins = new Map<string, readonly number[]>()
   const lately = (roomId: string) => (joins.get(roomId) ?? []).filter(at => at > Date.now() - HOUR_MS)
@@ -52,18 +54,14 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
     seen.set(roomId, invitation)
     return invitation
   }
+  const lookSoon = (roomId: string) => tries.set(roomId, {failed: 0, next: Date.now() + SOON_MS, isLookedAgain: true})
   const fail = (roomId: string) => {
     const failed = tries.get(roomId)?.failed ?? 0
-    tries.set(roomId, {failed: failed + 1, next: Date.now() + (AGAIN_MS[failed] ?? Infinity)})
+    tries.set(roomId, {failed: failed + 1, next: Date.now() + (AGAIN_MS[failed] ?? Infinity), isLookedAgain: true})
   }
   const accept = async (roomId: string) => {
     try {
-      let isUnsafe = false
-      const joined = await within(JOIN_MS, join({address: roomId, via: []}, async isSafe => {
-        isUnsafe = !isSafe
-        return isSafe && isWanted(await look(roomId))
-      }), 'The server didn’t answer in time.')
-      if (isUnsafe) return fail(roomId)
+      const joined = await within(JOIN_MS, join({address: roomId, via: []}, async () => isWanted(await look(roomId))), 'The server didn’t answer in time.')
       if (joined === null) return
       joins.set(roomId, [...lately(roomId), Date.now()])
       tries.set(roomId, {failed: 0, next: Infinity}) // until the list says so, too
@@ -82,7 +80,7 @@ const createAccepting = ({engine, userId, rooms, listed, onDispose}: ChatCore, {
       const next = nextOne()
       if (next === undefined) return
       const invitation = await look(next)
-      if (!invitation) fail(next)
+      if (!invitation) (tries.get(next)?.isLookedAgain ? fail : lookSoon)(next)
       else if (isWanted(invitation)) await accept(next)
     }
   }
@@ -120,7 +118,7 @@ interface Needed {
   isLive(): boolean
   subscribe(listener: () => void): () => void
   /** What the button for accepting does, but only if `mayJoin` still says yes right before. Null if not. */
-  join(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: (isSafe: boolean) => Promise<boolean>): Promise<string | null>
+  join(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
   servers: Pick<ReturnType<typeof createInvitationServers>, 'isSure' | 'hasLeft'>
 }
 

@@ -1,5 +1,6 @@
-// Invitations from a server that the person named are accepted by themselves, except message requests. Bob stands in for the bot of a bridge. All here are on one
-// server, so that others aren't accepted shows while another name is set, and in src/chat/invitations.test.ts.
+// Invitations from a server that the person named are accepted by themselves, except message requests. Bob stands in for the bot of a bridge. All
+// here are on one server, the one of Alice's account. So what a sync brings of his invitations is changed on the way to achat: they come
+// from another server, but for one of them.
 import assert from 'node:assert/strict'
 import {fillSignIn, hold, until} from './fixture.mjs'
 
@@ -28,9 +29,14 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   const chat = kind => i => ({name: `${kind} ${i + 1}`, is_direct: true, preset: 'trusted_private_chat'})
   const [chats, groups, declined] = await Promise.all([many(CHATS, chat('Friend')), many(GROUPS, i => ({name: `Group ${i + 1}`})), invite({name: 'Not for me'}),
     invite({name: 'A stranger', bridge: says(true), is_direct: true}), invite({name: 'Who knows', bridge: null}), invite({name: 'The bridge', bridge: null, creation_content: {type: 'm.space'}})])
-  const asking = 2
+  const others = await invite({name: 'From elsewhere'})
+  const asking = 3
   await bob.sendTextMessage(chats[0], 'from before')
 
+  const elsewhere = new Set()
+  elsewhere.add(others)
+  gate.changeSync = ({rooms = {}}) => Object.entries(rooms).forEach(([id, {invite_state: events = []}]) => events
+    .filter(({type, state_key: who}) => type === 'm.room.member' && who === aliceId && !elsewhere.has(id)).forEach(event => { event.sender = '@bot:bridge.example.org' }))
   await page.goto(app)
   await signIn()
   await unlock()
@@ -50,8 +56,10 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await page.goto(`${app}/#/screen/settings`)
   await add('my bridge')
   await settings.getByRole('alert').getByText(/isn’t the name of a server/).waitFor()
-  await add('Bridge.example.org')
-  await settings.getByRole('listitem').getByText('bridge.example.org').waitFor()
+  await add('localhost')
+  await settings.getByRole('alert').getByText('localhost is the server of your own account.').waitFor()
+  await add('Example.org')
+  await settings.getByRole('listitem').getByText('example.org', {exact: true}).waitFor()
   await settings.scrollIntoViewIfNeeded()
   await shot('settings')
   await toList()
@@ -77,15 +85,12 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
     return {status: 429, json: {errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 1500}}
   }
   await page.goto(`${app}/#/screen/settings`)
-  await add('localhost')
-  await settings.getByRole('alert').getByText('localhost is the server of your own account.').waitFor()
-  // Everybody here is on that one, so for the rest it's put there past achat, as by another device.
-  await alice.setAccountData('dev.achat.invitations', {servers: ['bridge.example.org', 'localhost']})
-  await settings.getByRole('listitem').getByText('localhost', {exact: true}).waitFor()
+  await add('bridge.example.org')
+  await settings.getByRole('listitem').getByText('bridge.example.org', {exact: true}).waitFor()
   await areIn('all that waited', [...chats, ...groups])
   await toList()
   await until('the others to be left', async () => await invited(page).count() === asking)
-  for (const name of [/A stranger/, /Who knows/]) await page.getByRole('link', {name}).getByText('You’re invited').waitFor()
+  for (const name of [/A stranger/, /Who knows/, /From elsewhere/]) await page.getByRole('link', {name}).getByText('You’re invited').waitFor()
   await page.getByText('invited you to the space “The bridge”').waitFor()
   await shot('requests')
   assert.equal(joins.length, CHATS + GROUPS + 1, 'each is asked for once, and the refused one again')
@@ -139,8 +144,8 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   step('two devices that accept the same ones at the same time get along')
 
   await page.goto(`${app}/#/screen/settings`)
-  await settings.getByRole('button', {name: 'Remove localhost'}).click()
-  await settings.getByRole('listitem').getByText('localhost', {exact: true}).waitFor({state: 'detached'})
+  await settings.getByRole('button', {name: 'Remove bridge.example.org'}).click()
+  await settings.getByRole('listitem').getByText('bridge.example.org', {exact: true}).waitFor({state: 'detached'})
   await toList()
   await invite({name: 'One more'})
   await page.getByRole('link', {name: /One more/}).getByText('You’re invited').waitFor()
@@ -157,5 +162,5 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, context,
   await areIn('the one accepted by hand', [byHand])
   hearAgain()
   await areDirect('that, and a chat with a friend that achat hadn’t heard of', [byHand, '!begun-elsewhere:example.org', ...chats, ...more])
-  step('accepting one never takes a chat with a friend out of the direct ones, although this device hasn’t heard of it')
+  step('accepting one leaves a chat with a friend among the direct ones, although this device hasn’t heard of it yet')
 }

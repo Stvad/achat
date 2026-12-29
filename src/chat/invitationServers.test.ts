@@ -227,3 +227,9 @@ it('refuses the server of the person’s own account, however it’s typed, and 
   for (const typed of ['x', '@anna:x', 'https://X/']) await expect(device.add(typed)).rejects.toThrow('the server of your own account')
   expect(server.writes).toBe(0)
 })
+
+it('leaves that server out also if it’s on the list already', async () => {
+  const device = account({servers: ['x', 'bridge.example.org']}).open()
+  await known(device)
+  expect(device.list()).toEqual(['bridge.example.org'])
+})

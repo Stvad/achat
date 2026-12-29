@@ -30,9 +30,9 @@ const start = (invited: Record<string, string | null>, {servers = ['bridge.examp
     (event_type === 'm.bridge' ? await world.beforeBridge() : null, event_type === 'm.room.member' && state_key !== '@me:x' ? [{sender: OWN, content: {membership: 'invite'}}] : event_type === 'm.bridge' ? (world.bridge[room_id] ?? []).map(content => ({content})) : [{sender: world.invited[room_id], content: {membership: world.isOld ? 'leave' : 'invite'}}])}})
   const rooms = () => Object.keys(world.invited).map(room_id => ({room_id, state: 'invited', room_kind: spaces.includes(room_id) ? 'space' : 'text'}))
   let [now, most] = [0, 0]
-  const join = vi.fn(async ({address}: {address: string}, mayJoin: (isSafe: boolean) => Promise<boolean>) => {
+  const join = vi.fn(async ({address}: {address: string}, mayJoin: () => Promise<boolean>) => {
     await world.before()
-    if (!await mayJoin(true)) return null
+    if (!await mayJoin()) return null
     asked.push(address)
     most = Math.max(most, ++now)
     await new Promise(resolve => { setTimeout(resolve, 10) })
@@ -181,6 +181,25 @@ it.each([null, 'bridge.example.org', '@bot'])('accepts none as long as the engin
   expect(joined()).toEqual(['!a:x'])
 })
 
+it('looks again a second later if the list has it before the engine knows more, which takes a moment', async () => {
+  const {world, joined} = start({'!a:x': null})
+  await vi.advanceTimersByTimeAsync(20)
+  world.invited['!a:x'] = OWN
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(joined()).toEqual(['!a:x'])
+})
+
+it('tries again after a minute if joining fails after that', async () => {
+  const {world, joined} = start({'!a:x': null})
+  world.refuse = () => refusal(403)
+  await vi.advanceTimersByTimeAsync(20)
+  world.invited['!a:x'] = OWN
+  await vi.advanceTimersByTimeAsync(1100)
+  expect(joined()).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(MINUTE)
+  expect(joined()).toHaveLength(2)
+})
+
 it('goes by who sent it at that moment, not by who had sent one before', async () => {
   const {world, joined} = start({'!a:x': OWN, '!b:x': OWN})
   world.refuse = () => {
@@ -291,16 +310,4 @@ it('accepts the same room only a few times an hour, if a bridge throws the perso
   tell()
   await soon()
   expect(joined().at(-1)).toBe('!a:x')
-})
-
-it('tries again later, not at once, where the list of direct chats couldn’t be read', async () => {
-  const {join, joined} = start({'!a:x': OWN})
-  join.mockImplementationOnce(async (_, mayJoin) => {
-    expect(await mayJoin(false)).toBe(false)
-    return null
-  })
-  await soon()
-  expect([joined(), join.mock.calls.length]).toEqual([[], 1])
-  await vi.advanceTimersByTimeAsync(MINUTE)
-  expect(joined()).toEqual(['!a:x'])
 })
