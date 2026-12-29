@@ -33,7 +33,7 @@ const become = (to: DocumentVisibilityState) => {
   document.dispatchEvent(new Event('visibilitychange'))
 }
 const start = () => {
-  let tell = (_: boolean) => {}
+  let tell: (is: boolean) => void
   const stopTiming = vi.fn()
   const end = hearWhileAsleep({onRoomsAnswered: listener => { tell = listener; return stopTiming }})
   const [channel] = channels
@@ -103,9 +103,11 @@ it('leaves the answers of others alone', () => {
 })
 
 it('says that it knows the question for as long as its engine is there', async () => {
+  const listens = vi.spyOn(document, 'addEventListener')
   const {end, stopTiming} = start()
   expect([...held]).toEqual(['achat-hears'])
   end()
   await vi.advanceTimersByTimeAsync(0)
   expect([held.size, channels.size, stopTiming.mock.calls.length]).toEqual([0, 0, 1])
+  expect(listens.mock.calls.map(([, , options]) => (options as AddEventListenerOptions).signal?.aborted)).toEqual([true, true, true])
 })

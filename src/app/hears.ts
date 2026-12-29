@@ -6,7 +6,7 @@ import {mayInterrupt} from './stayOpen'
 const HEARS = 'achat-hears'
 
 /** All in milliseconds. */
-export interface Heard {
+interface Heard {
   /** For how long nobody has looked. Missing if somebody does. */
   hidden?: number
   /** For how long the browser has kept the page from doing anything. Missing if it hasn't said that it does. */

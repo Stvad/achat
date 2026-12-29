@@ -50,7 +50,7 @@ vi.mock('@/engine/engine', () => ({
   startEngine: () => {
     const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set(), tell: new Set()}
     engines.push(own)
-    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
+    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onRoomsAnswered: () => () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null

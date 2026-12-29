@@ -56,7 +56,15 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   assert.equal(shown, 1)
   step(`the key wasn’t here: ${JSON.stringify(notes[0])}`)
 
+  assert.equal(await worker.evaluate(() => self.askAchat()), undefined, 'achat is closed')
   await page.goto(app)
+  const answer = await until('achat to say how long its engine took', async () => {
+    const heard = await worker.evaluate(() => self.askAchat())
+    return heard?.started !== undefined && heard
+  })
+  assert.deepEqual(Object.keys(answer).toSorted(), ['isBusy', 'ms', 'started'], JSON.stringify(answer))
+  assert.equal(answer.isBusy, false)
+  step(`achat hears the service worker: ${JSON.stringify(answer)}`)
   await openSettings(page)
   const texts = page.locator('details', {hasText: 'Notifications without the text'})
   await texts.locator('summary').click()

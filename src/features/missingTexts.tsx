@@ -1,5 +1,4 @@
 // Why the last notifications came without the text of their message, as the service worker noted it (public/sw/texts.js).
-import type {Heard} from '@/app/hears'
 import {NotificationNotes, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 
@@ -18,8 +17,9 @@ export interface MissingText extends Note {
   /** What became of getting the key from the server (public/sw/fetchKey.js), how long that took, and whether the login had to be renewed.
    *  Without a reason it was there. */
   fetched?: {why?: string; ms: number; isRenewed: boolean}
-  /** If it would have taken the login of an achat in the background (public/sw/hears.js): what that said, and after how long. Without `ms` it didn't hear. */
-  asked?: Partial<Heard> & {ms?: number}
+  /** If it would have taken the login of an achat in the background (public/sw/hears.js): what that said, and after how long. Without `ms` it didn't hear.
+   *  The rest is as in src/app/hears.ts. */
+  asked?: {ms?: number; hidden?: number; frozen?: number; isBusy?: boolean; started?: number}
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
