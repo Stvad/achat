@@ -6,7 +6,7 @@ import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown}
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
-  serveWorker(answers, {changes: [['login', 'WITHIN_MS = 8000', 'WITHIN_MS = 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
+  serveWorker(answers, {changes: [['login', 'withinMs: 8000', 'withinMs: 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
   const auth = await signInWithTokens(world)
   const say = sayer(world)
   const beside = await context.newPage()

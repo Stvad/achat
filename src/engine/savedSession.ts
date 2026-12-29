@@ -1,13 +1,12 @@
-// The engine's login, kept on this device. A refresh token works once: if the newest isn't on disk,
-// or an older one is written over it, achat is signed out when it starts again.
+// The engine's login, kept on this device. Its tokens are the device's (public/sw/login.js): the engine only gets them from there, and what it
+// saves besides leaves them as they are. Only right after signing in does it know newer ones.
 
 const DATABASE = 'achat-session'
 const STORE = 'session'
 const KEY = 'current'
-/** Beside it, for when the server ends the newest (renewals.ts). The service worker leaves one, too (public/sw/login.js). */
+/** Beside it, for when the server ends the newest (public/sw/login.js). */
 const BEFORE = 'before'
-/** The refresh token that `of` was given out for. */
-export interface Before { of: string; refresh_token: string }
+interface Before { of: string; refresh_token: string }
 
 /** The engine can't refresh its login or save another while it waits for an answer. */
 const TELL_MS = 10_000
@@ -80,22 +79,34 @@ const inTime = async <T>(work: Promise<T>): Promise<T> => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
+interface Tokens { access_token?: string; refresh_token?: string }
+interface Account { account_id: string; session?: {credentials?: Tokens & {user?: Tokens}} }
+interface Stored { accounts?: Account[] }
+const tokensOf = (account?: Account): Tokens | undefined => account?.session?.credentials?.user ?? account?.session?.credentials
+const read = (bytes?: Uint8Array): Stored => (bytes ? JSON.parse(new TextDecoder().decode(bytes)) as Stored : {})
+
 export interface SavedSession {
   /** Null if there's none. Takes as long as the storage does: the page offers to be loaded again (App.tsx). */
   load(): Promise<Uint8Array | null>
-  /** The refresh token before this one, if there's one. Rejects if the storage doesn't say. */
-  before(refresh: string): Promise<string | undefined>
   /** Resolves once it's on disk. After a rejection it goes on trying, until there's a newer change. */
   save(bytes: Uint8Array): Promise<void>
   clear(): Promise<void>
   /** Resolves once the newest change is on disk, however long that takes. */
   settled(): Promise<void>
+  /** Whose refresh token that is, once it's on the device. Rejects if it isn't in time, or nobody's. */
+  accountOf(refresh: string): Promise<string>
+  /** The engine has these tokens from the device. */
+  gave(refresh: string, account: string): void
+  /** For when the browser has lost it while the engine still has it. Resolves to whether there's something to put back. */
+  putBack(): Promise<boolean>
 }
 
-/** `renewals` knows the one before, and hears what's on disk (renewals.ts). */
-export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before | undefined; isSaved(login: string): void}): SavedSession => {
+export const createSavedSession = (isMine: IsMine): SavedSession => {
   let newest = new AbortController()
   let saving: Promise<void> = Promise.resolve()
+  /** By refresh token, the account. One that isn't in here comes from signing in. */
+  const given = new Map<string, string>()
+  let last: Uint8Array | null = null
   const change = <T>(act: Act<T>): Promise<void> => {
     // First, so that the one before can neither hold this one up nor come after it.
     newest.abort(new Error('There’s a newer one.'))
@@ -103,45 +114,82 @@ export const createSavedSession = (isMine: IsMine, renewals?: {latest(): Before 
     saving = keepTrying('readwrite', act, isMine, newest.signal).then(() => {})
     return inTime(saving)
   }
+  const know = (bytes: Uint8Array) => {
+    last = bytes
+    read(bytes).accounts?.forEach(account => {
+      const {refresh_token: refresh} = tokensOf(account) ?? {}
+      if (refresh) given.set(refresh, account.account_id)
+    })
+  }
+  /** What the engine has, with the tokens of what's `there`, unless its own are new. */
+  const withTokensOf = (bytes: Uint8Array, there?: Uint8Array, before?: Before) => {
+    const [mine, theirs] = [read(bytes), read(there)]
+    for (const account of mine.accounts ?? []) {
+      const tokens = tokensOf(account)
+      const kept = tokensOf(theirs.accounts?.find(({account_id: id}) => id === account.account_id))
+      if (!tokens?.refresh_token || !kept?.refresh_token) continue
+      // Or new ones were on the device already, without the browser saying so, and somebody has renewed them since.
+      const isFromHere = given.has(tokens.refresh_token) || (before?.of === kept.refresh_token && before.refresh_token === tokens.refresh_token)
+      if (isFromHere) Object.assign(tokens, {access_token: kept.access_token, refresh_token: kept.refresh_token})
+    }
+    return mine
+  }
+  const settled = async () => {
+    let seen
+    do {
+      seen = saving
+      await seen.catch(() => {}) // there was a newer one
+    } while (seen !== saving)
+  }
+  const save = (bytes: Uint8Array, isLost = false) => {
+    const told = change(store => {
+      const before = store.get(BEFORE) as IDBRequest<Before | undefined>
+      // Without it, the login still has to be saved.
+      before.onerror = event => {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      const now = store.get(KEY) as IDBRequest<Uint8Array | undefined>
+      now.onsuccess = () => {
+        if (isLost && now.result) return
+        const kept = before.error ? undefined : before.result
+        const next = withTokensOf(bytes, now.result, kept)
+        store.put(new TextEncoder().encode(JSON.stringify(next)), KEY)
+        // It could still be used, so it doesn't outlive its login.
+        if (kept && !next.accounts?.some(account => tokensOf(account)?.refresh_token === kept.of)) store.delete(BEFORE)
+      }
+      return now
+    })
+    saving.then(() => know(bytes), () => {}) // also when it takes longer than the engine waits
+    return told
+  }
   return {
-    load: async () => await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal) ?? null,
-    before: async refresh => {
-      const over = new AbortController()
-      const before = await inTime(keepTrying<Before | undefined>('readonly', store => store.get(BEFORE), isMine, over.signal)).finally(() => over.abort())
-      return before?.of === refresh ? before.refresh_token : undefined
+    load: async () => {
+      const bytes = await keepTrying<Uint8Array | undefined>('readonly', store => store.get(KEY), isMine, new AbortController().signal) ?? null
+      if (bytes) know(bytes)
+      return bytes
     },
-    save: bytes => {
-      const copy = Uint8Array.from(bytes) // the engine reuses this memory
-      const text = new TextDecoder().decode(copy)
-      const isOfThis = (before: Before | undefined): before is Before => !!before && text.includes(before.of)
-      const latest = renewals?.latest()
-      const told = change(store => {
-        if (isOfThis(latest)) store.put(latest, BEFORE)
-        else {
-          // It could still be used, so it doesn't outlive its login.
-          const kept = store.get(BEFORE) as IDBRequest<Before | undefined>
-          // Without it, the login still has to be saved.
-          kept.onerror = event => {
-            event.preventDefault()
-            event.stopPropagation()
-          }
-          kept.onsuccess = () => { if (kept.result && !isOfThis(kept.result)) store.delete(BEFORE) }
-        }
-        return store.put(copy, KEY)
+    save: bytes => save(Uint8Array.from(bytes)), // the engine reuses this memory
+    clear: () => {
+      last = null
+      given.clear()
+      return change(store => {
+        store.delete(BEFORE)
+        return store.delete(KEY)
       })
-      saving.then(() => renewals?.isSaved(text), () => {}) // also when it takes longer than the engine waits
-      return told
     },
-    clear: () => change(store => {
-      store.delete(BEFORE)
-      return store.delete(KEY)
-    }),
-    settled: async () => {
-      let seen
-      do {
-        seen = saving
-        await seen.catch(() => {}) // there was a newer one
-      } while (seen !== saving)
+    settled,
+    accountOf: async refresh => {
+      if (!given.has(refresh)) await inTime(settled())
+      const account = given.get(refresh)
+      if (account === undefined) throw new TypeError('This login isn’t on the device.')
+      return account
+    },
+    gave: (refresh, account) => void given.set(refresh, account),
+    putBack: async () => {
+      if (!last) return false
+      await save(last, true)
+      return true
     },
   }
 }

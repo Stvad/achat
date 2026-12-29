@@ -1,36 +1,39 @@
-// Lets the service worker ask the homeserver, and renews the login for that while achat is closed. Being signed out by this must not
-// happen, so in any doubt it gives nothing (docs/decisions/0025-fetching-keys-while-closed.md).
+// The one keeper of the login (docs/decisions/0025-fetching-keys-while-closed.md). What's on the device is the login. Whoever needs a newer one,
+// the engine (src/engine/renewals.ts) or the service worker, gets it here, and from nowhere else:
+// - Is the one on the device newer than what they had? Then that.
+// - Otherwise it's renewed, saved, and only then handed over.
 //
 // A refresh token works once. matrix.org's login server takes a used one again only as long as nobody has used what it gave out for it, and
-// then ends that. So:
-// - One at a time: whoever has the lock LOGIN. An engine takes the lock ENGINE first, and then waits for LOGIN before it reads the login
-//   (`untilLoginIsFree` in src/engine/soleTab.ts). This takes LOGIN first, and then looks at ENGINE. So one of them sees the other.
-// - An engine from an older version doesn't wait, and others stop waiting in the end. So this looks for one again once the new login is
-//   saved. If there is one, it may have read the old login and is about to renew that. Then the new one is never used.
-// - The new login is saved before it's used, and used once before LOGIN is given back.
-// - A request that was given up, or whose service worker was ended, can reach the server late, and end a newer login. Then the one before
-//   works again. So that's kept beside the new one (BEFORE), here and for the engine (src/engine/renewals.ts).
-// - Beside an engine, which may be asleep, nothing is renewed or saved. And an access token is used only if that engine has had an answer with
-//   it already, which it says with the lock USED (src/engine/usedLogin.ts). Then using it once more changes nothing on the server. Used for
-//   the first time, it would end the login before it, and the engine could still have that.
-// - An achat from before this can't cope with that, and leaves nothing there. So a login that one of those saved last isn't renewed here.
+// then ends that. So one that couldn't be saved is given up, and the same is renewed again.
+// - LOGIN lets only one at a time renew, which saves requests. If a page has it that a phone has put to sleep, the next one takes it away.
+//   What protects the login is `replace`: it saves only over the one that was renewed.
+// - A request that was given up can reach the server late, and end a newer login. Then the one before works again, so that's kept beside it
+//   (BEFORE).
+// - An achat from before this has its login in memory, and saves that over any other. It has ENGINE, but not KEEPS. Beside it, the service
+//   worker leaves the login alone.
 {
-  const [ENGINE, LOGIN, USED] = ['achat-engine', 'achat-login', 'achat-used:']
+  const [ENGINE, KEEPS, LOGIN] = ['achat-engine', 'achat-keeps-login', 'achat-login']
   const [DATABASE, STORE, KEY, BEFORE] = ['achat-session', 'session', 'current', 'before']
-  /** For all of it together. */
-  const WITHIN_MS = 8000
+  /** Longer than the service worker takes for a renewal. */
+  const TAKES_OVER_MS = 9000
+  const [TRY_MS, PAUSE_MS] = [3000, 200]
 
   const answer = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
-  /** The browser's storage can hang for ever, and would keep the lock. */
   const until = (signal, work) => Promise.race([work, new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))])
-  const isEngineThere = async () => (await navigator.locks.query()).held.some(({name}) => name === ENGINE)
-
-  const isUsedByEngine = async token => {
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), byte => byte.toString(16).padStart(2, '0')).join('')
-    return (await navigator.locks.query()).held.some(({name}) => name === USED + hash)
+  /** The browser's storage now and then fails or never answers, and works again a moment later. Each try gets longer, because it may only be slow. */
+  const insist = async (signal, act) => {
+    for (let ms = TRY_MS; ; ms *= 2) {
+      const one = AbortSignal.any([signal, AbortSignal.timeout(ms)])
+      try {
+        return await until(one, act(one))
+      } catch (error) {
+        if (signal.aborted) throw error
+      }
+      await until(signal, new Promise(resolve => setTimeout(resolve, PAUSE_MS)))
+    }
   }
 
   const withLogin = async (signal, use) => {
@@ -46,21 +49,20 @@
       database.close()
     }
   }
-  /** As the engine stores it: `PersistedSession` in its session.rs. */
-  const read = stored => {
+  /** As the engine stores it: `PersistedSession` in its session.rs. Without `account`, the one that's in use. */
+  const read = (stored, account) => {
     const all = stored && JSON.parse(new TextDecoder().decode(stored))
-    const {session, store_id: store} = all?.accounts.find(({account_id: id}) => id === all.active_account_id) ?? {}
-    return {all, session, store, tokens: session?.credentials.user ?? session?.credentials}
+    const {account_id: id, session, store_id: store} = all?.accounts.find(({account_id: id}) => id === (account ?? all.active_account_id)) ?? {}
+    return {all, account: id, session, store, tokens: session?.credentials.user ?? session?.credentials}
   }
-  const load = signal => withLogin(signal, async database => {
+  const load = (signal, account) => insist(signal, one => withLogin(one, async database => {
     const store = database.transaction(STORE).objectStore(STORE)
-    const [now, before] = await Promise.all([answer(store.get(KEY)), answer(store.get(BEFORE))])
-    return {...read(now), before}
-  })
+    const [now, before] = await Promise.all([answer(store.get(KEY)), answer(store.get(BEFORE)).catch(() => undefined)])
+    return {...read(now, account), before}
+  }))
 
-  /** Only if what's there still has this `refresh` token. Keeps `before` beside it, in case the new one is ended. Resolves to whether
-   *  it's on disk. */
-  const replace = (signal, refresh, after, before) => withLogin(signal, database => new Promise((resolve, reject) => {
+  /** Only if what's there still has the refresh token `had`. Keeps the one `before` beside it. Resolves once it's on disk, or won't be. */
+  const replace = (signal, account, had, after, before) => insist(signal, one => withLogin(one, database => new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE, 'readwrite', {durability: 'strict'})
     const giveUp = () => {
       try {
@@ -69,80 +71,98 @@
         // It's finished, or about to be.
       }
     }
-    signal.addEventListener('abort', giveUp)
+    one.addEventListener('abort', giveUp)
     const store = transaction.objectStore(STORE)
-    let isMine = false
     store.get(KEY).onsuccess = ({target: {result}}) => {
-      const {all, tokens} = read(result)
-      if (tokens?.refresh_token !== refresh) return
-      isMine = true
+      const {all, tokens} = read(result, account)
+      if (tokens?.refresh_token !== had) return
       Object.assign(tokens, after)
       store.put(new TextEncoder().encode(JSON.stringify(all)), KEY)
-      if (before) store.put({of: after.refresh_token, ...before}, BEFORE) // or it stays: an engine may have read what this replaces
+      store.put({of: after.refresh_token, refresh_token: before}, BEFORE)
     }
     transaction.oncomplete = () => {
-      signal.removeEventListener('abort', giveUp)
-      resolve(isMine)
+      one.removeEventListener('abort', giveUp)
+      resolve()
     }
     transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up'))
-  }))
+  })))
 
   const homeserverOf = ({resolved_homeserver: resolved, homeserver}) => (resolved ?? homeserver).replace(/\/+$/, '')
   /** For the refresh token. Unencrypted only to this computer, as in the tests. */
   const isSafe = address => typeof address === 'string' && URL.canParse(address) && (new URL(address).protocol === 'https:' || new URL(address).hostname === 'localhost')
-  /** `{fresh}` with the new tokens. Otherwise `isRefused` says whether the server surely won't ever take this one again. */
-  const renew = async (signal, {session, tokens}) => {
-    const about = await fetch(`${homeserverOf(session)}/_matrix/client/v1/auth_metadata`, {signal})
-    const {token_endpoint: endpoint} = about.ok ? await about.json() : {}
-    if (!isSafe(endpoint)) return {isRefused: false}
-    const response = await fetch(endpoint, {method: 'POST', signal, redirect: 'error', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: session.credentials.client_id})})
-    const {access_token, refresh_token, error} = await response.json().catch(() => ({}))
-    if (response.ok && typeof access_token === 'string' && access_token && typeof refresh_token === 'string' && refresh_token) return {fresh: {access_token, refresh_token}}
-    return {isRefused: response.status === 400 && error === 'invalid_grant'}
-  }
 
-  const known = ({session, store, tokens: {access_token: token, user_id: userId, device_id: deviceId}}) => ({homeserver: homeserverOf(session), token, store, userId, deviceId})
-  const [OPEN, GONE, NOT, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed'}, {why: 'achat first'}]
-  const isEnded = ({status}) => status === 401
-
-  const renewed = async (signal, login, use) => {
-    const {access_token, refresh_token} = login.tokens
-    if (!refresh_token) return NOT
-    if (![login.before?.of, login.before?.refresh_token].includes(refresh_token)) return OLD
-    const {fresh, isRefused} = await renew(signal, login)
-    if (await isEngineThere()) return OPEN
-    if (!fresh) {
-      // Nothing is lost by putting back the one before: the server has just said that it won't take this any more.
-      const {of, ...before} = login.before ?? {}
-      if (isRefused && of === refresh_token) await replace(signal, refresh_token, before)
-      return NOT
+  const isHeld = async name => (await navigator.locks.query()).held.some(one => one.name === name)
+  const alone = act => {
+    let isIn = false
+    const enter = () => {
+      isIn = true
+      return act()
     }
-    if (!await replace(signal, refresh_token, fresh, {access_token, refresh_token})) return NOT
-    if (await isEngineThere()) return OPEN
-    const next = {...login, tokens: {...login.tokens, ...fresh}}
-    const used = await use(known(next), signal)
-    if (!isEnded(used)) return {...used, isRenewed: true}
-    // Ended already, by one that came late? The server says so for certain when it's asked to renew it.
-    const {fresh: another, isRefused: isOver} = await renew(signal, next)
-    if (await isEngineThere()) return OPEN
-    if (another) await replace(signal, fresh.refresh_token, another, fresh)
-    else if (isOver) await replace(signal, fresh.refresh_token, {access_token, refresh_token})
-    return NOT
+    return navigator.locks.request(LOGIN, {signal: AbortSignal.timeout(TAKES_OVER_MS)}, enter).catch(error => {
+      if (isIn) throw error
+      return navigator.locks.request(LOGIN, {steal: true}, enter)
+    })
   }
 
-  const alone = (act, besideEngine = false) => navigator.locks.request(LOGIN, () => {
-    const signal = AbortSignal.timeout(WITHIN_MS)
-    return until(signal, (async () => {
-      const isThere = await isEngineThere()
-      if (isThere && !besideEngine) return OPEN
-      const login = await load(signal)
+  const known = ({session, store, account, tokens: {access_token: token, refresh_token: refresh, user_id: userId, device_id: deviceId}}) =>
+    ({homeserver: homeserverOf(session), token, refresh, account, store, userId, deviceId})
+  const [OPEN, GONE, OVER, OLD] = [{why: 'achat is open'}, {why: 'signed out'}, {why: 'not renewed', isOver: true}, {why: 'achat first'}]
+
+  /** `send` asks the server, and `withinMs` is for one renewal. `isOther` says whether somebody has the login who doesn't get it from here. */
+  self.keepLogin = ({send, withinMs, isOther = async () => false}) => {
+    /** `{fresh}` with the new tokens. Otherwise `isRefused` says whether the server surely won't ever take this one again. */
+    const ask = async (signal, {session}, refresh, endpoint) => {
+      if (!endpoint) {
+        const about = await send(`${homeserverOf(session)}/_matrix/client/v1/auth_metadata`, {signal})
+        endpoint = about.ok ? (await about.json()).token_endpoint : undefined
+      }
+      if (!isSafe(endpoint)) return {isRefused: false}
+      const response = await send(endpoint, {method: 'POST', signal, redirect: 'error', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: refresh, client_id: session.credentials.client_id})})
+      const {access_token, refresh_token, error} = await response.json().catch(() => ({}))
+      if (response.ok && typeof access_token === 'string' && access_token && typeof refresh_token === 'string' && refresh_token) return {fresh: {access_token, refresh_token}}
+      return {isRefused: response.status === 400 && error === 'invalid_grant'}
+    }
+    const renew = async (signal, {account, had, endpoint, needsBefore}) => {
+      let login = await load(signal, account)
+      const isNewer = () => login?.tokens?.refresh_token !== had
       if (!login?.tokens?.access_token) return GONE
-      return isThere && !await isUsedByEngine(login.tokens.access_token) ? OPEN : act(signal, login)
-    })())
-  })
-  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there, if that has used it. */
-  self.borrowLogin = ({besideEngine}) => alone(async (_, login) => known(login), besideEngine)
-  /** For when the server doesn't take the borrowed `token` any more. Gives what `use` gives with a new login, which is that of its first
-   *  request to the homeserver, with its `status`. Or `{why}` there's none. */
-  self.renewLogin = (token, use) => alone((signal, login) => (login.tokens.access_token === token ? renewed(signal, login, use) : use(known(login), signal)))
+      if (isNewer()) return known(login)
+      const before = login.before?.of === had ? login.before.refresh_token : undefined
+      if (needsBefore && !before) return OLD
+      if (await isOther()) return OPEN
+      for (const refresh of before ? [had, before] : [had]) {
+        const {fresh, isRefused} = await ask(signal, login, refresh, endpoint)
+        if (fresh) {
+          await replace(signal, account, had, fresh, refresh)
+          login = await load(signal, account) // or another one was quicker
+          if (!login?.tokens?.access_token) return GONE
+          return await isOther() ? OPEN : {...known(login), isRenewed: true}
+        }
+        if (!isRefused) throw new Error('The login server doesn’t say.')
+      }
+      login = await load(signal, account)
+      return isNewer() && login?.tokens?.access_token ? known(login) : OVER
+    }
+    return {
+      /** The login that's on the device, or `{why}` there's none. */
+      current: async () => {
+        const login = await load(AbortSignal.timeout(withinMs))
+        return login?.tokens?.access_token ? known(login) : GONE
+      },
+      /** A newer login of this `account` than the one with the refresh token `had`, once it's on the device. Or `{why}` there's none: `isOver` if
+       *  the server has refused both that and the one before it. Rejects if nobody can say now. */
+      newer: about => alone(() => {
+        const signal = AbortSignal.timeout(withinMs)
+        return until(signal, renew(signal, about))
+      }),
+    }
+  }
+
+  // For the service worker.
+  const isOlderThere = async () => await isHeld(ENGINE) && !await isHeld(KEEPS)
+  const keeper = self.keepLogin({send: (...given) => fetch(...given), withinMs: 8000, isOther: isOlderThere})
+  /** `{homeserver, token, store, userId, deviceId}`, or `{why}` there's none. With `besideEngine` also while one is there. */
+  self.borrowLogin = async ({besideEngine}) => (await isOlderThere() || (!besideEngine && await isHeld(ENGINE)) ? OPEN : keeper.current())
+  /** For when the server doesn't take a borrowed one any more. */
+  self.renewLogin = async ({account, refresh}) => (refresh ? keeper.newer({account, had: refresh, needsBefore: true}).catch(() => OVER) : OVER)
 }
