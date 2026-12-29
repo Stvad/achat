@@ -729,3 +729,30 @@ fuzz('nobody is signed out, and nothing is used before it’s on the device, who
     }
   },
 ))
+
+fuzz('an older achat that has taken the place of a sleeping one is never signed out, whatever comes', 40, fc.asyncProperty(
+  times(mostly(40, 1, 2000)), times(mostly(200, 1, 6000)), times(mostly(200, 1, 6000)), fc.nat(3000),
+  fc.array(fc.record({does: fc.constantFrom('push', 'push', 'run out', 'wake', 'expire', 'stop'), ms: fc.oneof(fc.nat(200), fc.nat(14_000), fc.nat(90_000))}), {minLength: 2, maxLength: 10}),
+  async (storageMs, thereMs, backMs, sleepsAfter, steps) => {
+    const server = loginServer()
+    const {openAchat, wakeWorker} = await device({...renewedOnce(server), server, storageMs, thereMs, backMs})
+    const sleeping = openAchat()
+    await pass(sleepsAfter)
+    sleeping.sleep()
+    await pass(30_000) // whatever it had asked the server is over
+    const achat = openAchat({isOlder: true})
+    await pass(20_000)
+    const workers = []
+    for (const {does, ms} of steps) {
+      if (does === 'push') workers.push(wakeWorker())
+      else if (does === 'stop') workers.at(-1)?.end()
+      else if (does === 'run out') server.expireAll()
+      else if (does === 'expire') await pass(300_000)
+      else sleeping.wake()
+      await pass(ms)
+      expect(achat.state).not.toBe('signed out')
+    }
+    await pass(200_000)
+    expect(achat.state).toBe('works')
+  },
+))
