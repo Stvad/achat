@@ -93,6 +93,20 @@ it('slows down an engine that asks the same again and again', async () => {
   expect(sent.length).toBeLessThan(15)
 })
 
+it('tries quickly again only once each time that there’s a connection again', async () => {
+  const {sent, server, repeat} = setUp()
+  server.status = 502
+  setTimeout(() => dispatchEvent(new Event('online')), 120_000)
+  const counts: number[] = []
+  for (const at of [60_000, 119_000, 180_000, 240_000]) setTimeout(() => counts.push(sent.splice(0).length), at)
+  await repeat(240_000)
+  const [, before, after, later] = counts
+  expect(before).toBeLessThanOrEqual(4) // one every 15 seconds
+  expect(after - before).toBeGreaterThan(3)
+  expect(after).toBeLessThanOrEqual(9) // at once, then after 0.25, 0.5, 1, 2, 4 and 8 seconds, and two of 15
+  expect(later).toBeLessThanOrEqual(4)
+})
+
 it('lets an engine ask for more and more rooms while nothing is new, as it does at each start', async () => {
   const {sent, told, server, sync} = setUp()
   for (const lastRoom of [19, 99, 199, 299, 399, 499, 499]) {
