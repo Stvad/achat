@@ -238,7 +238,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     }
   })
   /** Without `over`, whatever is there, as an older achat does. */
-  const putOnDisk = (login, over, before = over) => new Promise(resolve => {
+  const putOnDisk = (login, over, before = over, at = Date.now()) => new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
     opening.onsuccess = () => {
       const writing = opening.result.transaction('session', 'readwrite')
@@ -246,7 +246,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       store.get('current').onsuccess = ({target: {result}}) => {
         if (over && tokensIn(result).refresh_token !== over.refresh_token) return
         store.put(stored(login), 'current')
-        store.put({of: login.refresh_token, refresh_token: before.refresh_token, ...(over && {at: Date.now(), lasts: 300_000})}, 'before')
+        store.put({of: login.refresh_token, refresh_token: before.refresh_token, ...(over && {at, lasts: 300_000})}, 'before')
       }
       writing.oncomplete = () => resolve(opening.result.close())
     }
@@ -417,6 +417,16 @@ describe('beside an achat that sleeps', () => {
       achat.sleep()
       await pass(600_000)
     }
+  })
+
+  it('also if the clock was ahead when that was renewed, and has been set right since', async () => {
+    const {achat, server, tokensOnDisk, putOnDisk, dead} = await asleep()
+    const before = await tokensOnDisk()
+    await putOnDisk(server.renew(before.refresh_token), before, before, Date.now() + 86_400_000)
+    await pass(7_200_000)
+    achat.wake()
+    await pass(105_000)
+    expect([achat.state, dead]).toEqual(['works', []])
   })
 
   // The four ways in which a login was lost when each of the two had one of its own (Stvad/achat#781), and the limit from before.
