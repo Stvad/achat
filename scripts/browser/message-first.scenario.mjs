@@ -1,11 +1,15 @@
 // The message of a large file goes out first, and the file after it: what friends get, and that it gets there whatever comes between.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, openRoom, until} from './fixture.mjs'
+import {alwaysTakePictures, chooseFiles, openRoom, until} from './fixture.mjs'
+
+/** The usual one can't deliver in the background. */
+export const channel = 'chromium'
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const accept = dialog => dialog.accept()
   page.on('dialog', accept)
+  await page.addInitScript(alwaysTakePictures)
   await page.goto(app)
   await signIn()
   await unlock()
@@ -38,10 +42,14 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   }
   const isDelivery = ({method, path}) => method === 'PUT' && /\/media\/v3\/upload\//.test(path)
   /** All of the file is taken at once, and then nothing happens until the test says so. */
-  const holdDeliveries = () => {
+  const holdDeliveries = (begun = []) => {
     let letGo
     const later = new Promise(resolve => (letGo = () => resolve(null)))
-    gate.meddle = asked => (isDelivery(asked) ? later : null)
+    gate.meddle = asked => {
+      if (!isDelivery(asked)) return null
+      begun.push(asked)
+      return later
+    }
     return () => {
       gate.meddle = null
       letGo()
@@ -76,7 +84,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await sendFile('lost.webm', 3.2e6)
   await line.getByText('“lost.webm” didn’t get through, so nobody can open it: The server didn’t take it (error 403).').waitFor({timeout: 30_000})
   await shot('lost')
-  const [first] = [got('lost.webm').getId()]
+  await until('its message', () => got('lost.webm'))
+  const first = got('lost.webm').getId()
   gate.meddle = null
   await page.reload()
   await line.getByRole('button', {name: 'Send again'}).click({timeout: 30_000})
@@ -95,7 +104,30 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByText('Still on its way').waitFor()
   await shot('his')
   isThere = true
-  await page.locator('video.frame').waitFor({timeout: 30_000})
+  await page.locator('video.frame').or(page.getByText('This video can’t be played here.')).waitFor({timeout: 30_000}) // WebKit can't play what's after the film's end
   step('a friend’s video that’s still on its way says so, and opens by itself once it’s there')
-  page.off('dialog', accept)
+
+  // The server gives two addresses, and no more until those are used. The others go as they would without.
+  const written = ['1.webm', 'one', '2.webm', '3.webm', 'two', '4.webm', 'three']
+  let addresses = 0
+  gate.meddle = ({method, path}) => (method === 'POST' && /\/media\/v1\/create$/.test(path) && ++addresses > 2 ? {status: 429, json: {errcode: 'M_LIMIT_EXCEEDED', error: 'Too many'}} : null)
+  for (const [i, what] of written.entries()) await (what.endsWith('.webm') ? sendFile(what, 2e6 + i * 1000) : say(what))
+  await until('all of them', () => written.every(got), 60_000)
+  const names = events().map(event => event.getContent().filename ?? event.getContent().body)
+  assert.deepEqual(names.filter(name => written.includes(name)), written)
+  assert.equal(addresses, 4)
+  gate.meddle = null
+  step('they come in the order they were written, whether the server gave an address or not')
+
+  const begun = []
+  const letGoLast = holdDeliveries(begun)
+  await sendFile('last.webm', 3.3e6)
+  await until('its message', () => got('last.webm'), 20_000)
+  await until('it to begin', () => begun.length)
+  await page.close()
+  await begun[0].ended // what the page sent itself is cut off
+  letGoLast()
+  await until('the file, with achat closed', () => fetched('last.webm'), 9000)
+  assert.ok((await fetched('last.webm')).equals(film(3.3e6)))
+  step('one that achat is closed over is delivered nevertheless')
 }

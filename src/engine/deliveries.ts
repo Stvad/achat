@@ -100,7 +100,6 @@ export const createDeliveries = ({send, upload, store, ended, tell}: {
     }
   }
   const begin = (delivery: Delivery) => {
-    if (running.has(delivery.address)) return
     const stop = new AbortController()
     running.set(delivery.address, stop)
     tell({address: delivery.address, size: delivery.file.size, sent: 0, state: 'going'})

@@ -98,3 +98,38 @@ it('says in plain words that the server can’t be reached, and leaves its own a
   expect(failure({code: 'identity_changed', user_ids: ['@bea:x'], report: {frames, http: null}})).toBe('Someone here has a new identity since you verified them, so nothing was sent.')
   expect(failure({code: 'unavailable', report: {frames: [{message: 'too busy'}], http: {...http, status: 502}}})).toBe('attachment: too busy')
 })
+
+it('tells everybody who listens which files are still to be delivered, and has the service worker go on once achat isn’t in front', () => {
+  const workers: {onmessage?: (event: object) => void}[] = []
+  vi.stubGlobal('Worker', class {
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor() { workers.push(this as object) }
+  })
+  const postMessage = vi.fn()
+  Object.defineProperty(navigator, 'serviceWorker', {value: {controller: {postMessage}}, configurable: true})
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  const leave = () => document.dispatchEvent(new Event('visibilitychange'))
+  const engine = startEngine()
+  const tell = (address: string, state: string) => workers[0].onmessage!({data: {upload: {address, state, size: 1, sent: 0}}})
+  expect(engine.hasUndelivered()).toBe(false)
+  tell('mxc://x/lost', 'lost')
+  expect(engine.hasUndelivered()).toBe(true)
+  leave()
+  expect(postMessage).not.toHaveBeenCalled()
+  tell('mxc://x/there', 'sent')
+  tell('mxc://x/going', 'going')
+  const listen = () => {
+    const heard: unknown[] = []
+    engine.onUpload(({address}) => heard.push(address))
+    return heard
+  }
+  expect([listen(), listen()]).toEqual([['mxc://x/lost', 'mxc://x/going'], ['mxc://x/lost', 'mxc://x/going']])
+  leave()
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith('deliver')
+  void engine.stop(true)
+  leave()
+  expect(postMessage).toHaveBeenCalledTimes(1)
+  visibility.mockRestore()
+  Reflect.deleteProperty(navigator, 'serviceWorker')
+})

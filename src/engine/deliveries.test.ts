@@ -87,6 +87,17 @@ it('sends as it always did where nothing can be kept', async () => {
   expect(await said(fetch(file()))).toBe('mxc://one.example/usual')
 })
 
+it('keeps nothing of one that was cancelled before its message was out', async () => {
+  const {fetch} = start()
+  const stop = new AbortController()
+  create = () => {
+    queueMicrotask(() => stop.abort())
+    return Response.json({content_uri: 'mxc://one.example/abc', unused_expires_at: NOW + HOUR})
+  }
+  await expect(fetch(new Request(file(), {signal: stop.signal}))).rejects.toThrow()
+  expect([kept.size, puts.length]).toEqual([0, 0])
+})
+
 it('tries again after a failure, with the same bytes', async () => {
   await start().fetch(file())
   ;(await nth(1)).answer(null)

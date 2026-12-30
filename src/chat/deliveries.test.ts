@@ -60,7 +60,9 @@ it('says nothing of somebody else’s, who can name any address', () => {
 })
 
 it('names those that the server won’t take any more', () => {
-  const {api, tell, message} = start([film(ONE), film(TWO)])
+  const {api, tell, message} = start([film(ONE, {event_id: null, send_state: {status: 'sending', progress: null}}), film(TWO)])
+  tell(ONE, 'lost', 0, 403)
+  expect(api.lost('a'), 'its message isn’t out yet').toEqual([])
   tell(TWO, 'going')
   tell(TWO, 'lost', 0, 403)
   expect(api.lost('a')).toMatchObject([{message: {eventId: `$${TWO}`}, status: 403}])
@@ -78,6 +80,15 @@ it('sends such a message anew, with the same key and place, and takes the first 
   expect(api.lost('a')).toEqual([])
 })
 
+it('sends nothing anew that isn’t yours, or isn’t lost', async () => {
+  const {api, tell, message, sendAgain} = start([film(ONE), film(TWO, {is_own: false})])
+  tell(ONE, 'going')
+  tell(TWO, 'lost')
+  await expect(api.sendAgain(message())).rejects.toThrow('isn’t lost')
+  await expect(api.sendAgain(message(1))).rejects.toThrow('isn’t lost')
+  expect(sendAgain).not.toHaveBeenCalled()
+})
+
 it('keeps the first one, and the file, if it can’t be sent anew', async () => {
   const {api, tell, message, sendAgain, dropDelivery, remove} = start([film(ONE)], {file: {url: ONE}})
   tell(ONE, 'lost')
@@ -87,9 +98,10 @@ it('keeps the first one, and the file, if it can’t be sent anew', async () => 
 })
 
 it('stops for a message that was deleted, and only for that', () => {
-  const {deleted, tell, message, dropDelivery} = start([film(ONE), film(TWO)])
+  const {deleted, tell, message, dropDelivery} = start([film(ONE), film(TWO), film(ONE, {is_own: false})])
   tell(ONE, 'going')
   deleted(message(1))
+  deleted(message(2))
   expect(dropDelivery).not.toHaveBeenCalled()
   deleted(message())
   expect(dropDelivery).toHaveBeenCalledWith(ONE)

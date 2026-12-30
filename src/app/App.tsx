@@ -168,6 +168,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       `Sign out and delete this device’s messages and keys?${others}`,
       BECOMES_OF_MESSAGES[messages],
       unsent && 'What you started writing and haven’t sent is deleted too.',
+      engine.hasUndelivered() && 'A file you sent is still on its way. If you sign out now, it won’t get there, and the others can’t open it.',
     ].filter(Boolean).join('\n\n')
   })
   const {layers} = extensions

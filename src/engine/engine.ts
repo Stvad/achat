@@ -71,6 +71,8 @@ export interface Engine {
   onUpload(listener: (news: UploadNews | DeliveryNews) => void): () => void
   /** For a file that's delivered after its message (deliveries.ts), by its `mxc:` address: stops that, and forgets it. */
   dropDelivery(address: string): Promise<void>
+  /** Whether there's a file here whose message is out, and which the server doesn't have yet. */
+  hasUndelivered(): boolean
   /** Puts one that the server refused there under a new address, and gives that. */
   sendAgain(address: string): Promise<string>
   /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
@@ -129,10 +131,16 @@ export const startEngine = (): Engine => {
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
+  /** Whoever leaves may close achat, or the phone puts it to sleep. The service worker can go on a while longer (public/sw/deliveries.js). */
+  const handOff = () => {
+    if (document.visibilityState === 'hidden' && [...deliveries.values()].some(({state}) => state !== 'lost')) navigator.serviceWorker?.controller?.postMessage('deliver')
+  }
+  document.addEventListener('visibilitychange', handOff)
   const end = (reason: string) => {
     if (ended) return
     ended = reason
     removeEventListener('online', sayOnline)
+    document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
@@ -224,6 +232,7 @@ export const startEngine = (): Engine => {
       deliveries.delete(address)
       return ask('dropDelivery', {kind: 'dropDelivery', address})
     },
+    hasUndelivered: () => deliveries.size > 0,
     sendAgain: address => ask('sendAgain', {kind: 'sendAgain', address}),
     onDeletionRefused: listener => listen(deletionListeners, listener),
     onLoaded: listener => listen(loadedListeners, listener),

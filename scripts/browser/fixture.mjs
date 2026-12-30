@@ -109,7 +109,7 @@ export const serveApp = async homeserver => {
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, downloadsHeld: null, configHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -141,6 +141,10 @@ export const startGate = async homeserver => {
       incoming.resume()
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
+    }
+    // As an older server, which knows a file's address only once it has the file.
+    if (gate.givesNoAddresses && /\/media\/v1\/create$/.test(incoming.url) && incoming.method === 'POST') {
+      return response.writeHead(404, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify({errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request'}))
     }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
@@ -355,6 +359,23 @@ const setUpPeople = async (homeserver, name) => {
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
   return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
+}
+
+/** For the page: a film's picture always comes, and is white. On GitHub's machines WebKit now and then refuses to play any film, and then achat sends it without
+ *  one. This is about uploads: whether real films get theirs is for the scenario `media`. */
+export const alwaysTakePictures = () => {
+  const create = document.createElement.bind(document)
+  document.createElement = (kind, ...more) => {
+    const element = create(kind, ...more)
+    if (kind === 'video') {
+      Object.defineProperties(element, {
+        src: {set: () => { setTimeout(() => element.dispatchEvent(new Event('loadedmetadata'))) }},
+        duration: {value: 2}, videoWidth: {value: 320}, videoHeight: {value: 240},
+        play: {value: async () => {}}, requestVideoFrameCallback: {value: act => setTimeout(act)},
+      })
+    }
+    return element
+  }
 }
 
 /** For the page. WebKit on Linux plays with GStreamer, and freezes for good if a video goes away while it's still being loaded: the page waits

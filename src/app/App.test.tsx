@@ -50,7 +50,7 @@ vi.mock('@/engine/engine', () => ({
   startEngine: () => {
     const own: (typeof engines)[number] = {ended: false, ending: Promise.resolve(), sync: new Set(), tell: new Set()}
     engines.push(own)
-    return {onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
+    return {hasUndelivered: () => delivering.isOne, onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
       session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
@@ -65,6 +65,7 @@ vi.mock('@/engine/engine', () => ({
   },
 }))
 const extensions = vi.hoisted(() => ({haveRun: false}))
+const delivering = vi.hoisted(() => ({isOne: false}))
 vi.mock('./extensions/running', async original => ({...await original<object>(), hasRunExtensions: () => extensions.haveRun}))
 vi.mock('@/engine/soleTab', () => ({isTabFree: async () => true, claimTab: async (onTaken: () => void) => {
   takeOver.now = onTaken
@@ -335,6 +336,19 @@ describe('when syncing gets into trouble', () => {
     await press('Sign out')
     await settle()
     expect(engines.length).toBe(before)
+  })
+
+  it('says that a file that’s still on its way won’t get there after signing out', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('caches', {open: async () => ({keys: async () => []})})
+    await open('#/screen/settings')
+    const asked = vi.fn<(question: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', asked)
+    delivering.isOne = true
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    delivering.isOne = false
+    expect(asked.mock.calls[0][0]).toContain('won’t get there')
   })
 
   it.each(['only in this page', 'shared from another app'])('says that signing out deletes what isn’t sent: %s', async where => {

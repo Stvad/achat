@@ -60,11 +60,11 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read, remove}: {
     lost: roomId => (lost.size === 0 ? [] : itemsIn(roomId).flatMap(item => {
       const own = item.is_own ? read(roomId, item) : null
       const why = own && lost.get(addressOf(own) ?? '')
-      return own && why ? [{message: alone(own), ...why}] : []
+      return own?.status === 'sent' && why ? [{message: alone(own), ...why}] : [] // the server can refuse it before its message is out
     })),
     sendAgain: async message => {
       const address = addressOf(message)
-      if (address === null) throw new Error('This message has no file.')
+      if (!message.mine || address === null || !lost.has(address)) throw new Error('This file isn’t lost.')
       const {'m.relates_to': relation, ...content} = await contentOf(engine, message.roomId, eventIdOf(message))
       const again = await engine.sendAgain(address)
       const file = fields(content.file)
@@ -79,9 +79,9 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read, remove}: {
   }
   return {
     api,
-    /** Call it once a message was deleted. */
+    /** Call it once a message was deleted. Somebody else's can name the same address, and says nothing about the file. */
     deleted: (message: Message) => {
-      const address = addressOf(message)
+      const address = message.mine ? addressOf(message) : null
       if (address !== null && (ways.has(address) || lost.has(address))) void forget(address).catch(error => console.warn('A file that nobody needs any more is still kept', error))
     },
   }
