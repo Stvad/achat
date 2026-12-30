@@ -49,8 +49,9 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   assert.equal(await line.count(), 0, 'nothing is new in it')
   step('a thread that was read stays read, also if the server passes on only that the room was')
 
-  await sendInThread(bob, roomId, rootId, 'one more thing')
+  const {event_id: moreId} = await sendInThread(bob, roomId, rootId, 'one more thing')
   await thread.getByText('one more thing').waitFor()
+  await until('that to count as read', async () => (await readBy(moreId))?.thread_id === rootId)
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()
   await start.getByText('one more thing').waitFor()
   await start.locator('.badge').waitFor({state: 'detached'})
