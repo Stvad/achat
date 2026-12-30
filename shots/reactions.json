@@ -1,290 +1,67 @@
 [
  {
-  "what": "live before: list",
-  "data": "[\"before-one@1798656473024 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"before-two@1798656473050 read={} reactions=[]\",\"before-three@1798656473073 read={} reactions=[]\",\"before-four@1798656473096 read={\\\"HIM\\\":1798656473608} reactions=[]\"]"
- },
- {
-  "what": "live before: hidden",
-  "data": "[\"event membership ME membership@1798656472200 read={} reactions=[]\",\"event membership HIM membership@1798656472241 read={} reactions=[]\",\"message always ME before-one@1798656473024 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME before-two@1798656473050 read={} reactions=[]\",\"message always ME before-three@1798656473073 read={} reactions=[]\",\"message always ME before-four@1798656473096 read={\\\"HIM\\\":1798656473608} reactions=[]\"]"
- },
- {
-  "what": "live before: single",
-  "data": "[\"before-one@1798656473024 read={} reactions=[]\",\"before-two@1798656473050 read={} reactions=[]\",\"before-three@1798656473073 read={} reactions=[]\",\"before-four@1798656473096 read={} reactions=[]\"]"
- },
- {
-  "what": "live before: alone",
-  "data": "[[\"before-one@1798656473024 read={} reactions=[]\"],[\"before-two@1798656473050 read={} reactions=[]\"],[\"before-three@1798656473073 read={} reactions=[]\"],[\"before-four@1798656473096 read={} reactions=[]\"]]"
- },
- {
-  "what": "live before: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656473608,\"content\":{\"m.relates_to\":{\"event_id\":\"<before-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "live before: redactions",
-  "data": "[]"
- },
- {
-  "what": "live behind: list",
-  "data": "[\"behind-one@1798656473119 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"behind-two@1798656473144 read={} reactions=[]\",\"behind-three@1798656473169 read={} reactions=[]\",\"behind-four@1798656473192 read={\\\"HIM\\\":1798656482882} reactions=[]\"]"
- },
- {
-  "what": "live behind: hidden",
-  "data": "[\"event membership ME membership@1798656472349 read={} reactions=[]\",\"event membership HIM membership@1798656472386 read={} reactions=[]\",\"message always ME behind-one@1798656473119 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME behind-two@1798656473144 read={} reactions=[]\",\"message always ME behind-three@1798656473169 read={} reactions=[]\",\"message always ME behind-four@1798656473192 read={\\\"HIM\\\":1798656482882} reactions=[]\"]"
- },
- {
-  "what": "live behind: single",
-  "data": "[\"behind-one@1798656473119 read={} reactions=[]\",\"behind-two@1798656473144 read={} reactions=[]\",\"behind-three@1798656473169 read={} reactions=[]\",\"behind-four@1798656473192 read={} reactions=[]\"]"
- },
- {
-  "what": "live behind: alone",
-  "data": "[[\"behind-one@1798656473119 read={} reactions=[]\"],[\"behind-two@1798656473144 read={} reactions=[]\"],[\"behind-three@1798656473169 read={} reactions=[]\"],[\"behind-four@1798656473192 read={} reactions=[]\"]]"
- },
- {
-  "what": "live behind: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656482882,\"content\":{\"m.relates_to\":{\"event_id\":\"<behind-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "live behind: redactions",
-  "data": "[]"
- },
- {
-  "what": "live after: list",
-  "data": "[\"after-one@1798656473215 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"after-two@1798656473239 read={} reactions=[]\",\"after-three@1798656473261 read={} reactions=[]\",\"after-four@1798656473285 read={\\\"HIM\\\":1798656482910} reactions=[]\"]"
- },
- {
-  "what": "live after: hidden",
-  "data": "[\"event membership ME membership@1798656472496 read={} reactions=[]\",\"event membership HIM membership@1798656472533 read={} reactions=[]\",\"message always ME after-one@1798656473215 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME after-two@1798656473239 read={} reactions=[]\",\"message always ME after-three@1798656473261 read={} reactions=[]\",\"message always ME after-four@1798656473285 read={\\\"HIM\\\":1798656482910} reactions=[]\"]"
- },
- {
-  "what": "live after: single",
-  "data": "[\"after-one@1798656473215 read={} reactions=[]\",\"after-two@1798656473239 read={} reactions=[]\",\"after-three@1798656473261 read={} reactions=[]\",\"after-four@1798656473285 read={} reactions=[]\"]"
- },
- {
-  "what": "live after: alone",
-  "data": "[[\"after-one@1798656473215 read={} reactions=[]\"],[\"after-two@1798656473239 read={} reactions=[]\"],[\"after-three@1798656473261 read={} reactions=[]\"],[\"after-four@1798656473285 read={} reactions=[]\"]]"
- },
- {
-  "what": "live after: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656482910,\"content\":{\"m.relates_to\":{\"event_id\":\"<after-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "live after: redactions",
-  "data": "[]"
- },
- {
-  "what": "live gone: list",
-  "data": "[\"gone-one@1798656473310 read={} reactions=[]\",\"gone-two@1798656473334 read={} reactions=[]\",\"gone-three@1798656473357 read={} reactions=[]\",\"gone-four@1798656473381 read={\\\"HIM\\\":1798656483576} reactions=[]\"]"
- },
- {
-  "what": "live gone: hidden",
-  "data": "[\"event membership ME membership@1798656472642 read={} reactions=[]\",\"event membership HIM membership@1798656472677 read={} reactions=[]\",\"message always ME gone-one@1798656473310 read={} reactions=[]\",\"message always ME gone-two@1798656473334 read={} reactions=[]\",\"message always ME gone-three@1798656473357 read={} reactions=[]\",\"message always ME gone-four@1798656473381 read={\\\"HIM\\\":1798656483576} reactions=[]\"]"
- },
- {
-  "what": "live gone: single",
-  "data": "[\"gone-one@1798656473310 read={} reactions=[]\",\"gone-two@1798656473334 read={} reactions=[]\",\"gone-three@1798656473357 read={} reactions=[]\",\"gone-four@1798656473381 read={} reactions=[]\"]"
- },
- {
-  "what": "live gone: alone",
-  "data": "[[\"gone-one@1798656473310 read={} reactions=[]\"],[\"gone-two@1798656473334 read={} reactions=[]\"],[\"gone-three@1798656473357 read={} reactions=[]\"],[\"gone-four@1798656473381 read={} reactions=[]\"]]"
- },
- {
-  "what": "live gone: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656483576,\"content\":{},\"redacted\":true,\"by\":1798656483898}]"
- },
- {
-  "what": "live gone: redactions",
-  "data": "[{\"type\":\"m.room.redaction\",\"sender\":\"HIM\",\"ts\":1798656483898,\"content\":{\"redacts\":\"$eEs6oB_KK-ip1XGifrNCMEuGi4srk5Q9H5fNBDkeVtI\"},\"redacted\":false}]"
- },
- {
-  "what": "live edited: list",
-  "data": "[\"edited-one@1798656473405 read={} reactions=[]\",\"edited-two@1798656473430 read={} reactions=[]\",\"edited-three@1798656473453 read={} reactions=[]\",\"edited-four@1798656473476 read={} reactions=[]\",\"better@1798656483929 read={} reactions=[]\",\"mine after@1798656484165 read={\\\"HIM\\\":1798656484385} reactions=[]\"]"
- },
- {
-  "what": "live edited: hidden",
-  "data": "[\"message always ME edited-one@1798656473405 read={} reactions=[]\",\"message always ME edited-two@1798656473430 read={} reactions=[]\",\"message always ME edited-three@1798656473453 read={} reactions=[]\",\"message always ME edited-four@1798656473476 read={} reactions=[]\",\"message always HIM better@1798656483929 read={} reactions=[]\",\"message always ME mine after@1798656484165 read={\\\"HIM\\\":1798656484385} reactions=[]\"]"
- },
- {
-  "what": "live edited: single",
-  "data": "[\"edited-one@1798656473405 read={} reactions=[]\",\"edited-two@1798656473430 read={} reactions=[]\",\"edited-three@1798656473453 read={} reactions=[]\",\"edited-four@1798656473476 read={} reactions=[]\",\"mine after@1798656484165 read={} reactions=[]\"]"
- },
- {
-  "what": "live edited: alone",
-  "data": "[[\"edited-one@1798656473405 read={} reactions=[]\"],[\"edited-two@1798656473430 read={} reactions=[]\"],[\"edited-three@1798656473453 read={} reactions=[]\"],[\"edited-four@1798656473476 read={} reactions=[]\"],[\"mine after@1798656484165 read={} reactions=[]\"]]"
- },
- {
-  "what": "live edited: reactions",
-  "data": "[]"
- },
- {
-  "what": "live edited: redactions",
-  "data": "[]"
- },
- {
-  "what": "live thread: list",
-  "data": "[\"thread-one@1798656473501 read={} reactions=[]\",\"thread-two@1798656473525 read={} reactions=[]\",\"thread-three@1798656473548 read={} reactions=[]\",\"thread-four@1798656473571 read={} reactions=[]\",\"reply@1798656484414 read={\\\"HIM\\\":1798656484675} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\"]"
- },
- {
-  "what": "live thread: hidden",
-  "data": "[\"event membership HIM membership@1798656472968 read={} reactions=[]\",\"message always ME thread-one@1798656473501 read={} reactions=[]\",\"message always ME thread-two@1798656473525 read={} reactions=[]\",\"message always ME thread-three@1798656473548 read={} reactions=[]\",\"message always ME thread-four@1798656473571 read={} reactions=[]\",\"message always ME reply@1798656484414 read={\\\"HIM\\\":1798656484675} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\"]"
- },
- {
-  "what": "live thread: single",
-  "data": "[\"thread-one@1798656473501 read={} reactions=[]\",\"thread-two@1798656473525 read={} reactions=[]\",\"thread-three@1798656473548 read={} reactions=[]\",\"thread-four@1798656473571 read={} reactions=[]\"]"
- },
- {
-  "what": "live thread: alone",
-  "data": "[[\"thread-one@1798656473501 read={} reactions=[]\"],[\"thread-two@1798656473525 read={} reactions=[]\"],[\"thread-three@1798656473548 read={} reactions=[]\"],[\"thread-four@1798656473571 read={} reactions=[]\"]]"
- },
- {
-  "what": "live thread: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656484675,\"content\":{\"m.relates_to\":{\"event_id\":\"$zp1j09VGkh22S4V6btROQfBBEtz06fLJuc4VE1eIq7w\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "live thread: redactions",
-  "data": "[]"
- },
- {
-  "what": "restarted before: list",
-  "data": "[\"before-one@1798656473024 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"before-two@1798656473050 read={} reactions=[]\",\"before-three@1798656473073 read={} reactions=[]\",\"before-four@1798656473096 read={\\\"HIM\\\":1798656473608} reactions=[]\"]"
- },
- {
-  "what": "restarted before: hidden",
-  "data": "[\"event membership ME membership@1798656472200 read={} reactions=[]\",\"event membership HIM membership@1798656472241 read={} reactions=[]\",\"message always ME before-one@1798656473024 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME before-two@1798656473050 read={} reactions=[]\",\"message always ME before-three@1798656473073 read={} reactions=[]\",\"message always ME before-four@1798656473096 read={\\\"HIM\\\":1798656473608} reactions=[]\"]"
- },
- {
-  "what": "restarted before: single",
-  "data": "[\"before-one@1798656473024 read={} reactions=[]\",\"before-two@1798656473050 read={} reactions=[]\",\"before-three@1798656473073 read={} reactions=[]\",\"before-four@1798656473096 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted before: alone",
-  "data": "[[\"before-one@1798656473024 read={} reactions=[]\"],[\"before-two@1798656473050 read={} reactions=[]\"],[\"before-three@1798656473073 read={} reactions=[]\"],[\"before-four@1798656473096 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted before: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656473608,\"content\":{\"m.relates_to\":{\"event_id\":\"<before-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "restarted before: redactions",
-  "data": "[]"
- },
- {
-  "what": "restarted behind: list",
-  "data": "[\"behind-one@1798656473119 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"behind-two@1798656473144 read={} reactions=[]\",\"behind-three@1798656473169 read={} reactions=[]\",\"behind-four@1798656473192 read={\\\"HIM\\\":1798656482882} reactions=[]\"]"
- },
- {
-  "what": "restarted behind: hidden",
-  "data": "[\"event membership ME membership@1798656472349 read={} reactions=[]\",\"event membership HIM membership@1798656472386 read={} reactions=[]\",\"message always ME behind-one@1798656473119 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME behind-two@1798656473144 read={} reactions=[]\",\"message always ME behind-three@1798656473169 read={} reactions=[]\",\"message always ME behind-four@1798656473192 read={\\\"HIM\\\":1798656482882} reactions=[]\"]"
- },
- {
-  "what": "restarted behind: single",
-  "data": "[\"behind-one@1798656473119 read={} reactions=[]\",\"behind-two@1798656473144 read={} reactions=[]\",\"behind-three@1798656473169 read={} reactions=[]\",\"behind-four@1798656473192 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted behind: alone",
-  "data": "[[\"behind-one@1798656473119 read={} reactions=[]\"],[\"behind-two@1798656473144 read={} reactions=[]\"],[\"behind-three@1798656473169 read={} reactions=[]\"],[\"behind-four@1798656473192 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted behind: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656482882,\"content\":{\"m.relates_to\":{\"event_id\":\"<behind-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "restarted behind: redactions",
-  "data": "[]"
- },
- {
-  "what": "restarted after: list",
-  "data": "[\"after-one@1798656473215 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"after-two@1798656473239 read={} reactions=[]\",\"after-three@1798656473261 read={} reactions=[]\",\"after-four@1798656473285 read={\\\"HIM\\\":1798656482910} reactions=[]\"]"
- },
- {
-  "what": "restarted after: hidden",
-  "data": "[\"event membership ME membership@1798656472496 read={} reactions=[]\",\"event membership HIM membership@1798656472533 read={} reactions=[]\",\"message always ME after-one@1798656473215 read={} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\",\"message always ME after-two@1798656473239 read={} reactions=[]\",\"message always ME after-three@1798656473261 read={} reactions=[]\",\"message always ME after-four@1798656473285 read={\\\"HIM\\\":1798656482910} reactions=[]\"]"
- },
- {
-  "what": "restarted after: single",
-  "data": "[\"after-one@1798656473215 read={} reactions=[]\",\"after-two@1798656473239 read={} reactions=[]\",\"after-three@1798656473261 read={} reactions=[]\",\"after-four@1798656473285 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted after: alone",
-  "data": "[[\"after-one@1798656473215 read={} reactions=[]\"],[\"after-two@1798656473239 read={} reactions=[]\"],[\"after-three@1798656473261 read={} reactions=[]\"],[\"after-four@1798656473285 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted after: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656482910,\"content\":{\"m.relates_to\":{\"event_id\":\"<after-one>\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "restarted after: redactions",
-  "data": "[]"
- },
- {
-  "what": "restarted gone: list",
-  "data": "[\"gone-one@1798656473310 read={} reactions=[]\",\"gone-two@1798656473334 read={} reactions=[]\",\"gone-three@1798656473357 read={} reactions=[]\",\"gone-four@1798656473381 read={\\\"HIM\\\":1798656483576} reactions=[]\"]"
- },
- {
-  "what": "restarted gone: hidden",
-  "data": "[\"event membership ME membership@1798656472642 read={} reactions=[]\",\"event membership HIM membership@1798656472677 read={} reactions=[]\",\"message always ME gone-one@1798656473310 read={} reactions=[]\",\"message always ME gone-two@1798656473334 read={} reactions=[]\",\"message always ME gone-three@1798656473357 read={} reactions=[]\",\"message always ME gone-four@1798656473381 read={\\\"HIM\\\":1798656483576} reactions=[]\"]"
- },
- {
-  "what": "restarted gone: single",
-  "data": "[\"gone-one@1798656473310 read={} reactions=[]\",\"gone-two@1798656473334 read={} reactions=[]\",\"gone-three@1798656473357 read={} reactions=[]\",\"gone-four@1798656473381 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted gone: alone",
-  "data": "[[\"gone-one@1798656473310 read={} reactions=[]\"],[\"gone-two@1798656473334 read={} reactions=[]\"],[\"gone-three@1798656473357 read={} reactions=[]\"],[\"gone-four@1798656473381 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted gone: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656483576,\"content\":{},\"redacted\":true,\"by\":1798656483898}]"
- },
- {
-  "what": "restarted gone: redactions",
-  "data": "[{\"type\":\"m.room.redaction\",\"sender\":\"HIM\",\"ts\":1798656483898,\"content\":{\"redacts\":\"$eEs6oB_KK-ip1XGifrNCMEuGi4srk5Q9H5fNBDkeVtI\"},\"redacted\":false}]"
- },
- {
-  "what": "restarted edited: list",
-  "data": "[\"edited-one@1798656473405 read={} reactions=[]\",\"edited-two@1798656473430 read={} reactions=[]\",\"edited-three@1798656473453 read={} reactions=[]\",\"edited-four@1798656473476 read={} reactions=[]\",\"better@1798656483929 read={} reactions=[]\",\"mine after@1798656484165 read={\\\"HIM\\\":1798656484385} reactions=[]\"]"
- },
- {
-  "what": "restarted edited: hidden",
-  "data": "[\"message always ME edited-one@1798656473405 read={} reactions=[]\",\"message always ME edited-two@1798656473430 read={} reactions=[]\",\"message always ME edited-three@1798656473453 read={} reactions=[]\",\"message always ME edited-four@1798656473476 read={} reactions=[]\",\"message always HIM better@1798656483929 read={} reactions=[]\",\"message always ME mine after@1798656484165 read={\\\"HIM\\\":1798656484385} reactions=[]\"]"
- },
- {
-  "what": "restarted edited: single",
-  "data": "[\"edited-one@1798656473405 read={} reactions=[]\",\"edited-two@1798656473430 read={} reactions=[]\",\"edited-three@1798656473453 read={} reactions=[]\",\"edited-four@1798656473476 read={} reactions=[]\",\"mine after@1798656484165 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted edited: alone",
-  "data": "[[\"edited-one@1798656473405 read={} reactions=[]\"],[\"edited-two@1798656473430 read={} reactions=[]\"],[\"edited-three@1798656473453 read={} reactions=[]\"],[\"edited-four@1798656473476 read={} reactions=[]\"],[\"mine after@1798656484165 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted edited: reactions",
-  "data": "[]"
- },
- {
-  "what": "restarted edited: redactions",
-  "data": "[]"
- },
- {
-  "what": "restarted thread: list",
-  "data": "[\"thread-one@1798656473501 read={} reactions=[]\",\"thread-two@1798656473525 read={} reactions=[]\",\"thread-three@1798656473548 read={} reactions=[]\",\"thread-four@1798656473571 read={} reactions=[]\",\"reply@1798656484414 read={\\\"HIM\\\":1798656484675} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\"]"
- },
- {
-  "what": "restarted thread: hidden",
-  "data": "[\"event membership HIM membership@1798656472968 read={} reactions=[]\",\"message always ME thread-one@1798656473501 read={} reactions=[]\",\"message always ME thread-two@1798656473525 read={} reactions=[]\",\"message always ME thread-three@1798656473548 read={} reactions=[]\",\"message always ME thread-four@1798656473571 read={} reactions=[]\",\"message always ME reply@1798656484414 read={\\\"HIM\\\":1798656484675} reactions=[{\\\"key\\\":\\\"👍\\\",\\\"senders\\\":[\\\"HIM\\\"]}]\"]"
- },
- {
-  "what": "restarted thread: single",
-  "data": "[\"thread-one@1798656473501 read={} reactions=[]\",\"thread-two@1798656473525 read={} reactions=[]\",\"thread-three@1798656473548 read={} reactions=[]\",\"thread-four@1798656473571 read={} reactions=[]\"]"
- },
- {
-  "what": "restarted thread: alone",
-  "data": "[[\"thread-one@1798656473501 read={} reactions=[]\"],[\"thread-two@1798656473525 read={} reactions=[]\"],[\"thread-three@1798656473548 read={} reactions=[]\"],[\"thread-four@1798656473571 read={} reactions=[]\"]]"
- },
- {
-  "what": "restarted thread: reactions",
-  "data": "[{\"type\":\"m.reaction\",\"sender\":\"HIM\",\"ts\":1798656484675,\"content\":{\"m.relates_to\":{\"event_id\":\"$zp1j09VGkh22S4V6btROQfBBEtz06fLJuc4VE1eIq7w\",\"key\":\"👍\",\"rel_type\":\"m.annotation\"}},\"redacted\":false}]"
- },
- {
-  "what": "restarted thread: redactions",
-  "data": "[]"
+  "room": "!JzJjzwcG6a9de29rC8q9JO7iobYQfWe9vv-oAbMOh3g",
+  "errors": [],
+  "count": 13,
+  "encrypted": [
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   {
+    "code": "authenticity_not_guaranteed",
+    "critical": false
+   },
+   null
+  ],
+  "kinds": {
+   "m.room.message": [
+    [
+     "m.room.message",
+     1798657320922,
+     "* after",
+     "m.replace"
+    ],
+    [
+     "m.room.message",
+     1798657317475,
+     "before",
+     null
+    ],
+    [
+     "m.room.message",
+     1798657306589,
+     "written before achat existed",
+     null
+    ]
+   ],
+   "m.room.encrypted": [],
+   "m.reaction": []
+  },
+  "feed": [
+   [
+    "m.room.member",
+    1798657306178
+   ],
+   [
+    "m.room.member",
+    1798657306307
+   ],
+   [
+    "m.room.message",
+    1798657317475
+   ],
+   [
+    "m.room.message",
+    1798657320922
+   ]
+  ]
  }
 ]
