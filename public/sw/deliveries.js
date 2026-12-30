@@ -50,22 +50,24 @@
     if (status === 401) return 'login'
     return typeof errcode === 'string' && status >= 400 && status < 500 && ![408, 425, 429].includes(status) ? 'lost' : 'again'
   }
-  /** Whether the server has the file, without getting it. */
+  const ANSWER_MS = 20_000
+  /** Whether the server has the file, without getting it. Null if nobody can say now. */
   self.isDelivered = async (send, to, authorization, signal) => {
     const over = new AbortController()
+    const limits = [over.signal, AbortSignal.timeout(ANSWER_MS), ...(signal ? [signal] : [])]
     try {
-      const {ok} = await send(`${to.replace('/_matrix/media/v3/upload/', '/_matrix/client/v1/media/download/')}?timeout_ms=0`, {headers: {authorization}, signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal})
-      return ok
+      const answer = await send(`${to.replace('/_matrix/media/v3/upload/', '/_matrix/client/v1/media/download/')}?timeout_ms=0`, {headers: {authorization}, signal: AbortSignal.any(limits)})
+      if (answer.ok) return true
+      return ['M_NOT_YET_UPLOADED', 'M_NOT_FOUND'].includes((await answer.json()).errcode) ? false : null
     } catch {
-      return false
+      return null
     } finally {
       over.abort()
     }
   }
 
-  // For the service worker, once nobody has achat in front any more. The page may be sending the same file still. Whoever comes second finds that
-  // it's there already.
-  const underway = new Set()
+  // For the service worker. It waits until the page has delivered everything, or is gone, because beside the page it would send each file twice.
+  const DELIVERING = 'achat-delivering'
   /** Removes it once it has surely arrived. What's refused for good is left for the page, which finds out by itself and says so. */
   const settle = async (answer, address, to, authorization) => {
     const end = self.deliveryEnded(answer.status)
@@ -84,16 +86,13 @@
     }
     if (await self.deliveries.get(address)) await settle(await fetch(request), address, to, authorization)
   }
-  self.deliverHere = async registration => {
-    const waiting = (await self.deliveries.all()).filter(({address, lost}) => !lost && !underway.has(address))
-    waiting.forEach(({address}) => underway.add(address))
-    try {
-      const login = waiting.length ? await self.borrowLogin({besideEngine: true}) : null
-      if (login?.token) await Promise.allSettled(waiting.map(delivery => deliverOne(delivery, login, registration)))
-    } finally {
-      waiting.forEach(({address}) => underway.delete(address))
-    }
+  const deliverAll = async registration => {
+    const waiting = (await self.deliveries.all()).filter(({lost}) => !lost)
+    const login = waiting.length ? await self.borrowLogin({besideEngine: true}) : null
+    if (login?.token) await Promise.allSettled(waiting.filter(({owner}) => owner === login.userId).map(delivery => deliverOne(delivery, login, registration)))
   }
+  let isWaiting = null
+  self.deliverHere = registration => (isWaiting ??= navigator.locks.request(DELIVERING, () => deliverAll(registration)).finally(() => { isWaiting = null }))
   /** How one of those in the background ended. What didn't work goes on once achat is opened. */
   self.deliveredInBackground = async registration => {
     const [record] = await registration.matchAll()

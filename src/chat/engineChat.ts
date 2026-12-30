@@ -398,9 +398,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     outbox: {
       ...outbox,
       drop: async message => {
-        const settle = uploads.givingUp(message)
+        const [settle, size] = [uploads.givingUp(message), uploads.sizeOf(message)]
         await outbox.drop(message)
         settle()
+        if (size !== null) deliveries.cancelled(size)
       },
     },
     uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},

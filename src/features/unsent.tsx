@@ -119,7 +119,7 @@ const FirstStuck = ({roomId}: {roomId: string}) => {
   return stuck && <Stuck key={stuck.message.id} {...stuck} />
 }
 
-const whyLost = (status: number) => status === 413 ? 'It’s larger than the server takes' : status === 404 ? 'It took too long' : `The server didn’t take it (error ${status})`
+const whyLost = (status: number | null) => status === 413 ? 'It’s larger than the server takes' : status === null || status === 404 ? 'It took too long' : `The server didn’t take it (error ${status})`
 /** The others have its message, with a picture at best, and nobody can open it. */
 const NeverGotThere = ({upload, more}: {upload: LostUpload & {place: NonNullable<LostUpload['place']>}; more: number}) => {
   const {uploads, threads: {here}} = useChat()

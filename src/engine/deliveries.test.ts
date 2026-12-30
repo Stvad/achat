@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import '../../public/sw/deliveries.js'
-import {createDeliveries, type Deliveries, type Delivery, type DeliveryEnded, type IsDelivered} from './deliveries'
+import {createDeliveries, type Borrow, type Deliveries, type Delivery, type DeliveryEnded, type IsDelivered} from './deliveries'
 import type {DeliveryNews, UploadNews} from './uploads'
 
 const {deliveryEnded: ended, isDelivered} = globalThis as unknown as {deliveryEnded: DeliveryEnded; isDelivered: IsDelivered}
@@ -12,8 +12,12 @@ let kept: Map<string, Delivery>
 let news: DeliveryNews[]
 /** What the server says to each request, by method. A PUT waits until the test answers it. */
 let create: () => Response
-/** Whether it has the file, when it's asked. */
-let hasIt: boolean
+/** Whether it has the file, when it's asked. Null: no answer. */
+let hasIt: boolean | null
+/** The login on the device. */
+let login: Awaited<ReturnType<Borrow>>
+const signIn = (token: string, userId = '@me:x') => { login = {homeserver: 'https://one.example', token, userId} }
+let busy: Promise<void>[]
 let asked: string[]
 let store: Deliveries
 let puts: {login: string | null; size: number; signal: AbortSignal; answer: (status: number | null, errcode?: string | null) => void}[]
@@ -23,7 +27,8 @@ const start = () => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.endsWith('/create')) return create()
     asked.push(url)
-    return new Response('', {status: hasIt ? 200 : 504})
+    if (hasIt === null) throw new TypeError('Failed to fetch')
+    return hasIt ? new Response('film') : Response.json({errcode: 'M_NOT_YET_UPLOADED'}, {status: 504})
   }) as unknown as typeof fetch
   const upload = (tell: (news: UploadNews) => void): typeof fetch => async input => {
     const request = input as Request
@@ -44,12 +49,13 @@ const start = () => {
       }})
     })
   }
-  const all = createDeliveries({send, upload, ended, isDelivered, tell: one => { if (one.address !== undefined) news.push(one) }, store})
+  const all = createDeliveries({send, upload, ended, isDelivered, borrow: async () => login, tell: one => { if (one.address !== undefined) news.push(one) }, busy: until => void busy.push(until), store})
   for (const size of [2_000_000, 900_000]) all.announce(size, true)
   return all
 }
 const file = (size = 2_000_000) => new Request(UPLOAD, {method: 'POST', body: new Blob([new Uint8Array(size)]), headers: {authorization: 'Bearer 1', 'content-type': 'application/octet-stream'}})
 const said = async (answer: Promise<Response>) => (await (await answer).json() as {content_uri: string}).content_uri
+const sync = (token: string) => new Request('https://one.example/_matrix/client/v3/sync', {headers: {authorization: `Bearer ${token}`}})
 const states = () => news.map(({state}) => state)
 const nth = async (n: number) => {
   await vi.waitFor(() => expect(puts.length).toBe(n))
@@ -57,7 +63,8 @@ const nth = async (n: number) => {
 }
 beforeEach(() => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW, shouldAdvanceTime: true})
-  ;[kept, news, puts, posts, asked, hasIt] = [new Map(), [], [], [], [], false]
+  ;[kept, news, puts, posts, asked, hasIt, busy] = [new Map(), [], [], [], [], false, []]
+  signIn('1')
   store = {
     all: async () => [...kept.values()], get: async address => kept.get(address), put: async one => { kept.set(one.address, one) }, remove: async address => { kept.delete(address) },
     change: async (address, more) => {
@@ -166,10 +173,11 @@ it('takes “already there” for done only if the server has the file, because 
   expect(news.at(-1)?.state).toBe('sent')
 })
 
-it('sees that the service worker has delivered it, and never calls that lost', async () => {
+it('sees that the service worker has delivered it, because the server says so', async () => {
   await start().fetch(file())
   const put = await nth(1)
   kept.clear()
+  hasIt = true
   put.answer(404)
   await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
   expect(kept.size).toBe(0)
@@ -179,6 +187,74 @@ it('sees that the service worker has delivered it, and never calls that lost', a
   await vi.advanceTimersByTimeAsync(2000)
   await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
   expect(puts.length).toBe(2)
+})
+
+it('goes on with the bytes that it has when the device has lost them, and says nothing of “sent”', async () => {
+  await start().fetch(file())
+  ;(await nth(1)).answer(null)
+  await vi.waitFor(() => expect(states().at(-1)).toBe('failed'))
+  kept.clear()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect((await nth(2)).size).toBe(2_000_000)
+  expect([kept.size, states().includes('sent')]).toEqual([1, false])
+  kept.clear()
+  puts[1].answer(403)
+  await vi.waitFor(() => expect(news.at(-1)).toMatchObject({state: 'lost', status: 403}))
+  expect(kept.get('mxc://one.example/abc')?.lost).toEqual({status: 403})
+})
+
+it.each([[false, 'lost'], [true, 'sent']] as const)('says once the time has run out what became of one whose tries never got an answer (%s)', async (has, state) => {
+  await start().fetch(file())
+  ;(await nth(1)).answer(null)
+  hasIt = null
+  vi.setSystemTime(NOW + 38 * HOUR)
+  await vi.advanceTimersByTimeAsync(2000)
+  ;(await nth(2)).answer(null)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(asked.length).toBeGreaterThan(0)
+  expect(states(), 'nobody can say yet').not.toContain(state)
+  hasIt = has
+  ;(await nth(3)).answer(null)
+  await vi.waitFor(() => expect(news.at(-1)?.state).toBe(state))
+  expect(kept.get('mxc://one.example/abc')?.lost).toEqual(has ? undefined : {status: null})
+})
+
+it('never deletes one without a word, however long achat was closed', async () => {
+  kept.set('mxc://one.example/old', {address: 'mxc://one.example/old', to: TO, until: NOW - 32 * 24 * HOUR, file: new Blob(['x']), owner: '@me:x'})
+  void start().resume()
+  ;(await nth(1)).answer(404)
+  await vi.waitFor(() => expect(news.at(-1)).toMatchObject({address: 'mxc://one.example/old', state: 'lost'}))
+  expect(kept.size).toBe(1)
+})
+
+it('leaves somebody else’s alone who was signed in here before, and tells nobody of them', async () => {
+  const {fetch} = start()
+  await fetch(file())
+  ;(await nth(1)).answer(401)
+  signIn('2', '@other:x')
+  await fetch(sync('2'))
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(puts.length).toBe(1)
+  await busy[0]
+  kept.set('mxc://one.example/lost', {address: 'mxc://one.example/lost', to: TO, until: NOW, file: new Blob(['x']), owner: '@me:x', lost: {status: 403}})
+  news = []
+  const later = start()
+  await later.resume()
+  expect([news, puts.length, kept.size]).toEqual([[], 1, 2])
+  await expect(later.sendAgain('mxc://one.example/lost')).rejects.toThrow('somebody else’s')
+  signIn('3')
+  await start().resume()
+  expect((await nth(2)).login).toBe('Bearer 3')
+})
+
+it('says for how long it’s busy', async () => {
+  await start().fetch(file())
+  const isOver = vi.fn()
+  void busy[0].then(isOver)
+  const put = await nth(1)
+  expect([busy.length, isOver.mock.calls.length]).toEqual([1, 0])
+  put.answer(200)
+  await vi.waitFor(() => expect(isOver).toHaveBeenCalled())
 })
 
 it('goes on after a refusal that isn’t the Matrix server’s', async () => {
@@ -195,7 +271,8 @@ it('waits for a newer login, which it never asks for itself', async () => {
   ;(await nth(1)).answer(401)
   await vi.advanceTimersByTimeAsync(100_000)
   expect(puts.length).toBe(1)
-  await fetch(new Request('https://one.example/_matrix/client/v3/sync', {headers: {authorization: 'Bearer 2'}}))
+  signIn('2')
+  await fetch(sync('2'))
   expect((await nth(2)).login).toBe('Bearer 2')
 })
 
@@ -207,26 +284,27 @@ it.each([[403, 403], [413, 413]])('says that it’s lost when the server refuses
 })
 
 it('goes on after a restart, once there’s a login, and says what was lost', async () => {
-  const put = (address: string, over: object = {}) => kept.set(address, {address, to: TO, until: NOW + HOUR, file: new Blob(['x']), ...over})
+  const put = (address: string, over: object = {}) => kept.set(address, {address, to: TO, until: NOW + HOUR, file: new Blob(['x']), owner: '@me:x', ...over})
   put('mxc://one.example/going')
   put('mxc://one.example/lost', {lost: {status: 403}, place: {roomId: 'a', eventId: '$f', threadId: null, name: 'film.mp4', caption: null}})
-  put('mxc://one.example/old', {until: NOW - 31 * 24 * HOUR})
-  const {resume, fetch} = start()
-  await resume()
-  expect(puts).toEqual([])
-  await fetch(new Request('https://one.example/_matrix/client/v3/sync', {headers: {authorization: 'Bearer 2'}}))
-  await nth(1)
+  login = {why: 'signed out'}
+  void start().resume()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect([puts, news]).toEqual([[], []])
+  signIn('2')
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect((await nth(1)).login).toBe('Bearer 2')
   expect(news.filter(({state}) => state === 'lost')).toMatchObject([{address: 'mxc://one.example/lost', status: 403, place: {name: 'film.mp4'}}])
-  expect([...kept.keys()].map(address => address.split('/').pop())).toEqual(['going', 'lost'])
+  expect(kept.size).toBe(2)
 })
 
 it('goes on after a restart also when the storage is slow to answer', async () => {
-  kept.set('mxc://one.example/going', {address: 'mxc://one.example/going', to: TO, until: NOW + HOUR, file: new Blob(['x'])})
+  kept.set('mxc://one.example/going', {address: 'mxc://one.example/going', to: TO, until: NOW + HOUR, file: new Blob(['x']), owner: '@me:x'})
   const {all} = store
   store.all = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockRejectedValueOnce(new Error('No')).mockImplementation(all)
   void start().resume()
   await vi.advanceTimersByTimeAsync(20_000)
-  expect(states()).toEqual(['going'])
+  expect(puts.length).toBe(1)
 })
 
 it('delivers one only once that’s stored just when those of an earlier run are read', async () => {

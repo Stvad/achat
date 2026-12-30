@@ -2,7 +2,7 @@
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
 import {addToDirectChats} from './directChats'
-import {createDeliveries, type Deliveries, type DeliveryEnded, type IsDelivered} from './deliveries'
+import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
@@ -27,9 +27,14 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 const place = sayThatItKeeps().then(() => replaceWorker(() => self.close()))
 const session = place.then(isMine => createSavedSession(isMine))
-const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered} = self as unknown as {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered}
+const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered, borrowLogin} = self as unknown as
+  {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered; borrowLogin: (about: {besideEngine: true}) => ReturnType<Borrow>}
 const usual = self.fetch.bind(self)
-const deliveries = createDeliveries({send: usual, upload: tell => followUploads(usual, tell), store, ended, isDelivered, tell: upload => send({upload})})
+const deliveries = createDeliveries({
+  send: usual, upload: tell => followUploads(usual, tell), store, ended, isDelivered, borrow: () => borrowLogin({besideEngine: true}), tell: upload => send({upload}),
+  // The service worker waits for this to end, also with the page (public/sw/deliveries.js).
+  busy: until => void navigator.locks.request('achat-delivering', {mode: 'shared'}, () => until).catch(() => {}),
+})
 const notYet = watchNotYet(deliveries.fetch)
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))

@@ -568,8 +568,8 @@ export interface Doubt extends Identity {
 
 export interface LostUpload {
   address: string
-  /** What the server answered. */
-  status: number
+  /** What the server answered. Null if the time for it ran out before it got there. */
+  status: number | null
   /** Null if its message was never seen here, such as when achat was closed just then. */
   place: DeliveryPlace | null
 }

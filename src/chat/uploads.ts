@@ -115,6 +115,8 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
       handedOver.push(file)
       return () => remove(file)
     },
+    /** The size of a file that waits, if it's known. */
+    sizeOf: (message: Message): number | null => recordOf(message)?.size ?? null,
     /** Call it before a message is given up, and what it gives after that. If it's sent again, it begins anew. */
     givingUp: (message: Message) => {
       const [found, file] = [uploadOf(message), recordOf(message)]

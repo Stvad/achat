@@ -12,21 +12,26 @@ const worker = globalThis as unknown as {
 const ONE = 'mxc://one.example/one'
 const TO = 'https://one.example/_matrix/media/v3/upload/one.example/one'
 const DOWNLOAD = 'https://one.example/_matrix/client/v1/media/download/one.example/one?timeout_ms=0'
-const delivery = (over: Partial<Delivery> = {}): Delivery => ({address: ONE, to: TO, until: 9e15, file: new Blob(['film']), ...over})
+const delivery = (over: Partial<Delivery> = {}): Delivery => ({address: ONE, to: TO, until: 9e15, file: new Blob(['film']), owner: '@me:x', ...over})
 const left = async () => (await worker.deliveries.all()).map(({address}) => address)
 let asked: string[]
 /** What the server says to a PUT, and whether it has the file when asked. */
 let answer: () => Promise<Response>
 let hasIt: boolean
+/** Until the page has delivered everything, or is gone. */
+let page: Promise<void>
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   ;[asked, hasIt] = [[], false]
+  let held = Promise.resolve()
+  vi.stubGlobal('navigator', {locks: {request: (_: string, act: () => Promise<void>) => (held = held.then(() => page).then(act))}})
+  page = Promise.resolve()
   answer = async () => Response.json({})
-  worker.borrowLogin = async () => ({homeserver: 'https://one.example', token: 't'})
+  worker.borrowLogin = async () => ({homeserver: 'https://one.example', token: 't', userId: '@me:x'})
   vi.stubGlobal('fetch', async (input: Request | string) => {
     const [url, method] = input instanceof Request ? [input.url, input.method] : [input, 'GET']
     asked.push(`${method} ${url}`)
-    return method === 'PUT' ? answer() : new Response('', {status: hasIt ? 200 : 504})
+    return method === 'PUT' ? answer() : hasIt ? new Response('film') : Response.json({errcode: 'M_NOT_YET_UPLOADED'}, {status: 504})
   })
 })
 
@@ -44,6 +49,24 @@ it('delivers what’s waiting, once, and forgets it', async () => {
   await Promise.all([worker.deliverHere({}), worker.deliverHere({})])
   expect(asked).toEqual([`PUT ${TO}`])
   expect(await left()).toEqual(['mxc://one.example/lost'])
+})
+
+it('sends nothing beside the page, which would cost everything twice', async () => {
+  let leave = () => {}
+  page = new Promise(resolve => { leave = resolve })
+  await worker.deliveries.put(delivery())
+  const all = [worker.deliverHere({}), worker.deliverHere({})]
+  for (let i = 0; i < 5; i++) await worker.deliveries.all() // longer than it would take
+  expect(asked).toEqual([])
+  leave()
+  await Promise.all(all)
+  expect(asked).toEqual([`PUT ${TO}`])
+})
+
+it('leaves somebody else’s alone who was signed in here before', async () => {
+  await worker.deliveries.put(delivery({owner: '@other:x'}))
+  await worker.deliverHere({})
+  expect([asked, await left()]).toEqual([[], [ONE]])
 })
 
 it('shows the login to no other server, and does nothing without one', async () => {

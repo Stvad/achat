@@ -33,7 +33,7 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
   const {engine} = core
   const {messages} = engine.rpc
   const ways = new Map<string, UploadOnItsWay>()
-  const lost = new Map<string, number>()
+  const lost = new Map<string, number | null>()
   const places = new Map<string, DeliveryPlace>()
   core.onDispose(engine.onUpload(news => {
     const {address, size, sent, state, place} = news
@@ -121,7 +121,12 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
   }
   return {
     api,
-    /** Call it once a message was deleted. */
+    /** Call it once a message was given up before it was out, with its file's size, which is all that's known of it then. */
+    cancelled: (size: number) => {
+      const [address, ...others] = [...ways].flatMap(([address, way]) => (way.size === size && !places.has(address) ? [address] : []))
+      if (address && !others.length) forget(address)
+    },
+    /** Call it once a message was deleted. Somebody else's can name the same address, and says nothing about the file. */
     deleted: (message: Message) => {
       const address = message.mine ? addressOf(message) : null
       if (address !== null && (ways.has(address) || lost.has(address))) forget(address)

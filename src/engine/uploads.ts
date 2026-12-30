@@ -13,7 +13,7 @@ export interface DeliveryPlace {
   caption: string | null
 }
 /** The same for one whose message is out already (deliveries.ts), so it's known by its address. `lost`: the server won't take it any more. */
-export type DeliveryNews = {size: number; sent: number; address: string; place?: DeliveryPlace} & ({state: 'going'} | UploadEnd | {state: 'lost'; status: number})
+export type DeliveryNews = {size: number; sent: number; address: string; place?: DeliveryPlace} & ({state: 'going'} | UploadEnd | {state: 'lost'; status: number | null})
 export interface UploadEnd {
   state: 'sent' | 'failed' | 'cancelled'
   /** How long the bytes took to go out, or did until it ended. */
