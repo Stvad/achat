@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {forgetMarks} from './keptMarks'
 import type {Timeline} from './timeline'
-import {createReading, firstUnread, readUpTo, seenBy} from './reading'
+import {createReading, firstUnread, readUpTo, seenBy, type Signs} from './reading'
 
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
 const mine = {is_own: true, sender: '@me:x'}
@@ -34,6 +34,7 @@ describe('who has read how far', () => {
   const [ME, BEA] = ['@me:x', '@b:x']
   const ids = (seen: ReturnType<typeof seenBy>) => Object.fromEntries([...seen].map(([event, all]) => [event, all.map(({id}) => id)]))
   const state = {row: 'state', content: {kind: 'membership'}}
+  const told = (eventId?: string, time = 0): Signs => ({told: new Map(eventId ? [[BEA, {eventId, at: time}]] : []), isGuess: () => false, sentAt: () => null})
   it('shows each person at the last message they have read, whoever wrote it, and when that was', () => {
     const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {sender: '@d:x'}), at('3', 3, {...state, sender: '@d:x', ...read(BEA)}), at('4', 4, mine)]
     expect(seenBy(items, ME)).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
@@ -42,9 +43,21 @@ describe('who has read how far', () => {
   it('goes by what they said themselves where the engine’s sign has moved on', () => {
     const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
     expect(seenBy(items, ME)).toEqual(new Map())
-    expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$2', at: 60}]]))).toEqual(new Map([['$2', [{id: BEA, at: 60}]]]))
-    expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$4', at: 60}]]))).toEqual(new Map([['$3', [{id: BEA, at: 60}]]]))
-    expect(readUpTo(items, BEA, null, {eventId: '$2', at: 60})).toBe(2)
+    expect(seenBy(items, ME, null, told('$2', 60))).toEqual(new Map([['$2', [{id: BEA, at: 60}]]]))
+    expect(seenBy(items, ME, null, told('$4', 60))).toEqual(new Map([['$3', [{id: BEA, at: 60}]]]))
+    expect(readUpTo(items, BEA, null, told('$2', 60))).toBe(2)
+  })
+
+  it('goes by receipts, and not by what the engine makes of something else that they sent', () => {
+    const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, {...mine, ...read(BEA)})]
+    const where = (signs?: Signs) => [ids(seenBy(items, ME, null, signs)), readUpTo(items, BEA, null, signs)]
+    expect(where({...told('$1', 40), isGuess: () => true}), 'its time isn’t that of the receipt').toEqual([{$1: [BEA]}, 1])
+    expect(where(told('$1', 40)), 'which is known').toEqual([{$1: [BEA]}, 1])
+    expect(where(told('$reaction', 50)), 'the receipt is for something that isn’t shown').toEqual([{$3: [BEA]}, 3])
+    expect(where({...told('$reaction', 40), sentAt: () => 2}), 'also when the engine has forgotten that').toEqual([{$2: [BEA]}, 2])
+    expect(where({...told('$reaction', 40), sentAt: () => 0})).toEqual([{}, 0])
+    expect(where({...told(), isGuess: (id, time) => id === BEA && time === 50}), 'without any receipt').toEqual([{}, 0])
+    expect(where(told()), 'or one from before achat noted them').toEqual([{$3: [BEA]}, 3])
   })
 
   it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {
@@ -65,7 +78,7 @@ describe('who has read how far', () => {
   })
 
   const hearted = (...senders: string[]) => ({reactions: [{key: '❤️', senders}]})
-  it('counts a reaction for what it’s on and what’s before that, though the engine’s sign has moved on', () => {
+  it('counts a reaction for what it’s on and what’s before that', () => {
     const items = [at('1', 1, mine), at('2', 2, {...mine, ...hearted(BEA, ME)}), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
     expect(seenBy(items, ME), 'and nobody knows when').toEqual(new Map([['$2', [{id: BEA, at: null}]]]))
     expect([readUpTo(items, BEA), readUpTo(items, '@c:x')]).toEqual([2, 0])
