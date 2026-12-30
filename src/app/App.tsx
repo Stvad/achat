@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNo
 import {forgetCalm} from '@/chat/calm'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
+import {forgetJoinedLate} from '@/chat/joinedLate'
 import {forgetLeftRooms} from '@/chat/invitationServers'
 import {forgetMarks} from '@/chat/keptMarks'
 import {forgetReached} from '@/chat/keptReached'
@@ -218,7 +219,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetInBackground, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

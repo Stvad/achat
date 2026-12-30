@@ -6,7 +6,7 @@ import {PASSWORD, until} from './fixture.mjs'
 const SERVER = 'bridge.example.org'
 const OLD = 12
 
-export const run = async ({page, app, gate, homeserver, alice, me, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, unlock, step, shot}) => {
   const aliceId = alice.getUserId()
   const on = token => async (method, path, body) => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/${path}`, {method, headers: token ? {Authorization: `Bearer ${token}`} : {}, ...(body && {body: JSON.stringify(body)})})
@@ -24,9 +24,9 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
   }
   const [bot, own, fay, max, rita, uma] = await Promise.all([['bot', 'Messenger bridge bot'], ['own', 'Alice (Messenger)'], ['fay', 'Fay'], ['max', 'Max'], ['rita', 'Rita'], ['uma', 'Uma']].map(given => account(...given)))
   /** As mautrix's bridges set one up. */
-  const bridged = async (people, {isRequest = false, ...options} = {}) => {
+  const bridged = async (people, {isRequest = false, isLater = false, ...options} = {}) => {
     const {room_id: roomId} = await bot.ask('POST', 'createRoom', {
-      preset: 'private_chat', invite: [aliceId, own.id, ...people.map(({id}) => id)], ...options,
+      preset: 'private_chat', invite: [...(isLater ? [] : [aliceId]), own.id, ...people.map(({id}) => id)], ...options,
       initial_state: [
         {type: 'm.bridge', state_key: 'fi.mau.meta://facebook/7', content: {
           bridgebot: bot.id, protocol: {id: 'facebook', displayname: 'Facebook Messenger'}, channel: {id: '7', ...(isRequest && {'com.beeper.message_request': true})},
@@ -84,6 +84,29 @@ export const run = async ({page, app, gate, homeserver, alice, me, signIn, unloc
   }, [withFay, withMax]), 40_000)
   assert.deepEqual([await direct().then(lists => Object.values(lists).flat().filter(id => [withFay, withMax].includes(id))), await modeOf(withFay)], [[], null])
   step('while the bridge fills a chat with old messages, it stays quiet')
+
+  // Two that are full before Alice joins them. One is from the bridge, and in the other it's news that she's there.
+  const late = await bridged([uma], {isLater: true})
+  await uma.say(late, 'from last month')
+  const {room_id: club} = await bob.createRoom({name: 'Chess club'})
+  await bob.sendTextMessage(club, 'from the founders')
+  await uma.say(group, 'who brings the map?') // so that this is newer than both, but not than joining them
+  await bot.ask('POST', `rooms/${encodeURIComponent(late)}/invite`, {user_id: aliceId})
+  await until('the late one to be accepted', () => isIn(late))
+  await bob.invite(club, aliceId)
+  await row('Chess club').getByText('You’re invited').waitFor()
+  await mine('POST', `join/${encodeURIComponent(club)}`, {})
+  await row('Uma').getByText('from last month').waitFor()
+  const place = async name => (await page.locator('.room-name').allInnerTexts()).findIndex(text => text.includes(name))
+  await until('the club above and Uma below', async () => await place('Chess club') === 0 && await place('Uma') > await place('Hiking'))
+  assert.equal(await row('Chess club').getByText('from the founders').count(), 0)
+  await page.reload()
+  await row('Uma').waitFor()
+  assert.ok(await place('Uma') > await place('Hiking'), 'at once after a start, before anything is looked up')
+  await row('Uma').getByText('from last month').waitFor()
+  assert.equal(await place('Chess club'), 0)
+  await shot('joined-late')
+  step('a chat that was full before she joined goes by its last message, but another room by her joining')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(withMax)}`)
   await mine('PUT', `pushrules/global/room/${encodeURIComponent(withMax)}`, {actions: []})

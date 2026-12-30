@@ -40,6 +40,7 @@ import {createPlaces} from './places'
 import {createOwnReactions} from './ownReactions'
 import {createReactionRule} from './reactionRule'
 import {createReactions} from './reactions'
+import {createJoinedLate} from './joinedLate'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createModerating} from './moderating'
@@ -281,6 +282,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
+  const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)
@@ -358,7 +360,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const summaryOf = (room: RoomListItemView) => {
     const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
-    return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
+    return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
   const unstarted = createUnstarted(core, roomsChanged)
   const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, server => !!invitations.servers()?.includes(server))
