@@ -1,35 +1,15 @@
 import type {ChatApi, Power, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
+import {changeLevels, POWER_LEVELS} from './levels'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
-import {until, within} from './until'
 import {toOutgoing} from '../../shared/markdown'
-
-const KNOWN_WITHIN_MS = 10_000
-/** The next change in the same room waits for the answer, so there has to be an end to that. */
-const ANSWERED_WITHIN_MS = 30_000
 
 /** Whoever made a room of a newer kind may do everything there, for good. The engine says so with a level that's higher than any real one. */
 const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
 
-const POWER_LEVELS = 'm.room.power_levels'
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-interface Levels extends Record<string, unknown> {
-  users: Record<string, unknown>
-  users_default?: unknown
-}
-
 export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['roomSettings'] => {
   const {rpc} = engine
-  /** The last change of a role in each room. */
-  const lastRole = new Map<string, Promise<void>>()
-  /** From the server. A change of one role sends everybody's along, so an old copy would undo what others changed since. */
-  const levelsIn = async (roomId: string): Promise<Levels> => {
-    const state = await rpc.room_state.fullState({room_id: roomId})
-    const content = state.filter(isObject).find(({type, state_key}) => type === POWER_LEVELS && state_key === '')?.content
-    if (!isObject(content)) throw new Error('The server didn’t say who has which role.')
-    return {...content, users: isObject(content.users) ? content.users : {}}
-  }
   return {
     allowed: async roomId => {
       const permissions = await rpc.members.permissions({room_id: roomId})
@@ -56,19 +36,11 @@ export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['
       }
       return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
     },
-    setRole: async (roomId, {id: personId, name, level}, role) => {
-      const change = (lastRole.get(roomId) ?? Promise.resolve()).catch(() => {}).then(async () => {
-        const now = await within(ANSWERED_WITHIN_MS, levelsIn(roomId), 'The server doesn’t answer, so nothing was changed. Try again later.')
-        // Old rooms may have numbers as text.
-        if (Number(now.users[personId] ?? now.users_default ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
-        // It carries everybody's role, so one that arrives late puts back what was changed after it.
-        const sent = rpc.room_state.sendEvent({room_id: roomId, event_type: POWER_LEVELS, state_key: '', content: {...now, users: {...now.users, [personId]: LEVEL[role]}}})
-        await within(ANSWERED_WITHIN_MS, sent, `The server doesn’t answer, so it isn’t known whether the role of ${name} was changed. It may still change later, and that would undo any role you change here before then. Wait a while, then look again.`)
-        await until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)
-      })
-      lastRole.set(roomId, change)
-      await change
-    },
+    setRole: (roomId, {id: personId, name, level}, role) => changeLevels(engine, roomId, `the role of ${name} was changed`, ({users, users_default: usual}) => {
+      // Old rooms may have numbers as text.
+      if (Number(users[personId] ?? usual ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
+      return {users: {...users, [personId]: LEVEL[role]}}
+    }, async () => (await rpc.members.member({room_id: roomId, user_id: personId}))?.power_level === LEVEL[role]),
     mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
     mayMentionEveryone: async (roomId, personId = userId) => {
       const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])

@@ -153,7 +153,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
     await offering.getByRole('button', {name: /Requests/}).click()
   }
   await offerThere()
-  await offering.getByRole('alert').getByText('You may not change which extensions “Requests” has.').waitFor()
+  await offering.getByRole('alert').getByText('You may not change which extensions “Requests” has.', {exact: false}).waitFor()
   await bob.setPowerLevel(requests, alice.getUserId(), 50)
   await bob.sendTextMessage(requests, 'you may change it now')
   await page.getByText('you may change it now').waitFor({state: 'attached'}) // in the room list, which the page hides on a phone: so achat has heard of it
