@@ -42,12 +42,15 @@
   const deliverOne = async ({address, to, file}, {homeserver, token}, {backgroundFetch: background}) => {
     if (new URL(to).origin !== new URL(homeserver).origin) return
     const request = new Request(to, {method: 'PUT', body: file, headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream'}})
+    const isWanted = async () => (await self.deliveries.all()).some(one => one.address === address)
     if (background) {
       if (await background.get(address)) return
       // It goes on when the browser has ended this worker, and shows that it does.
       const isTaken = await background.fetch(address, request.clone(), {title: 'Sending a file', icons: [{src: '/icon-192.png', sizes: '192x192', type: 'image/png'}], uploadTotal: file.size}).then(() => true, () => false)
+      if (isTaken && !await isWanted()) await (await background.get(address))?.abort() // its message was deleted just now, or somebody signed out
       if (isTaken) return
     }
+    if (!await isWanted()) return
     const {status} = await fetch(request)
     if (self.deliveryEnded(status) === 'there') await self.deliveries.remove(address)
   }

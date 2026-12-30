@@ -1,3 +1,4 @@
+import {stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
@@ -131,6 +132,10 @@ export const startEngine = (): Engine => {
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
+  const isOver = (address: string) => {
+    deliveries.delete(address)
+    stopInBackground(address).catch(error => console.warn('A file may still be delivered in the background', error))
+  }
   /** Whoever leaves may close achat, or the phone puts it to sleep. The service worker can go on a while longer (public/sw/deliveries.js). */
   const handOff = () => {
     if (document.visibilityState === 'hidden' && [...deliveries.values()].some(({state}) => state !== 'lost')) navigator.serviceWorker?.controller?.postMessage('deliver')
@@ -169,7 +174,7 @@ export const startEngine = (): Engine => {
     if ('upload' in data) {
       const {upload} = data
       if (upload.address !== undefined) {
-        if (upload.state === 'sent' || upload.state === 'cancelled') deliveries.delete(upload.address)
+        if (upload.state === 'sent' || upload.state === 'cancelled') isOver(upload.address)
         else deliveries.set(upload.address, upload)
       }
       return uploadListeners.forEach(listener => listener(upload))
@@ -229,7 +234,7 @@ export const startEngine = (): Engine => {
       return listen(uploadListeners, listener)
     },
     dropDelivery: address => {
-      deliveries.delete(address)
+      isOver(address)
       return ask('dropDelivery', {kind: 'dropDelivery', address})
     },
     hasUndelivered: () => deliveries.size > 0,
