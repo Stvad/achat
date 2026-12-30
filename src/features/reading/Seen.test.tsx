@@ -12,7 +12,7 @@ import {seenFeature, whoRead} from './Seen'
 
 const [ME, BEA] = ['@me:x', '@bea:x']
 const message = (id: string, over: Partial<Message> = {}) => ({
-  id, eventId: `$${id}`, roomId: '!r:x', threadId: null, senderId: ME, senderName: 'Me', mine: true, sentAt: 1000, kind: 'm.text', body: id, status: 'sent', content: {}, seenBy: [], reactions: [], read: false, isChanging: false, ...over,
+  id, eventId: `$${id}`, roomId: '!r:x', threadId: null, senderId: ME, senderName: 'Me', mine: true, sentAt: 1000, kind: 'm.text', body: id, status: 'sent', content: {}, seenBy: [], read: false, isChanging: false, ...over,
 }) as Message
 const hers = {senderId: BEA, senderName: 'Bea', mine: false, read: null}
 const PEOPLE = ['Ann', 'Bea', 'Cy', 'Dan', 'Eva', 'Fay', 'Gus', 'Hal'].map(name => ({id: `@${name.toLowerCase()}:x`, name, me: false, picture: null, role: null, level: 0, invited: false, banned: false}))
@@ -127,14 +127,6 @@ it('knows by when an older message was read, from what came after it', () => {
   expect(whoRead(old, [old, {...answer, kind: 'm.notice'}, {...answer, sentAt: 12}], BEA), 'but not whoever’s program does').toEqual([{id: BEA, at: 12, isExact: false}])
   expect(whoRead(old, [old, later], BEA), 'that’s not always known').toEqual([{id: BEA, at: null, isExact: false}])
   expect(whoRead(later, [old, last, later], BEA)).toEqual([])
-})
-
-it('takes the time of a reaction for no more than the latest by which they had read it', () => {
-  const heart = {key: '❤️', count: 1, mine: false, by: [BEA]}
-  const seen = [{id: '@ann:x', at: 5}, {id: BEA, at: 7}]
-  const [old, last] = [message('1', {read: true, reactions: [heart]}), message('2', {read: true, seenBy: seen})]
-  expect(whoRead(last, [old, last], BEA)).toEqual([{id: BEA, at: 7, isExact: false}])
-  expect(whoRead({...last, read: null}, [old, last], null).map(({isExact}) => isExact)).toEqual([true, false])
 })
 
 it('lets somebody change the marks, or bring others', async () => {

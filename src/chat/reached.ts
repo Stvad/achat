@@ -2,10 +2,12 @@ import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protoc
 import type {RoomSummary} from './api'
 import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
+import {createGuesses} from './guesses'
 import {createKeptReached, type KeptReached} from './keptReached'
+import {createKeptReceipts} from './keptReceipts'
 import {hasArrived, isInPassing, isMessage, repliesTo} from './message'
-import {fieldsOf, isId} from './raw'
-import {readUpTo, type ToldRead} from './reading'
+import {fieldsOf, isId, reactionIn} from './raw'
+import {readUpTo, type Signs, type ToldRead} from './reading'
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
 import {until} from './until'
@@ -22,20 +24,33 @@ const STORED_MS = 3000
  * What was read stays read, though the engine's sign of it can move on to something that says nothing. In a group, `Message.seenBy` says who is
  * where, and nothing here is about those.
  */
-export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {itemsIn, lastOf, changed}: {
+export const createReached = (core: ChatCore, {itemsIn, lastOf, learnAgain, changed}: {
   /** What an open room has loaded. */
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   /** The message that the list shows (`createLastSaid`). Null while it's being sent. */
   lastOf: (view: RoomListItemView) => {eventId: string; own: boolean} | null
+  /** Calls `learn` for all that's open of a room. */
+  learnAgain: (roomId: string) => void
   /** The list has to be drawn again, and what's shown of this room. */
   changed: (roomId: string) => void
 }) => {
+  const {engine, userId, rooms, onDispose} = core
   const kept = createKeptReached(userId)
   const known = new Map(kept.all())
   /** By person and place. Not kept: opening a thread finds it out. */
   const inThreads = new Map<string, number>()
-  /** By room and person, outside of threads. Not kept either: what follows from it is, in a chat with one person. */
-  const told = new Map<string, Map<string, ToldRead>>()
+  const keptReceipts = createKeptReceipts(userId)
+  /** By place and person. Those in threads aren't kept either. */
+  const told = keptReceipts.all()
+  const guesses = createGuesses(core, roomId => {
+    learnAgain(roomId)
+    changed(roomId)
+  })
+  const signs = (roomId: string, threadId: string | null): Signs => ({
+    told: told.get(placeOf(roomId, threadId)) ?? new Map(),
+    isGuess: (personId, at) => guesses.isGuess(roomId, personId, at),
+    sentAt: eventId => guesses.sentAt(roomId, eventId),
+  })
   let isOver = false
   onDispose(() => { isOver = true })
   const viewOf = (roomId: string) => rooms().find(({room_id}) => room_id === roomId)
@@ -60,13 +75,13 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     const personId = view ? personIn(view) : null
     if (!view || personId === null) return
     if (threadId !== null) {
-      const [place, upTo] = [inThread(personId, roomId, threadId), readUpTo(items, personId, threadId)]
+      const [place, upTo] = [inThread(personId, roomId, threadId), readUpTo(items, personId, threadId, signs(roomId, threadId))]
       if (upTo <= (inThreads.get(place) ?? 0)) return
       inThreads.set(place, upTo)
       return changed(roomId) // the message that the thread is about has a mark there too
     }
     const before = knownOf(roomId, personId)
-    const now = {personId, readUpTo: Math.max(readUpTo(items, personId, null, told.get(roomId)?.get(personId)), before.readUpTo), last: lastIn(items, view, latest) ?? before.last}
+    const now = {personId, readUpTo: Math.max(readUpTo(items, personId, null, signs(roomId, null)), before.readUpTo), last: lastIn(items, view, latest) ?? before.last}
     if (now.readUpTo === before.readUpTo && now.last?.id === before.last?.id && now.last?.at === before.last?.at) return
     known.set(roomId, now)
     if (!isOver) kept.keep(roomId, now)
@@ -78,7 +93,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   /** By room, for which last thing it was looked at. Again only when there's news. */
   const looked = new Map<string, string>()
   const failed: string[] = []
-  /** By room, what the other one was heard to send since it was looked at. The engine can tell of that before its lists have it. */
+  /** By room, when the other one was heard to react since it was looked at. The engine can tell of that before its lists have it. */
   const sentSince = new Map<string, {personId: string; at: number}>()
   const look = (roomId: string, id: string) => {
     if (looked.get(roomId) === id) return
@@ -92,7 +107,10 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
       try {
         await all.opened
         if (sent) await until(() => isOver || all.items.some(item => (item.read_timestamps[sent.personId] ?? 0) >= sent.at), STORED_MS)
-        learn(roomId, null, all.items, id)
+        const view = viewOf(roomId)
+        const said = told.get(roomId)?.get((view && personIn(view)) ?? '')
+        if (!said || !all.items.some(({event_id: id}) => id === said.eventId)) await guesses.load(roomId)
+        if (!isOver) learn(roomId, null, all.items, id)
       } finally {
         all.close()
       }
@@ -111,33 +129,34 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state === 'live') lookAgain(failed.splice(0))
     if (event.type !== 'widget_room_event') return // turned on by `createNewReactions`
-    // A reaction, or one that's taken back. The server sends no receipt for these, and an open chat hears of them by itself.
-    const {room_id: roomId, sender, origin_server_ts: at, state_key: state} = fieldsOf(event.event)
-    if (!isId(roomId) || !looked.has(roomId) || itemsIn(roomId).length || state !== undefined || typeof at !== 'number') return
-    const view = viewOf(roomId)
-    if (!view || !isId(sender) || sender !== personIn(view)) return
+    // The server sends no receipt for a reaction, and an open chat hears of it by itself.
+    const heard = fieldsOf(event.event)
+    const {room_id: roomId, origin_server_ts: at} = heard
+    if (!isId(roomId) || !looked.has(roomId) || itemsIn(roomId).length || typeof at !== 'number') return
+    const [view, sender] = [viewOf(roomId), reactionIn(heard)?.sender]
+    if (!view || !sender || sender !== personIn(view)) return
     sentSince.set(roomId, {personId: sender, at})
     lookAgain([roomId])
   }))
   onDispose(engine.onReceipts(news => {
-    const stale = new Set<string>()
+    const [stale, heard] = [new Set<string>(), new Set<string>()]
     for (const {roomId, personId, eventId, at, threadId} of news) {
       if (personId === userId) continue
-      if (threadId === null) {
-        const inRoom = told.get(roomId) ?? new Map<string, ToldRead>()
-        // The one for threads as well, and the one without them, can come together.
-        if ((inRoom.get(personId)?.at ?? 0) <= (at ?? 0)) told.set(roomId, inRoom.set(personId, {eventId, at}))
+      const there = told.get(placeOf(roomId, threadId)) ?? new Map<string, ToldRead>()
+      // The one for threads as well, and the one without them, can come together.
+      if ((there.get(personId)?.at ?? 0) <= (at ?? 0)) {
+        told.set(placeOf(roomId, threadId), there.set(personId, {eventId, at}))
+        heard.add(roomId)
       }
-      const items = itemsIn(roomId)
-      if (!items.length) {
-        // Also if there's nothing to look for now, as when somebody else's message is the last one: it can be deleted.
-        const view = viewOf(roomId)
-        if (!view || personIn(view) !== null) stale.add(roomId)
-      } else if (items.some(item => item.event_id === eventId && !item.read_by.includes(personId))) { // it hears of the rest by itself
-        learn(roomId, null, items)
-        stale.add(roomId)
-      }
+      // Also if there's nothing to look for now, as when somebody else's message is the last one: it can be deleted.
+      const view = viewOf(roomId)
+      if (itemsIn(roomId).length || !view || personIn(view) !== null) stale.add(roomId)
     }
+    heard.forEach(roomId => {
+      const inRoom = told.get(roomId)
+      if (inRoom && !isOver) keptReceipts.keep(roomId, inRoom)
+      learnAgain(roomId)
+    })
     lookAgain(stale)
   }))
 
@@ -171,7 +190,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     /** For `Message.read`. */
     of,
     /** For `seenBy`. */
-    told: (roomId: string, threadId: string | null): ReadonlyMap<string, ToldRead> | undefined => (threadId === null ? told.get(roomId) : undefined),
+    signs,
     /** `summary` has what was said last. The same object as long as nothing changes. */
     addTo: (view: RoomListItemView, summary: RoomSummary): RoomSummary => {
       const [personId, last] = [personIn(view), lastOf(view)]
