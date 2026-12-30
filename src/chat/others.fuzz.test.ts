@@ -24,12 +24,13 @@ fuzz('no two people in a room look the same', 400, fc.property(fc.uniqueArray(fc
 }))
 
 const ME = '@me:x'
-const readers = fc.uniqueArray(fc.constantFrom('@a:x', '@b:x', '@c:x', ME), {maxLength: 3})
-const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, reactedBy: readers, kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
+const person = fc.constantFrom('@a:x', '@b:x', '@c:x', ME)
+const readers = fc.uniqueArray(person, {maxLength: 3})
+const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, reactedBy: fc.option(person), kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
   .map(all => {
     let at = 0
     return all.map(({from, readBy, reactedBy, kind, sent, at: later}, i) => item(`m${i}`, {
-      sender: from, is_own: from === ME, read_by: readBy, reactions: reactedBy.slice(2).map(id => ({key: id, senders: [id]})), event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
+      sender: from, is_own: from === ME, read_by: readBy, reactions: reactedBy ? [{key: '❤️', senders: [reactedBy]}] : [], event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
       ...(kind === 'notice' && {content: {kind: 'message', msgtype: 'notice', body: 'x'}}),
       ...(kind === 'redacted' && {content: {kind: 'redacted'}}), ...(kind === 'state' && {row: 'state', content: {kind: 'membership'}}),
     }))

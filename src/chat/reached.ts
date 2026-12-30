@@ -4,13 +4,16 @@ import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {createKeptReached, type KeptReached} from './keptReached'
 import {hasArrived, isInPassing, isMessage, repliesTo} from './message'
-import {fieldsOf, isId, reactionIn} from './raw'
+import {fieldsOf, isId} from './raw'
 import {readUpTo, type ToldRead} from './reading'
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
+import {until} from './until'
 
 /** The engine sets no limit. */
 const ANSWER_MS = 20_000
+/** By then, it has stored what it told of. */
+const STORED_MS = 3000
 
 /**
  * Whether the other one in a chat with one person has read what this person wrote. One rule for the list of rooms and the conversation: they have
@@ -75,15 +78,20 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   /** By room, for which last thing it was looked at. Again only when there's news. */
   const looked = new Map<string, string>()
   const failed: string[] = []
+  /** By room, what the other one was heard to send since it was looked at. The engine can tell of that before its lists have it. */
+  const sentSince = new Map<string, {personId: string; at: number}>()
   const look = (roomId: string, id: string) => {
     if (looked.get(roomId) === id) return
     looked.set(roomId, id)
     inTurn(async () => {
       if (isOver || looked.get(roomId) !== id) return
+      const sent = sentSince.get(roomId)
+      sentSince.delete(roomId)
       // Without a list of messages, the engine says nothing of who has read what.
       const all = openTimeline(engine, roomId, async () => {})
       try {
         await all.opened
+        if (sent) await until(() => isOver || all.items.some(item => (item.read_timestamps[sent.personId] ?? 0) >= sent.at), STORED_MS)
         learn(roomId, null, all.items, id)
       } finally {
         all.close()
@@ -103,9 +111,13 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state === 'live') lookAgain(failed.splice(0))
     if (event.type !== 'widget_room_event') return // turned on by `createNewReactions`
-    // The server sends no receipt for one. An open chat hears of it by itself.
-    const [reaction, roomId] = [reactionIn(fieldsOf(event.event)), fieldsOf(event.event).room_id]
-    if (reaction && reaction.sender !== userId && isId(roomId) && looked.has(roomId)) lookAgain([roomId])
+    // A reaction, or one that's taken back. The server sends no receipt for these, and an open chat hears of them by itself.
+    const {room_id: roomId, sender, origin_server_ts: at, state_key: state} = fieldsOf(event.event)
+    if (!isId(roomId) || !looked.has(roomId) || itemsIn(roomId).length || state !== undefined || typeof at !== 'number') return
+    const view = viewOf(roomId)
+    if (!view || !isId(sender) || sender !== personIn(view)) return
+    sentSince.set(roomId, {personId: sender, at})
+    lookAgain([roomId])
   }))
   onDispose(engine.onReceipts(news => {
     const stale = new Set<string>()

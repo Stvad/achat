@@ -57,24 +57,48 @@ it('says in the list whether the other one has read the last message, also of a 
 })
 
 const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
-const reactionBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {
-  room_id: ROOM, event_id: '$r', type: 'm.reaction', sender, content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$last', key: '❤️'}}, ...over,
-}}) as unknown as CoreEvent
-it('looks again once somebody has reacted in a chat that isn’t open, because no receipt tells of that', async () => {
+const sentBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {room_id: ROOM, type: 'm.reaction', sender, origin_server_ts: 60, ...over}}) as unknown as CoreEvent
+const signedAt = (at: number) => ({read_by: [BEA], read_timestamps: {[BEA]: at}})
+it('looks again once the other one has reacted in a chat that isn’t open, because no receipt tells of that', async () => {
   const {now, settle, emit, subscribe, changed} = setUp(viewOf({}), [mine('last', 7)])
-  emit(reactionBy(BEA))
+  emit(sentBy(BEA))
   expect(changed, 'where it hasn’t looked yet, it still will').not.toHaveBeenCalled()
   expect(await settle()).toBe(false)
-  now.stored = [{...mine('last', 7), reactions: [{key: '❤️', senders: [BEA]}]}]
-  for (const nothing of [reactionBy(ME), reactionBy(BEA, {type: 'm.room.message'}), reactionBy(BEA, {room_id: '!other:x'}), reactionBy(BEA, {room_id: undefined})]) emit(nothing)
+  now.stored = [{...mine('last', 7), ...signedAt(60)}]
+  for (const nothing of [sentBy(ME), sentBy('@bridge:x'), sentBy(BEA, {state_key: ''}), sentBy(BEA, {origin_server_ts: 'x'}), sentBy(BEA, {room_id: '!other:x'}), sentBy(BEA, {room_id: undefined})]) emit(nothing)
   expect(await settle()).toBe(false)
   expect(subscribe).toHaveBeenCalledTimes(1)
-  emit(reactionBy(BEA))
+  emit(sentBy(BEA))
   expect(await settle()).toBe(true)
   now.stored = [mine('last', 7)]
-  emit(reactionBy(BEA))
+  emit(sentBy(BEA, {type: 'm.room.redaction'}))
   expect(await settle(), 'also when it’s taken back').toBe(true)
   expect(subscribe, 'and then there’s nothing left to find out').toHaveBeenCalledTimes(2)
+})
+
+it('waits until the engine has stored what it told of, but not for ever', async () => {
+  vi.useFakeTimers()
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const {now, list, emit, unsubscribe} = setUp(viewOf({}), [{...mine('last', 7), read_timestamps: {}}])
+  list()
+  await wait(1)
+  emit(sentBy(BEA))
+  list()
+  await wait(500)
+  expect(list().previewRead).toBe(false)
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: {...mine('last', 7), ...signedAt(60)}}]} as unknown as CoreEvent)
+  await wait(500)
+  expect(list().previewRead).toBe(true)
+
+  now.view = viewOf({event_id: '$next'})
+  now.stored = [{...mine('last', 7), ...signedAt(60)}, {...mine('next', 9), read_timestamps: {}}]
+  list()
+  await wait(1)
+  emit(sentBy(BEA, {origin_server_ts: 80}))
+  list()
+  await wait(5000)
+  expect(unsubscribe).toHaveBeenCalledTimes(4)
+  vi.useRealTimers()
 })
 
 it('takes no message for another one that isn’t there', async () => {

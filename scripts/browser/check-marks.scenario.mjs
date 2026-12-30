@@ -50,7 +50,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
 
   await mark('Tent', 'sent')
   const heart = await react(tent, tarp)
-  await row('Tent').getByText(/^Anna reacted ❤️ to “The tent is dry/).waitFor() // for as long as it's new, which says enough
+  await row('Tent').getByText(/^Anna reacted ❤️ to “The tent is dry/).waitFor() // in place of the mark, for as long as it's new
   await bob.redactEvent(tent, heart)
   await mark('Tent', 'read')
   await say(tent, 'And the pegs?')
@@ -135,7 +135,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await inChat('the big blue tarp', 'Read').waitFor()
   await inChat('And the pegs?', 'Sent').waitFor()
   await back()
-  step('and in one that is')
+  step('a reaction counts in an open chat too, also once it’s taken back')
 
   await openRoom(page, /Lake house/)
   await message('Friday at 8').waitFor()
