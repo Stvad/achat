@@ -57,7 +57,8 @@ export interface Engine {
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
   /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
   upload(file: Blob): Promise<string>
-  sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null): Promise<void>
+  /** With `mayFollow`, a large file's message can go out before the server has the file (deliveries.ts). */
+  sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null, mayFollow?: boolean): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back when syncing gets into trouble, and out of it. */
   onSyncState(listener: (state: SyncState) => void): () => void
@@ -212,9 +213,9 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
-    sendAttachment: async (details, file, thumbnail) => {
+    sendAttachment: async (details, file, thumbnail, mayFollow = false) => {
       const bytes = await frameAttachment(file, thumbnail)
-      await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
+      await ask('attachment', {kind: 'attachment', details, bytes, size: file.size, mayFollow}, [bytes.buffer])
     },
     onEvent: listener => listen(eventListeners, listener),
     onSyncState: listener => listen(syncListeners, listener),

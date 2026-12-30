@@ -44,7 +44,9 @@ const start = () => {
       }})
     })
   }
-  return createDeliveries({send, upload, ended, isDelivered, tell: one => { if (one.address !== undefined) news.push(one) }, store})
+  const all = createDeliveries({send, upload, ended, isDelivered, tell: one => { if (one.address !== undefined) news.push(one) }, store})
+  for (const size of [2_000_000, 900_000]) all.announce(size, true)
+  return all
 }
 const file = (size = 2_000_000) => new Request(UPLOAD, {method: 'POST', body: new Blob([new Uint8Array(size)]), headers: {authorization: 'Bearer 1', 'content-type': 'application/octet-stream'}})
 const said = async (answer: Promise<Response>) => (await (await answer).json() as {content_uri: string}).content_uri
@@ -92,6 +94,16 @@ it.each<[string, () => Request, (() => Response)?]>([
 ])('sends as it always did: %s', async (_, request, answer) => {
   if (answer) create = answer
   expect(await said(start().fetch(request()))).toBe('mxc://one.example/usual')
+  expect([kept.size, puts.length]).toEqual([0, 0])
+})
+
+it('waits with the message until the file is there where that’s asked for, and for a file that nothing is known of', async () => {
+  const {fetch, announce} = start()
+  expect(await said(fetch(file(3_000_000))), 'such as one from before a restart').toBe('mxc://one.example/usual')
+  announce(2_000_000, false)
+  expect(await said(fetch(file()))).toBe('mxc://one.example/usual')
+  announce(2_000_000, true)
+  expect(await said(fetch(file())), 'which of the two it is can’t be told').toBe('mxc://one.example/usual')
   expect([kept.size, puts.length]).toEqual([0, 0])
 })
 

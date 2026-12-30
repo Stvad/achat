@@ -89,6 +89,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
     case 'attachment':
+      deliveries.announce(request.size, request.mayFollow)
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
       return {value: null}
     case 'dropDelivery':

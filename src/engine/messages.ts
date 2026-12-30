@@ -8,7 +8,8 @@ export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
-  | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
+  /** `size` is the file's alone. */
+  | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>; size: number; mayFollow: boolean}
   | {kind: 'dropDelivery'; address: string}
   | {kind: 'placeDelivery'; address: string; place: DeliveryPlace}
   | {kind: 'sendAgain'; address: string}

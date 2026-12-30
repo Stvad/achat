@@ -1,14 +1,17 @@
 import {decode, isBlurhashValid} from 'blurhash'
 import {EngineError, type Engine} from '@/engine/engine'
+import {WORTH_IT} from '@/engine/deliveries'
 import {NOT_YET} from '@/engine/notYet'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, Mention, Message} from './api'
+import {serverOf} from './address'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {takeOutLocation, withPlaceOf} from './placeInFile'
+import {inTime} from './people'
 import {answerTo} from './replies'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -66,6 +69,8 @@ export interface Attachments {
 const MAX_SIDE = 100_000
 const MAX_WAVEFORM = 1024
 const PREVIEW_PX = 800
+/** The engine has them already, unless the chat was never open. */
+const MEMBERS_MS = 3000
 const BLUR_PX = 32
 
 const positive = (value: unknown, max = Number.MAX_SAFE_INTEGER): number | null =>
@@ -127,6 +132,13 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
   const tooLarge = ({name, size}: File, max: number | null) =>
     max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null
   const location = createLocation(core)
+  /** Whether a file's message may go out before it. Another server gets it from this one as soon as somebody there wants it, a bridge at once for whoever
+   *  is behind it. If it isn't there yet, that fails for them without a word. So only if everybody is on this server, as far as is known soon. */
+  const mayFollow = async (roomId: string, {size}: File): Promise<boolean> => {
+    if (size < WORTH_IT) return false
+    const members = await inTime(engine.rpc.members.list({room_id: roomId, memberships: ['join', 'invite']}), [], MEMBERS_MS)
+    return members.length > 0 && members.every(({user_id: id}) => serverOf(id) === serverOf(core.userId))
+  }
   return {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
@@ -149,11 +161,12 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
+      const itMayFollow = await mayFollow(roomId, file)
       const takeBack = handingOver(roomId, file, thumbnail && thumbnail.file.size, performance.now() - began)
       await engine.sendAttachment({
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
-      }, file, thumbnail).catch((error: unknown) => {
+      }, file, thumbnail, itMayFollow).catch((error: unknown) => {
         takeBack()
         throw error
       })

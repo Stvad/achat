@@ -25,7 +25,7 @@ export type DeliveryEnded = (status: number, errcode?: unknown) => 'there' | 'pe
 export type IsDelivered = (send: typeof fetch, to: string, authorization: string, signal?: AbortSignal) => Promise<boolean>
 
 /** Smaller ones are there nearly at once. */
-const WORTH_IT = 1_000_000
+export const WORTH_IT = 1_000_000
 const RESERVE_WITHIN_MS = 10_000
 /** The browser's storage now and then never answers. */
 const STORED_WITHIN_MS = 10_000
@@ -58,6 +58,8 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
 /**
  * The message first, and the file after it. For a large file the server gives an address at once, and takes the file later. So the engine hears that
  * it's there as soon as it's kept on this device, and sends the message, while this delivers it. Whatever is missing for that, it goes as it always did.
+ * Only for files that `announce` allows it for: the engine doesn't say which message an upload is for, so they're known by their size, which encrypting
+ * doesn't change.
  *
  * `send` is the browser's, and `upload` says how it goes. `store` is on this device. All that goes to the server passes here, and says which login is good.
  */
@@ -73,6 +75,8 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, tell}
   const logins = new Map<string, string>()
   const newLogin = new Set<() => void>()
   const running = new Map<string, AbortController>()
+  /** By size. Once one of that size has to be there first, they all do. */
+  const mayFollow = new Map<number, boolean>()
 
   const about = ({address, file: {size}, place}: Delivery) => ({address, size, ...place && {place}})
   /** Not by this try, whose own news would have said so: by an earlier one, or by the service worker. */
@@ -164,7 +168,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, tell}
     if (!request || !login || request.method !== 'POST' || !IS_UPLOAD.test(url.pathname) || request.headers.get('content-type') !== ENCRYPTED) return usual(input, init)
     const {signal} = request
     const file = await request.clone().blob()
-    if (file.size < WORTH_IT) return usual(input, init)
+    if (file.size < WORTH_IT || !mayFollow.get(file.size)) return usual(input, init)
     const reserved = await reserve(url, login, signal)
     const delivery = reserved && {...reserved, file}
     if (!delivery) return usual(input, init)
@@ -182,6 +186,8 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, tell}
   }
   return {
     fetch: through,
+    /** Call it before the engine gets a file: whether its message may go out before it. Otherwise, and after a restart, it doesn't. */
+    announce: (size: number, may: boolean) => void mayFollow.set(size, may && mayFollow.get(size) !== false),
     /** Goes on with what an earlier run left. */
     resume,
     /** Its message was deleted, or sent again. */

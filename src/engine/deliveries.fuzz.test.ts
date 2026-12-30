@@ -87,6 +87,7 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
     const one = open.length ? open[which % open.length] : undefined
     if (act === 'send') {
       const size = 1_000_000 + ids
+      now.announce(size, true)
       const answer = await now.fetch(new Request(UPLOAD, {method: 'POST', body: new Blob([new Uint8Array(size)]), headers: {authorization: `Bearer ${login}`, 'content-type': 'application/octet-stream'}}))
       sizes.set((await answer.json() as {content_uri: string}).content_uri, size)
     } else if (act === 'answer' || act === 'answer lost') {

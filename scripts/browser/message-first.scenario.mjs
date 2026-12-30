@@ -1,7 +1,7 @@
 // The message of a large file goes out first, and the file after it: what friends get, and that it gets there whatever comes between.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {alwaysTakePictures, chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
+import {alwaysTakePictures, chooseFiles, menuOf, openRoom, PASSWORD, until} from './fixture.mjs'
 
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
@@ -135,6 +135,28 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(addresses, 4)
   gate.meddle = null
   step('they come in the order they were written, whether the server gave an address or not')
+
+  // As a bridge, which gets a file from here at once. It has no part in this except that it's there, on another server.
+  const {user_id: bridgeId, access_token: asBridge} = await (await fetch(`${gate.url}/_matrix/client/v3/register`, {method: 'POST', body: JSON.stringify({username: `bridge-${Date.now()}`, password: PASSWORD, auth: {type: 'm.login.dummy'}})})).json()
+  gate.renamed.push([bridgeId, '@bridge:elsewhere.example'])
+  await bob.invite(roomId, bridgeId)
+  const go = way => fetch(`${gate.url}/_matrix/client/v3/${way}`, {method: 'POST', headers: {Authorization: `Bearer ${asBridge}`}, body: '{}'})
+  await go(`join/${encodeURIComponent(roomId)}`)
+  await page.getByText(/bridge-.*joined/).waitFor()
+  const early = []
+  gate.meddle = ({method, path}) => {
+    if (/\/media\/v1\/create$/.test(path) || (method === 'PUT' && /\/upload\//.test(path))) early.push(path)
+    return null
+  }
+  await sendFile('whole.webm', 3.5e6)
+  await until('it', () => got('whole.webm'), 30_000)
+  assert.ok((await fetched('whole.webm')).equals(film(3.5e6)), 'at once')
+  assert.deepEqual(early, [])
+  gate.meddle = null
+  await go(`rooms/${encodeURIComponent(roomId)}/leave`)
+  await page.getByText(/bridge-.*left/).waitFor()
+  gate.renamed.length = 0
+  step('with somebody on another server there, the file goes first, as ever')
 
   const begun = []
   const letGoLast = holdDeliveries(begun)
