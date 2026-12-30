@@ -9,8 +9,6 @@ export interface ReceiptNews {
   at: number | null
   /** Null for all that's not in a thread, and what's from an app that knows none. */
   threadId: string | null
-  /** From an app that knows no threads. Somebody can have one of these and one of the others for the same room, at different places. */
-  isForAll: boolean
 }
 
 const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
@@ -21,7 +19,7 @@ const newsIn = (answer: Record<string, unknown>): ReceiptNews[] =>
     Object.entries(fieldsOf(fieldsOf(event).content)).flatMap(([eventId, kinds]) =>
       Object.entries(fieldsOf(fieldsOf(kinds)['m.read'])).map(([personId, given]) => {
         const {ts, thread_id: thread} = fieldsOf(given)
-        return {roomId, personId, eventId, at: typeof ts === 'number' ? ts : null, threadId: typeof thread === 'string' && thread !== 'main' ? thread : null, isForAll: typeof thread !== 'string'}
+        return {roomId, personId, eventId, at: typeof ts === 'number' ? ts : null, threadId: typeof thread === 'string' && thread !== 'main' ? thread : null}
       })))
 
 /** The engine can give an answer up, and there's another sync for keys. So not all are asked for. */

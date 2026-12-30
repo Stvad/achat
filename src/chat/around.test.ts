@@ -71,7 +71,7 @@ describe('finding a message', () => {
   it('says who has read up to there, and not where somebody only reacted: they can have read on since', async () => {
     const {chat, tellOfReceipts} = setUp({$2: () => [item('1', {reactions: [{key: '❤️', senders: ['@d:x']}]}), item('2'), item('3')]})
     await chat.history.find(ROOM, '$2')
-    tellOfReceipts([{roomId: ROOM, personId: '@c:x', eventId: '$2', at: 5, threadId: null, isForAll: false}])
+    tellOfReceipts([{roomId: ROOM, personId: '@c:x', eventId: '$2', at: 5, threadId: null}])
     expect(chat.around.in(ROOM, '$2').messages(ROOM).map(({seenBy}) => seenBy)).toEqual([[], [{id: '@c:x', at: 5}], []])
   })
 

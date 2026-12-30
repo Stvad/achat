@@ -334,7 +334,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...usual, ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
-    const seen = seenBy(items, session.userId, threadId, reached.told(roomId, threadId))
+    const seen = seenBy(items, session.userId, threadId, reached.receipts(roomId, threadId))
     // An older place doesn't go up to what somebody has read last, so there a reaction doesn't say where they are.
     if (around !== null) seen.forEach((all, eventId) => seen.set(eventId, all.filter(({at}) => at !== null)))
     if (threadId === null && around === null) news.learnLoaded(roomId, items)
