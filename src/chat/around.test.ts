@@ -31,7 +31,7 @@ const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item(
     events: vi.fn<(about: {event_type: string}) => Promise<unknown[]>>(async () => []),
     roomEventRelations: vi.fn<(about: {event_id: string}) => Promise<{chunk: unknown[]; next_batch: null}>>(async () => ({chunk: [], next_batch: null})),
   }
-  const {engine, emit} = fakeEngine({
+  const {engine, emit, tellOfReceipts} = fakeEngine({
     account: {setReadReceipts: async () => {}, data: async () => null},
     timeline: {subscribeRoomList: async () => ({subscription: 0}), unsubscribe: async () => {}, unreadDiagnostics: async () => ({main: {}, threads: []}), ...calls},
     messages: calls,
@@ -44,7 +44,7 @@ const setUp = (around: Record<string, () => TimelineItemView[]>, {usual = [item(
   }
   const focused = () => calls.subscribe.mock.calls.flatMap(([{focus}]) => focus?.event_id ?? [])
   const bodies = (from: ChatApi = chat) => from.messages(ROOM).map(({body}) => body)
-  return {chat, calls, tell, focused, bodies}
+  return {chat, calls, tell, focused, bodies, tellOfReceipts}
 }
 const old = () => [item('1'), item('2'), item('3')]
 
@@ -66,6 +66,13 @@ describe('finding a message', () => {
     expect(id, 'the engine numbers each list from the start').not.toBe('2')
     expect(bodies()).toEqual(['new'])
     expect(calls.paginate).not.toHaveBeenCalled()
+  })
+
+  it('says who has read up to there, and not where somebody only reacted: they can have read on since', async () => {
+    const {chat, tellOfReceipts} = setUp({$2: () => [item('1', {reactions: [{key: '❤️', senders: ['@d:x']}]}), item('2'), item('3')]})
+    await chat.history.find(ROOM, '$2')
+    tellOfReceipts([{roomId: ROOM, personId: '@c:x', eventId: '$2', at: 5, threadId: null, isForAll: false}])
+    expect(chat.around.in(ROOM, '$2').messages(ROOM).map(({seenBy}) => seenBy)).toEqual([[], [{id: '@c:x', at: 5}], []])
   })
 
   it('looks where one is first, then among the newest, and only then elsewhere', async () => {

@@ -41,7 +41,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const events: Sent[] = []
   /** What she said that she has read, and all that she has, with what she reacted to and what's before her words. */
-  let [sign, said, truth, isOpen, time] = [{on: -1, at: 0}, -1, -1, false, 1]
+  let [sign, said, truth, isOpen, time] = [{on: -1, at: 0}, {on: -1, at: 0}, -1, false, 1]
   const items = (): TimelineItemView[] => events.filter(event => !isHidden(event)).map(({id, mine, what, at, hearted}) => {
     // It's shown at the last one before it that is.
     const isSigned = events.findLastIndex((event, i) => i <= sign.on && !isHidden(event)) === events.findIndex(event => event.id === id)
@@ -72,7 +72,6 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
         return new Promise((resolve, reject) => waiting.push(ok => (ok ? resolve({subscription: 1, items: now, read_marker: null}) : reject(new Error('It broke.')))))
       },
       unsubscribe: async () => null,
-      events: async ({event_type: type}: {event_type: string}) => events.filter(({what}) => what !== 'name').map(rawOf).filter(raw => raw.type === type),
     }})
     let now = view()
     const reached = createReached({engine, userId: ME, rooms: () => [now], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {
@@ -82,7 +81,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
     const summary = remembered(toRoom)
     return {
       reached, hear: (event: Sent) => emit({type: 'widget_room_event', event: rawOf(event)} as unknown as CoreEvent),
-      connect: () => emit({type: 'sync_status', state: 'live'}), tell: (upTo: number, at: number) => tellOfReceipts([{roomId: ROOM, personId: BEA, eventId: `$${events[upTo].id}`, at, threadId: null}]), end: () => endings.forEach(act => act()),
+      connect: () => emit({type: 'sync_status', state: 'live'}), tell: (upTo: number, at: number) => tellOfReceipts([{roomId: ROOM, personId: BEA, eventId: `$${events[upTo].id}`, at, threadId: null, isForAll: false}]), end: () => endings.forEach(act => act()),
       list: () => {
         now = view()
         return reached.addTo(now, summary(now)).previewRead
@@ -120,12 +119,11 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
         return
       case 'read': {
         const upTo = events.length - 1 - now.upTo
-        if (upTo <= said || events[upTo].what === 'reply') return
-        said = upTo
-        truth = Math.max(truth, said)
-        const at = time++
-        if (upTo > sign.on) sign = {on: upTo, at}
-        return app.tell(upTo, at)
+        if (upTo <= said.on || events[upTo].what === 'reply') return
+        said = {on: upTo, at: time++}
+        truth = Math.max(truth, upTo)
+        if (upTo > sign.on) sign = said
+        return app.tell(upTo, said.at)
       }
       case 'react': case 'takeBack': {
         const [on, isThere] = [events.length - 1 - now.upTo, now.act === 'react']
@@ -159,6 +157,8 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   }
   check()
   const last = lastWords()
-  if (events[last]?.mine && events[last].what === 'words' && (events[last].hearted || said >= last)) expect(app.list()).toBe(true)
+  // Of what the list doesn't show, only the engine's sign says where it is.
+  const isPlaced = said === sign || (said.on >= 0 && !isHidden(events[said.on]))
+  if (events[last]?.mine && events[last].what === 'words' && (events[last].hearted || (isPlaced && said.on >= last))) expect(app.list()).toBe(true)
   app.end()
 }))

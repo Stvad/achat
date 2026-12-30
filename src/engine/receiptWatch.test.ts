@@ -27,7 +27,7 @@ it('tells who has read something, once the engine asks for what comes after that
   await ask('elsewhere')
   expect(news, 'that was its other sync').toEqual([])
   await ask('a')
-  expect(news).toEqual([[{roomId: '!r:x', personId: '@bea:x', eventId: '$1', at: 5, threadId: null}]])
+  expect(news).toEqual([[{roomId: '!r:x', personId: '@bea:x', eventId: '$1', at: 5, threadId: null, isForAll: true}]])
   await ask('a')
   expect(news, 'only once').toHaveLength(1)
 })
@@ -38,8 +38,8 @@ it('tells all who have, and in which thread', async () => {
   }}, '!other:x': {content: {$3: {'m.read': {'@cy:x': 'then'}}}}})})
   await ask()
   await ask('a')
-  expect(news[0].map(({roomId, personId, eventId, at, threadId}) => [roomId, personId, eventId, at, threadId])).toEqual([
-    ['!r:x', '@bea:x', '$1', 5, null], ['!r:x', '@cy:x', '$1', null, null], ['!r:x', '@bea:x', '$2', null, '$root'], ['!other:x', '@cy:x', '$3', null, null],
+  expect(news[0].map(({roomId, personId, eventId, at, threadId, isForAll}) => [roomId, personId, eventId, at, threadId, isForAll])).toEqual([
+    ['!r:x', '@bea:x', '$1', 5, null, false], ['!r:x', '@cy:x', '$1', null, null, true], ['!r:x', '@bea:x', '$2', null, '$root', false], ['!other:x', '@cy:x', '$3', null, null, true],
   ])
 })
 
