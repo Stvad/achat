@@ -90,7 +90,7 @@ const played = async (file: Blob, kind: 'video' | 'audio', signal: AbortSignal):
     const measured = {...UNMEASURED, duration_ms: Number.isFinite(element.duration) ? Math.round(element.duration * 1000) || null : null}
     if (!(element instanceof HTMLVideoElement) || !element.videoWidth) return measured
     const {videoWidth: width, videoHeight: height} = element
-    // Playing it is the only way to get a frame of an MP4 on an iPhone: `loadeddata` and `seeked` never come.
+    // Has to play: an iPhone loads no frame of an MP4 that waits at its start, so `loadeddata` never comes.
     const drawn = new Promise(resolve => element.requestVideoFrameCallback(resolve))
     const frame = () => element.play().then(() => drawn).then(() => picture(element, width, height, true))
     const size = {...measured, width, height}
