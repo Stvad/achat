@@ -127,6 +127,21 @@ it('asks nothing more from when it’s switched off, also where it was on before
   expect(asked).toHaveLength(1)
 })
 
+it('tells a key that isn’t there from one that only achat itself could open', async () => {
+  const {read, asked} = await phone({isNewChain: true})
+  expect((await read({sessionId: 'another key'})).why).toBe('not there')
+  const {read: readClosed, asked: askedClosed} = await phone({isNewChain: true, before: [forged(3)]})
+  expect((await readClosed({sessionId: 'another key'})).why).toBe('only achat')
+  expect((await readClosed()).why, 'what else is there doesn’t matter').toBeUndefined()
+  expect((await readClosed({sender: '@carol:x'})).why, 'nor what others sent').toBe('not there')
+  // The last answer can't say what has come since, whatever was in it.
+  const answered = Date.now()
+  while (Date.now() === answered) await new Promise(setImmediate)
+  const before = askedClosed.length
+  await readClosed({sessionId: 'yet another key'})
+  expect([asked.length, askedClosed.length - before]).toEqual([1, 1])
+})
+
 it('says whether it may go on beside an open achat, and only if it was told so', async () => {
   for (const besideEngine of [true, false, undefined]) {
     const {read, borrowLogin} = await phone({isNewChain: true})
@@ -160,7 +175,7 @@ it.each([
   ['the engine doesn’t know the device any more', {device: {device_id: 'OTHER'}}, 'not sure'],
   ['its sender was verified here, and that doesn’t hold any more', {verified: {me: 'Verified', by: 'nobody'}}, 'not sure'],
   ['its sender was verified here with an identity that this person has given up', {verified: {me: 'VerificationViolation'}}, 'not sure'],
-  ['nobody can read it', {index: 3000}, 'not there'],
+  ['nobody can read it', {index: 3000}, 'only achat'],
 ])('gives no key if %s', async (_, how, why) => {
   expect(await (await phone(how)).read()).toMatchObject({session: undefined, why})
 })

@@ -157,6 +157,8 @@
   /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. */
   const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender}) => withKeys(store, async keysIn => {
     const budget = {steps: STEPS_AT_MOST}
+    /** Something from this sender that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
+    let isClosed = false
     for (const {type, sender: from, content} of events) {
       if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
       const {sender_key: device, ciphertext} = content
@@ -166,6 +168,7 @@
       const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
       const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
       if (!(budget.steps >= 0)) return refuse('too slow')
+      isClosed ||= !told
       if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
       if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== ed25519) return refuse('not sure')
       if (!await isTheirs(keysIn, sender, userId, told, device)) return refuse('not sure')
@@ -173,7 +176,7 @@
       return session?.id === sessionId ? {session} : refuse('not sure')
     }
     // The next ones could only be asked for from a later position, which would delete these.
-    return refuse(events.length < PAGE ? 'not there' : 'too many')
+    return refuse(events.length >= PAGE ? 'too many' : isClosed ? 'only achat' : 'not there')
   })
 
   const ask = async (signal, {homeserver, token}, since) => {
@@ -250,7 +253,7 @@
     const ends = from + WITHIN_MS
     const signal = AbortSignal.timeout(Math.max(1, ends - Date.now()))
     const known = await until(signal, findInLast(signal, wanted))
-    if (known.why !== 'not there' || last?.at >= from) return known
+    if (!['not there', 'only achat'].includes(known.why) || last?.at >= from) return known
     const {why, isRenewed} = await askInTime(signal, ends, {canWait, besideEngine})
     if (why) return {why, isRenewed}
     return {...await until(signal, findKey(signal, {...last.login, ...last}, wanted)), isRenewed}
