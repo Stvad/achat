@@ -1,0 +1,24 @@
+name: Shots
+on:
+  push:
+    branches: [claude/check-marks-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          browser: chromium
+      - run: pnpm build
+      - run: mkdir -p out && node scripts/browser-test.mjs chromium $(cat scripts/shots-only.txt) --shots out 2>&1 | tee out/log.txt
+      - if: always()
+        run: |
+          mkdir -p shots && cp out/*.png out/log.txt shots/ || true
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from chromium"
+          for i in 1 2 3; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; done
