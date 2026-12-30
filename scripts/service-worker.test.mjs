@@ -24,7 +24,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
-    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow},
+    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow, claim: async () => {}},
   }
   const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
     self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
@@ -288,4 +288,36 @@ it.each([
   await fire('push', push)
   const [, {icon, badge}] = showNotification.mock.calls[0]
   expect([icon, badge], 'node scripts/icons.mjs').toEqual(['icon-192', 'badge-96'].map(name => `data:image/png;base64,${readFileSync(`public/${name}.png`, 'base64')}`))
+})
+
+describe('what Settings hears about the notes', () => {
+  const asked = async phone => {
+    const answers = []
+    await phone.fire('message', {data: 'how-notes-go', ports: [{postMessage: answer => answers.push(answer)}]})
+    expect(answers).toHaveLength(1)
+    return answers[0]
+  }
+
+  it('says since when this service worker is the one here, and that it can keep notes, and leaves nothing of the try', async () => {
+    const phone = start()
+    const before = Date.now()
+    await phone.fire('activate', {})
+    const answer = await asked(phone)
+    expect(answer).toEqual({since: expect.any(Number), ms: expect.any(Number)})
+    expect(answer.since).toBeGreaterThanOrEqual(before)
+    expect([...phone.stored.keys()]).not.toContain('/tried')
+  })
+
+  it('says why nothing can be kept', async () => {
+    const phone = start()
+    phone.stored.set = () => { throw new DOMException('Full', 'QuotaExceededError') }
+    await phone.fire('activate', {})
+    expect(await asked(phone)).toMatchObject({since: undefined, failure: 'QuotaExceededError'})
+  })
+
+  it('notices if the browser says it kept something, and didn’t', async () => {
+    const phone = start()
+    phone.stored.set = () => phone.stored
+    expect(await asked(phone)).toMatchObject({failure: 'not kept'})
+  })
 })

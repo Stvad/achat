@@ -31,5 +31,17 @@
   /** The last ones with this one, which can take the place of what was noted of the same thing before. */
   const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-MOST)
 
-  self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote}
+  /** Answers Settings (src/features/notesKeeper.ts): since when this service worker is the one here, and whether it can note anything now.
+   *  `change` says nothing of that, because a notification comes first. */
+  const sayHowNotesGo = async (port, cache, since) => {
+    const from = Date.now()
+    const failure = await within(10 * KEEP_MS, cache.then(async kept => {
+      await kept.put('/tried', Response.json({}))
+      if (!await kept.match('/tried')) return 'not kept'
+      await kept.delete('/tried')
+    }).catch(error => error?.name ?? 'unknown error'), 'no answer')
+    port?.postMessage({since: await within(KEEP_MS, since), ms: Date.now() - from, ...(failure && {failure})})
+  }
+
+  self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
 }

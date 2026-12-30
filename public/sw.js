@@ -10,9 +10,15 @@ importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
+/** When this service worker took over from the one before. */
+const SINCE = '/since'
 
 self.addEventListener('install', () => self.skipWaiting())
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+self.addEventListener('activate', event => {
+  // Not waited for: the browser may hold back pages until this is over.
+  void caches.open(CACHE).then(cache => cache.put(SINCE, new Response(JSON.stringify({at: Date.now()})))).catch(() => {})
+  event.waitUntil(self.clients.claim())
+})
 
 /** As in public/_headers. Extensions can write to the cache, and the browser goes by the headers from there:
  *  with others, a page of theirs could ask for the owner's fingerprint, and achat allows no passkeys
@@ -922,6 +928,7 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
+  if (event.data === 'how-notes-go') event.waitUntil(self.notes.sayHowNotesGo(event.ports[0], caches.open(KEPT), stored(CACHE, SINCE, 'at')))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })

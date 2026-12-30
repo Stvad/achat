@@ -1,6 +1,8 @@
 // What the last taps on notifications led to, as the service worker noted it (public/sw/tap.js). For whoever wants to say why one did nothing.
 import {NotificationNotes, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
+import {aboutNotesKeeper} from './notesKeeper'
+import {isApple} from './pushTrouble'
 
 interface Step {
   did: 'focus' | 'open'
@@ -54,6 +56,9 @@ const detailsOf = ({windows, looked, tried, pages = []}: NotedTap): string => [
   ...pages.map(saidBy),
 ].join('. ')
 
+/** With an address in the notification (`addressFor` in public/sw.js), the system opens the chat, and achat hears of no tap. */
+const NONE_ON_APPLE = 'None. On iPhones and iPads, the system itself opens the chat, and doesn’t tell achat of the tap.'
+
 export const LastTaps = () => (
-  <NotificationNotes title="Last taps on notifications" about="If a tap did nothing, this can help to find out why." read={readTaps} outcomeOf={outcomeOf} detailsOf={detailsOf} />
+  <NotificationNotes title="Last taps on notifications" about="If a tap did nothing, this can help to find out why." read={readTaps} aboutKeeper={aboutNotesKeeper} none={isApple() ? NONE_ON_APPLE : undefined} outcomeOf={outcomeOf} detailsOf={detailsOf} />
 )
