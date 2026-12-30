@@ -1,6 +1,6 @@
 // Files whose message is out, but which the server doesn't have yet (docs/decisions/0030-the-message-first.md). The server has given an address
 // for each, and takes the file there for a time. The bytes are as the engine gave them, encrypted, and the key isn't here.
-// The engine's worker (src/engine/deliveries.ts) and the service worker both read this.
+// The engine's worker (src/engine/deliveries.ts), the page (src/engine/backgroundParts.ts) and the service worker read this.
 {
   const [DATABASE, STORE] = ['achat-deliveries', 'files']
 

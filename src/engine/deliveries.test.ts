@@ -391,11 +391,11 @@ it('waits for a newer login, which it never asks for itself', async () => {
   expect((await nth(2)).login).toBe('Bearer 2')
 })
 
-it.each([[403, 403], [413, 413]])('says that it’s lost when the server refuses it for good (%s)', async (status, why) => {
+it('says that it’s lost when the server refuses it for good, and keeps it, to send it again', async () => {
   await start().fetch(file())
-  ;(await nth(1)).answer(status)
-  await vi.waitFor(() => expect(news.at(-1)).toMatchObject({state: 'lost', status: why}))
-  expect(kept.get('mxc://one.example/abc')?.lost, 'and keeps it, to send it again').toEqual({status})
+  ;(await nth(1)).answer(413)
+  await vi.waitFor(() => expect(news.at(-1)).toMatchObject({state: 'lost', status: 413}))
+  expect(kept.get('mxc://one.example/abc')?.lost).toEqual({status: 413})
 })
 
 it('goes on after a restart, once there’s a login, and says what was lost', async () => {

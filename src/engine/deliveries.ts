@@ -105,16 +105,9 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
   /** The last that passed here. Another one means that there's a new login on the device. */
   let seen: string | null = null
   let isNew = new AbortController()
-  const running = new Map<string, {stop: AbortController; ended: Promise<void>}>()
-  /** For each that's running: the browser has taken it, or is done with it. */
-  const heard = new Map<string, AbortController>()
-  const hearing = (address: string) => {
-    const now = heard.get(address)
-    if (now && !now.signal.aborted) return now.signal
-    const next = new AbortController()
-    heard.set(address, next)
-    return next.signal
-  }
+  /** `hands`: the browser has taken it, or is done with it. A new one for each time. */
+  interface Run {stop: AbortController; hands: AbortController; ended: Promise<void>}
+  const running = new Map<string, Run>()
   /** By size. Once one of that size has to be there first, they all do. */
   const mayFollow = new Map<number, boolean>()
 
@@ -137,15 +130,16 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
     }
     return null
   }
-  const lose = async (delivery: Delivery, status: number | null, place?: DeliveryPlace) => {
+  const lose = async (delivery: Delivery, status: number | null) => {
     const lost = {status}
-    await inTime(store.change(delivery.address, {lost}).then(async isKept => { if (!isKept) await store.put({...delivery, place, lost}) }))
+    await inTime(store.change(delivery.address, {lost}).then(async isKept => { if (!isKept) await store.put({...delivery, lost}) }))
       .catch(error => console.warn('A lost file can’t be noted', error))
     // Somebody else may have signed in meanwhile. Then its owner hears of it the next time.
     const login = await inTime(borrow()).catch(() => null)
-    if (login?.why === undefined && login?.userId === delivery.owner) tell({...about({...delivery, place}), sent: 0, state: 'lost', status})
+    if (login?.why === undefined && login?.userId === delivery.owner) tell({...about(delivery), sent: 0, state: 'lost', status})
   }
-  const deliver = async (delivery: Delivery, signal: AbortSignal) => {
+  const deliver = async (delivery: Delivery, run: Run) => {
+    const {signal} = run.stop
     const {address, to, file, until} = delivery
     let refused: string | undefined
     /** The last try ended so that only the server can say whether it has the file. If not, it `isOver` with those that it refused. */
@@ -154,7 +148,8 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
     for (let failures = 0; !signal.aborted; failures++) {
       const token = await loginFor(delivery, refused, signal)
       if (token === null || signal.aborted) return // it stays here for whoever it belongs to
-      const news = hearing(address) // before asking, or it could end in between
+      if (run.hands.signal.aborted) run.hands = new AbortController() // before asking, or it could end in between
+      const news = run.hands.signal
       const before = await inTime(store.get(address)).catch(() => undefined)
       if (await inTime(isInBackground(address, !!before && tookTooLong(before))).catch(() => false)) {
         failures = -1
@@ -173,7 +168,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
           return void (kept && await store.remove(address))
         }
         if (unsure) {
-          if (has === false && unsure.isOver) return lose(delivery, unsure.status, kept?.place)
+          if (has === false && unsure.isOver) return lose({...delivery, ...kept}, unsure.status)
           if (has === false) unsure = null
           await pause(failures) // while nobody can say, sending all of it again would be for nothing
           continue
@@ -208,16 +203,15 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
   let turn = Promise.resolve()
   const begin = (delivery: Delivery) => {
     if (running.has(delivery.address)) return // it was stored just when those of an earlier run were read
-    const stop = new AbortController()
+    const run: Run = {stop: new AbortController(), hands: new AbortController(), ended: Promise.resolve()}
     if (running.size === 0) turn = busy(new Promise(resolve => { release = resolve }))
     tell({...about(delivery), sent: 0, state: 'going'})
-    const mine = Promise.race([turn, wait(TURN_WITHIN_MS, stop.signal, false)])
-    const ended = mine.then(() => deliver(delivery, stop.signal)).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => {
+    const mine = Promise.race([turn, wait(TURN_WITHIN_MS, run.stop.signal, false)])
+    run.ended = mine.then(() => deliver(delivery, run)).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => {
       running.delete(delivery.address)
-      heard.delete(delivery.address)
       if (running.size === 0) release()
     })
-    running.set(delivery.address, {stop, ended})
+    running.set(delivery.address, run)
   }
 
   /** Null if the server gives none, for whatever reason. */
@@ -291,7 +285,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
     /** Goes on with what an earlier run left. */
     resume,
     /** Call it when the browser has taken a file to deliver in the background, and when that has ended, however it did. */
-    changedHands: (address: string) => heard.get(address)?.abort(),
+    changedHands: (address: string) => running.get(address)?.hands.abort(),
     /** Its message was deleted, or sent again. */
     drop: async (address: string) => {
       const delivering = running.get(address)
