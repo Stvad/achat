@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {createKeptReached, type KeptReached} from './keptReached'
 import {isInPassing, isMessage, repliesTo} from './message'
-import {readUpTo} from './reading'
+import {readUpTo, type Told} from './reading'
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
 
@@ -34,9 +34,16 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   const known = new Map(kept.all())
   /** By place. Not kept: opening a thread finds it out. */
   const inThreads = new Map<string, number>()
+  /** By room and person, outside of threads. The engine has a sign for each at one event only, which moves on when they change their name. Not kept
+   *  either: what follows from it is, in a chat with one person. */
+  const told = new Map<string, Map<string, {eventId: string; at: number | null}>>()
   let isOver = false
   onDispose(() => { isOver = true })
   const viewOf = (roomId: string) => rooms().find(({room_id}) => room_id === roomId)
+  const personOf = (roomId: string) => {
+    const view = viewOf(roomId)
+    return view ? personIn(view) : null
+  }
 
   /** When the message was sent that the list shows, if it's this person's and in the room itself. */
   const lastIn = (view: RoomListItemView, items: readonly TimelineItemView[]): KeptReached['last'] => {
@@ -45,10 +52,9 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     return id && said?.is_own && hasArrived(said) && repliesTo(said) === null ? {id, at: said.timestamp} : null
   }
   const learn = (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => {
-    const view = viewOf(roomId)
-    const person = view ? personIn(view) : null
+    const [view, person] = [viewOf(roomId), personOf(roomId)]
     if (!view || person === null) return
-    const upTo = readUpTo(items, person, threadId)
+    const upTo = readUpTo(items, person, threadId, threadId === null ? told.get(roomId) : undefined)
     if (threadId !== null) return void inThreads.set(placeOf(roomId, threadId), Math.max(upTo, inThreads.get(placeOf(roomId, threadId)) ?? 0))
     const before = known.get(roomId) ?? NOTHING
     const now = {readUpTo: Math.max(upTo, before.readUpTo), last: lastIn(view, items) ?? before.last}
@@ -63,6 +69,8 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   /** By room, for which last thing it was looked at. Again only when there's news. */
   const looked = new Map<string, string>()
   let failed: string[] = []
+  /** Rooms with news from before they were listed, as right after a start. */
+  const unlisted = new Set<string>()
   const look = (roomId: string, id: string) => {
     if (looked.get(roomId) === id) return
     looked.set(roomId, id)
@@ -82,28 +90,41 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     })
   }
   const isMine = (view: RoomListItemView) => view.state === 'joined' && personIn(view) !== null && !!lastOf(view)?.own
+  const lookAgain = (roomId: string) => {
+    looked.delete(roomId)
+    const view = viewOf(roomId)
+    if (view && isMine(view) && !itemsIn(roomId).length) look(roomId, view.latest_event!.event_id!)
+  }
   onDispose(engine.onEvent(event => {
     if (event.type !== 'sync_status' || event.state !== 'live' || !failed.length) return
     const again = failed
     failed = []
-    for (const roomId of again) {
-      looked.delete(roomId)
-      changed(roomId)
-    }
+    again.forEach(lookAgain)
   }))
   onDispose(engine.onReceipts(news => {
-    for (const {roomId, readers} of news) {
-      const view = viewOf(roomId)
-      if (!view || !readers.includes(personIn(view) ?? '')) continue
-      looked.delete(roomId)
-      // An open one hears of it by itself.
-      if (isMine(view) && !itemsIn(roomId).length) look(roomId, view.latest_event!.event_id!)
+    for (const {roomId, personId, eventId, at, threadId} of news) {
+      if (personId === userId) continue
+      if (threadId === null) {
+        const inRoom = told.get(roomId) ?? new Map<string, {eventId: string; at: number | null}>()
+        // The one for threads as well, and the one without them, can come together.
+        if ((inRoom.get(personId)?.at ?? 0) <= (at ?? 0)) told.set(roomId, inRoom.set(personId, {eventId, at}))
+      }
+      const items = itemsIn(roomId)
+      if (items.length) {
+        // An open one hears of the rest by itself.
+        if (items.some(item => item.event_id === eventId && !item.read_by.includes(personId))) {
+          learn(roomId, null, items)
+          changed(roomId)
+        }
+        continue
+      }
+      if (!viewOf(roomId)) unlisted.add(roomId)
+      else if (personId === personOf(roomId)) lookAgain(roomId)
     }
   }))
 
   const of = (roomId: string, threadId: string | null, item: TimelineItemView): boolean | null => {
-    const view = viewOf(roomId)
-    if (!item.is_own || item.event_id === null || !view || personIn(view) === null) return null
+    if (!item.is_own || item.event_id === null || personOf(roomId) === null) return null
     if (!hasArrived(item)) return false
     const upTo = [
       // What a thread is about is in the room and in the thread.
@@ -116,7 +137,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     const items = itemsIn(roomId)
     const item = items.find(({event_id}) => event_id === lastOf(view)?.eventId)
     if (item) return of(roomId, repliesTo(item), item) ?? false
-    if (known.get(roomId)?.last?.id !== id) {
+    if (unlisted.delete(roomId) || known.get(roomId)?.last?.id !== id) {
       if (items.length) learn(roomId, null, items)
       else look(roomId, id)
     }
@@ -130,6 +151,8 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     learn,
     /** For `Message.read`. */
     of,
+    /** For `seenBy`. */
+    told: (roomId: string, threadId: string | null): Told | undefined => (threadId === null ? told.get(roomId) : undefined),
     /** `summary` has what was said last. The same object as long as nothing changes. */
     addTo: (view: RoomListItemView, summary: RoomSummary): RoomSummary => {
       const id = view.latest_event?.event_id

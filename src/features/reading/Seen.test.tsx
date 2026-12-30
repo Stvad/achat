@@ -58,7 +58,7 @@ it('says that nobody can tell, where it isn’t known', async () => {
   const {press, end} = await show(READ_THEN, BEA)
   const {name, rows, text} = await press('[data-id="2"] .mark-button')
   expect([name, rows]).toEqual(['Sent', []])
-  expect(text).toContain('Nobody can say yet whether it was read')
+  expect(text).toContain('It isn’t known whether it was read')
   await end()
 })
 

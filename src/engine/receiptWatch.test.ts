@@ -27,9 +27,20 @@ it('tells who has read something, once the engine asks for what comes after that
   await ask('elsewhere')
   expect(news, 'that was its other sync').toEqual([])
   await ask('a')
-  expect(news).toEqual([[{roomId: '!r:x', readers: ['@bea:x']}]])
+  expect(news).toEqual([[{roomId: '!r:x', personId: '@bea:x', eventId: '$1', at: 5, threadId: null}]])
   await ask('a')
   expect(news, 'only once').toHaveLength(1)
+})
+
+it('tells all who have, and in which thread', async () => {
+  const {news, ask} = watching({pos: 'a', ...receipts({'!r:x': {content: {
+    $1: {'m.read': {'@bea:x': {ts: 5, thread_id: 'main'}, '@cy:x': {}}}, $2: {'m.read': {'@bea:x': {ts: '6', thread_id: '$root'}}, 'm.read.private': {'@me:x': {ts: 7}}},
+  }}, '!other:x': {content: {$3: {'m.read': {'@cy:x': 'then'}}}}})})
+  await ask()
+  await ask('a')
+  expect(news[0].map(({roomId, personId, eventId, at, threadId}) => [roomId, personId, eventId, at, threadId])).toEqual([
+    ['!r:x', '@bea:x', '$1', 5, null], ['!r:x', '@cy:x', '$1', null, null], ['!r:x', '@bea:x', '$2', null, '$root'], ['!other:x', '@cy:x', '$3', null, null],
+  ])
 })
 
 it('tells it also if the engine asks sooner than the answer is looked through', async () => {

@@ -56,16 +56,19 @@ const WhoRead = ({message, chat, open, close}: {message: Message; chat: ChatApi;
   const personOf = usePeople(roomId)
   const messages = chat.messages(roomId)
   const read = whoRead(messages.find(({id}) => id === messageId) ?? message, messages, personId)
-  if (!read.length) return <p className="quiet pad">The server has it. Nobody can say yet whether it was read: some people keep that to themselves, and Matrix doesn’t tell whether a message has arrived on a device.</p>
+  if (!read.length) return <p className="quiet pad">The server has it. It isn’t known whether it was read: some people keep that to themselves.</p>
   return (
-    <ul className="people">
-      {read.map(one => (
-        <PersonRow key={one.id} person={personOf(one.id)} onPick={() => {
-          close()
-          open(personHref(roomId, one.id, threadId))
-        }}><At {...one} /></PersonRow>
-      ))}
-    </ul>
+    <>
+      <div className="sheet-heading" aria-hidden>Seen by</div>
+      <ul className="people">
+        {read.map(one => (
+          <PersonRow key={one.id} person={personOf(one.id)} onPick={() => {
+            close()
+            open(personHref(roomId, one.id, threadId))
+          }}><At {...one} /></PersonRow>
+        ))}
+      </ul>
+    </>
   )
 }
 

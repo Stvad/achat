@@ -64,7 +64,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
 
   await inChat('Under the mat?', 'Sent').click()
   const sheet = name => page.getByRole('dialog', {name, exact: true})
-  await sheet('Sent').getByText(/Nobody can say yet whether it was read/).waitFor()
+  await sheet('Sent').getByText(/It isn’t known whether it was read/).waitFor()
   await page.keyboard.press('Escape')
   await sheet('Sent').waitFor({state: 'detached'})
   await read(cabin, question)

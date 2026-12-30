@@ -39,6 +39,14 @@ describe('who has read how far', () => {
     expect(seenBy(items, ME)).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
   })
 
+  it('goes by what they said themselves where the engine’s sign has moved on', () => {
+    const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
+    expect(seenBy(items, ME)).toEqual(new Map())
+    expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$2', at: 60}]]))).toEqual(new Map([['$2', [{id: BEA, at: 60}]]]))
+    expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$4', at: 60}]]))).toEqual(new Map([['$3', [{id: BEA, at: 60}]]]))
+    expect(readUpTo(items, BEA, null, new Map([[BEA, {eventId: '$2', at: 60}]]))).toBe(2)
+  })
+
   it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {
     const items = [at('1', 1, {...mine, ...read(ME)}), at('2', 2, {sender: BEA, ...read(BEA)}), at('3', 3, {sender: BEA, ...read(ME)})]
     expect(seenBy(items, ME)).toEqual(new Map())
