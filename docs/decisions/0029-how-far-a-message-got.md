@@ -1,6 +1,6 @@
 # 29. How far a message got
 
-> **Status:** decided 2026-12-30 by the owner: check marks as in WhatsApp for chats with one person, faces for groups. Built.
+> **Status:** decided 2026-12-30 by the owner: check marks as in WhatsApp for chats with one person, faces for groups. Built. Reactions count since the same day, at his wish.
 
 In the room list, "You:" stood before what you wrote, which you know anyway. Whether it was read stood only in the open chat, as a line of names.
 
@@ -20,11 +20,13 @@ In the room list, "You:" stood before what you wrote, which you know anyway. Whe
 ## What counts as read
 
 - They have sent a receipt for it or for something after it, whichever app they use, or have written in the chat since.
+- Or they have reacted. As with words, that counts for everything that was there by then, and so also for messages after the one it's on: that's how the engine takes it, and whoever reacts mostly has the chat open. It can say too much for a moment, if they were still reading on.
 - A new name or picture doesn't count, though the engine takes it for a sign: it reaches all rooms at once. Nor does what a program sends for them, or, for the room, what they write in a thread.
 - Somebody else's receipt doesn't count in a chat with one person, such as that of a bridge's helper, which only says that the bridge has it.
-- What was read stays read.
+- What was read stays read, also when a reaction is taken back.
+- The time that a tap shows can be that of a reaction.
 
-Somebody whose app keeps to itself what they've read stays at ✓ until they write. ✓ never says that it wasn't read, and a tap on it says so.
+Somebody whose app keeps to itself what they've read stays at ✓ until they write or react. ✓ never says that it wasn't read, and a tap on it says so.
 
 ## There's no "delivered"
 
@@ -36,10 +38,15 @@ Bridges can say that a message has reached the other network, which is less than
 
 Measured with the real engine and Synapse 1.167.1: the server tells of receipts in all rooms, and the engine stores them, but it tells achat only of those in open rooms. So the Worker looks through the answers to the engine's syncs for them (`src/engine/receiptWatch.ts`), and says in which rooms there's something new. Then achat opens a list of that room's stored messages in the engine for a moment. It takes a few hundredths of a second and asks the server for no messages. After signing in it's one for each chat with one person whose last message is yours, one after the other: with 120 of them, all marks were right 4 seconds after signing in, and a message that came meanwhile showed after 0.14 seconds.
 
+The server sends no receipt for a reaction, so achat also looks when it hears of one, or of one that was taken back (`widget_room_event`). The engine can tell of those before its list of messages has them, so achat waits for that, at most 3 seconds.
+
 What was found out is kept for the 500 newest chats (`src/chat/keptReached.ts`: ids and times, no words), so the next start shows it at once. Signing out deletes it.
+
+Tried on the same day, and taken out again at the owner's wish: to go only by the server's receipts, and count a reaction only for its message and what's before it. The engine's sign can't say that, and hides the receipts. So achat would have to keep all receipts itself, which took about 130 lines more, for a mark that's early only rarely and briefly.
 
 ## What it can't do
 
 - **Your own reply in a thread,** if it's the last thing in a chat that isn't open, has ✓ in the list, also if it was read. Opening the thread finds out.
+- **A reaction to something in a thread** counts for the room too, though words in a thread don't: the engine's sign doesn't say which it was.
 - **If the clock of the server went back,** or a bridge gives old messages their old times, the order can be wrong: it goes by when messages were sent.
-- **After a restart, somebody in a group who did nothing but change their name since they last read** has no face until they read on.
+- **After a restart, somebody in a group who did nothing but change their name since they last read** has no face until they read on, or somebody writes and they react.

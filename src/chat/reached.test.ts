@@ -1,5 +1,5 @@
-import {beforeEach, expect, it, vi} from 'vitest'
-import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {CoreEvent, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import {remembered, type ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createKeptReached, forgetReached} from './keptReached'
@@ -14,6 +14,7 @@ const viewOf = (latest: object | null, over: object = {}) => ({
   latest_event: latest && {own: true, kind: 'text', body: 'x', timestamp: 1, event_id: '$last', ...latest}, ...over,
 }) as unknown as RoomListItemView
 
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => localStorage.clear())
 /** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. */
 const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
@@ -57,6 +58,49 @@ it('says in the list whether the other one has read the last message, also of a 
 })
 
 const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
+const sentBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {room_id: ROOM, type: 'm.reaction', sender, origin_server_ts: 60, ...over}}) as unknown as CoreEvent
+const signedAt = (at: number) => ({read_by: [BEA], read_timestamps: {[BEA]: at}})
+it('looks again once the other one has reacted in a chat that isn’t open, because no receipt tells of that', async () => {
+  const {now, settle, emit, subscribe, changed} = setUp(viewOf({}), [mine('last', 7)])
+  emit(sentBy(BEA))
+  expect(changed, 'where it hasn’t looked yet, it still will').not.toHaveBeenCalled()
+  expect(await settle()).toBe(false)
+  now.stored = [{...mine('last', 7), ...signedAt(60)}]
+  for (const nothing of [sentBy(ME), sentBy('@bridge:x'), sentBy(BEA, {state_key: ''}), sentBy(BEA, {origin_server_ts: 'x'}), sentBy(BEA, {room_id: '!other:x'}), sentBy(BEA, {room_id: undefined})]) emit(nothing)
+  expect(await settle()).toBe(false)
+  expect(subscribe).toHaveBeenCalledTimes(1)
+  emit(sentBy(BEA))
+  expect(await settle()).toBe(true)
+  now.stored = [mine('last', 7)]
+  emit(sentBy(BEA, {type: 'm.room.redaction'}))
+  expect(await settle(), 'also when it’s taken back').toBe(true)
+  expect(subscribe, 'and then there’s nothing left to find out').toHaveBeenCalledTimes(2)
+})
+
+it('waits until the engine has stored what it told of, but not for ever', async () => {
+  vi.useFakeTimers()
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const {now, list, emit, unsubscribe} = setUp(viewOf({}), [{...mine('last', 7), read_timestamps: {}}])
+  list()
+  await wait(1)
+  emit(sentBy(BEA))
+  list()
+  await wait(500)
+  expect(list().previewRead).toBe(false)
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: {...mine('last', 7), ...signedAt(60)}}]} as unknown as CoreEvent)
+  await wait(500)
+  expect(list().previewRead).toBe(true)
+
+  now.view = viewOf({event_id: '$next'})
+  now.stored = [{...mine('last', 7), ...signedAt(60)}, {...mine('next', 9), read_timestamps: {}}]
+  list()
+  await wait(1)
+  emit(sentBy(BEA, {origin_server_ts: 80}))
+  list()
+  await wait(5000)
+  expect(unsubscribe).toHaveBeenCalledTimes(4)
+})
+
 it('takes no message for another one that isn’t there', async () => {
   expect(await setUp(viewOf({event_id: '$next'}), [mine('last', 7, BEA)]).settle()).toBe(false)
   const {now, list} = setUp(viewOf({}), [edited])
