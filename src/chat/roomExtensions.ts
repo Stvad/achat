@@ -1,13 +1,12 @@
 import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, RoomExtension} from './api'
-import type {ChatCore} from './core'
+import {fields, isClosed, type ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
 import {hashOf} from './hash'
-import {changeLevels, isObject} from './levels'
+import {changeLevels} from './levels'
 import {createPeople, LEVEL} from './people'
 import {trustIssueIn} from './trust'
-import {until} from './until'
 
 /** One state event for each extension, with its id as the key. State is never encrypted, so it only names a message. */
 const POINTER = 'dev.achat.room.extension'
@@ -18,7 +17,6 @@ const MOST_BYTES = 45_000
 const TRY_AGAIN_MS = 30_000
 /** The server gives all of a room's state, so not for each message there. */
 const NOW_AND_THEN_MS = 60_000
-const KNOWN_WITHIN_MS = 10_000
 
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -149,8 +147,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   type Levels = Awaited<ReturnType<typeof members.powerLevels>>
   const levelNeeded = ({events, state_default}: Pick<Levels, 'events' | 'state_default'>): number => events[POINTER] ?? state_default
   const isForEveryone = (levels: Levels) => levelNeeded(levels) <= levels.users_default
-  /** What it takes while not everyone may: the same as for other settings, unless everyone may change those. */
-  const levelWithRole = ({state_default, users_default}: Pick<Levels, 'state_default' | 'users_default'>) => (state_default > users_default ? state_default : LEVEL.moderator)
+  /** What it takes while not everyone may: the same as for other settings, unless everyone may change those. Undefined where everyone is an admin. */
+  const levelWithRole = ({state_default, users_default}: Pick<Levels, 'state_default' | 'users_default'>) => [state_default, LEVEL.moderator, LEVEL.admin].find(level => level > users_default)
+  /** The code goes there as a message. */
+  const everyoneMayWrite = (roomId: string, {events, events_default, users_default}: Levels) => {
+    const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
+    return !isClosed(core, roomId) && (events[isEncrypted ? 'm.room.encrypted' : 'm.room.message'] ?? events_default) <= users_default
+  }
 
   const load: ChatApi['roomExtensions']['load'] = async (roomId, {id: asked, eventId, addedBy}) => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
@@ -181,13 +184,18 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     },
     forEveryone: async roomId => {
       const [{own_power_level: own, can_change_power_levels: mayChangeRoles}, levels] = await Promise.all([members.permissions({room_id: roomId}), members.powerLevels({room_id: roomId})])
+      const [isOn, withRole] = [isForEveryone(levels), levelWithRole(levels)]
       // Nobody can set a level that's above their own, or change one that is.
-      return {isOn: isForEveryone(levels), mayDecide: mayChangeRoles && own >= Math.max(levelNeeded(levels), levelWithRole(levels))}
+      const mayDecide = mayChangeRoles && withRole !== undefined && own >= Math.max(levelNeeded(levels), withRole)
+      return {isOn, mayDecide: mayDecide && (isOn || everyoneMayWrite(roomId, levels))}
     },
-    setForEveryone: (roomId, isOn) => changeLevels(engine, roomId, 'who may offer extensions', ({events, users_default, state_default}) => {
+    setForEveryone: (roomId, isOn) => changeLevels(engine, roomId, 'everyone may offer extensions now', ({events, users_default, state_default}) => {
+      // The server's own words, so also without what's usual, or with numbers as text.
       const usual = Number(users_default ?? 0)
-      return {events: {...(isObject(events) && events), [POINTER]: isOn ? usual : levelWithRole({users_default: usual, state_default: Number(state_default ?? LEVEL.moderator)})}}
-    }, () => until(() => members.powerLevels({room_id: roomId}).then(levels => isForEveryone(levels) === isOn, () => false), KNOWN_WITHIN_MS)),
+      const level = isOn ? usual : levelWithRole({users_default: usual, state_default: Number(state_default ?? LEVEL.moderator)})
+      if (level === undefined) throw new Error('Everyone here is an admin, so this can’t be limited.')
+      return {events: {...fields(events), [POINTER]: level}}
+    }, async () => isForEveryone(await members.powerLevels({room_id: roomId})) === isOn),
     list: roomId => known.get(roomId)?.list ?? NONE,
     open: roomId => {
       onScreen = roomId

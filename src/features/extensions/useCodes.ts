@@ -35,3 +35,5 @@ export const useMayChange = (roomId: string | null): boolean | undefined => {
   const read = useEach(roomId === null ? [] : [roomId], chat.roomExtensions.mayChange)
   return read && (roomId === null || (read.get(roomId) ?? true))
 }
+/** Whether everyone may, and whether this person may decide that. Null if it can't be read. */
+export const useForEveryone = (roomId: string) => useEach([roomId], useWholeChat().roomExtensions.forEveryone)?.get(roomId)

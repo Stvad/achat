@@ -39,14 +39,14 @@ export const run = async ({app, alice, bob, signIn, unlock, step, shot, page}) =
   asked = answer(true)
   await box.click()
   await asked
-  await panel.getByText('They may also change and remove').waitFor()
+  await panel.getByText('They may also replace and remove').waitFor()
   await shot('on')
   assert.deepEqual(await rules(), {...before, events: {...before.events, [TYPE]: 0}}, 'nothing else changes')
   await offer('a')
   step('an admin lets everyone, and then someone without a role may')
 
   await box.click()
-  await panel.getByText('Now only people with a role').waitFor()
+  await panel.getByText('Only people whose role allows it').waitFor()
   await until('the rule to be back', async () => (await rules()).events[TYPE] === 50)
   await assert.rejects(offer('b'))
   step('and takes it back')

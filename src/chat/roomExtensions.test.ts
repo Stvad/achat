@@ -366,18 +366,21 @@ it('refuses code that’s too long before sending anything', async () => {
 
 describe('letting everyone', () => {
   /** A room with these rules, as the server and this device have them. */
-  const room = (rules: Record<string, unknown>, {own = 100, mayChangeRoles = true} = {}) => {
-    const levels = {state_default: 50, users_default: 0, users: {'@ann:x': 100}, events: {}, ...rules}
+  const room = (rules: Record<string, unknown>, {own = 100, mayChangeRoles = true, encrypted = false, closed = false} = {}) => {
+    const levels: Record<string, unknown> = {state_default: 50, users_default: 0, users: {'@ann:x': 100}, events: {}, ...rules}
+    /** As the engine reads it. */
+    const read = ({events, state_default: others = 50, users_default: usual = 0, events_default: send = 0} = state[0].content) => ({events: Object.fromEntries(Object.entries(events ?? {}).map(([type, level]) => [type, Number(level)])), state_default: Number(others), users_default: Number(usual), events_default: Number(send)})
     const state = [{type: 'm.room.power_levels', state_key: '', content: levels}]
     const sendEvent = vi.fn(async ({content}: {content: typeof levels}) => {
       state[0].content = content
     })
+    const powerLevels = vi.fn(async () => read())
     const {engine} = fakeEngine({
       room_state: {fullState: async () => state, sendEvent},
-      members: {permissions: async () => ({own_power_level: own, can_change_power_levels: mayChangeRoles}), powerLevels: async () => state[0].content, member: async () => ({power_level: 50})},
+      members: {permissions: async () => ({own_power_level: own, can_change_power_levels: mayChangeRoles}), powerLevels, member: async () => ({power_level: 50})},
     })
-    const core = {engine, userId: '@ann:x', rooms: () => [], onDispose: () => {}, onGap: () => {}} as unknown as ChatCore
-    return {...createRoomExtensions(core), setRole: createRoomSettings(core).setRole, now: () => state[0].content}
+    const core = {engine, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted, is_tombstoned: closed}], onDispose: () => {}, onGap: () => {}} as unknown as ChatCore
+    return {...createRoomExtensions(core), powerLevels, read, sendEvent, setRole: createRoomSettings(core).setRole, now: () => state[0].content}
   }
   const RULES = {events: {'m.room.name': 50}, kick: 75, 'org.example.own': {a: 1}}
 
@@ -393,6 +396,7 @@ describe('letting everyone', () => {
   })
   it.each([
     ['newcomers have a level', {users_default: 10}, 10, 50], ['everyone may change settings', {state_default: 0}, 0, 50], ['only admins may change settings', {state_default: 100}, 0, 100],
+    ['everyone is a moderator', {users_default: 50}, 50, 100], ['nothing is said', {state_default: undefined, users_default: undefined, events: undefined}, 0, 50], ['levels are text', {state_default: '75', users_default: '5'}, 5, 75],
   ])('goes by the rules of a room where %s', async (_, rules, on, off) => {
     const {forEveryone, setForEveryone, now} = room(rules)
     await setForEveryone(ROOM, true)
@@ -403,8 +407,27 @@ describe('letting everyone', () => {
   })
   it.each([
     ['who may not change roles', {}, {own: 50, mayChangeRoles: false}], ['who has less than it takes now', {events: {[TYPE]: 100}}, {own: 50}], ['who has less than it takes afterwards', {state_default: 0}, {own: 25}],
+    ['where everyone is an admin', {users_default: 100}, {}], ['where only some may write', {events_default: 50}, {}], ['where only some may write encrypted messages', {events: {'m.room.encrypted': 50}}, {encrypted: true}], ['in a closed room', {}, {closed: true}],
   ])('isn’t up to somebody %s', async (_, rules, who) => {
     expect((await room(rules, who).forEveryone(ROOM)).mayDecide).toBe(false)
+  })
+  it('can be taken back where only some may write, and is on with any level that everyone has', async () => {
+    expect(await room({events_default: 50, users_default: 10, events: {[TYPE]: 0}}).forEveryone(ROOM)).toEqual({isOn: true, mayDecide: true})
+  })
+  it('ends only once this device knows of it', async () => {
+    vi.useFakeTimers()
+    const {setForEveryone, powerLevels, read, sendEvent} = room({})
+    const before = read()
+    powerLevels.mockResolvedValue(before)
+    const ended = vi.fn()
+    void setForEveryone(ROOM, true).then(ended)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sendEvent).toHaveBeenCalledOnce()
+    expect(ended).not.toHaveBeenCalled()
+    powerLevels.mockImplementation(async () => read())
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(ended).toHaveBeenCalled()
+    vi.useRealTimers()
   })
   it('keeps a role that’s given at the same moment', async () => {
     const {setForEveryone, setRole, now} = room({})

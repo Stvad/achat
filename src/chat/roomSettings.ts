@@ -3,10 +3,8 @@ import type {ChatCore} from './core'
 import {changeLevels, POWER_LEVELS} from './levels'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
-import {until} from './until'
 import {toOutgoing} from '../../shared/markdown'
 
-const KNOWN_WITHIN_MS = 10_000
 /** Whoever made a room of a newer kind may do everything there, for good. The engine says so with a level that's higher than any real one. */
 const isForGood = ({level}: RoomPerson) => level > Number.MAX_SAFE_INTEGER
 
@@ -38,11 +36,11 @@ export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['
       }
       return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
     },
-    setRole: (roomId, {id: personId, name, level}, role) => changeLevels(engine, roomId, `the role of ${name}`, ({users, users_default: usual}) => {
+    setRole: (roomId, {id: personId, name, level}, role) => changeLevels(engine, roomId, `the role of ${name} was changed`, ({users, users_default: usual}) => {
       // Old rooms may have numbers as text.
       if (Number(users[personId] ?? usual ?? 0) !== level) throw new Error(`The role of ${name} has changed meanwhile. Look at it again.`)
       return {users: {...users, [personId]: LEVEL[role]}}
-    }, () => until(() => rpc.members.member({room_id: roomId, user_id: personId}).then(member => member?.power_level === LEVEL[role], () => false), KNOWN_WITHIN_MS)),
+    }, async () => (await rpc.members.member({room_id: roomId, user_id: personId}))?.power_level === LEVEL[role]),
     mentionsEveryone: text => text.body.includes('@room') && toOutgoing(text).mentions_room,
     mayMentionEveryone: async (roomId, personId = userId) => {
       const [member, {notifications_room: needed, users_default: usual}] = await Promise.all([rpc.members.member({room_id: roomId, user_id: personId}), rpc.members.powerLevels({room_id: roomId})])

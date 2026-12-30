@@ -191,7 +191,7 @@ it('offers the conversation that the person came from first, and says if they ma
   mayChange = false
   await openSent('!a:x')
   await choose('For everybody in a conversation')
-  await until(() => expect(page.querySelector('[role=alert]')?.textContent).toBe('You may not change which extensions “Lunch” has. An admin there can allow it for everyone, on the page “Extensions” of the conversation.'))
+  await until(() => expect(page.querySelector('[role=alert]')?.textContent).toBe('You may not change which extensions “Lunch” has. An admin can allow it for everyone, on the conversation’s page “Extensions”.'))
   expect(button('Offer it').disabled).toBe(true)
   await choose('Only for me, in one conversation')
   expect(page.querySelector('[role=alert]')).toBeNull()

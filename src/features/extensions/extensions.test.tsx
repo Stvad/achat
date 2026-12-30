@@ -829,10 +829,23 @@ describe('offering for everyone', () => {
     await tap()
     expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, true)
     expect(box()!.checked).toBe(true)
+    expect(page.textContent).toContain('They may also replace and remove')
     await tap()
+    expect(page.textContent).toContain('Only people whose role allows it')
     expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, false)
     expect(asked).toHaveBeenCalledTimes(2)
     expect(box()!.checked).toBe(false)
+  })
+  it('takes one change at a time', async () => {
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    let end = () => {}
+    setForEveryone.mockReturnValueOnce(new Promise(resolve => { end = resolve }))
+    await tap()
+    expect(box()!.disabled).toBe(true)
+    end()
+    await settle()
+    expect(box()!.disabled).toBe(false)
   })
   it('stays as it was and says why when it can’t be changed', async () => {
     everyone = {isOn: true, mayDecide: true}

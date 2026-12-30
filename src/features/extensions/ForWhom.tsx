@@ -12,7 +12,7 @@ const UNNOTICED = 'Nobody else notices.'
 const ANSWERS: readonly {kind: ForWhom; label: string; more: string}[] = [
   {kind: 'me', label: 'Only for me, in all of achat', more: UNNOTICED},
   {kind: 'one', label: 'Only for me, in one conversation', more: UNNOTICED},
-  {kind: 'all', label: 'For everybody in a conversation', more: 'They see a line in the chat, and each of them decides for themselves. Only where you’re an admin or moderator, or where an admin lets everyone do this.'},
+  {kind: 'all', label: 'For everybody in a conversation', more: 'They see a line in the chat, and each of them decides for themselves. Only where your role allows it, or an admin lets everyone.'},
 ]
 
 type Rooms = readonly string[] | null
