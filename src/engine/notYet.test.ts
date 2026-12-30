@@ -83,8 +83,8 @@ it('doesn’t let the server wait a second time when the engine asks in the old 
   const second = await fetch(old)
   expect([second.status, second.url, await second.json()]).toEqual([404, old, expect.objectContaining({errcode: 'M_NOT_YET_UPLOADED'})])
   expect([send.mock.calls.length, isMissing('mxc://one.example/abc')]).toEqual([1, true])
-  await fetch(old.replace('/abc', '/other'))
-  expect(send, 'a server that knows only the old way').toHaveBeenCalledTimes(2)
+  for (let i = 0; i < 2; i++) await fetch(old.replace('/abc', '/other'))
+  expect(send.mock.calls.slice(1).map(([input]) => new URL((input as Request).url).search), 'a server that knows only the old way may wait, too').toEqual(['?allow_redirect=true&timeout_ms=0', '?allow_redirect=true'])
 })
 
 it('asks as ever while nobody knows which server is one’s own, and for files on another', async () => {
@@ -98,6 +98,15 @@ it('asks as ever while nobody knows which server is one’s own, and for files o
   const other = DOWNLOAD.replace('download/one.example', 'download/other.example')
   await watchNotYet(send).fetch(other)
   expect(urls()).toEqual([DOWNLOAD, other])
+})
+
+it('says that a file isn’t there yet also if nobody ever says whose server that is', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  const {fetch, isMissing} = watch(async () => no('M_NOT_YET_UPLOADED')(), askForFile, () => new Promise(() => {}))
+  const answer = fetch(DOWNLOAD)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([(await answer).status, isMissing('mxc://one.example/abc')]).toEqual([504, true])
+  vi.useRealTimers()
 })
 
 it('believes another server that says so itself', async () => {

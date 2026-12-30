@@ -100,7 +100,11 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
   const core = await engine
   switch (request.kind) {
     case 'call':
-      return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
+      try {
+        return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
+      } finally {
+        if (request.method.startsWith('auth.')) ownServer = '' // it can be another one now
+      }
     case 'media': {
       const bytes = await core.fetchMedia(request.source, request.within, request.within, false).catch((error: unknown) => {
         throw notYet.isMissing(request.source) ? new Error(JSON.stringify({code: NOT_YET})) : error

@@ -85,7 +85,10 @@ export const Video = ({message}: {message: Message}) => {
   }
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}
   if (url) return <video className="frame sized" src={url} style={style} controls autoPlay playsInline onPlay={player.pause} onError={() => setBroken(true)} />
-  const play = {'aria-label': `Play ${message.body}`, disabled: wanted, onClick: () => setWanted(true)}
+  const play = {'aria-label': `Play ${message.body}`, disabled: wanted, onClick: () => {
+    setIsNotYet(false)
+    setWanted(true)
+  }}
   return (
     <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : play)}>
       <Frame message={message} preview={preview} size={size}>

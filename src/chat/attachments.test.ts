@@ -284,6 +284,12 @@ it('waits for a file that’s still on its way, and says so, but not for one tha
   const never = expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('may have to open their app again')
   await vi.advanceTimersByTimeAsync(60_000)
   await never
+  media.mockReset().mockRejectedValueOnce(notYet()).mockResolvedValueOnce(new Uint8Array([1]))
+  const photo = {...film, kind: 'm.image', attachment: {mime: 'image/heic', animated: false}} as unknown as Message
+  const preview = createAttachments({engine: {media, rpc: {room_state: {}}}} as unknown as ChatCore).preview(photo)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect((await preview)?.size, 'a photo that came without a small one').toBe(1)
+  expect(media.mock.calls).toEqual([['mxc://x/film', 800], ['mxc://x/film', 800]])
   media.mockReset().mockRejectedValue(new Error('Gone'))
   await expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('Gone')
   expect(media).toHaveBeenCalledTimes(1)
