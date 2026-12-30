@@ -1,6 +1,6 @@
 // How far what you wrote got: check marks in a chat with one person, and the faces of who has read it in a group.
 import assert from 'node:assert/strict'
-import {device, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
+import {device, menuOf, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
 
 export const run = async ({page, context, app, homeserver, me, alice, bob, signIn, unlock, step, shot}) => {
   const [bobId, cleo] = [bob.getUserId(), await device(homeserver, `cleo-of-${me}`, {register: true})]
@@ -43,6 +43,22 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
   assert.ok(words.y >= when.y + when.height - 2, 'and don’t cover it')
   step('a long message has the whole width of the row')
+
+  const looks = () => row('Boat').locator('.mark svg').evaluate(svg => {
+    const {width, height, fill, stroke} = getComputedStyle(svg)
+    return {width, height, fill, stroke}
+  })
+  const inList = await looks()
+  await openRoom(page, /Boat/)
+  await (await menuOf(page, 'I’ll row')).getByRole('button', {name: 'Forward', exact: true}).click()
+  await page.getByRole('region', {name: 'Forward to'}).getByLabel('Find a conversation').waitFor()
+  await mark('Boat', 'read')
+  await shot('picker')
+  assert.deepEqual(await looks(), inList)
+  await page.goBack()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await mark('Boat', 'read')
+  step('where one picks a conversation, the marks look as in the list')
 
   await read(cabin, keys)
   await mark('Cabin', 'read')
