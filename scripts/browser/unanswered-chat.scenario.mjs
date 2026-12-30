@@ -45,8 +45,25 @@ export const run = async ({page, app, gate, homeserver, alice, bob, signIn, unlo
   const watch = async ({path}) => void lookedAt.add(decodeURIComponent(/\/rooms\/([^/]+)\/timestamp_to_event/.exec(path)?.[1] ?? ''))
   gate.meddle = watch
   const refused = () => page.getByRole('alert').getByText(/^The server nowhere\.invalid doesn’t answer/).waitFor()
+  /** The hint about their server comes while the button is pressed. It must not push that away, or the tap is lost. */
+  const writeAsTheHintComes = async () => {
+    let letGo
+    const later = new Promise(resolve => { letGo = resolve })
+    gate.meddle = async asked => {
+      if (/\/profile\//.test(asked.path)) await later
+      return watch(asked)
+    }
+    await page.goto(`${app}/#/screen/join/${encodeURIComponent(`https://matrix.to/#/${nobody}`)}`)
+    const button = page.getByRole('button', {name: 'Send a message'})
+    await button.hover()
+    await page.mouse.down()
+    letGo()
+    await page.getByText('doesn’t say whether').waitFor()
+    await page.mouse.up()
+    gate.meddle = watch
+  }
   for (let tries = 1; tries <= 3; tries++) {
-    await write(nobody)
+    await (tries === 1 ? writeAsTheHintComes() : write(nobody))
     await refused()
     if (tries === 1) await shot('refused')
     await toList()
