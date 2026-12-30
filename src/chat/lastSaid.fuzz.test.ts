@@ -60,7 +60,7 @@ fuzz('shows the last thing that somebody said, whatever a program says after it'
       return {reached_end: true, added: true}
     }),
   }})
-  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, () => { hasNews = true }, () => [])
+  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, () => { hasNews = true })
   const summary = remembered(toRoom)
   let view!: RoomListItemView
   let listed!: Event

@@ -40,7 +40,7 @@ In the account's data (`dev.achat.invitations`), so it's for all devices. The ro
 
 ## Joining a bridged chat isn't news
 
-If a chat was full before you joined it, your joining is the newest thing there. Then the list would have no words for it, and put it above chats in which somebody has just written. For rooms of the servers that you named, groups as well, the list goes by the last message instead (`src/chat/lastSaid.ts`). In any other room your joining counts, because that's new to you.
+If a chat was full before you joined it, your joining is the newest thing there. Then the list would have no words for it, and put it above chats in which somebody has just written. For rooms of the servers that you named, groups as well, the list goes by the last message instead (`src/chat/joinedLate.ts`). In any other room your joining counts, because that's new to you.
 
 ## Chats of two become direct chats
 

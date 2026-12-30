@@ -1,18 +1,15 @@
 import type {LatestEventView, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {nameIn} from './answers'
-import {bridgedChatIn} from './bridge'
 import {fields, remembered, type ChatCore} from './core'
-import {fewAtOnce} from './fewAtOnce'
 import {loadBackTo} from './history'
-import {isInPassing, isLocked} from './message'
+import {isInPassing} from './message'
 import {nameOf} from './names'
 import {inTime} from './people'
 import {fieldsOf} from './raw'
 import {personIn, toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
-import type {StateEvent} from './unstarted'
 import {captionLine, wordsFor} from './words'
 
 /** What a room shows in the list about the last thing said there. */
@@ -27,7 +24,7 @@ interface Said {
 interface Found {
   /** The engine's view of the room that this was found out for, a new one whenever anything in it changes. */
   view: RoomListItemView
-  /** Or that this person joined, or an answer of an extension, which the engine doesn't tell from what somebody wrote. */
+  /** Or an answer of an extension, which the engine doesn't tell from what somebody wrote. */
   isStep: boolean
   /** The last thing said, which is the latest message itself unless that's a step in passing. Null if it couldn't be found. */
   said: Said | null
@@ -38,8 +35,6 @@ const MOST_PAGES = 5
 /** The engine sets no limit. */
 const [ONE_MS, PAGES_MS] = [10_000, 20_000]
 const TRY_AGAIN_MS = [5_000, 20_000, 60_000]
-/** Nobody has said anything in this room that this person could ever see. */
-const NOTHING = Symbol('nothing')
 
 /** An event as it's stored, so everything in it may be anything. */
 export const readRaw = (event: unknown, me: string) => {
@@ -55,7 +50,8 @@ export const readRaw = (event: unknown, me: string) => {
   }
 }
 
-const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
+/** What the list says of it. Null if nothing. */
+export const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
     case 'message':
     case 'gallery': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, marked: false, html: content.html || null})}
@@ -71,9 +67,8 @@ const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'b
   }
 }
 
-/** The engine has no text for joining, nor for a call. */
-const canBeJoining = ({kind, body, own}: LatestEventView) => kind === 'text' && body === '' && own
-const canBeStep = (latest: LatestEventView) => (latest.kind === 'text' && latest.body !== '') || canBeJoining(latest)
+/** The engine has no text for a call, for example. */
+const canBeStep = ({kind, body}: LatestEventView) => kind === 'text' && body !== ''
 
 const shownIn = ({preview, lastActivity}: RoomSummary): Shown => ({preview, lastActivity})
 const withShown = remembered((room: RoomSummary) => remembered((shown: Shown): RoomSummary => ({...room, ...shown})))
@@ -84,29 +79,24 @@ const insteadIn = (found: Found | undefined): Shown | null => (found?.isStep && 
  * What a program says in passing in a thread, such as each step of @Claude's, neither moves its room up in the list
  * nor becomes its preview (decision 13). The engine's latest message doesn't say whether it's one, so that's looked up
  * among the stored messages: one of them when a room has a new one, and more only for a step.
- *
- * Neither does joining a chat from a bridge of this person's own. What it brings was there before, and may be from years ago. Any other
- * room that somebody joins is new to them, so there it counts.
  */
-export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: () => void, ownBridges: () => readonly string[] | null) => {
-  const {timeline, room_state: roomState} = engine.rpc
+export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: () => void) => {
+  const {timeline} = engine.rpc
   const found = new Map<string, Found>()
   /** What's being looked up. Only the newest counts, so that nothing slow keeps back what was said after it. */
   const looking = new Map<string, RoomListItemView>()
-  const loading = new Map<string, Promise<Said | typeof NOTHING | null>>()
+  const loading = new Map<string, Promise<Said | null>>()
   /** Rooms where it couldn't be found out, and how often in a row. It's tried again by itself a few times, and with each new connection. */
   const failed = new Map<string, {times: number; isWaiting: boolean; timer?: ReturnType<typeof setTimeout>}>()
 
   /** One after the other, because after a start there's one for each room, and the engine has more important things to do. */
   let line: Promise<unknown> = Promise.resolve()
   /** The newest messages on this device, from the newest on. */
-  const stored = (roomId: string, limit: number, type = 'm.room.message') => {
-    const read = line.then(() => timeline.events({room_id: roomId, event_type: type, limit}))
+  const stored = (roomId: string, limit: number) => {
+    const read = line.then(() => timeline.events({room_id: roomId, event_type: 'm.room.message', limit}))
     line = read.catch(() => {})
     return read.then(events => events.map(event => readRaw(event, userId)))
   }
-  /** Somebody can join dozens at once. */
-  const inTurn = fewAtOnce(2, 2 * PAGES_MS)
   /** Asks the server for its edits each time, also if it's stored. So not for every room, nor for each step. */
   const itemOf = async (roomId: string, eventId: string): Promise<TimelineItemView> => {
     const [item] = await inTime(timeline.eventItems({room_id: roomId, event_ids: [eventId]}), [], ONE_MS)
@@ -115,14 +105,11 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
   }
   const toSaid = (item: TimelineItemView, view: RoomListItemView, id = item.event_id!, at = item.timestamp, byExtension = false): Said | null => {
     const parts = partsOf(item)
-    const {latest_event: latest} = view
-    // The engine names nobody for what's one's own, so after joining it doesn't say whether it would.
-    const isNamed = latest && canBeJoining(latest) ? personIn(view) === null : latest?.sender_label != null
-    const sender_label = isNamed ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
+    const sender_label = view.latest_event?.sender_label != null ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
     return parts && {id, eventId: item.event_id!, own: item.is_own, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}, {byExtension, isAlone: personIn(view) !== null}), lastActivity: possibleTime(at)}}
   }
 
-  const loadOlder = async (roomId: string, view: RoomListItemView): Promise<Said | typeof NOTHING | null> => {
+  const loadOlder = async (roomId: string, view: RoomListItemView): Promise<Said | null> => {
     const all = openTimeline(engine, roomId, async () => {})
     const last = () => all.items.findLast(item => item.event_id !== null && !isInPassing(item) && partsOf(item))
     const loaded = loadBackTo(all, () => last() !== undefined, MOST_PAGES).catch(error => {
@@ -132,41 +119,21 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     try {
       await inTime(loaded, false, PAGES_MS)
       const item = last()
-      if (item) return toSaid(item, view)
-      return all.reachedStart && !all.items.some(isLocked) ? NOTHING : null
+      return item ? toSaid(item, view) : null
     } finally {
       all.close()
     }
   }
-  /** The server of the bridge that a room is from. The engine often has that only from its next start on. */
-  const bridgeOf = async (roomId: string) => {
-    const known = bridgedChatIn(await roomState.eventsRaw({room_id: roomId, event_type: 'm.bridge'}) as StateEvent[])
-    return (known ?? bridgedChatIn(await inTurn(() => roomState.fullState({room_id: roomId})) as StateEvent[]))?.server ?? null
-  }
   /** Once for all the steps that come meanwhile. */
-  const olderOrNothing = (roomId: string, view: RoomListItemView): Promise<Said | typeof NOTHING | null> => {
-    const running = loading.get(roomId) ?? inTurn(() => loadOlder(roomId, view)).finally(() => loading.delete(roomId))
+  const older = (roomId: string, view: RoomListItemView): Promise<Said | null> => {
+    const running = loading.get(roomId) ?? loadOlder(roomId, view).finally(() => loading.delete(roomId))
     loading.set(roomId, running)
     return running
-  }
-  const older = async (roomId: string, view: RoomListItemView): Promise<Said | null> => {
-    const said = await olderOrNothing(roomId, view)
-    return said === NOTHING ? null : said
   }
 
   const look = async (view: RoomListItemView, latestId: string, room: RoomSummary): Promise<Found> => {
     const itself: Found = {view, isStep: false, said: {id: latestId, eventId: latestId, own: view.latest_event!.own, shown: shownIn(room)}}
     const isLatest = ({id}: {id: string}) => id === latestId
-    if (canBeJoining(view.latest_event!)) {
-      const servers = ownBridges()
-      if (servers === null) return {view, isStep: true, said: null} // not known yet
-      if (!servers.length || !(await stored(room.id, NEARBY, 'm.room.member')).some(isLatest) || !servers.includes(await bridgeOf(room.id) ?? '')) return itself
-      const message = (await stored(room.id, NEARBY)).find(({isSaid}) => isSaid)
-      const said = message ? toSaid(await itemOf(room.id, message.id), view) : null
-      if (said) return {view, isStep: true, said}
-      const before = failed.get(room.id)?.isWaiting ? null : await olderOrNothing(room.id, view)
-      return before === NOTHING ? itself : {view, isStep: true, said: before}
-    }
     const newest = (await stored(room.id, 1)).find(isLatest)
     if (newest && !newest.isStep && !newest.byExtension) return itself
     const events = await stored(room.id, NEARBY)
