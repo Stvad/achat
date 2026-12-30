@@ -1,4 +1,4 @@
-(node:2902) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2666) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] check-marks: the room list says of chats with one person what they had read before this device was there
 [chromium] check-marks: a long message has the whole width of the row
@@ -7,71 +7,77 @@
 [chromium] check-marks: in the chat, the marks change as they read, and say when that was
 [chromium] check-marks FAILED locator.waitFor: Timeout 40000ms exceeded.
 Call log:
-  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('Under the red mat?') to be visible
+  - waiting for locator('.message').filter({ hasText: 'Found them' }) to be visible
 
-    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:82:54)
+    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:83:31)
     at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
     at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
     at async runCrowd (/home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
     at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 {
   log: [
-    "  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('Under the red mat?') to be visible"
+    "  - waiting for locator('.message').filter({ hasText: 'Found them' }) to be visible"
   ],
   name: 'TimeoutError'
 } 
 The page said:
-achat
-Get notified about new messages on this device, also while achat is closed?
-Not now
-Turn on
-Unread
-People
-Groups
-C
+No connection. What you write goes out when it’s back.
+
+‹
+1
 Cabin
-9:57 AM
+Not encrypted
+Thread 1
+Start of the conversation
+Today
+“Anna B” joined
+Where are the keys?
+10:01 AM
+⋯
+AB
+1 reply
+10:01 AM
+1 new
+Anna B
 Which ones?
-1
+Under the mat?
+10:01 AM
 ⋯
-B
-Boat
-9:57 AM
- Or you do
-⋯
-LH
-Lake house
-9:57 AM
-You: Friday at 8
-⋯
-T
-Tent
-9:57 AM
- The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp
-⋯
-SP
-Secret plans
-9:57 AM
-written before achat existed
-1
-⋯
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!gKNQgcVLt7CnXzP_9wu71c_VEpih6sev-DXABvtM3W8" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!gKNQgcVLt7CnXzP_9wu71c_VEpih6sev-DXABvtM3W8" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" }
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="RPHGCKLOBD" curve25519_key="curve25519:EDh2tr76+olJJgKUnrSZPo18vBAVdRc3jU0mQfImWkU" ed25519_key="ed25519:c7l+J4sT3cpnex0J4wCYeCB7A2yd9+WEW52F1Yr3O3o"
-WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8"}:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
-WARN decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" origin_server_ts="2
-WARN retry_decryption:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" or
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab
++
+Send
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!fT-dQn6a9vA2s8M6MlHM9UJAjPpe6yY0jfD1z1v
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
-WARN live_update_handler{room_id="!C1zmaKCJiiUaR9cwu2rd6xQnFp6Fd-1YExRaNjEOj8w" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !C1zmaKCJiiUaR9cwu2rd6xQnFp6Fd-1YExRaNjEOj8w, ignoring
-WARN live_update_handler{room_id="!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc, ignoring
-WARN live_update_handler{room_id="!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM, ignoring
+WARN live_update_handler{room_id="!CPgA4PR32hUwJjunG5WV70XK7dN1_MIvivWG_n9S2E0" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !CPgA4PR32hUwJjunG5WV70XK7dN1_MIvivWG_n9S2E0, ignoring
+WARN live_update_handler{room_id="!TOuW5v22dXxNb-wrOSiM4Q_dcty67y0ihqk6jtY6DDY" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !TOuW5v22dXxNb-wrOSiM4Q_dcty67y0ihqk6jtY6DDY, ignoring
+WARN live_update_handler{room_id="!axeSniOJGuSSx5zCJ_jJK2yGOS-tVOpTW0EXBC0p0i8" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !axeSniOJGuSSx5zCJ_jJK2yGOS-tVOpTW0EXBC0p0i8, ignoring
 No available adapters.
+WARN rpc{method="widgets.send_to_device" method=PUT method=PUT}: sable_core::errors: homeserver request failed context="widget_send_to_device" category="network" error=error sending request: JsValue(TypeError: Failed to fetch
+TypeError: Failed to fetch
+    at http://localhost:25203/assets/worker-B1g
+Failed to load resource: net::ERR_FAILED
+Failed to load resource: net::ERR_FAILED
+Failed to load resource: net::ERR_INTERNET_DISCONNECTED
+WARN sable_core::search::crawl: search crawl backing off 6s: error sending request room_id=!CPgA4PR32hUwJjunG5WV70XK7dN1_MIvivWG_n9S2E0
+WARN sable_core::search::crawl: search crawl backing off 6s: error sending request room_id=!fT-dQn6a9vA2s8M6MlHM9UJAjPpe6yY0jfD1z1vJQRI
+WARN sable_core::search::crawl: search crawl backing off 6s: error sending request room_id=!axeSniOJGuSSx5zCJ_jJK2yGOS-tVOpTW0EXBC0p0i8
+WARN sable_core::search::crawl: search crawl backing off 6s: error sending request room_id=!TOuW5v22dXxNb-wrOSiM4Q_dcty67y0ihqk6jtY6DDY
+WARN next_sync_with_lock:sync_once{conn_id="encryption" pos="0/s55_4_0_2_14_1_2_18_0_1_1_1_1_1" pos="0/s55_4_0_2_14_1_2_18_0_1_1_1_1_1" timeout=30000 timeout=30000}:send_outgoing_requests: matrix_sdk::encryption: Error when sending out an outgoing E2EE request error=Http(Reqwest(reqwest::Error { kin
+WARN next_sync_with_lock:sync_once{conn_id="encryption" pos="0/s63_4_0_6_16_1_4_18_0_1_1_1_1_1" pos="0/s63_4_0_6_16_1_4_18_0_1_1_1_1_1" timeout=30000 timeout=30000}:send_outgoing_requests: matrix_sdk::encryption: Error when sending out an outgoing E2EE request error=Http(Reqwest(reqwest::Error { kin
+ERROR matrix_sdk_ui::sync_service: Error while processing encryption in sync service: Some(
+    EncryptionSync(
+        SlidingSync(
+            Http(
+                Reqwest(
+                    reqwest::Error {
+                        kind: Request,
+                        source: "JsValue(TypeErr
+ERROR matrix_sdk_ui::sync_service: Error while processing encryption in sync service: Some(
+    EncryptionSync(
+        SlidingSync(
+            Http(
+                Reqwest(
+                    reqwest::Error {
+                        kind: Request,
+                        source: "JsValue(TypeErr
+WARN sable_core::search::crawl: search crawl backing off 12s: error sending request room_id=!CPgA4PR32hUwJjunG5WV70XK7dN1_MIvivWG_n9S2E0
+WARN sable_core::search::crawl: search crawl backing off 12s: error sending request room_id=!fT-dQn6a9vA2s8M6MlHM9UJAjPpe6yY0jfD1z1vJQRI
 browser-test: FAIL
