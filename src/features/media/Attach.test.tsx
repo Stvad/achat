@@ -42,6 +42,17 @@ const open = async ({refused = null, keeps = false, more = []}: {refused?: strin
   return {chat, send, found: (place: PlaceIn) => act(async () => found(place))}
 }
 
+it('shows a chosen video from just after its start, or its name and size if it can’t be played', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+  onTestFinished(() => void vi.restoreAllMocks())
+  const {chat} = await open()
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'lake.mp4', {type: 'video/mp4'})]))
+  const video = page.querySelector('.staged-files video')!
+  expect(video.getAttribute('src')).toMatch(/^blob:x#t=0\.\d*[1-9]$/)
+  await act(async () => void video.dispatchEvent(new Event('error')))
+  expect([page.querySelector('.staged-files video'), [...page.querySelectorAll('.staged-file')].at(-1)?.textContent]).toEqual([null, 'lake.mp41 B'])
+})
+
 it('says that a caption goes as typed where an extension would change a message', async () => {
   const says = () => page.textContent.includes('This goes as you typed it')
   const {chat} = await open({more: beforeSendingFacet.of({id: 'arrows', words: typed => typed.replace('->', '→')})})

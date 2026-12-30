@@ -29,7 +29,7 @@ const photo = (page, width, height, hue) => page.evaluate(async ([width, height,
   return btoa(bytes.reduce((text, byte) => text + String.fromCharCode(byte), ''))
 }, [width, height, hue]).then(base64 => Buffer.from(base64, 'base64'))
 
-export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, browserName, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -318,6 +318,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   step('a picture stays open while it’s sent')
 
   await chooseFiles(page, 'scripts/browser/clip.webm')
+  if (browserName !== 'webkit' || process.platform !== 'linux') { // see `leavePreviewsEmpty`
+    await until('a picture of the video that was chosen', () => staging.locator('video').evaluate(({readyState, HAVE_CURRENT_DATA}) => readyState >= HAVE_CURRENT_DATA))
+    await shot('chosen-video')
+  }
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const [clip] = await until('the video', () => received('m.video').length === 1 && received('m.video'))
   assert.ok(!received('m.image').some(({body}) => body === 'regret.jpg'), 'a cancelled upload must not arrive')

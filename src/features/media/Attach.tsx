@@ -12,11 +12,14 @@ import {addHere, takeBack} from './addHere'
 import {StuckNote, VideoSizes} from './VideoSize'
 import {inDialog, isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
+/** iPhones and iPads load no picture of a video that waits at its very beginning. */
+const JUST_AFTER_START = '#t=0.001'
+
 const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
   if (isHidden(file)) return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">Others see it after a tap.</small></span>
   if (url && !broken && file.type.startsWith('image/')) return <img src={url} alt={shownName(file)} onError={() => setBroken(true)} />
-  if (url && !broken) return <video src={url} muted playsInline preload="metadata" aria-label={shownName(file)} onError={() => setBroken(true)} />
+  if (url && !broken) return <video src={url + JUST_AFTER_START} muted playsInline preload="metadata" aria-label={shownName(file)} onError={() => setBroken(true)} />
   return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">{formatSize(file.size)}</small></span>
 }
 
