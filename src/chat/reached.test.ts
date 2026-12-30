@@ -9,8 +9,10 @@ import {seenBy} from './reading'
 import {toRoom} from './rooms'
 
 const [ROOM, ME, BEA] = ['!r:x', '@me:x', '@b:x']
-const mine = (id: string, at: number, ...by: string[]) => item(id, {is_own: true, sender: ME, timestamp: at, read_by: by, read_timestamps: {}})
-const hers = (id: string, at: number, over: object = {}) => item(id, {timestamp: at, read_by: [BEA], read_timestamps: {}, ...over})
+/** When she said that she has read what she has, unless a test says otherwise. */
+const SAID = 50
+const mine = (id: string, at: number, ...by: string[]) => item(id, {is_own: true, sender: ME, timestamp: at, read_by: by, read_timestamps: Object.fromEntries(by.map(id => [id, SAID]))})
+const hers = (id: string, at: number, over: object = {}) => item(id, {timestamp: at, read_by: [BEA], read_timestamps: {[BEA]: at}, ...over})
 const viewOf = (latest: object | null, over: object = {}) => ({
   room_id: ROOM, display_name: 'Bea', state: 'joined', is_direct: true, direct_targets: [BEA], tags: [], counts: {}, notification: {},
   latest_event: latest && {own: true, kind: 'text', body: 'x', timestamp: 1, event_id: '$last', ...latest}, ...over,
@@ -18,20 +20,18 @@ const viewOf = (latest: object | null, over: object = {}) => ({
 
 beforeEach(() => localStorage.clear())
 afterEach(() => void vi.useRealTimers())
-/** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. */
-const setUp = (view: RoomListItemView, stored: TimelineItemView[] = [], isSlow = false) => {
-  const now = {view, stored, isListed: true, open: [] as TimelineItemView[], isOffline: false, events: null as readonly unknown[] | null}
+const RECEIPTS = `achat.receipts ${ME} ${ROOM}`
+/** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. She has said that she has read something (`SAID`). */
+const setUp = (view: RoomListItemView, stored: TimelineItemView[] = [], hasSaid = true) => {
+  const now = {view, stored, isListed: true, open: [] as TimelineItemView[], isOffline: false}
+  localStorage.setItem(RECEIPTS, localStorage.getItem(RECEIPTS) ?? JSON.stringify(hasSaid ? [[BEA, '$notShown', SAID]] : []))
   const endings: (() => void)[] = []
-  const asked = Promise.withResolvers<void>()
   const subscribe = vi.fn(async () => {
     if (now.isOffline) throw new Error('offline')
     return {subscription: 1, items: now.stored, read_marker: null}
   })
   const unsubscribe = vi.fn(async () => null)
-  const {engine, emit, tellOfReceipts} = fakeEngine({timeline: {subscribe, unsubscribe, events: async ({event_type: type}: {event_type: string}) => {
-    if (isSlow) await asked.promise
-    return type === 'm.reaction' ? now.events ?? [] : []
-  }}})
+  const {engine, emit, tellOfReceipts} = fakeEngine({timeline: {subscribe, unsubscribe}})
   const changed = vi.fn()
   const reached = createReached({engine, userId: ME, rooms: () => (now.isListed ? [now.view] : []), onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {
     itemsIn: () => now.open, changed, learnAgain: () => reached.learn(ROOM, null, now.open),
@@ -44,7 +44,7 @@ const setUp = (view: RoomListItemView, stored: TimelineItemView[] = [], isSlow =
     await new Promise(resolve => setTimeout(resolve))
     return list().previewRead
   }
-  return {now, reached, changed, answer: asked.resolve, subscribe, unsubscribe, emit, list, settle, read: (personId: string, eventId = '$last', over: object = {}) => tellOfReceipts([{roomId: ROOM, personId, eventId, at: 50, threadId: null, ...over}]), end: () => endings.forEach(act => act())}
+  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (personId: string, eventId = '$last', over: object = {}) => tellOfReceipts([{roomId: ROOM, personId, eventId, at: SAID, threadId: null, isForAll: false, ...over}]), end: () => endings.forEach(act => act())}
 }
 
 it('says in the list whether the other one has read the last message, also of a chat that isn’t open', async () => {
@@ -100,31 +100,15 @@ it('takes a reaction to an older message for no sign that what came after that w
   expect(now.open.map(each => reached.of(ROOM, null, each)), 'the receipt says it, though the engine’s sign stays as it was').toEqual([true, true])
 })
 
-it('finds out what she had sent before achat started, and says nothing until then', async () => {
-  const stored = [mine('old', 3), {...mine('last', 7), ...guessedAt(60)}]
-  const {event} = sentBy(BEA) as unknown as {event: object}
-  for (const [events, isRead] of [[[event], false], [[{...event, sender: '@c:x'}, {...event, origin_server_ts: 61}, {type: 'odd'}, null], true]] as const) {
-    localStorage.clear()
-    const {now, reached, answer} = setUp(viewOf({}), stored, true)
-    now.open = stored
-    reached.learn(ROOM, null, now.open)
-    expect(reached.of(ROOM, null, stored[1])).toBe(false)
-    now.events = events
-    answer()
-    await new Promise(resolve => setTimeout(resolve))
-    expect(reached.of(ROOM, null, stored[1])).toBe(isRead)
-  }
-})
-
 it('knows after a restart what she had said, though the engine only tells of what she sent since', async () => {
   const stored = [mine('last', 7), {...mine('next', 9), ...guessedAt(60)}]
   const first = setUp(viewOf({event_id: '$next', own: false}), stored)
   first.read(BEA)
   first.read('@c:x', '$next', {at: 55})
   first.end()
-  const {signs} = setUp(viewOf({}), stored).reached
-  expect([...signs(ROOM, null).told]).toEqual([['@c:x', {eventId: '$next', at: 55}], [BEA, {eventId: '$last', at: 50}]])
-  expect([...seenBy(stored, ME, null, signs(ROOM, null))].map(([event, all]) => [event, all.map(({id}) => id)])).toEqual([['$next', ['@c:x']], ['$last', [BEA]]])
+  const told = setUp(viewOf({}), stored).reached.told(ROOM, null)!
+  expect([...told]).toEqual([['@c:x', [{eventId: '$next', at: 55, isForAll: false}]], [BEA, [{eventId: '$last', at: SAID, isForAll: false}]]])
+  expect([...seenBy(stored, ME, null, told)].map(([event, all]) => [event, all.map(({id}) => id)])).toEqual([['$next', ['@c:x']], ['$last', [BEA]]])
   first.read(BEA, '$next', {at: 90})
   await forgetReceipts()
   expect(createKeptReceipts(ME).all().size).toBe(0)
@@ -132,6 +116,44 @@ it('knows after a restart what she had said, though the engine only tells of wha
     localStorage.setItem(`achat.receipts ${ME} ${ROOM}`, odd)
     expect(createKeptReceipts(ME).all().get(ROOM)?.size).toBe(0)
   }
+})
+
+it('keeps where a receipt is that’s for something the list doesn’t show, for when she sends something else', () => {
+  const {now, reached, read} = setUp(viewOf({}), [], false)
+  now.open = [mine('old', 3), mine('last', 7, BEA), mine('next', 9)]
+  read(BEA, '$reaction')
+  expect(reached.told(ROOM, null)?.get(BEA)?.[0].eventId).toBe('$last')
+  now.open = [{...mine('old', 3), ...hearted}, mine('last', 7), {...mine('next', 9), ...guessedAt(60)}]
+  for (const {told} of [reached, setUp(viewOf({}), [], false).reached]) expect([...seenBy(now.open, ME, null, told(ROOM, null))].map(([event]) => event)).toEqual(['$last'])
+})
+
+it('goes by nothing that the engine only guesses', () => {
+  const {now, reached} = setUp(viewOf({}), [], false)
+  now.open = [{...mine('old', 3), ...hearted}, {...mine('last', 7), ...guessedAt(60)}]
+  reached.learn(ROOM, null, now.open)
+  expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, false])
+})
+
+it('keeps the receipts of the newest rooms and readers only', () => {
+  const kept = createKeptReceipts(ME)
+  const by = (count: number) => new Map(Array.from({length: count}, (_, i) => [`@${i}:x`, [{eventId: '$1', at: i, isForAll: i === 40}]]))
+  for (let i = 0; i < 203; i++) kept.keep(`!${i}:x`, by(1))
+  kept.keep('!3:x', by(41))
+  kept.keep('!new:x', by(1))
+  const all = createKeptReceipts(ME).all()
+  expect([all.size, ...['!3:x', '!4:x', '!5:x'].map(id => all.has(id))]).toEqual([200, true, false, true])
+  expect([...all.get('!3:x')!.values()].flat().map(({at, isForAll}) => [at, isForAll])).toEqual(Array.from({length: 30}, (_, i) => [40 - i, i === 0]))
+})
+
+it('keeps no old receipt when the device has no room for the new one', () => {
+  const {read, reached} = setUp(viewOf({}))
+  expect(localStorage.getItem(RECEIPTS)).not.toBeNull()
+  const real = localStorage
+  vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }, removeItem: (key: string) => real.removeItem(key)})
+  read(BEA)
+  vi.unstubAllGlobals()
+  expect(localStorage.getItem(RECEIPTS)).toBeNull()
+  expect(reached.told(ROOM, null)?.size).toBe(1)
 })
 
 it('waits until the engine has stored what it told of, but not for ever', async () => {
@@ -207,13 +229,13 @@ it('says nothing where there’s nothing to say: a call, what somebody else wrot
 })
 
 it('goes by what an open chat has loaded, and by the same rule there', () => {
-  const {now, reached, list, subscribe} = setUp(viewOf({}))
+  const {now, reached, list, subscribe, read} = setUp(viewOf({}))
   now.open = [mine('one', 3), mine('two', 5, BEA), mine('last', 7)]
   reached.learn(ROOM, null, now.open)
   expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, false])
   expect(list().previewRead).toBe(false)
-  now.open = [mine('one', 3), mine('two', 5), mine('last', 7, BEA)]
-  reached.learn(ROOM, null, now.open)
+  now.open = [mine('one', 3), mine('two', 5), mine('last', 7)]
+  read(BEA)
   expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, true])
   expect(list().previewRead).toBe(true)
   expect(subscribe).not.toHaveBeenCalled()
@@ -247,10 +269,10 @@ it('knows what they said that they’ve read, though they did something since th
   read(BEA, '$next', {at: 60})
   expect(changed, 'the engine itself says nothing about it').toHaveBeenCalledWith(ROOM)
   expect(reached.of(ROOM, null, now.open[1])).toBe(true)
-  expect(reached.signs(ROOM, null).told.get(BEA)).toEqual({eventId: '$next', at: 60})
-  read(BEA, '$last', {at: 40})
-  expect(reached.signs(ROOM, null).told.get(BEA), 'one for threads as well can be older').toEqual({eventId: '$next', at: 60})
-  expect(reached.signs(ROOM, '$root').told.get(BEA), 'threads have their own').toEqual({eventId: '$last', at: 50})
+  expect(reached.told(ROOM, null)?.get(BEA)).toEqual([{eventId: '$next', at: 60, isForAll: false}])
+  read(BEA, '$last', {at: 70, isForAll: true})
+  expect(reached.told(ROOM, null)?.get(BEA)?.map(({eventId}) => eventId), 'another app, that knows no threads, can be at another place').toEqual(['$next', '$last'])
+  expect(reached.told(ROOM, '$root')?.get(BEA)?.map(({eventId}) => eventId), 'threads have their own').toEqual(['$last'])
 })
 
 it('doesn’t go by this device’s clock', () => {
@@ -266,11 +288,13 @@ it('doesn’t go by this device’s clock', () => {
 })
 
 it('tells threads and the room apart, except for the message that a thread is about', () => {
-  const {reached, changed} = setUp(viewOf({}))
+  const {reached, changed, read} = setUp(viewOf({}))
+  read(BEA, '$x', {threadId: '$root'})
+  changed.mockClear()
   const [root, reply] = [mine('root', 3), item('reply', {is_own: true, sender: ME, timestamp: 4, thread_root: '$root'})]
-  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA]}])
+  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA], read_timestamps: {[BEA]: SAID}}])
   expect(changed).toHaveBeenCalledExactlyOnceWith(ROOM)
-  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA]}])
+  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA], read_timestamps: {[BEA]: SAID}}])
   expect(changed, 'nothing is new').toHaveBeenCalledTimes(1)
   expect(reached.of(ROOM, '$root', reply)).toBe(true)
   expect(reached.of(ROOM, null, root), 'whoever has read the replies has read what they’re about').toBe(true)
@@ -295,7 +319,7 @@ it('remembers it for the next start, and no longer than this person is signed in
   expect(next.list().previewRead).toBe(true)
   expect(next.subscribe).not.toHaveBeenCalled()
   next.end()
-  await forgetReached()
+  await Promise.all([forgetReached(), forgetReceipts()])
   next.reached.learn(ROOM, null, [mine('later', 9, BEA)])
   expect(localStorage.length, 'nothing comes back after signing out').toBe(0)
   localStorage.setItem(`achat.reached ${ME} ${ROOM}`, '{"readUpTo":"x"}')

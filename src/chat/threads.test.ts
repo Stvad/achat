@@ -63,7 +63,7 @@ const setUp = async ({page = async () => ({reached_end: true, added: false}), re
   const listThreads = vi.fn(async ({from}: {from: string | null}) => ({roots, next_batch: from === null ? more : null}))
   const eventSource = vi.fn(async () => ({source: JSON.stringify(await source), encrypted: true, encryption: null}))
   const refreshThread = vi.fn(refresh)
-  const {engine, emit} = fakeEngine({
+  const {engine, emit, tellOfReceipts} = fakeEngine({
     account: {setReadReceipts: async () => null}, notifications,
     messages: {send, edit, sendLocation, ...outgoing},
     members: {list: async () => []},
@@ -90,7 +90,7 @@ const setUp = async ({page = async () => ({reached_end: true, added: false}), re
     await vi.waitFor(() => expect([only.messages(ROOM).length >= thread.length, chat.messages(ROOM).length > 0]).toEqual([true, room.length > 0]))
   }
   const answerAboutRooms = (answered: boolean) => vi.mocked(engine.onRoomsAnswered).mock.calls.forEach(([hear]) => hear(answered))
-  return {chat, only, answerAboutRooms, refreshThread, outgoing, send, sendLocation, edit, markRead, subscribe, listThreads, eventSource, emit}
+  return {chat, only, answerAboutRooms, refreshThread, outgoing, send, sendLocation, edit, markRead, subscribe, listThreads, eventSource, emit, tellOfReceipts}
 }
 
 const root = item('0', {event_id: ROOT, timestamp: 1})
@@ -227,8 +227,12 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
 })
 
 it('doesn’t take what somebody writes in a thread as a sign that they’ve read the room', async () => {
-  const {chat} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), item('2', {...inThread, read_by: ['@b:x', '@c:x']})], thread: []})
-  expect(chat.messages(ROOM)[0].seenBy, 'while @c:x did read up to there').toEqual([{id: '@c:x', at: null}])
+  const reply = item('2', {...inThread, read_timestamps: {'@e:x': 6}})
+  const {chat, only, tellOfReceipts} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), reply], thread: [reply]})
+  const read = (personId: string, threadId: string | null) => ({roomId: ROOM, personId, eventId: '$2', at: 5, threadId, isForAll: false})
+  tellOfReceipts([read('@c:x', null), read('@d:x', ROOT), {...read('@e:x', ROOT), eventId: '$reaction', at: 6}])
+  expect(chat.messages(ROOM)[0].seenBy, 'while @c:x did read up to there').toEqual([{id: '@c:x', at: 5}])
+  expect(only.messages(ROOM)[0].seenBy).toEqual([{id: '@d:x', at: 5}, {id: '@e:x', at: 6}])
 })
 
 it('counts what others wrote in a thread since this device shows them apart, until the thread was read', async () => {

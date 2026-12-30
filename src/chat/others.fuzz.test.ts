@@ -4,7 +4,7 @@ import {fuzz} from '@/fuzz.testing'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {tellApart} from './lookalike'
-import {firstUnread, readUpTo, seenBy, type Signs} from './reading'
+import {firstUnread, readUpTo, seenBy, type Told} from './reading'
 import {createReplies, readSource} from './replies'
 
 // What people see of each other: names that can't be taken for someone else's, and who has read what.
@@ -38,22 +38,17 @@ const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), 
 const isNotice = ({content}: ReturnType<typeof item>) => content.kind === 'message' && content.msgtype === 'notice'
 const shows = ({row, content}: ReturnType<typeof item>) => row === 'message' && content.kind !== 'redacted'
 
-/** What each has said, at one of the messages or at something that isn't shown, and at what time the engine only guesses. */
-const signs = fc.record({told: fc.dictionary(person, fc.record({at: fc.nat(11), isShown: fc.boolean(), time: fc.nat(11)}), {maxKeys: 3}), guesses: fc.uniqueArray(fc.nat(11))})
-fuzz('says where each person is: at the last message they’ve read, once, and never where only a program, a state change or a guess speaks for them', 300, fc.property(timeline, signs, (all, {told: said, guesses}) => {
-  const items = all.map((one, i) => ({...one, read_timestamps: Object.fromEntries(one.read_by.map(id => [id, i]))}))
-  const told = new Map(Object.entries(said).map(([id, {at, isShown, time}]) => [id, {eventId: isShown ? items[at]?.event_id ?? '$other' : `$hidden${at}`, at: time}]))
-  const now: Signs = {told, isGuess: (_, at) => guesses.includes(at), sentAt: eventId => (eventId.startsWith('$hidden') ? items[Number(eventId.slice(7))]?.timestamp ?? null : null)}
+/** What each has said, at one of the messages or at something that isn't shown, with up to two apps. */
+const receipts = fc.dictionary(person, fc.uniqueArray(fc.record({on: fc.nat(13), isForAll: fc.boolean()}), {maxLength: 2, selector: ({isForAll}) => isForAll}), {maxKeys: 3})
+fuzz('says where each person is: at the last message they’ve read, once, and never where only a program, a state change or the engine speaks for them', 300, fc.property(timeline, receipts, (items, said) => {
+  const now: Told = new Map(Object.entries(said).map(([id, all]) => [id, all.map(({on, isForAll}) => ({eventId: items[on]?.event_id ?? '$elsewhere', at: 1, isForAll}))]))
   const seen = seenBy(items, ME, null, now)
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
     const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.some(({id}) => id === reader))
     const isWriting = (one: typeof items[number]) => one.sender === reader && shows(one) && !isNotice(one)
-    const [receipt, hidden] = [told.get(reader), now.sentAt(told.get(reader)?.eventId ?? '')]
     const reached = Math.max(
       items.findLastIndex(one => isWriting(one) || (shows(one) && one.reactions.some(({senders}) => senders.includes(reader)))),
-      items.findLastIndex(({event_id}) => event_id !== null && event_id === receipt?.eventId),
-      hidden === null ? -1 : items.findLastIndex(({event_id, timestamp}) => event_id !== null && timestamp <= hidden),
-      items.findLastIndex((one, i) => one.read_by.includes(reader) && (receipt ? receipt.at === i : one.sender !== reader && !guesses.includes(i))),
+      ...(now.get(reader) ?? []).map(({eventId}) => items.findIndex(({event_id}) => event_id === eventId)),
     )
     const there = items.slice(0, reached + 1).findLast(one => shows(one) && one.event_id)
     expect(places.map(({id: place}) => place)).toEqual(reader === ME || !there || isWriting(there) ? [] : [there.id])

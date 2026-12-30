@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {forgetMarks} from './keptMarks'
 import type {Timeline} from './timeline'
-import {createReading, firstUnread, readUpTo, seenBy, type Signs} from './reading'
+import {createReading, firstUnread, readUpTo, seenBy, type Told} from './reading'
 
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
 const mine = {is_own: true, sender: '@me:x'}
@@ -34,15 +34,19 @@ describe('who has read how far', () => {
   const [ME, BEA] = ['@me:x', '@b:x']
   const ids = (seen: ReturnType<typeof seenBy>) => Object.fromEntries([...seen].map(([event, all]) => [event, all.map(({id}) => id)]))
   const state = {row: 'state', content: {kind: 'membership'}}
-  const told = (eventId?: string, time = 0): Signs => ({told: new Map(eventId ? [[BEA, {eventId, at: time}]] : []), isGuess: () => false, sentAt: () => null})
+  /** What the engine says once they've sent something else. */
+  const guess = (by: string) => ({read_by: [by], read_timestamps: {[by]: 4}})
+  /** The receipts that are in there (`read`). */
+  const saidIn = (items: ReturnType<typeof item>[]): Told => new Map(items.flatMap(({event_id: eventId, read_by: by, read_timestamps: times}) => by.filter(id => times[id] === 50).map(id => [id, [{eventId: eventId!, at: 50, isForAll: false}]])))
+  const told = (eventId: string, time: number | null, id = BEA): Told => new Map([[id, [{eventId, at: time, isForAll: false}]]])
   it('shows each person at the last message they have read, whoever wrote it, and when that was', () => {
     const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {sender: '@d:x'}), at('3', 3, {...state, sender: '@d:x', ...read(BEA)}), at('4', 4, mine)]
-    expect(seenBy(items, ME)).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
+    expect(seenBy(items, ME, null, saidIn(items))).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
   })
 
   it('goes by what they said themselves where the engine’s sign has moved on', () => {
-    const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
-    expect(seenBy(items, ME)).toEqual(new Map())
+    const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...guess(BEA)})]
+    expect(seenBy(items, ME, null, saidIn(items))).toEqual(new Map())
     expect(seenBy(items, ME, null, told('$2', 60))).toEqual(new Map([['$2', [{id: BEA, at: 60}]]]))
     expect(seenBy(items, ME, null, told('$4', 60))).toEqual(new Map([['$3', [{id: BEA, at: 60}]]]))
     expect(readUpTo(items, BEA, null, told('$2', 60))).toBe(2)
@@ -50,64 +54,63 @@ describe('who has read how far', () => {
 
   it('goes by receipts, and not by what the engine makes of something else that they sent', () => {
     const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, {...mine, ...read(BEA)})]
-    const where = (signs?: Signs) => [ids(seenBy(items, ME, null, signs)), readUpTo(items, BEA, null, signs)]
-    expect(where({...told('$1', 40), isGuess: () => true}), 'its time isn’t that of the receipt').toEqual([{$1: [BEA]}, 1])
-    expect(where(told('$1', 40)), 'which is known').toEqual([{$1: [BEA]}, 1])
-    expect(where(told('$reaction', 50)), 'the receipt is for something that isn’t shown').toEqual([{$3: [BEA]}, 3])
-    expect(where({...told('$reaction', 40), sentAt: () => 2}), 'also when the engine has forgotten that').toEqual([{$2: [BEA]}, 2])
-    expect(where({...told('$reaction', 40), sentAt: () => 0})).toEqual([{}, 0])
-    expect(where({...told(), isGuess: (id, time) => id === BEA && time === 50}), 'without any receipt').toEqual([{}, 0])
-    expect(where(told()), 'or one from before achat noted them').toEqual([{$3: [BEA]}, 3])
+    const where = (now: Told) => [ids(seenBy(items, ME, null, now)), readUpTo(items, BEA, null, now)]
+    expect(where(told('$1', 40))).toEqual([{$1: [BEA]}, 1])
+    expect(where(new Map())).toEqual([{}, 0])
+    const [one, other] = [...told('$2', 40).get(BEA)!, {eventId: '$1', at: 60, isForAll: true}]
+    for (const both of [[one, other], [other, one]]) expect(where(new Map([[BEA, both]])), 'with two apps, the one that’s further').toEqual([{$2: [BEA]}, 2])
   })
 
   it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {
     const items = [at('1', 1, {...mine, ...read(ME)}), at('2', 2, {sender: BEA, ...read(BEA)}), at('3', 3, {sender: BEA, ...read(ME)})]
-    expect(seenBy(items, ME)).toEqual(new Map())
-    expect(readUpTo(items, BEA), 'though they have read it').toBe(1)
+    expect(seenBy(items, ME, null, saidIn(items))).toEqual(new Map())
+    expect(readUpTo(items, BEA, null, saidIn(items)), 'though they have read it').toBe(1)
   })
 
   it.each([
     ['an answer that a program gives for them', {content: {kind: 'message', msgtype: 'notice', body: 'Away'}}], ['a new name, which reaches all rooms', state], ['what they write in a thread', {thread_root: '$1'}],
     ['a message that’s deleted', {content: {kind: 'redacted'}}],
   ])('takes %s for no sign that they’ve read what’s before it', (_, over) => {
-    const items = [at('1', 1, {...mine, read_by: []}), at('2', 2, {sender: BEA, ...read(BEA), ...over})]
-    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{}, 0])
+    const items = [at('1', 1, {...mine, read_by: []}), at('2', 2, {sender: BEA, ...guess(BEA), ...over})]
+    expect([ids(seenBy(items, ME, null, saidIn(items))), readUpTo(items, BEA, null, saidIn(items))]).toEqual([{}, 0])
     items[0] = at('1', 1, {...mine, ...read(BEA)})
-    items[1] = {...items[1], read_by: []}
-    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)], 'who had read it before').toEqual([{$1: [BEA]}, 1])
+    items[1] = {...items[1], read_by: [], read_timestamps: {}}
+    expect([ids(seenBy(items, ME, null, saidIn(items))), readUpTo(items, BEA, null, saidIn(items))], 'who had read it before').toEqual([{$1: [BEA]}, 1])
   })
 
   const hearted = (...senders: string[]) => ({reactions: [{key: '❤️', senders}]})
   it('counts a reaction for what it’s on and what’s before that', () => {
-    const items = [at('1', 1, mine), at('2', 2, {...mine, ...hearted(BEA, ME)}), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
-    expect(seenBy(items, ME), 'and nobody knows when').toEqual(new Map([['$2', [{id: BEA, at: null}]]]))
-    expect([readUpTo(items, BEA), readUpTo(items, '@c:x')]).toEqual([2, 0])
+    const items = [at('1', 1, mine), at('2', 2, {...mine, ...hearted(BEA, ME)}), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...guess(BEA)})]
+    expect(seenBy(items, ME, null, saidIn(items)), 'and nobody knows when').toEqual(new Map([['$2', [{id: BEA, at: null}]]]))
+    expect([readUpTo(items, BEA, null, saidIn(items)), readUpTo(items, '@c:x', null, saidIn(items))]).toEqual([2, 0])
     items[2] = at('3', 3, {...mine, ...read(BEA)})
-    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)], 'but not for less than what they’ve read').toEqual([{$3: [BEA]}, 3])
+    expect([ids(seenBy(items, ME, null, saidIn(items))), readUpTo(items, BEA, null, saidIn(items))], 'but not for less than what they’ve read').toEqual([{$3: [BEA]}, 3])
   })
 
   it('counts a reaction to something in a thread there, and not for the room', () => {
     const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, {...mine, thread_root: '$1', ...hearted(BEA)})]
-    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{}, 0])
+    expect([ids(seenBy(items, ME, null, saidIn(items))), readUpTo(items, BEA, null, saidIn(items))]).toEqual([{}, 0])
     const thread = [items[0], items[2]]
-    expect([ids(seenBy(thread, ME, '$1')), readUpTo(thread, BEA, '$1')]).toEqual([{$3: [BEA]}, 3])
+    expect([ids(seenBy(thread, ME, '$1', saidIn(thread))), readUpTo(thread, BEA, '$1')]).toEqual([{$3: [BEA]}, 3])
   })
 
   it('counts a reaction to what a program said', () => {
     const items = [at('1', 1, mine), at('2', 2, {sender: '@bot:x', content: {kind: 'message', msgtype: 'notice', body: 'x'}, ...hearted(BEA)})]
-    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{$2: [BEA]}, 1])
+    expect([ids(seenBy(items, ME, null, saidIn(items))), readUpTo(items, BEA, null, saidIn(items))]).toEqual([{$2: [BEA]}, 1])
   })
 
   it('counts what’s written in a thread there', () => {
-    const items = [at('1', 1, mine), at('2', 2, {...mine, thread_root: '$1'}), at('3', 3, {sender: BEA, ...read(BEA), thread_root: '$1'})]
-    expect([readUpTo(items, BEA, '$1'), readUpTo(items, BEA)]).toEqual([2, 0])
+    const items = [at('1', 1, mine), at('2', 2, {...mine, thread_root: '$1'}), at('3', 3, {sender: BEA, ...guess(BEA), thread_root: '$1'})]
+    expect([readUpTo(items, BEA, '$1'), readUpTo(items, BEA, null, saidIn(items))]).toEqual([2, 0])
   })
 
   it('goes by the last of one’s own messages that’s surely sent', () => {
     const items = [at('1', 1, mine), at('2', 2, {sender: '@c:x', ...read(BEA)}), at('3', 3, mine)]
-    expect(readUpTo(items, BEA)).toBe(1)
-    expect(readUpTo([at('1', 1, mine), at('2', 99, {...mine, ...read(BEA), send_state: {status: 'sent'}})], BEA)).toBe(1)
-    expect(readUpTo([at('1', 1, {sender: '@c:x', ...read(BEA)})], BEA)).toBe(0)
+    expect(readUpTo(items, BEA, null, saidIn(items))).toBe(1)
+    const sending = [at('1', 1, mine), at('2', 99, {...mine, ...read(BEA), send_state: {status: 'sent'}})]
+    expect(readUpTo(sending, BEA, null, saidIn(sending))).toBe(1)
+    const others = [at('1', 1, {sender: '@c:x', ...read(BEA)})]
+    expect(readUpTo(others, BEA, null, saidIn(others))).toBe(0)
   })
 })
 

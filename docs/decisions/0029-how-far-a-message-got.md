@@ -39,7 +39,7 @@ Bridges can say that a message has reached the other network, which is less than
 
 Measured with the real engine and Synapse 1.167.1: the server tells of receipts in all rooms, and the engine stores them, but it tells achat only of those in open rooms. So the Worker looks through the answers to the engine's syncs for them (`src/engine/receiptWatch.ts`), and says in which rooms there's something new. Then achat opens a list of that room's stored messages in the engine for a moment. It takes a few hundredths of a second and asks the server for no messages. After signing in it's one for each chat with one person whose last message is yours, one after the other: with 120 of them, all marks were right 4 seconds after signing in, and a message that came meanwhile showed after 0.14 seconds.
 
-The engine has only one sign of it for each person, and whatever they send moves it to the last thing in the room. Such a guess looks like a receipt and hides the real one. But it has the time of what they sent, and a receipt has its own. So achat goes by the receipts that the Worker has seen (`src/chat/reached.ts`), and keeps them (`src/chat/keptReceipts.ts`: ids and times, for the 50 newest people in each of the 300 newest rooms). Of somebody without any, it asks the engine what they have sent, and takes no sign with one of those times (`src/chat/guesses.ts`).
+The engine has only one sign of it for each person, and whatever they send moves it to the last thing in the room. Such a guess looks like a receipt and hides the real one. But it has the time of what they sent, and a receipt has its own. So achat goes only by the receipts that the Worker has seen, and takes from the engine where one is that's for something the list doesn't show. They're kept (`src/chat/keptReceipts.ts`: ids and times, for the 30 newest readers in each of the 200 newest rooms).
 
 The server sends no receipt for a reaction, so achat also looks when it hears of one (`widget_room_event`). The engine can tell of it before its list of messages has it, so achat waits for that, at most 3 seconds.
 
@@ -49,4 +49,5 @@ What was found out is kept for the 500 newest chats (`src/chat/keptReached.ts`: 
 
 - **Your own reply in a thread,** if it's the last thing in a chat that isn't open, has ✓ in the list, also if it was read. Opening the thread finds out.
 - **If the clock of the server went back,** or a bridge gives old messages their old times, the order can be wrong: it goes by when messages were sent.
-- **Receipts from before achat kept them,** on December 30, 2026, are lost where somebody has sent something since. They count as less far until they read on.
+- **Receipts from before achat kept them,** on December 30, 2026, don't count, because nothing tells them from guesses. So in groups, faces came back only as people read on. The same goes after a restart for those beyond the newest 30.
+- **If somebody reacts to an older message** right after reading up to something that isn't shown, such as another reaction, while the chat isn't open here, achat only knows of the message with the reaction.
