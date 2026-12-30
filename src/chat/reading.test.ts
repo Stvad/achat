@@ -64,6 +64,27 @@ describe('who has read how far', () => {
     expect([ids(seenBy(items, ME)), readUpTo(items, BEA)], 'who had read it before').toEqual([{$1: [BEA]}, 1])
   })
 
+  const hearted = (...senders: string[]) => ({reactions: [{key: '❤️', senders}]})
+  it('counts a reaction for what it’s on and what’s before that, though the engine’s sign has moved on', () => {
+    const items = [at('1', 1, mine), at('2', 2, {...mine, ...hearted(BEA, ME)}), at('3', 3, mine), at('4', 4, {...state, sender: BEA, ...read(BEA)})]
+    expect(seenBy(items, ME), 'and nobody knows when').toEqual(new Map([['$2', [{id: BEA, at: null}]]]))
+    expect([readUpTo(items, BEA), readUpTo(items, '@c:x')]).toEqual([2, 0])
+    items[2] = at('3', 3, {...mine, ...read(BEA)})
+    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)], 'but not for less than what they’ve read').toEqual([{$3: [BEA]}, 3])
+  })
+
+  it('counts a reaction to something in a thread there, and not for the room', () => {
+    const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, {...mine, thread_root: '$1', ...hearted(BEA)})]
+    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{}, 0])
+    const thread = [items[0], items[2]]
+    expect([ids(seenBy(thread, ME, '$1')), readUpTo(thread, BEA, '$1')]).toEqual([{$3: [BEA]}, 3])
+  })
+
+  it('counts a reaction to what a program said', () => {
+    const items = [at('1', 1, mine), at('2', 2, {sender: '@bot:x', content: {kind: 'message', msgtype: 'notice', body: 'x'}, ...hearted(BEA)})]
+    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{$2: [BEA]}, 1])
+  })
+
   it('counts what’s written in a thread there', () => {
     const items = [at('1', 1, mine), at('2', 2, {...mine, thread_root: '$1'}), at('3', 3, {sender: BEA, ...read(BEA), thread_root: '$1'})]
     expect([readUpTo(items, BEA, '$1'), readUpTo(items, BEA)]).toEqual([2, 0])

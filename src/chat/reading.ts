@@ -78,12 +78,14 @@ export interface ToldRead {
   at: number | null
 }
 /** Whom this shows to have read everything up to here. The engine takes whatever somebody sends for a sign of that. It holds for what they write
- *  here, but not for a new name, which reaches all rooms at once, nor for what a program sends for them, nor in the room for what they write
+ *  here and for their reactions, but not for a new name, which reaches all rooms at once, nor for what a program sends for them, nor in the room for what they write
  *  in a thread. Of those who did such a thing last, only what they told themselves says what they've read. */
 const readersAt = (item: TimelineItemView, isShown: boolean): ReadonlySet<string> => {
   const hasWritten = isShown && !isByProgram(item)
   const readers = new Set(item.read_by.filter(reader => reader !== item.sender || hasWritten))
   if (hasWritten && item.sender) readers.add(item.sender)
+  // The engine's sign of these moves on, and an older place, or a thread, may never have had it.
+  if (isShown) item.reactions.forEach(({senders}) => senders.forEach(id => readers.add(id)))
   return readers
 }
 const showsIn = (threadId: string | null) => (item: TimelineItemView) => isMessage(item) && (threadId !== null || repliesTo(item) === null)

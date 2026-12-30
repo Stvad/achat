@@ -15,13 +15,14 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
     const {status} = await post(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/receipt/m.read/${encodeURIComponent(eventId)}`, client.getAccessToken())
     assert.equal(status, 200)
   }
+  const react = async (id, eventId, client = bob) => (await client.sendEvent(id, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: eventId, key: '❤️'}})).event_id
   const [boat, cabin, tent, attic] = [await room('Boat', [bob], {is_direct: true}), await room('Cabin', [bob], {is_direct: true}), await room('Tent', [bob], {is_direct: true}), await room('Attic', [bob], {is_direct: true})]
   const group = await room('Lake house', [bob, cleo])
   await alice.setAccountData('m.direct', {[bobId]: [boat, cabin, tent, attic]})
   await read(boat, await say(boat, 'I’ll row'))
   const keys = await say(cabin, 'Where are the keys?')
   const LONG = 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp'
-  await say(tent, LONG)
+  const tarp = await say(tent, LONG)
   const saw = await say(attic, 'Who has the saw?')
   await say(attic, 'Or a hammer?')
   const plan = await say(group, 'Friday at 8')
@@ -46,6 +47,15 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await read(cabin, keys)
   await mark('Cabin', 'read')
   step('and it hears of it at once, without the chat being open')
+
+  await mark('Tent', 'sent')
+  const heart = await react(tent, tarp)
+  await row('Tent').getByText(/^Anna reacted ❤️ to “The tent is dry/).waitFor() // for as long as it's new, which says enough
+  await bob.redactEvent(tent, heart)
+  await mark('Tent', 'read')
+  await say(tent, 'And the pegs?')
+  await mark('Tent', 'sent')
+  step('a reaction counts as having read the message, in a chat that isn’t open, also once it’s taken back, but not what comes next')
 
   // The receipt in the boat comes after the new name, so once it's here, that is too.
   const [question, fence] = [await say(cabin, 'Under the mat?'), await say(boat, 'Or you do')]
@@ -100,7 +110,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await alice.sendEvent(cabin, 'm.room.message', {msgtype: 'm.text', body: '* Found them all', 'm.new_content': {msgtype: 'm.text', body: 'Found them all'}, 'm.relates_to': {rel_type: 'm.replace', event_id: found}})
   await row('Cabin').getByText('Found them all').waitFor()
   await mark('Cabin', 'read')
-  await say(cabin, 'And the lamp')
+  const lamp = await say(cabin, 'And the lamp')
   await row('Cabin').getByText('And the lamp').waitFor()
   await mark('Cabin', 'sent')
   step('what’s changed after that was read all the same, and what comes next wasn’t')
@@ -111,8 +121,21 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await openRoom(page, /Cabin/)
   await inChat('And the lamp', 'Sent').waitFor()
   await inChat('Found them all', 'Read').waitFor()
-  await back()
   step('it’s all the same after a restart')
+
+  const lampHeart = await react(cabin, lamp)
+  await inChat('And the lamp', 'Read').click()
+  await sheet('Seen by').getByText(/^Today, \d.* at the latest$/).waitFor()
+  await page.keyboard.press('Escape')
+  await bob.redactEvent(cabin, lampHeart)
+  await message('And the lamp').getByRole('button', {name: '❤️ 1'}).waitFor({state: 'detached'})
+  await inChat('And the lamp', 'Read').waitFor()
+  await back()
+  await openRoom(page, /Tent/)
+  await inChat('the big blue tarp', 'Read').waitFor()
+  await inChat('And the pegs?', 'Sent').waitFor()
+  await back()
+  step('and in one that is')
 
   await openRoom(page, /Lake house/)
   await message('Friday at 8').waitFor()
@@ -140,6 +163,11 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await sheet('Seen by').getByText('Anna B').waitFor()
   await sheet('Seen by').getByText(/^Today, \d/).waitFor()
   await shot('group-who')
+  await page.keyboard.press('Escape')
+  const settled = await say(group, 'Nine it is')
+  await message('Nine it is').waitFor()
+  await react(group, settled, cleo)
+  await message('Nine it is').getByRole('button', {name: 'Seen by Cleo', exact: true}).waitFor()
   cleo.stopClient()
   step('in a group, small faces show how far each one has read, and a tap says who and when')
 }

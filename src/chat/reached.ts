@@ -4,6 +4,7 @@ import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {createKeptReached, type KeptReached} from './keptReached'
 import {hasArrived, isInPassing, isMessage, repliesTo} from './message'
+import {fieldsOf, isId, reactionIn} from './raw'
 import {readUpTo, type ToldRead} from './reading'
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
@@ -101,6 +102,10 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   }
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state === 'live') lookAgain(failed.splice(0))
+    if (event.type !== 'widget_room_event') return // turned on by `createNewReactions`
+    // The server sends no receipt for one. An open chat hears of it by itself.
+    const [reaction, roomId] = [reactionIn(fieldsOf(event.event)), fieldsOf(event.event).room_id]
+    if (reaction && reaction.sender !== userId && isId(roomId) && looked.has(roomId)) lookAgain([roomId])
   }))
   onDispose(engine.onReceipts(news => {
     const stale = new Set<string>()
