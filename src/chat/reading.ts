@@ -151,7 +151,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   const kept = createKeptMarks(core.userId)
   /** A message can say that it's from much later. Until then, it would hide whatever is new after it. */
   const toMark = ({eventId, at, isPrivate}: KeptMark): Mark => ({eventId, at: isFarAhead(at) ? Date.now() : at, isPrivate, failures: 0})
-  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...toMark(mark), told: 'later'}]))
+  const readHere = new Map<string, Mark>(kept.all().map(([place, mark]) => [place, {...toMark(mark), told: mark.isTold ? 'yes' : 'later'}]))
   /** There's nothing more to tell of it. */
   const setDone = (place: string, mine: Mark) => { if (readHere.get(place) === mine) kept.forget(place, mine.eventId) }
 
@@ -189,7 +189,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
       throw error
     }
     mine.told = 'yes'
-    setDone(placeOf(roomId, threadId), mine)
+    kept.setTold(placeOf(roomId, threadId), mine)
   }
   const tell = async (roomId: string, threadId: string, mine: Mark) => {
     mine.told = undefined

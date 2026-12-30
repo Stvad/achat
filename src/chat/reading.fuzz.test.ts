@@ -132,6 +132,10 @@ fuzz('others never see what was read in private, and the server learns of the re
       }
     }
 
+    // Nobody has heard of any of it from the server, which can leave out what was read in a thread.
+    const opened = open().reading
+    for (const [threadId, {eventId}] of furthest) expect(opened.readHere(ROOM, threadId)?.eventId, `how far ${threadId} was read, after opening achat again`).toBe(eventId)
+
     expect(leaked, 'seen by others, though read in private').toEqual([])
     for (const threadId of THREADS) {
       const marks = told.filter(mark => mark.threadId === threadId)

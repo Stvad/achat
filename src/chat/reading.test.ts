@@ -358,8 +358,18 @@ describe('telling the server how far threads were read', () => {
       expect(markRead).not.toHaveBeenCalled()
       await again()
       expect(markRead.mock.calls).toEqual([0, 1].map(i => [{room_id: '!r:x', event_id: `$last${i}`, thread_root: `$thread${i}`}]))
+      const next = setUp()
+      await next.again()
+      expect(next.markRead, 'once is enough').not.toHaveBeenCalled()
+    })
+
+    it('still knows what the server was told, which may pass on only that the room was read, until it’s heard of', async () => {
+      await setUp().read()
+      const {reading} = setUp()
+      expect(reading.readHere('!r:x', '$thread0')).toMatchObject({eventId: '$last0', told: 'yes'})
+      reading.wasHeard('!r:x', '$thread0')
       expect(left()).toEqual([])
-      expect(setUp().reading.readHere('!r:x', '$thread1')).toBeUndefined()
+      expect(setUp().reading.readHere('!r:x', '$thread0')).toBeUndefined()
     })
 
     it('never shares then what was read in private', async () => {
