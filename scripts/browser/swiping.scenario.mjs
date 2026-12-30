@@ -61,10 +61,16 @@ export const run = async ({page, app, alice, bob, signIn, step, shot, homeserver
     assert.ok(icon.x >= at.x && icon.x + icon.width <= at.x + 56, `and where the message was: ${what}`)
   }
   const conversation = page.locator('.conversation')
+  // Older messages come in as soon as somebody gets near the first ones, and then everything is measured anew.
+  await until('all of it to be loaded', async () => {
+    await conversation.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
+    return conversation.getByText('Start of the conversation').isVisible()
+  })
   for (const [name, id] of Object.entries(ids)) await look(conversation, name, id, 'wide')
   await conversation.getByRole('link', {name: /1 reply/}).click()
   const thread = page.getByRole('region', {name: 'Thread', exact: true})
   await thread.getByText('Is it readable?').waitFor()
+  await thread.getByText('Start of the thread').waitFor()
   for (const [name, id] of Object.entries(ids)) await look(conversation, name, id, 'beside a thread')
   await look(thread, 'its first message', ids['many lines, a name, reactions and a thread'], 'in a thread')
   step('the icon of a swiped message is level with it, and nothing around it moves')
