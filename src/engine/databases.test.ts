@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {deleteDatabases} from './databases'
+import {deleteDatabases, StillOpen} from './databases'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -12,6 +12,35 @@ it('waits for a database that is still open, and doesn’t call it deleted if it
   const result = deleteDatabases(() => true).then(() => 'deleted', (error: Error) => error.message)
   await vi.advanceTimersByTimeAsync(6000)
   expect(await result).toContain('open')
+})
+
+it('names all that are still open, and deletes the others', async () => {
+  vi.useFakeTimers()
+  const deleted: string[] = []
+  vi.stubGlobal('indexedDB', {databases: async () => ['a', 'b', 'c'].map(name => ({name})), deleteDatabase: (name: string) => {
+    const request: {onsuccess?: () => void} = {}
+    if (name === 'b') queueMicrotask(() => {
+      deleted.push(name)
+      request.onsuccess?.()
+    })
+    return request
+  }})
+  const result = deleteDatabases(() => true).then(() => 'deleted', (error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect([await result, deleted]).toEqual([expect.stringContaining('a, c'), ['b']])
+})
+
+it('says it, too, when another one fails for some other reason', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('indexedDB', {databases: async () => ['open', 'broken'].map(name => ({name})), deleteDatabase: (name: string) => {
+    const request: {onerror?: () => void; error?: Error} = {error: new Error('internal error')}
+    if (name === 'broken') queueMicrotask(() => request.onerror?.())
+    return request
+  }})
+  const result = deleteDatabases(() => true).then(() => null, (error: Error) => error)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect((await result)?.message).toMatch(/open is still open.*internal error/)
+  expect(await result).not.toBeInstanceOf(StillOpen)
 })
 
 it('tries once more when the browser’s storage fails', async () => {

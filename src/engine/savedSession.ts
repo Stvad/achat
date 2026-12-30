@@ -1,7 +1,7 @@
 // The engine's login, kept on this device. Its tokens are the device's (public/sw/login.js): the engine only gets them from there, and what it
 // saves besides leaves them as they are. Only right after signing in does it know newer ones.
 
-const DATABASE = 'achat-session'
+export const DATABASE = 'achat-session'
 const STORE = 'session'
 const KEY = 'current'
 /** Beside it, for when the server ends the newest (public/sw/login.js). */
@@ -76,6 +76,27 @@ const inTime = async <T>(work: Promise<T>): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The browser’s storage doesn’t work.')), TELL_MS) })
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
+const EMPTIED_MS = 3000
+/** For signing out from the page, before it's deleted: something can keep the database from that. Whether it's surely empty. */
+export const emptySavedSession = async (wanted: () => boolean): Promise<boolean> => {
+  const empty = async () => {
+    if (!(await indexedDB.databases()).some(({name}) => name === DATABASE)) return true
+    const db = await open()
+    try {
+      if (!wanted()) return false
+      return await new Promise<boolean>(resolve => {
+        const transaction = db.transaction(STORE, 'readwrite', {durability: 'strict'})
+        transaction.objectStore(STORE).clear()
+        transaction.oncomplete = () => resolve(true)
+        transaction.onabort = () => resolve(false)
+      })
+    } finally {
+      db.close()
+    }
+  }
+  return Promise.race([empty().catch(() => false), new Promise<boolean>(resolve => setTimeout(resolve, EMPTIED_MS, false))])
 }
 
 interface Tokens { access_token?: string; refresh_token?: string; user_id?: string; device_id?: string }
