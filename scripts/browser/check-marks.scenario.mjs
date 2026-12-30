@@ -79,7 +79,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await context.setOffline(true)
   const box = page.getByRole('main').locator('.composer > textarea')
   await box.fill('Found them')
-  await box.press('Enter')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
   await message('Found them').waitFor()
   assert.equal(await message('Found them').locator('.mark').count(), 0, 'it isn’t sent')
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
