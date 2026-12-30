@@ -34,6 +34,8 @@ let trustIssue: ExtensionCode['trustIssue']
 let over: Record<string, Partial<ExtensionCode>>
 let trust: Identity['trust'] | null
 let mayChange: boolean
+let everyone: {isOn: boolean; mayDecide: boolean}
+const setForEveryone = vi.fn(async (_: string, isOn: boolean) => { everyone = {...everyone, isOn} })
 /** By person, for a new look. */
 let trusts: Record<string, Identity['trust']>
 /** Who may change what the conversation has. */
@@ -58,7 +60,7 @@ const chat = standIn({
     update: async (make: (now: OwnExtensionList | null) => OwnExtensionList | null) => { account = make(account ?? null) ?? account },
   }, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
-    list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who,
+    list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who, forEveryone: async () => everyone, setForEveryone,
     load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]}),
   },
 })
@@ -104,6 +106,8 @@ beforeEach(async () => {
   trustIssue = null
   ;[over, trust, mayChange, who, trusts] = [{}, null, false, [], {}]
   put.mockClear()
+  setForEveryone.mockClear()
+  everyone = {isOn: false, mayDecide: false}
   account = undefined
   list = [one('b', '$1')]
   sources = {$1: code('Links'), $2: code('Links', 'evil()'), $3: code('Other')}
@@ -788,5 +792,54 @@ describe('new versions that needn’t ask', () => {
     await press('Close')
     await press('Take new versions without asking…')
     expect([page.textContent!.includes('The server gives another version for this now'), page.textContent!.includes('off and on again'), button('Take them')]).toEqual([true, false, undefined])
+  })
+})
+
+describe('offering for everyone', () => {
+  const box = () => page.querySelector<HTMLInputElement>('.for-everyone input')
+  const openAgain = async () => {
+    await act(async () => root.unmount())
+    root = createRoot(page)
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+    await settle()
+  }
+  const tap = async () => {
+    passTime(SECOND_TAP_MS)
+    await act(async () => box()!.click())
+    await settle()
+  }
+  it('is there only for those who may decide it', async () => {
+    everyone = {isOn: true, mayDecide: false}
+    await openAgain()
+    expect(box()).toBeNull()
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    expect(box()!.checked).toBe(true)
+  })
+  it('asks before it opens to everyone, and not before it closes', async () => {
+    everyone = {isOn: false, mayDecide: true}
+    const asked = vi.fn(() => false)
+    vi.stubGlobal('confirm', asked)
+    await openAgain()
+    await tap()
+    expect(asked).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('remove them for everyone'))
+    expect(setForEveryone).not.toHaveBeenCalled()
+    expect(box()!.checked).toBe(false)
+    asked.mockReturnValue(true)
+    await tap()
+    expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, true)
+    expect(box()!.checked).toBe(true)
+    await tap()
+    expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, false)
+    expect(asked).toHaveBeenCalledTimes(2)
+    expect(box()!.checked).toBe(false)
+  })
+  it('stays as it was and says why when it can’t be changed', async () => {
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    setForEveryone.mockRejectedValueOnce(new Error('no'))
+    await tap()
+    expect(box()!.checked).toBe(true)
+    expect(page.querySelector('.for-everyone [role=alert]')!.textContent).toBe('no')
   })
 })

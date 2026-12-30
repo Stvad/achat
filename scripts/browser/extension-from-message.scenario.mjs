@@ -140,7 +140,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.getByRole('button', {name: 'Update “Birthday cake”'}).press('Enter') // a tap right where “Cancel” was would count as its second half
   await mine.getByText('This takes the place of “Birthday cake”').waitFor()
   await mine.getByLabel('For everybody in a conversation').check()
-  await mine.getByText('You may not change which extensions “Garden club” has.').waitFor()
+  await mine.getByText('You may not change which extensions “Garden club” has.', {exact: false}).waitFor()
   const offer = mine.getByRole('button', {name: 'Offer it'})
   assert.ok(await offer.isDisabled())
   assert.equal(await turnOn.count(), 0)

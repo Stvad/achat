@@ -977,6 +977,10 @@ export interface ChatApi {
     mayChange(roomId: string): Promise<boolean>
     /** Everybody who is in the room and may. */
     whoMayChange(roomId: string): Promise<RoomPerson[]>
+    /** Whether everyone there may, also without a role, and whether this person may decide that. */
+    forEveryone(roomId: string): Promise<{isOn: boolean; mayDecide: boolean}>
+    /** Ends once the change has come back too, or after a while. */
+    setForEveryone(roomId: string, isOn: boolean): Promise<void>
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */

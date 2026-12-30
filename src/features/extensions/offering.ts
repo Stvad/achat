@@ -37,7 +37,7 @@ export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'na
   }))
   const readable = codes.filter(code => code !== null)
   const same = readable.find(code => code.source.trim() === source.trim()) ?? null
-  if (!same && !await chat.roomExtensions.mayChange(room.id)) throw new Error(`You may not change which extensions “${room.name}” has.`)
+  if (!same && !await chat.roomExtensions.mayChange(room.id)) throw new Error(`You may not change which extensions “${room.name}” has. An admin there can allow it for everyone, on the page “Extensions” of the conversation.`)
   const sameName = readable.filter(code => readClaims(code.source).name === name)
   const [first] = sameName
   return {same, before: !same && sameName.length === 1 ? {id: first.extension.id, by: first.by} : null, isAnother: !same && sameName.length > 1, unread: codes.length - readable.length, all}

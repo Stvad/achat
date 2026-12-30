@@ -13,6 +13,7 @@ import {useAgreed, useMayChange} from './useCodes'
 import {useIsUnverified} from './useIsUnverified'
 import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
+import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
@@ -230,6 +231,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
       <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
         <Untold />
+        <ForEveryone roomId={roomId} />
       </div>
     </div>
   )

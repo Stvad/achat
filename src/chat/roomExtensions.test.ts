@@ -1,7 +1,9 @@
 import {afterEach, describe, expect, it, vi, type Mock} from 'vitest'
+import type {RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
+import {createRoomSettings} from './roomSettings'
 
 const ROOM = '!a:x'
 const TYPE = 'dev.achat.room.extension'
@@ -360,4 +362,54 @@ it('refuses code that’s too long before sending anything', async () => {
   await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')
   expect(sendRawEvent).not.toHaveBeenCalled()
   await extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(22_000)})
+})
+
+describe('letting everyone', () => {
+  /** A room with these rules, as the server and this device have them. */
+  const room = (rules: Record<string, unknown>, {own = 100, mayChangeRoles = true} = {}) => {
+    const levels = {state_default: 50, users_default: 0, users: {'@ann:x': 100}, events: {}, ...rules}
+    const state = [{type: 'm.room.power_levels', state_key: '', content: levels}]
+    const sendEvent = vi.fn(async ({content}: {content: typeof levels}) => {
+      state[0].content = content
+    })
+    const {engine} = fakeEngine({
+      room_state: {fullState: async () => state, sendEvent},
+      members: {permissions: async () => ({own_power_level: own, can_change_power_levels: mayChangeRoles}), powerLevels: async () => state[0].content, member: async () => ({power_level: 50})},
+    })
+    const core = {engine, userId: '@ann:x', rooms: () => [], onDispose: () => {}, onGap: () => {}} as unknown as ChatCore
+    return {...createRoomExtensions(core), setRole: createRoomSettings(core).setRole, now: () => state[0].content}
+  }
+  const RULES = {events: {'m.room.name': 50}, kick: 75, 'org.example.own': {a: 1}}
+
+  it('changes only that, and takes it back', async () => {
+    const {forEveryone, setForEveryone, now} = room(RULES)
+    expect(await forEveryone(ROOM)).toEqual({isOn: false, mayDecide: true})
+    await setForEveryone(ROOM, true)
+    expect(now()).toEqual({state_default: 50, users_default: 0, users: {'@ann:x': 100}, ...RULES, events: {'m.room.name': 50, [TYPE]: 0}})
+    expect((await forEveryone(ROOM)).isOn).toBe(true)
+    await setForEveryone(ROOM, false)
+    expect(now().events).toEqual({'m.room.name': 50, [TYPE]: 50})
+    expect((await forEveryone(ROOM)).isOn).toBe(false)
+  })
+  it.each([
+    ['newcomers have a level', {users_default: 10}, 10, 50], ['everyone may change settings', {state_default: 0}, 0, 50], ['only admins may change settings', {state_default: 100}, 0, 100],
+  ])('goes by the rules of a room where %s', async (_, rules, on, off) => {
+    const {forEveryone, setForEveryone, now} = room(rules)
+    await setForEveryone(ROOM, true)
+    expect(now().events).toEqual({[TYPE]: on})
+    await setForEveryone(ROOM, false)
+    expect(now().events).toEqual({[TYPE]: off})
+    expect((await forEveryone(ROOM)).isOn).toBe(false)
+  })
+  it.each([
+    ['who may not change roles', {}, {own: 50, mayChangeRoles: false}], ['who has less than it takes now', {events: {[TYPE]: 100}}, {own: 50}], ['who has less than it takes afterwards', {state_default: 0}, {own: 25}],
+  ])('isn’t up to somebody %s', async (_, rules, who) => {
+    expect((await room(rules, who).forEveryone(ROOM)).mayDecide).toBe(false)
+  })
+  it('keeps a role that’s given at the same moment', async () => {
+    const {setForEveryone, setRole, now} = room({})
+    const bea = {id: '@bea:x', name: 'bea', level: 0} as RoomPerson
+    await Promise.all([setRole(ROOM, bea, 'moderator'), setForEveryone(ROOM, true)])
+    expect(now()).toMatchObject({users: {'@ann:x': 100, '@bea:x': 50}, events: {[TYPE]: 0}})
+  })
 })
