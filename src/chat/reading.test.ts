@@ -4,7 +4,7 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {forgetMarks} from './keptMarks'
 import type {Timeline} from './timeline'
-import {createReading, firstUnread, seenBy} from './reading'
+import {createReading, firstUnread, readUpTo, seenBy} from './reading'
 
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
 const mine = {is_own: true, sender: '@me:x'}
@@ -29,23 +29,44 @@ describe('the first unread message', () => {
   })
 })
 
-describe('who has seen a message', () => {
-  const read = (...by: string[]) => ({read_by: by})
-  it('shows each person at the last of my messages they have read', () => {
-    const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {...mine}), at('3', 3, {row: 'state', content: {kind: 'membership'}, ...read('@b:x')}), at('4', 4, mine)]
-    expect(seenBy(items)).toEqual(new Map([['$2', ['@b:x']], ['$1', ['@c:x']]]))
+describe('who has read how far', () => {
+  const read = (...by: string[]) => ({read_by: by, read_timestamps: Object.fromEntries(by.map(id => [id, 50]))})
+  const [ME, BEA] = ['@me:x', '@b:x']
+  const ids = (seen: ReturnType<typeof seenBy>) => Object.fromEntries([...seen].map(([event, all]) => [event, all.map(({id}) => id)]))
+  const state = {row: 'state', content: {kind: 'membership'}}
+  it('shows each person at the last message they have read, whoever wrote it, and when that was', () => {
+    const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {sender: '@d:x'}), at('3', 3, {...state, sender: '@d:x', ...read(BEA)}), at('4', 4, mine)]
+    expect(seenBy(items, ME)).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
   })
 
-  it('leaves out who has written since, and me', () => {
-    const items = [at('1', 1, {...mine, ...read('@me:x')}), at('2', 2, {sender: '@b:x', ...read('@b:x')})]
-    expect(seenBy(items)).toEqual(new Map())
+  it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {
+    const items = [at('1', 1, {...mine, ...read(ME)}), at('2', 2, {sender: BEA, ...read(BEA)}), at('3', 3, {sender: BEA, ...read(ME)})]
+    expect(seenBy(items, ME)).toEqual(new Map())
+    expect(readUpTo(items, BEA), 'though they have read it').toBe(1)
   })
-})
 
-it('takes nobody’s answer by itself for having seen what’s before it', () => {
-  const answer = {sender: '@b:x', read_by: ['@b:x'], content: {kind: 'message', msgtype: 'notice', body: 'Away'}}
-  expect(seenBy([at('1', 1, {...mine, read_by: []}), at('2', 2, answer)])).toEqual(new Map())
-  expect(seenBy([at('1', 1, {...mine, read_by: ['@b:x']}), at('2', 2, {...answer, read_by: []})]), 'who had seen it before').toEqual(new Map([['$1', ['@b:x']]]))
+  it.each([
+    ['an answer that a program gives for them', {content: {kind: 'message', msgtype: 'notice', body: 'Away'}}], ['a new name, which reaches all rooms', state], ['what they write in a thread', {thread_root: '$1'}],
+    ['a message that’s deleted', {content: {kind: 'redacted'}}],
+  ])('takes %s for no sign that they’ve read what’s before it', (_, over) => {
+    const items = [at('1', 1, {...mine, read_by: []}), at('2', 2, {sender: BEA, ...read(BEA), ...over})]
+    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)]).toEqual([{}, 0])
+    items[0] = at('1', 1, {...mine, ...read(BEA)})
+    items[1] = {...items[1], read_by: []}
+    expect([ids(seenBy(items, ME)), readUpTo(items, BEA)], 'who had read it before').toEqual([{$1: [BEA]}, 1])
+  })
+
+  it('counts what’s written in a thread there', () => {
+    const items = [at('1', 1, mine), at('2', 2, {...mine, thread_root: '$1'}), at('3', 3, {sender: BEA, ...read(BEA), thread_root: '$1'})]
+    expect([readUpTo(items, BEA, '$1'), readUpTo(items, BEA)]).toEqual([2, 0])
+  })
+
+  it('goes by the last of one’s own messages that’s surely sent', () => {
+    const items = [at('1', 1, mine), at('2', 2, {sender: '@c:x', ...read(BEA)}), at('3', 3, mine)]
+    expect(readUpTo(items, BEA)).toBe(1)
+    expect(readUpTo([at('1', 1, mine), at('2', 99, {...mine, ...read(BEA), send_state: {status: 'sent'}})], BEA)).toBe(1)
+    expect(readUpTo([at('1', 1, {sender: '@c:x', ...read(BEA)})], BEA)).toBe(0)
+  })
 })
 
 describe('what others are told', () => {

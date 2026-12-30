@@ -1,18 +1,13 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChat, useChatData, useDraft} from '@/app/context'
-import {messageExtrasFacet, roomStatusFacet, settingsFacet} from '@/app/extensionPoints'
+import {roomStatusFacet, settingsFacet} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
-import type {Message, Sharing} from '@/chat/api'
+import type {Sharing} from '@/chat/api'
 import {useNames} from '../names'
 import './reading.css'
+import {seenFeature} from './Seen'
 
 const MANY = 3
-
-const SeenBy = ({message: {roomId, seenBy}}: {message: Message}) => {
-  const names = useNames(roomId, {wanted: seenBy.length > 0})
-  if (seenBy.length === 0) return null
-  return <span className="seen">{seenBy.length > MANY ? `Seen by ${seenBy.length} people` : `Seen by ${names(seenBy)}`}</span>
-}
 
 const REPEAT_MS = 3000
 const PAUSED_MS = 5000
@@ -76,7 +71,7 @@ const WhatOthersSee = () => (
 )
 
 export const readingFeature = [
-  messageExtrasFacet.of({id: 'seen-by', place: 'below', Component: SeenBy}),
+  ...seenFeature,
   roomStatusFacet.of({id: 'typing', Component: Typing}),
   settingsFacet.of({id: 'what-others-see', Component: WhatOthersSee}),
 ]

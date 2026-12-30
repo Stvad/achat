@@ -1,5 +1,6 @@
 import type {EditNews} from './editWatch'
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
+import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {UploadNews} from './uploads'
 
@@ -22,6 +23,7 @@ export type EngineReply =
   | {sync: SyncState}
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
+  | {receipts: readonly ReceiptNews[]}
   | {upload: UploadNews}
   | {deletionRefused: string}
   | {loaded: number}

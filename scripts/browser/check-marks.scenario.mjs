@@ -1,0 +1,121 @@
+// How far what you wrote got: check marks in a chat with one person, and the faces of who has read it in a group.
+import assert from 'node:assert/strict'
+import {device, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+
+export const run = async ({page, context, app, homeserver, me, alice, bob, signIn, unlock, step, shot}) => {
+  const [bobId, cleo] = [bob.getUserId(), await device(homeserver, `cleo-of-${me}`, {register: true})]
+  await Promise.all([bob.setDisplayName('Anna'), cleo.setDisplayName('Cleo')])
+  const room = async (name, others = [bob], options = {}) => {
+    const {room_id: id} = await alice.createRoom({name, invite: others.map(client => client.getUserId()), ...options})
+    for (const other of others) await other.joinRoom(id)
+    return id
+  }
+  const say = async (id, text, client = alice) => (await (await plainText(client, id, text)).json()).event_id
+  const read = async (id, eventId, client = bob) => {
+    const {status} = await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/receipt/m.read/${encodeURIComponent(eventId)}`, {method: 'POST', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: '{}'})
+    assert.equal(status, 200)
+  }
+  const [boat, cabin, tent] = [await room('Boat', [bob], {is_direct: true}), await room('Cabin', [bob], {is_direct: true}), await room('Tent', [bob], {is_direct: true})]
+  const group = await room('Lake house', [bob, cleo])
+  await alice.setAccountData('m.direct', {[bobId]: [boat, cabin, tent]})
+  await read(boat, await say(boat, 'I’ll row'))
+  const keys = await say(cabin, 'Where are the keys?')
+  const LONG = 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp'
+  await say(tent, LONG)
+  const plan = await say(group, 'Friday at 8')
+
+  await page.goto(app)
+  await signIn()
+  await unlock()
+  const row = name => page.locator('.rooms > li', {hasText: name})
+  const mark = (name, says) => row(name).getByRole('img', {name: says, exact: true}).waitFor()
+  await mark('Boat', 'Read')
+  await mark('Cabin', 'Sent')
+  assert.match(await row('Lake house').locator('.preview').innerText(), /^You: Friday at 8$/, 'in a group, one sign can’t say it for all')
+  assert.equal(await row('Lake house').locator('.mark').count(), 0)
+  await shot('list')
+  step('the room list says of chats with one person what they had read before this device was there')
+
+  const [words, when] = await Promise.all(['.preview', '.room-when'].map(part => row('Tent').locator(part).boundingBox()))
+  assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
+  assert.ok(words.y >= when.y + when.height - 2, 'and don’t cover it')
+  step('a long message has the whole width of the row')
+
+  await read(cabin, keys)
+  await mark('Cabin', 'Read')
+  step('and it hears of it at once, without the chat being open')
+
+  // What they do elsewhere is no sign that they've read it. The receipt in the boat comes after all that, so once it's here, the rest is too.
+  const [question, fence] = [await say(cabin, 'Under the mat?'), await say(boat, 'Or you do')]
+  await mark('Cabin', 'Sent')
+  await mark('Boat', 'Sent')
+  await bob.setDisplayName('Anna B')
+  await sendInThread(bob, cabin, keys, 'Which ones?')
+  await read(boat, fence)
+  await mark('Boat', 'Read')
+  await mark('Cabin', 'Sent')
+  await openRoom(page, /Cabin/)
+  const message = text => page.locator('.message', {hasText: text})
+  const inChat = (text, says) => message(text).getByRole('button', {name: says, exact: true})
+  await inChat('Under the mat?', 'Sent').waitFor()
+  await inChat('Where are the keys?', 'Read').waitFor()
+  await shot('chat')
+  step('a new name, or words in a thread, don’t count as having read the chat')
+
+  await inChat('Under the mat?', 'Sent').click()
+  const sheet = name => page.getByRole('dialog', {name, exact: true})
+  await sheet('Sent').getByText(/Nobody can say yet whether it was read/).waitFor()
+  await page.keyboard.press('Escape')
+  await sheet('Sent').waitFor({state: 'detached'})
+  await read(cabin, question)
+  await inChat('Under the mat?', 'Read').click()
+  await sheet('Seen by').getByText('Anna B').waitFor()
+  await sheet('Seen by').getByText(/^Today, \d/).waitFor()
+  await shot('read-when')
+  await page.keyboard.press('Escape')
+  step('in the chat, the marks change as they read, and say when that was')
+
+  await context.setOffline(true)
+  const box = page.getByRole('main').locator('.composer > textarea')
+  await box.fill('Found them')
+  await box.press('Enter')
+  await message('Found them').waitFor()
+  assert.equal(await message('Found them').locator('.mark').count(), 0, 'it isn’t sent')
+  const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+  await back()
+  await mark('Cabin', 'Being sent')
+  await context.setOffline(false)
+  await mark('Cabin', 'Sent')
+  step('nothing is called sent before the server has it')
+
+  await page.reload()
+  await mark('Boat', 'Read')
+  await mark('Cabin', 'Sent')
+  await openRoom(page, /Cabin/)
+  await inChat('Found them', 'Sent').waitFor()
+  await inChat('Under the mat?', 'Read').waitFor()
+  await back()
+  step('it’s all the same after a restart')
+
+  await openRoom(page, /Lake house/)
+  await message('Friday at 8').waitFor()
+  await read(group, plan)
+  await page.getByRole('button', {name: 'Seen by Anna B', exact: true}).waitFor()
+  await read(group, plan, cleo)
+  const seen = message('Friday at 8').getByRole('button', {name: /^Seen by /})
+  await until('both faces', async () => /Anna B/.test(await seen.getAttribute('aria-label')) && /Cleo/.test(await seen.getAttribute('aria-label')))
+  assert.equal(await seen.locator('.picture').count(), 2)
+  assert.equal(await message('Friday at 8').locator('.mark').count(), 0)
+  await say(group, 'Or at 9')
+  await message('Or at 9').waitFor()
+  await say(group, 'Nine is fine', cleo)
+  await message('Nine is fine').waitFor()
+  await until('Cleo’s face to go, because her words say it', async () => await seen.getAttribute('aria-label') === 'Seen by Anna B')
+  await shot('group')
+  await seen.click()
+  await sheet('Seen by').getByText('Anna B').waitFor()
+  await sheet('Seen by').getByText(/^Today, \d/).waitFor()
+  await shot('group-who')
+  cleo.stopClient()
+  step('in a group, small faces show how far each one has read, and a tap says who and when')
+}

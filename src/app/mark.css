@@ -1,0 +1,10 @@
+/* `--mark-room` is what one takes beside the time of a message (`styles.css`). */
+:root { --mark-room: 19px; }
+.mark { display: inline-block; color: var(--quiet); line-height: 1; }
+.mark[data-strong] { color: var(--accent); }
+.mark svg { display: block; width: 16px; height: 16px; fill: currentColor; }
+.preview > .mark { vertical-align: -.2em; }
+.meta .mark { max-width: 16px; margin-left: 3px; overflow: hidden; vertical-align: -.25em; }
+.mark-button { position: relative; padding: 0; border: 0; background: none; line-height: 1; }
+/* A finger needs more than what's seen. Not much of it over the text above. */
+.mark-button::after { content: ''; position: absolute; inset: -8px -14px -14px; }
