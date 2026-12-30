@@ -57,7 +57,7 @@ const usePeople = (roomId: string, ids: readonly string[]): readonly Person[] =>
 
 /** `at` is when they had read it at the latest. */
 interface Read extends Seen {
-  /** That's when they read this one, and nothing after it. Of whoever reacts here nobody can tell: the time can be that of a reaction. */
+  /** That's when they read this one, and nothing after it. Never for somebody whose reactions are here: it can be the time of one. */
   isExact: boolean
 }
 /** Whoever has read a message, from what's known of it and those after it. `messages` are those of its conversation. */

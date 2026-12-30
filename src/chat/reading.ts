@@ -84,7 +84,7 @@ const readersAt = (item: TimelineItemView, isShown: boolean): ReadonlySet<string
   const hasWritten = isShown && !isByProgram(item)
   const readers = new Set(item.read_by.filter(reader => reader !== item.sender || hasWritten))
   if (hasWritten && item.sender) readers.add(item.sender)
-  // The engine's sign of these moves on, and an older place, or a thread, may never have had it.
+  // The engine's sign can have moved on since, or never have been in this list, as at an older place or in a thread.
   if (isShown) item.reactions.forEach(({senders}) => senders.forEach(id => readers.add(id)))
   return readers
 }

@@ -12,14 +12,14 @@ import {toRoom} from './rooms'
 // and the list and the open chat never differ. In the end achat knows all that the engine still does, and what it has heard since it started.
 //
 // As in the engine, the sign of how far she's read is at one event only: the last one she has sent or read, or the last one there when she
-// reacted. But the server tells of what she's read, and of reactions.
+// reacted or took that back. But the server tells of what she's read, up to `heard` since achat started, and of reactions.
 
 const [ROOM, ME, BEA] = ['!r:x', '@me:x', '@b:x']
-type Step = {act: 'write'; mine: boolean; what: 'words' | 'reply' | 'name'} | {act: 'read' | 'react'; upTo: number} | {act: 'open' | 'close' | 'restart' | 'connect'} | {act: 'answer'; ok: boolean}
+type Step = {act: 'write'; mine: boolean; what: 'words' | 'reply' | 'name'} | {act: 'read' | 'react' | 'takeBack'; upTo: number} | {act: 'open' | 'close' | 'restart' | 'connect'} | {act: 'answer'; ok: boolean}
 const step: fc.Arbitrary<Step> = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('write' as const), mine: fc.boolean(), what: fc.constantFrom('words' as const, 'words' as const, 'words' as const, 'reply' as const, 'name' as const)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('read' as const), upTo: fc.oneof(fc.constant(0), fc.nat(9))})},
-  {weight: 2, arbitrary: fc.record({act: fc.constant('react' as const), upTo: fc.nat(9)})},
+  {weight: 2, arbitrary: fc.record({act: fc.constantFrom('react' as const, 'react' as const, 'takeBack' as const), upTo: fc.nat(9)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('answer' as const), ok: fc.boolean()})},
   {weight: 3, arbitrary: fc.constantFrom<Step>({act: 'open'}, {act: 'close'}, {act: 'restart'}, {act: 'connect'})},
 )
@@ -30,9 +30,9 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const events: {id: string; mine: boolean; what: string; hearted?: boolean}[] = []
   /** Where the sign is, and up to where she has truly read the room. */
-  let [sign, truth, heard, isOpen, time] = [-1, -1, -1, false, 1]
+  let [sign, signedAt, truth, heard, isOpen, time] = [-1, 0, -1, -1, false, 1]
   const items = (): TimelineItemView[] => events.map(({id, mine, what, hearted}, i) => item(id, {
-    is_own: mine, sender: mine ? ME : BEA, timestamp: i + 1, read_by: i === sign ? [BEA] : [], reactions: hearted ? [{key: '❤️', senders: [BEA]}] : [],
+    is_own: mine, sender: mine ? ME : BEA, timestamp: i + 1, read_by: i === sign ? [BEA] : [], read_timestamps: i === sign ? {[BEA]: signedAt} : {}, reactions: hearted ? [{key: '❤️', senders: [BEA]}] : [],
     ...(what === 'reply' && {thread_root: '$elsewhere'}), ...(what === 'name' && {row: 'event', content: {kind: 'profile_change'}}),
   }))
   /** The list also shows what's in a thread. */
@@ -60,7 +60,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
     })
     const summary = remembered(toRoom)
     return {
-      reached, react: (id: string) => emit({type: 'widget_room_event', event: {room_id: ROOM, event_id: `$to${id}`, type: 'm.reaction', sender: BEA, content: {'m.relates_to': {rel_type: 'm.annotation', event_id: `$${id}`, key: '❤️'}}}} as unknown as CoreEvent),
+      reached, hear: (type: string) => emit({type: 'widget_room_event', event: {room_id: ROOM, type, sender: BEA, origin_server_ts: signedAt}} as unknown as CoreEvent),
       connect: () => emit({type: 'sync_status', state: 'live'}), tell: (upTo: number) => tellOfReceipts([{roomId: ROOM, personId: BEA, eventId: `$${events[upTo].id}`, at: time++, threadId: null}]), end: () => endings.forEach(act => act()),
       list: () => {
         now = view()
@@ -101,13 +101,14 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
         sign = Math.max(sign, heard = truth = upTo)
         return app.tell(upTo)
       }
-      case 'react': {
-        const to = events[events.length - 1 - now.upTo]
-        if (!to || to.what === 'name') return
-        Object.assign(to, {hearted: true})
+      case 'react': case 'takeBack': {
+        const [to, isThere] = [events[events.length - 1 - now.upTo], now.act === 'react']
+        if (!to || to.what === 'name' || !!to.hearted === isThere) return
+        to.hearted = isThere
         sign = events.length - 1
-        truth = Math.max(truth, saysSo(sign) ? sign : to.what === 'words' ? events.indexOf(to) : -1)
-        return app.react(to.id)
+        signedAt = time++
+        truth = Math.max(truth, saysSo(sign) ? sign : isThere && to.what === 'words' ? events.indexOf(to) : -1)
+        return app.hear(isThere ? 'm.reaction' : 'm.room.redaction')
       }
       case 'open': isOpen = true; return
       case 'close': isOpen = false; return
@@ -132,7 +133,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
     await settle()
   }
   check()
-  const [last, known] = [lastWords(), Math.max(heard, saysSo(sign) ? sign : -1, events.findLastIndex(({mine, what, hearted}) => what === 'words' && (!mine || hearted)))]
-  if (events[last]?.mine && events[last].what === 'words' && known >= last) expect(app.list()).toBe(true)
+  const last = lastWords()
+  if (events[last]?.mine && events[last].what === 'words' && (events[last].hearted || heard >= last || (saysSo(sign) && sign >= last))) expect(app.list()).toBe(true)
   app.end()
 }))
