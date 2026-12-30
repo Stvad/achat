@@ -114,12 +114,18 @@ export const run = async ({browserName, page, app, gate, bob, roomId, signIn, un
 
   // As a friend: a film of Bob's whose file isn't there yet.
   let isThere = false
-  gate.meddle = ({path, method}) => (method === 'GET' && /\/download\//.test(path) && !path.includes('/none') && !isThere ? {status: 504} : null)
+  gate.meddle = async ({path, method}) => {
+    if (method !== 'GET' || !/\/download\//.test(path) || path.includes('/none') || isThere) return null
+    // The server waits for the file, unless it's asked not to.
+    if (!path.includes('timeout_ms=0')) await until('his file', () => isThere, 20_000).catch(() => {})
+    return isThere ? null : {status: 504}
+  }
   const {file, info} = got('film.webm').getContent()
   const {content_uri: again} = await (await fetch(`${gate.url}/_matrix/media/v3/upload`, {method: 'POST', ...asBob, body: await (await fetch(bob.mxcUrlToHttp(file.url, undefined, undefined, undefined, false, true, true), asBob)).arrayBuffer().catch(() => null)})).json()
   await bob.sendMessage(roomId, {msgtype: 'm.video', body: 'his.webm', filename: 'his.webm', file: {...file, url: again}, info: {w: 320, h: 240, mimetype: 'video/webm', size: info.size}})
   await page.getByRole('button', {name: 'Play his.webm'}).click()
-  await page.getByText('Still on its way').waitFor()
+  await page.getByText('Still on its way').waitFor({timeout: 5000})
+  await page.getByText('It opens by itself once it’s here').waitFor()
   await shot('his')
   isThere = true
   await page.locator('video.frame').or(page.getByText('This video can’t be played here.')).waitFor({timeout: 30_000}) // WebKit can't play what's after the film's end

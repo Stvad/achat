@@ -145,9 +145,10 @@ const Someone = ({id, onNobody}: {id: string; onNobody: () => void}) => {
       <Picture id={id} name={person.name} picture={person.picture} shape="person" size="large" />
       <h3>{person.name}</h3>
       <p className="quiet">{id}</p>
-      {unsure && isStranger && <p>{unsure}</p>}
       <Problem text={error} />
       {!person.me && <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.direct(id))}>{busy ? 'Opening…' : 'Send a message'}</button>}
+      {/* It comes late, and above the button it would push that away from under a finger. */}
+      {unsure && isStranger && <p>{unsure}</p>}
     </div>
   )
 }

@@ -12,7 +12,7 @@ it('knows which files aren’t there yet, until they are', async () => {
   let answer = no('M_NOT_YET_UPLOADED')
   const {fetch, isMissing} = watchNotYet(async () => answer())
   const response = await fetch(new Request(DOWNLOAD))
-  expect(await response.json(), 'the engine still gets it all').toEqual({errcode: 'M_NOT_YET_UPLOADED'})
+  expect([response.status, await response.json()], 'which the engine doesn’t ask for again by itself').toEqual([404, expect.objectContaining({errcode: 'M_NOT_YET_UPLOADED'})])
   const address = 'mxc://one.example/abc'
   expect([address, JSON.stringify({file: {url: address, iv: 'i'}}), 'mxc://one.example/ab', JSON.stringify({file: {url: `${address}d`}})].map(isMissing)).toEqual([true, true, false, false])
   answer = () => new Response('film')
@@ -31,9 +31,9 @@ it.each([['is hidden by the browser', blocked], ['is put in place of the server�
     return url.includes('/none') ? unknown() : answer()
   })
   const response = await fetch(new Request(DOWNLOAD, {headers: {authorization: 'Bearer 1'}}))
-  expect([response.status, response.url, await response.json()]).toEqual([504, DOWNLOAD, expect.objectContaining({errcode: 'M_NOT_YET_UPLOADED'})])
+  expect([response.status, response.url, await response.json()]).toEqual([404, `${DOWNLOAD}&timeout_ms=0`, expect.objectContaining({errcode: 'M_NOT_YET_UPLOADED'})])
   expect(isMissing('mxc://one.example/abc')).toBe(true)
-  expect(asked).toEqual([DOWNLOAD, 'https://one.example/_matrix/client/v1/media/download/one.example/none?timeout_ms=0', `${DOWNLOAD}&timeout_ms=0`].map(url => `Bearer 1 ${url}`))
+  expect(asked).toEqual([`${DOWNLOAD}&timeout_ms=0`, 'https://one.example/_matrix/client/v1/media/download/one.example/none?timeout_ms=0', `${DOWNLOAD}&timeout_ms=0`].map(url => `Bearer 1 ${url}`))
 })
 
 it.each([['the connection is gone', blocked, false], ['it doesn’t say so of others either', page, false], ['it says something else of others', async () => Response.json({errcode: 'M_FORBIDDEN'}, {status: 403}), false], ['it was only chance', unknown, true]])('takes a failure for nothing more where %s', async (_, others, comes) => {
@@ -55,10 +55,64 @@ it.each([['hidden by the browser', blocked], ['Cloudflare’s', page]])('guesses
   expect(isMissing('mxc://other.example/abc')).toBe(false)
 })
 
+it('hears at once that a file isn’t there yet, then lets the server wait for it, and asks anew later', async () => {
+  vi.useFakeTimers({toFake: ['Date']})
+  const asked: (string | null)[] = []
+  const {fetch, isMissing} = watchNotYet(async (input, init) => {
+    const {url, headers} = new Request(input, init)
+    asked.push(new URL(url).searchParams.get('timeout_ms'))
+    expect([url.startsWith(DOWNLOAD), headers.get('authorization')]).toEqual([true, 'Bearer 1'])
+    return no('M_NOT_YET_UPLOADED')()
+  })
+  const ask = () => fetch(new Request(DOWNLOAD, {headers: {authorization: 'Bearer 1'}}))
+  await ask()
+  expect(isMissing('mxc://one.example/abc')).toBe(true)
+  vi.setSystemTime(Date.now() + 1000)
+  await ask()
+  vi.setSystemTime(Date.now() + 60_000) // such as somebody who comes back to the chat and taps again
+  await ask()
+  vi.useRealTimers()
+  expect(asked).toEqual(['0', null, '0'])
+})
+
+it('doesn’t let the server wait a second time when the engine asks in the old way as well', async () => {
+  const old = DOWNLOAD.replace('client/v1/media', 'media/v3')
+  const send = vi.fn<typeof fetch>(async () => no('M_NOT_YET_UPLOADED')())
+  const {fetch, isMissing} = watchNotYet(send)
+  await fetch(DOWNLOAD)
+  const second = await fetch(old)
+  expect([second.status, second.url, await second.json()]).toEqual([404, old, expect.objectContaining({errcode: 'M_NOT_YET_UPLOADED'})])
+  expect([send.mock.calls.length, isMissing('mxc://one.example/abc')]).toEqual([1, true])
+  for (let i = 0; i < 2; i++) await fetch(old.replace('/abc', '/other'))
+  expect(send.mock.calls.slice(1).map(([input]) => new URL((input as Request).url).search), 'a server that knows only the old way may wait, too').toEqual(['?allow_redirect=true&timeout_ms=0', '?allow_redirect=true'])
+})
+
+it('asks as ever while nobody knows which server is one’s own, and for files on another', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  const send = vi.fn<typeof fetch>(async () => new Response('film'))
+  const urls = () => send.mock.calls.map(([input]) => (input as Request).url)
+  const answer = watch(send, askForFile, () => new Promise(() => {})).fetch(DOWNLOAD)
+  await vi.advanceTimersByTimeAsync(1000)
+  await answer
+  vi.useRealTimers()
+  const other = DOWNLOAD.replace('download/one.example', 'download/other.example')
+  await watchNotYet(send).fetch(other)
+  expect(urls()).toEqual([DOWNLOAD, other])
+})
+
+it('says that a file isn’t there yet also if nobody ever says whose server that is', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout']})
+  const {fetch, isMissing} = watch(async () => no('M_NOT_YET_UPLOADED')(), askForFile, () => new Promise(() => {}))
+  const answer = fetch(DOWNLOAD)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([(await answer).status, isMissing('mxc://one.example/abc')]).toEqual([504, true])
+  vi.useRealTimers()
+})
+
 it('believes another server that says so itself', async () => {
   const {fetch, isMissing} = watchNotYet(async () => no('M_NOT_YET_UPLOADED')())
-  await fetch(DOWNLOAD.replace('download/one.example', 'download/other.example'))
-  expect(isMissing('mxc://other.example/abc')).toBe(true)
+  const {status} = await fetch(DOWNLOAD.replace('download/one.example', 'download/other.example'))
+  expect([status, isMissing('mxc://other.example/abc')]).toEqual([504, true])
 })
 
 it('asks no more once nobody waits for it', async () => {

@@ -108,10 +108,10 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
 /** The server itself waits some 20 seconds each time before it says that a file isn't there yet. */
 const [ASK_AGAIN_MS, LOOKS] = [1000, 30]
 /** The whole file, also if it's still on its way because its message went out first (src/engine/deliveries.ts). `onNotYet` is told if so. */
-export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: () => void): Promise<Blob> => {
+export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: () => void, within = 0): Promise<Blob> => {
   for (let looks = 1; ; looks++) {
     try {
-      return await fetchFile(engine, message)
+      return await fetchFile(engine, message, within)
     } catch (error) {
       if (!(error instanceof EngineError) || error.code !== NOT_YET) throw error
       if (looks >= LOOKS) throw new Error('It’s still on its way. Whoever sent it may have to open their app again.', {cause: error})
@@ -179,7 +179,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
-      return animated ? waitForFile(engine, message) : fetchFile(engine, message, PREVIEW_PX)
+      return waitForFile(engine, message, undefined, animated ? 0 : PREVIEW_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null
