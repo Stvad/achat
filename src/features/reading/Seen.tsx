@@ -57,16 +57,17 @@ const usePeople = (roomId: string, ids: readonly string[]): readonly Person[] =>
 
 /** `at` is when they had read it at the latest. */
 interface Read extends Seen {
-  /** That's when they read this one, and nothing after it. */
+  /** That's when they read this one, and nothing after it. Of whoever reacts here nobody can tell: the time can be that of a reaction. */
   isExact: boolean
 }
 /** Whoever has read a message, from what's known of it and those after it. `messages` are those of its conversation. */
 export const whoRead = (message: Message, messages: readonly Message[], personId: string | null): readonly Read[] => {
-  if (message.read === null || personId === null) return message.seenBy.map(({id, at}) => ({id, at, isExact: true}))
+  const hasReacted = (person: string) => messages.some(({reactions}) => reactions.some(({by}) => by.includes(person)))
+  if (message.read === null || personId === null) return message.seenBy.map(({id, at}) => ({id, at, isExact: !hasReacted(id)}))
   if (!message.read) return []
   const sign = messages.slice(messages.findIndex(({id}) => id === message.id)).find(({senderId, kind, seenBy}) => (senderId === personId && kind !== 'm.notice') || seenBy.some(({id}) => id === personId))
   const seen = sign?.seenBy.find(({id}) => id === personId)
-  return [{id: personId, at: seen ? seen.at : sign?.sentAt ?? null, isExact: sign?.id === message.id}]
+  return [{id: personId, at: seen ? seen.at : sign?.sentAt ?? null, isExact: sign?.id === message.id && !hasReacted(personId)}]
 }
 
 const At = ({at, isExact}: Read) => at !== null && <span className="role"><Day at={at} />, {formatTime(at)}{!isExact && ' at the latest'}</span>

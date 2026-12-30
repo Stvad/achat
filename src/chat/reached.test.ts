@@ -1,5 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
+import type {CoreEvent, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import {remembered, type ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createKeptReached, forgetReached} from './keptReached'
@@ -57,6 +57,26 @@ it('says in the list whether the other one has read the last message, also of a 
 })
 
 const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
+const reactionBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {
+  room_id: ROOM, event_id: '$r', type: 'm.reaction', sender, content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$last', key: '❤️'}}, ...over,
+}}) as unknown as CoreEvent
+it('looks again once somebody has reacted in a chat that isn’t open, because no receipt tells of that', async () => {
+  const {now, settle, emit, subscribe, changed} = setUp(viewOf({}), [mine('last', 7)])
+  emit(reactionBy(BEA))
+  expect(changed, 'where it hasn’t looked yet, it still will').not.toHaveBeenCalled()
+  expect(await settle()).toBe(false)
+  now.stored = [{...mine('last', 7), reactions: [{key: '❤️', senders: [BEA]}]}]
+  for (const nothing of [reactionBy(ME), reactionBy(BEA, {type: 'm.room.message'}), reactionBy(BEA, {room_id: '!other:x'}), reactionBy(BEA, {room_id: undefined})]) emit(nothing)
+  expect(await settle()).toBe(false)
+  expect(subscribe).toHaveBeenCalledTimes(1)
+  emit(reactionBy(BEA))
+  expect(await settle()).toBe(true)
+  now.stored = [mine('last', 7)]
+  emit(reactionBy(BEA))
+  expect(await settle(), 'also when it’s taken back').toBe(true)
+  expect(subscribe, 'and then there’s nothing left to find out').toHaveBeenCalledTimes(2)
+})
+
 it('takes no message for another one that isn’t there', async () => {
   expect(await setUp(viewOf({event_id: '$next'}), [mine('last', 7, BEA)]).settle()).toBe(false)
   const {now, list} = setUp(viewOf({}), [edited])

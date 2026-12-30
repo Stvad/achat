@@ -25,11 +25,11 @@ fuzz('no two people in a room look the same', 400, fc.property(fc.uniqueArray(fc
 
 const ME = '@me:x'
 const readers = fc.uniqueArray(fc.constantFrom('@a:x', '@b:x', '@c:x', ME), {maxLength: 3})
-const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
+const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, reactedBy: readers, kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
   .map(all => {
     let at = 0
-    return all.map(({from, readBy, kind, sent, at: later}, i) => item(`m${i}`, {
-      sender: from, is_own: from === ME, read_by: readBy, event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
+    return all.map(({from, readBy, reactedBy, kind, sent, at: later}, i) => item(`m${i}`, {
+      sender: from, is_own: from === ME, read_by: readBy, reactions: reactedBy.slice(2).map(id => ({key: id, senders: [id]})), event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
       ...(kind === 'notice' && {content: {kind: 'message', msgtype: 'notice', body: 'x'}}),
       ...(kind === 'redacted' && {content: {kind: 'redacted'}}), ...(kind === 'state' && {row: 'state', content: {kind: 'membership'}}),
     }))
@@ -42,7 +42,7 @@ fuzz('says where each person is: at the last message they’ve read, once, and n
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
     const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.some(({id}) => id === reader))
     const isWriting = (one: typeof items[number]) => one.sender === reader && shows(one) && !isNotice(one)
-    const reached = items.findLastIndex(one => isWriting(one) || (one.read_by.includes(reader) && one.sender !== reader))
+    const reached = items.findLastIndex(one => isWriting(one) || (one.read_by.includes(reader) && one.sender !== reader) || (shows(one) && one.reactions.some(({senders}) => senders.includes(reader))))
     const there = items.slice(0, reached + 1).findLast(one => shows(one) && one.event_id)
     expect(places.map(({id: place}) => place)).toEqual(reader === ME || !there || isWriting(there) ? [] : [there.id])
     // The same as whoever has read one's own messages goes by, unless they wrote something after the last of them.
