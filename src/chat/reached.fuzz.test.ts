@@ -19,7 +19,7 @@ type Step = {act: 'write'; mine: boolean; what: 'words' | 'reply' | 'name'} | {a
 const step: fc.Arbitrary<Step> = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('write' as const), mine: fc.boolean(), what: fc.constantFrom('words' as const, 'words' as const, 'words' as const, 'reply' as const, 'name' as const)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('read' as const), upTo: fc.oneof(fc.constant(0), fc.nat(9))})},
-  {weight: 2, arbitrary: fc.record({act: fc.constantFrom('react' as const, 'react' as const, 'takeBack' as const), upTo: fc.nat(9)})},
+  {weight: 4, arbitrary: fc.record({act: fc.constantFrom('react' as const, 'react' as const, 'takeBack' as const), upTo: fc.nat(9)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('answer' as const), ok: fc.boolean()})},
   {weight: 3, arbitrary: fc.constantFrom<Step>({act: 'open'}, {act: 'close'}, {act: 'restart'}, {act: 'connect'})},
 )
