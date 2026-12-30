@@ -282,14 +282,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
-<<<<<<< HEAD
-  const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged, learnAgain: roomId => {
-    for (const [place, {items}] of open) if (roomOf(place) === roomId && !place.startsWith(placeAround(roomId, ''))) reached.learn(roomId, place === roomId ? null : place.slice(roomId.length + 1), items)
-  }})
-=======
   const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
->>>>>>> claude/marks-in-picker
   const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
@@ -341,9 +335,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...usual, ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
-    const seen = seenBy(items, session.userId, threadId, reached.receipts(roomId, threadId))
-    // An older place doesn't go up to what somebody has read last, so there a reaction doesn't say where they are.
-    if (around !== null) seen.forEach((all, eventId) => seen.set(eventId, all.filter(({at}) => at !== null)))
+    const seen = seenBy(items, session.userId, threadId, reached.told(roomId, threadId))
     if (threadId === null && around === null) news.learnLoaded(roomId, items)
     const begun = threadId === null ? threadsBegunIn(roomId, items, usual) : new Map<string, ThreadSummary>()
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
