@@ -1,9 +1,12 @@
-import type {ChatApi, Message, UploadOnItsWay} from './api'
-import {contentOf, eventIdOf, fields, type ChatCore} from './core'
-import {alone, type OwnMessage} from './message'
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import type {DeliveryPlace} from '@/engine/uploads'
+import type {ChatApi, LostUpload, Message, UploadOnItsWay} from './api'
+import {contentOf, fields, type ChatCore} from './core'
+import type {OwnMessage} from './message'
 import {noteUpload} from './uploadNotes'
 import {noteUploadSpeed, usualUploadSpeed} from './uploadSpeed'
+import {calledBy} from './words'
+import {toOutgoing} from '../../shared/markdown'
 
 /** The `mxc:` address of a message's file. The engine gives that, or JSON as in the message if it's encrypted. */
 export const addressOf = ({content: {source}}: Pick<Message, 'content'>): string | null => {
@@ -17,27 +20,30 @@ export const addressOf = ({content: {source}}: Pick<Message, 'content'>): string
   }
 }
 
+const isSame = (one: DeliveryPlace | undefined, other: DeliveryPlace) => !!one && (Object.keys(other) as (keyof DeliveryPlace)[]).every(key => one[key] === other[key])
+
 /**
- * Files that are still on their way although their message is out (src/engine/deliveries.ts). The engine's worker knows their address and nothing
- * else, and the message says it, so nothing has to be guessed, also after a restart.
+ * Files that are still on their way although their message is out (src/engine/deliveries.ts). The engine's worker knows them by their address, and
+ * a message says which it has. So nothing has to be guessed. Once its message was seen here, that's kept with the file, for after a restart.
  */
-export const createDeliveries = (core: ChatCore, {itemsIn, read, remove}: {
+export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   read: (roomId: string, item: TimelineItemView) => OwnMessage | null
-  /** Deletes a message for everyone. */
-  remove: (message: Message) => Promise<void>
 }) => {
   const {engine} = core
+  const {messages} = engine.rpc
   const ways = new Map<string, UploadOnItsWay>()
-  const lost = new Map<string, {status: number | null}>()
+  const lost = new Map<string, number>()
+  const places = new Map<string, DeliveryPlace>()
   core.onDispose(engine.onUpload(news => {
-    const {address, size, sent, state} = news
+    const {address, size, sent, state, place} = news
     if (address === undefined) return
+    if (place && !places.has(address)) places.set(address, place)
     const now = performance.now()
     const known = ways.get(address) ?? {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed()}
     if (state === 'lost') {
       ways.delete(address)
-      lost.set(address, {status: news.status})
+      lost.set(address, news.status)
     } else if (state === 'cancelled') ways.delete(address)
     else {
       lost.delete(address)
@@ -46,43 +52,79 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read, remove}: {
       else ways.set(address, {...known, sent: 0, beganAt: now, allOutAt: null}) // the next try begins from zero
     }
     if (state === 'sent') noteUploadSpeed(size, news.sendMs + (news.answerMs ?? 0))
-    if (state !== 'going' && state !== 'lost') noteUpload({...news, address: undefined, state}, {readyMs: null, storedMs: null})
+    if (state !== 'going' && state !== 'lost') noteUpload({...news, address: undefined, place: undefined, state}, {readyMs: null, storedMs: null})
     void core.changed()
   }))
+  /** Its message is there with this address, and only its sender's own counts: anybody can name any address. */
+  const placeIn = (own: OwnMessage, address: string) => {
+    if (!own.mine || own.status !== 'sent' || !own.eventId) return
+    const {content} = own as {content: {edited?: unknown}}
+    const place = {roomId: own.roomId, eventId: own.eventId, threadId: own.threadId, name: calledBy(own), caption: content.edited ? own.caption ?? '' : null}
+    if (isSame(places.get(address), place)) return
+    places.set(address, place)
+    engine.placeDelivery(address, place).catch(error => console.warn('Which message a file is for can’t be kept', error))
+  }
   const forget = (address: string) => {
     ways.delete(address)
     lost.delete(address)
     void core.changed()
-    return engine.dropDelivery(address)
+    engine.dropDelivery(address).catch(error => console.warn('A file that nobody needs any more is still kept', error))
   }
-  const api: Pick<ChatApi['uploads'], 'of' | 'lost' | 'sendAgain'> = {
-    of: message => (message.mine && ways.get(addressOf(message) ?? '')) || null,
-    lost: roomId => (lost.size === 0 ? [] : itemsIn(roomId).flatMap(item => {
-      const own = item.is_own ? read(roomId, item) : null
-      const why = own && lost.get(addressOf(own) ?? '')
-      return own?.status === 'sent' && why ? [{message: alone(own), ...why}] : [] // the server can refuse it before its message is out
-    })),
-    sendAgain: async message => {
-      const address = addressOf(message)
-      if (!message.mine || address === null || !lost.has(address)) throw new Error('This file isn’t lost.')
-      const {'m.relates_to': relation, ...content} = await contentOf(engine, message.roomId, eventIdOf(message))
+  const lookIn = (roomId: string) => itemsIn(roomId).forEach(item => {
+    const own = item.is_own ? read(roomId, item) : null
+    const address = own && addressOf(own)
+    if (address && lost.has(address)) placeIn(own, address)
+  })
+  /** In the queue of the room, as any deletion. If that's refused, people hear of it as of any other. */
+  const remove = ({roomId, eventId}: DeliveryPlace) => messages.redact({room_id: roomId, event_id: eventId})
+  const placeOf = ({address}: LostUpload): DeliveryPlace => {
+    const place = places.get(address)
+    if (!lost.has(address) || !place) throw new Error('This file isn’t lost.')
+    return place
+  }
+  const api: Pick<ChatApi['uploads'], 'of' | 'lost' | 'sendAgain' | 'giveUp'> = {
+    of: message => {
+      const address = message.mine ? addressOf(message) : null
+      const way = address === null ? undefined : ways.get(address)
+      if (way && !way.isIn) placeIn(message, address!)
+      return way ?? null
+    },
+    lost: roomId => {
+      if (lost.size === 0) return []
+      if (roomId !== undefined) lookIn(roomId)
+      const all = [...lost].map(([address, status]) => ({address, status, place: places.get(address) ?? null}))
+      return roomId === undefined ? all : all.filter(({place}) => place?.roomId === roomId)
+    },
+    sendAgain: async upload => {
+      const {address} = upload
+      const place = placeOf(upload)
+      const original = await contentOf(engine, place.roomId, place.eventId)
+      const file = fields(original.file)
+      if ((file.url ?? original.url) !== address) throw new Error('Its message is gone.')
       const again = await engine.sendAgain(address)
-      const file = fields(content.file)
-      await engine.rpc.messages.sendRawEvent({room_id: message.roomId, event_type: 'm.room.message', content: {
-        ...content, ...(file.url === address ? {file: {...file, url: again}} : {url: again}),
+      const {format: _format, formatted_body: _formatted, ...plain} = original
+      // The original doesn't say what its caption was changed to.
+      const filename = original.filename ?? original.body
+      const outgoing = place.caption === null ? null : toOutgoing({body: place.caption})
+      await messages.sendRawEvent({room_id: place.roomId, event_type: 'm.room.message', content: {
+        ...outgoing ? {...plain, body: outgoing.body || filename, filename, ...outgoing.formatted && {format: 'org.matrix.custom.html', formatted_body: outgoing.formatted}} : original,
+        ...file.url ? {file: {...file, url: again}} : {url: again},
         'm.mentions': {}, // they were told by the first one
-        ...relation !== undefined && {'m.relates_to': relation},
       }})
-      await forget(address)
-      await remove(message) // or friends would have its picture twice
+      forget(address)
+      await remove(place) // or friends would have its picture twice
+    },
+    giveUp: async upload => {
+      if (upload.place) await remove(placeOf(upload))
+      forget(upload.address)
     },
   }
   return {
     api,
-    /** Call it once a message was deleted. Somebody else's can name the same address, and says nothing about the file. */
+    /** Call it once a message was deleted. */
     deleted: (message: Message) => {
       const address = message.mine ? addressOf(message) : null
-      if (address !== null && (ways.has(address) || lost.has(address))) void forget(address).catch(error => console.warn('A file that nobody needs any more is still kept', error))
+      if (address !== null && (ways.has(address) || lost.has(address))) forget(address)
     },
   }
 }

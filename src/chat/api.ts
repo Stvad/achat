@@ -2,6 +2,7 @@ import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
 import type {Shared} from './shared'
+import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
@@ -565,6 +566,13 @@ export interface Doubt extends Identity {
   person: Person
 }
 
+export interface LostUpload {
+  address: string
+  /** What the server answered. */
+  status: number
+  /** Null if its message was never seen here, such as when achat was closed just then. */
+  place: DeliveryPlace | null
+}
 /** `beganAt` and `allOutAt` are times of `performance.now()`. */
 export interface UploadOnItsWay {
   size: number
@@ -734,11 +742,13 @@ export interface ChatApi {
     /** The message there whose file keeps failing although there's a connection. The engine goes on trying.
      *  `status` is what the server answered last, null if it broke off or hung. `holdsUp`: something else waits for it. */
     stuck(roomId: string): {message: Message; status: number | null; holdsUp: boolean} | null
-    /** Your messages there which are out, but whose file the server won't take any more, the oldest first (src/chat/deliveries.ts). `status` is what it
-     *  answered, null if the time for it ran out. */
-    lost(roomId: string): readonly {message: Message; status: number | null}[]
-    /** Sends such a message anew, and deletes the first. */
-    sendAgain(message: Message): Promise<void>
+    /** Files that the server won't take any more although their message is out (src/chat/deliveries.ts): in this room, or everywhere, also from before
+     *  achat was started. */
+    lost(roomId?: string): readonly LostUpload[]
+    /** Sends its message anew, with the file, and deletes the first. */
+    sendAgain(upload: LostUpload): Promise<void>
+    /** Deletes its message, and forgets the file. */
+    giveUp(upload: LostUpload): Promise<void>
     /** The last larger or failed ones on this device, the newest last (src/chat/uploadNotes.ts). */
     notes(): UploadNote[]
   }

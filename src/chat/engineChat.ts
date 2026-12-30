@@ -370,7 +370,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
-  const deliveries = createDeliveries(core, {...loaded, remove: changes.delete})
+  const deliveries = createDeliveries(core, loaded)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,

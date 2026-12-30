@@ -95,7 +95,7 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     const found = uploadIn(roomId)
     return transactionId !== null && found?.message.transactionId === transactionId ? found : null
   }
-  const api: Omit<ChatApi['uploads'], 'lost' | 'sendAgain'> = {
+  const api: Omit<ChatApi['uploads'], 'lost' | 'sendAgain' | 'giveUp'> = {
     notes: readUploadNotes,
     of: message => {
       const found = uploadOf(message)

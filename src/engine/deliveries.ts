@@ -1,27 +1,34 @@
-import type {DeliveryNews, UploadNews} from './uploads'
+import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
 
 export interface Delivery {
   /** `mxc://…`, as the message says it. */
   address: string
   /** Where the server takes the file. */
   to: string
-  /** Until when, by this device's clock. */
+  /** Until when, by the server's clock. */
   until: number
   file: Blob
-  /** The server won't take it any more. Then with its status, null if the time ran out. */
-  lost?: {status: number | null}
+  /** The server won't take it any more. */
+  lost?: {status: number}
+  /** Its message, once that's out and the chat has seen it. */
+  place?: DeliveryPlace
 }
 /** From public/sw/deliveries.js, which the service worker runs, too. */
 export interface Deliveries {
   all(): Promise<Delivery[]>
+  get(address: string): Promise<Delivery | undefined>
   put(delivery: Delivery): Promise<unknown>
+  change(address: string, more: Partial<Delivery>): Promise<boolean>
   remove(address: string): Promise<unknown>
 }
-export type DeliveryEnded = (status: number) => 'there' | 'login' | 'lost' | 'again'
+export type DeliveryEnded = (status: number, errcode?: unknown) => 'there' | 'perhaps' | 'login' | 'lost' | 'again'
+export type IsDelivered = (send: typeof fetch, to: string, authorization: string, signal?: AbortSignal) => Promise<boolean>
 
 /** Smaller ones are there nearly at once. */
 const WORTH_IT = 1_000_000
 const RESERVE_WITHIN_MS = 10_000
+/** The browser's storage now and then never answers. */
+const STORED_WITHIN_MS = 10_000
 /** An address that runs out sooner is no use. */
 const LEAST_MS = 10 * 60_000
 const [FIRST_WAIT_MS, LONGEST_WAIT_MS] = [2000, 60_000]
@@ -32,6 +39,10 @@ const IS_UPLOAD = /\/_matrix\/media\/[^/]+\/upload$/
 /** What the engine calls a file that it has encrypted. Pictures of rooms and people have no message, and what isn't encrypted shouldn't lie around here. */
 const ENCRYPTED = 'application/octet-stream'
 
+const inTime = <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The storage didn’t answer.')), STORED_WITHIN_MS) })]).finally(() => clearTimeout(timer))
+}
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
   const over = new AbortController()
   const end = () => {
@@ -50,11 +61,12 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
  *
  * `send` is the browser's, and `upload` says how it goes. `store` is on this device. All that goes to the server passes here, and says which login is good.
  */
-export const createDeliveries = ({send, upload, store, ended, tell}: {
+export const createDeliveries = ({send, upload, store, ended, isDelivered, tell}: {
   send: typeof fetch
   upload: (tell: (news: UploadNews) => void) => typeof fetch
   store: Deliveries
   ended: DeliveryEnded
+  isDelivered: IsDelivered
   tell: (news: UploadNews | DeliveryNews) => void
 }) => {
   /** By server. */
@@ -62,47 +74,55 @@ export const createDeliveries = ({send, upload, store, ended, tell}: {
   const newLogin = new Set<() => void>()
   const running = new Map<string, AbortController>()
 
-  const lose = async (delivery: Delivery, status: number | null) => {
-    await store.put({...delivery, lost: {status}})
-    tell({address: delivery.address, size: delivery.file.size, sent: 0, state: 'lost', status})
-  }
+  const about = ({address, file: {size}, place}: Delivery) => ({address, size, ...place && {place}})
+  /** Not by this try, whose own news would have said so: by an earlier one, or by the service worker. */
+  const wasThere = (delivery: Delivery) => tell({...about(delivery), sent: delivery.file.size, state: 'sent', sendMs: 0, answerMs: null, status: null})
   const loginOtherThan = (origin: string, used: string | undefined, signal: AbortSignal) => new Promise<string | undefined>(resolve => {
+    const over = new AbortController()
     const look = () => {
       const now = logins.get(origin)
       if (!signal.aborted && (now === undefined || now === used)) return
       newLogin.delete(look)
+      over.abort()
       resolve(now)
     }
     newLogin.add(look)
-    signal.addEventListener('abort', look)
+    signal.addEventListener('abort', look, {signal: over.signal})
     look()
   })
   const deliver = async (delivery: Delivery, signal: AbortSignal) => {
-    const {address, to, until, file} = delivery
+    const {address, to, file} = delivery
     const {origin} = new URL(to)
-    const say = (news: UploadNews) => {
-      const isThere = news.state === 'failed' && news.status !== null && ended(news.status) === 'there'
-      tell(isThere ? {...news, address, state: 'sent'} : {...news, address})
-    }
-    const via = upload(say)
+    const via = upload(news => { if (news.state === 'going' || news.status !== 409) tell({...news, address}) }) // what that means isn't known yet
     let refused: string | undefined
     for (let failures = 0; !signal.aborted; failures++) {
-      if (Date.now() > until) return lose(delivery, null)
       const login = await loginOtherThan(origin, refused, signal)
       if (login === undefined || signal.aborted) return
-      const status = await via(new Request(to, {method: 'PUT', body: file, signal, headers: {authorization: login, 'content-type': ENCRYPTED}})).then(answer => answer.status, () => null)
+      if (await inTime(store.get(address)).then(found => !found, () => false)) return signal.aborted ? undefined : wasThere(delivery)
+      const [status, errcode] = await via(new Request(to, {method: 'PUT', body: file, signal, headers: {authorization: login, 'content-type': ENCRYPTED}}))
+        .then(async answer => [answer.status, answer.ok ? undefined : (await answer.json().catch(() => null) as {errcode?: unknown} | null)?.errcode] as const, () => [null, undefined] as const)
       if (signal.aborted) return
-      const end = status === null ? 'again' : ended(status)
+      let end = status === null ? 'again' : ended(status, errcode)
+      if (end === 'perhaps') {
+        end = await isDelivered(send, to, login, signal) ? 'there' : 'again'
+        if (end === 'there') wasThere(delivery)
+      }
       if (end === 'there') return void await store.remove(address)
-      if (end === 'lost') return lose(delivery, status)
+      if (end === 'lost') {
+        const lost = {status: status!}
+        if (await store.change(address, {lost})) tell({...about((await store.get(address)) ?? delivery), sent: 0, state: 'lost', ...lost})
+        else if (!signal.aborted) wasThere(delivery)
+        return
+      }
       refused = end === 'login' ? login : undefined
       if (end === 'again') await wait(Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failures), signal)
     }
   }
   const begin = (delivery: Delivery) => {
+    if (running.has(delivery.address)) return // it was stored just when those of an earlier run were read
     const stop = new AbortController()
     running.set(delivery.address, stop)
-    tell({address: delivery.address, size: delivery.file.size, sent: 0, state: 'going'})
+    tell({...about(delivery), sent: 0, state: 'going'})
     deliver(delivery, stop.signal).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => running.delete(delivery.address))
   }
 
@@ -120,9 +140,14 @@ export const createDeliveries = ({send, upload, store, ended, tell}: {
   }
 
   const resume = async () => {
-    for (const delivery of await store.all()) {
+    let left: Delivery[] | null = null
+    for (let failures = 0; !left; failures++) {
+      left = await inTime(store.all()).catch(() => null)
+      if (!left) await wait(Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failures), new AbortController().signal)
+    }
+    for (const delivery of left) {
       if (Date.now() > delivery.until + FORGET_MS) await store.remove(delivery.address)
-      else if (delivery.lost) tell({address: delivery.address, size: delivery.file.size, sent: 0, state: 'lost', status: delivery.lost.status})
+      else if (delivery.lost) tell({...about(delivery), sent: 0, state: 'lost', ...delivery.lost})
       else begin(delivery)
     }
   }
@@ -142,8 +167,12 @@ export const createDeliveries = ({send, upload, store, ended, tell}: {
     if (file.size < WORTH_IT) return usual(input, init)
     const reserved = await reserve(url, login, signal)
     const delivery = reserved && {...reserved, file}
-    const isKept = delivery && await store.put(delivery).then(() => true, () => false)
-    if (!delivery || !isKept) return usual(input, init)
+    if (!delivery) return usual(input, init)
+    const keeping = store.put(delivery)
+    if (!await inTime(keeping).then(() => true, () => false)) {
+      void keeping.then(() => store.remove(delivery.address)).catch(() => {}) // too late
+      return usual(input, init)
+    }
     if (signal.aborted) {
       await store.remove(delivery.address).catch(() => {})
       throw new DOMException('The upload was cancelled', 'AbortError')
@@ -160,18 +189,19 @@ export const createDeliveries = ({send, upload, store, ended, tell}: {
       running.get(address)?.abort()
       await store.remove(address)
     },
-    /** Puts a lost one on the server as it always was done, and gives its new address. */
+    /** Says which message it's for. */
+    place: async (address: string, place: DeliveryPlace) => { await store.change(address, {place}) },
+    /** Puts a lost one on the server as it always was done, and gives its new address. It stays lost until it's dropped. */
     sendAgain: async (address: string): Promise<string> => {
-      const delivery = (await store.all()).find(one => one.address === address)
+      const delivery = await store.get(address)
       if (!delivery) throw new Error('The file isn’t on this device any more.')
       const {origin} = new URL(delivery.to)
       const login = logins.get(origin)
       if (!login) throw new Error('There’s no connection to the server.')
-      const say = (news: UploadNews) => { if (news.state === 'going') tell({...news, address}) }
-      const answer = await upload(say)(new Request(`${origin}/_matrix/media/v3/upload`, {method: 'POST', body: delivery.file, headers: {authorization: login, 'content-type': ENCRYPTED}}))
+      const answer = await upload(() => {})(new Request(`${origin}/_matrix/media/v3/upload`, {method: 'POST', body: delivery.file, headers: {authorization: login, 'content-type': ENCRYPTED}}))
+        .catch(() => { throw new Error('The connection broke off.') })
       const {content_uri: again} = answer.ok ? await answer.json() as {content_uri?: unknown} : {}
       if (typeof again === 'string') return again
-      tell({address, size: delivery.file.size, sent: 0, state: 'lost', status: answer.status})
       throw new Error(`The server didn’t take it (error ${answer.status}).`)
     },
   }

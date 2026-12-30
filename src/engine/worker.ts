@@ -2,7 +2,7 @@
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
 import {addToDirectChats} from './directChats'
-import {createDeliveries, type Deliveries, type DeliveryEnded} from './deliveries'
+import {createDeliveries, type Deliveries, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
@@ -27,9 +27,9 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 const place = sayThatItKeeps().then(() => replaceWorker(() => self.close()))
 const session = place.then(isMine => createSavedSession(isMine))
-const {keepLogin, deliveries: store, deliveryEnded: ended} = self as unknown as {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded}
+const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered} = self as unknown as {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered}
 const usual = self.fetch.bind(self)
-const deliveries = createDeliveries({send: usual, upload: tell => followUploads(usual, tell), store, ended, tell: upload => send({upload})})
+const deliveries = createDeliveries({send: usual, upload: tell => followUploads(usual, tell), store, ended, isDelivered, tell: upload => send({upload})})
 const notYet = watchNotYet(deliveries.fetch)
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
@@ -93,6 +93,9 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
       return {value: null}
     case 'dropDelivery':
       await deliveries.drop(request.address)
+      return {value: null}
+    case 'placeDelivery':
+      await deliveries.place(request.address, request.place)
       return {value: null}
     case 'sendAgain':
       return {value: await deliveries.sendAgain(request.address)}

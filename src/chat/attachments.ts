@@ -165,7 +165,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
-      return fetchFile(engine, message, animated ? 0 : PREVIEW_PX)
+      return animated ? waitForFile(engine, message) : fetchFile(engine, message, PREVIEW_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null

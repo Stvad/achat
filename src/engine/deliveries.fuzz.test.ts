@@ -2,18 +2,18 @@ import fc from 'fast-check'
 import {afterEach, beforeEach, expect, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import '../../public/sw/deliveries.js'
-import {createDeliveries, type Delivery, type DeliveryEnded} from './deliveries'
+import {createDeliveries, type Delivery, type DeliveryEnded, type IsDelivered} from './deliveries'
 import type {DeliveryNews, UploadNews} from './uploads'
 
 // Files whose message is out, over a connection that fails, a server that refuses, logins that run out, and an achat that's closed at any moment.
 // Whatever comes, each file is with the server, or still on the device, or was deleted. Nobody is told that it's there if it isn't. The server
 // never gets other bytes than the first time, and nothing more for a message that was deleted.
 
-const {deliveryEnded: ended} = globalThis as unknown as {deliveryEnded: DeliveryEnded}
+const {deliveryEnded: ended, isDelivered} = globalThis as unknown as {deliveryEnded: DeliveryEnded; isDelivered: IsDelivered}
 const ORIGIN = 'https://one.example'
 const UPLOAD = `${ORIGIN}/_matrix/media/v3/upload`
 const step = fc.record({
-  act: fc.constantFrom('send', 'send', 'answer', 'answer', 'answer', 'answer lost', 'refuse', 'break off', 'break off', 'log out', 'log in', 'wait', 'wait', 'wait long', 'restart', 'delete'),
+  act: fc.constantFrom('send', 'send', 'answer', 'answer', 'answer', 'answer lost', 'refuse', 'break off', 'break off', 'still busy', 'by the worker', 'log out', 'log in', 'wait', 'wait', 'wait long', 'restart', 'delete'),
   which: fc.nat(3), status: fc.constantFrom(403, 404, 413), busy: fc.constantFrom(429, 500, 502, 504),
 })
 beforeEach(() => { vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_800_000_000_000}) })
@@ -32,7 +32,11 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
     const mine = ++run
     const isOver = () => mine !== run
     const never = new Promise<never>(() => {})
-    const send = async () => Response.json({content_uri: `mxc://one.example/${++ids}`, unused_expires_at: Date.now() + 24 * 3600_000})
+    const send = async (input: RequestInfo | URL) => {
+      const [, id] = /download\/one\.example\/(\d+)/.exec(String(input)) ?? []
+      if (id) return new Response('', {status: there.has(`mxc://one.example/${id}`) ? 200 : 504})
+      return Response.json({content_uri: `mxc://one.example/${++ids}`, unused_expires_at: Date.now() + 24 * 3600_000})
+    }
     const upload = (tell: (news: UploadNews) => void): typeof fetch => async input => {
       const request = input as Request
       if (request.method !== 'PUT') return new Response('else')
@@ -46,7 +50,7 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
           if (isOver()) return
           tell({size, sent: size, state: status === 200 ? 'sent' : 'failed', sendMs: 1, answerMs: 1, status})
           if (status === null) reject(new TypeError('Failed to fetch'))
-          else resolve(new Response('{}', {status}))
+          else resolve(Response.json(status === 200 ? {} : {errcode: 'M_SOMETHING'}, {status}))
         }}
         open.push(one)
         request.signal.addEventListener('abort', () => {
@@ -55,10 +59,15 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
         })
       })
     }
-    return createDeliveries({send: send as typeof fetch, upload, ended, tell: news => {
+    return createDeliveries({send: send as typeof fetch, upload, ended, isDelivered, tell: news => {
       if (news.address !== undefined && !isOver()) said.set(news.address, news.state)
     }, store: {
-      all: async () => [...kept.values()], put: async one => { kept.set(one.address, one) }, remove: async address => { kept.delete(address) },
+      all: async () => [...kept.values()], get: async address => kept.get(address), put: async one => { kept.set(one.address, one) }, remove: async address => { kept.delete(address) },
+      change: async (address, more) => {
+        const one = kept.get(address)
+        if (one) kept.set(address, {...one, ...more})
+        return !!one
+      },
     }})
   }
   let now = start()
@@ -89,12 +98,21 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
       }
     } else if (act === 'refuse') {
       if (one && !there.has(one.address)) one.end(status)
+    } else if (act === 'still busy') {
+      if (one && !there.has(one.address)) one.end(409)
+    } else if (act === 'by the worker') {
+      const waiting = [...kept.values()].find(({address, lost}) => !lost && !there.has(address))
+      if (waiting) {
+        there.set(waiting.address, waiting.file.size)
+        kept.delete(waiting.address)
+      }
     } else if (act === 'break off') one?.end(which % 2 ? null : busy)
     else if (act === 'log out') login++
     else if (act === 'log in') await sync()
     else if (act === 'wait' || act === 'wait long') await vi.advanceTimersByTimeAsync(act === 'wait' ? 5000 : 7 * 3600_000)
     else if (act === 'restart') {
       open = []
+      said.clear()
       now = start()
       await now.resume()
       await sync()
@@ -121,6 +139,6 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
     await settle()
   }
   check()
-  for (const address of sizes.keys()) if (!deleted.has(address) && !kept.get(address)?.lost) expect([there.has(address), kept.has(address), said.get(address)]).toEqual([true, false, 'sent'])
+  for (const address of sizes.keys()) if (!deleted.has(address) && !kept.get(address)?.lost) expect([there.has(address), kept.has(address), said.get(address) ?? 'sent']).toEqual([true, false, 'sent'])
   for (const address of deleted) expect(kept.has(address)).toBe(false)
 }))

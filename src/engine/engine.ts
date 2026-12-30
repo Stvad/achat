@@ -5,7 +5,7 @@ import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
-import type {DeliveryNews, UploadNews} from './uploads'
+import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -72,6 +72,8 @@ export interface Engine {
   onUpload(listener: (news: UploadNews | DeliveryNews) => void): () => void
   /** For a file that's delivered after its message (deliveries.ts), by its `mxc:` address: stops that, and forgets it. */
   dropDelivery(address: string): Promise<void>
+  /** Says which message it's for, so that this is known after a restart, too. */
+  placeDelivery(address: string, place: DeliveryPlace): Promise<void>
   /** Whether there's a file here whose message is out, and which the server doesn't have yet. */
   hasUndelivered(): boolean
   /** Puts one that the server refused there under a new address, and gives that. */
@@ -237,6 +239,7 @@ export const startEngine = (): Engine => {
       isOver(address)
       return ask('dropDelivery', {kind: 'dropDelivery', address})
     },
+    placeDelivery: (address, place) => ask('placeDelivery', {kind: 'placeDelivery', address, place}),
     hasUndelivered: () => deliveries.size > 0,
     sendAgain: address => ask('sendAgain', {kind: 'sendAgain', address}),
     onDeletionRefused: listener => listen(deletionListeners, listener),

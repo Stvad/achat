@@ -88,6 +88,10 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   const first = got('lost.webm').getId()
   gate.meddle = null
   await page.reload()
+  await page.getByRole('link', {name: 'Back to rooms'}).click({timeout: 30_000})
+  await page.getByText('“lost.webm” in “Secret plans” didn’t get through, so nobody can open it.').waitFor({timeout: 30_000})
+  await shot('lost-somewhere')
+  await page.getByRole('link', {name: 'Show', exact: true}).click()
   await line.getByRole('button', {name: 'Send again'}).click({timeout: 30_000})
   await line.waitFor({state: 'detached'})
   await until('it anew, and the first one gone', () => got('lost.webm') && got('lost.webm').getId() !== first && events().find(event => event.getId() === first)?.isRedacted(), 20_000)

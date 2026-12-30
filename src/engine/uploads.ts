@@ -2,9 +2,18 @@ import {urlOf} from './syncBrake'
 
 /** How a file on its way to the server is doing. The engine doesn't say which message it's for, so it goes by its size in bytes,
  *  which encrypting doesn't change. */
-export type UploadNews = {size: number; sent: number; address?: undefined} & ({state: 'going'} | UploadEnd)
+export type UploadNews = {size: number; sent: number; address?: undefined; place?: undefined} & ({state: 'going'} | UploadEnd)
+/** The message of a file, for when it isn't loaded. `caption` is as it was changed to last, null if it was never changed. */
+export interface DeliveryPlace {
+  roomId: string
+  eventId: string
+  threadId: string | null
+  /** For people. Not its file's name if that was hidden. */
+  name: string
+  caption: string | null
+}
 /** The same for one whose message is out already (deliveries.ts), so it's known by its address. `lost`: the server won't take it any more. */
-export type DeliveryNews = {size: number; sent: number; address: string} & ({state: 'going'} | UploadEnd | {state: 'lost'; status: number | null})
+export type DeliveryNews = {size: number; sent: number; address: string; place?: DeliveryPlace} & ({state: 'going'} | UploadEnd | {state: 'lost'; status: number})
 export interface UploadEnd {
   state: 'sent' | 'failed' | 'cancelled'
   /** How long the bytes took to go out, or did until it ended. */
