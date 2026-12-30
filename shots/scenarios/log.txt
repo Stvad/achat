@@ -1,4 +1,4 @@
-(node:2925) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2881) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] check-marks: the room list says of chats with one person what they had read before this device was there
 [chromium] check-marks: a long message has the whole width of the row
@@ -7,17 +7,16 @@
 [chromium] new-reactions: the room list says who reacted with what to which message, from any app, until something newer is said
 [chromium] new-reactions: a button leads to the message, and back
 [chromium] check-marks: a new name, or words in a thread, don’t count as having read the chat
-[chromium] check-marks: in the chat, the marks change as they read, and say when that was
 [chromium] new-reactions: also to one in a thread
-[chromium] check-marks: nothing is called sent before the server has it
+[chromium] check-marks: in the chat, the marks change as they read, and say when that was
 [chromium] new-reactions: one that came while achat was closed is there too, and gone once the room was read on another device
-browser-test: chromium zz-reactions-probe passed (19.0s)
-[chromium] check-marks: what’s changed after that was read all the same, and what comes next wasn’t
+[chromium] check-marks: nothing is called sent before the server has it
 [chromium] new-reactions: one on the screen is seen at once
-browser-test: chromium new-reactions passed (19.9s)
+browser-test: chromium new-reactions passed (16.4s)
+[chromium] check-marks: what’s changed after that was read all the same, and what comes next wasn’t
 [chromium] check-marks: it’s all the same after a restart
 [chromium] check-marks: a reaction counts for its message and not for newer ones, in an open chat too, after a restart, and once it’s taken back
 [chromium] check-marks: in a group, small faces show how far each one has read, and a tap says who and when
 [chromium] check-marks: somebody who reacts is at that message at least, and what they’ve said that they’ve read isn’t forgotten for it
-browser-test: chromium check-marks passed (28.2s)
+browser-test: chromium check-marks passed (22.9s)
 browser-test: PASS
