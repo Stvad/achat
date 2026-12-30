@@ -22,6 +22,9 @@ const newsIn = (answer: Record<string, unknown>): ReceiptNews[] =>
         return {roomId, personId, eventId, at: typeof ts === 'number' ? ts : null, threadId: typeof thread === 'string' && thread !== 'main' ? thread : null}
       })))
 
+/** The engine can give an answer up, and there's another sync for keys. So not all are asked for. */
+const MOST_WAITING = 5
+
 /**
  * Stands between the engine and the network, because the engine stores who has read what in every room, but tells of it only where a list of
  * messages is open. `tell` is called once the engine has worked through the answer, which is when it asks from the position that this one brought.
@@ -38,6 +41,7 @@ export const watchReceipts = (send: typeof fetch, tell: (news: readonly ReceiptN
     if (!news.length || typeof answer.pos !== 'string') return
     if (answer.pos === last) tell(news)
     else waiting.set(answer.pos, news)
+    if (waiting.size > MOST_WAITING) waiting.delete(waiting.keys().next().value!)
   }
   return async (input, init) => {
     const {pathname, searchParams} = urlOf(input)
@@ -48,7 +52,7 @@ export const watchReceipts = (send: typeof fetch, tell: (news: readonly ReceiptN
     if (news) {
       waiting.delete(position)
       tell(news)
-    } else if (!position) waiting.clear() // it begins anew, and the server says all of it again
+    }
     const response = await send(input, init)
     // Not waited for: `brakeSyncs` watches how the answer comes in.
     if (response.ok) note(response.clone()).catch(() => {}) // it broke off, or the engine has given it up

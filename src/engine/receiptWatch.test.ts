@@ -68,14 +68,16 @@ it('says nothing of what only the reader is told, nor of an answer that makes no
   }
 })
 
-it('leaves other requests alone, and what came before the engine began anew', async () => {
+it('leaves other requests alone, and keeps only a few answers that the engine doesn’t go on from', async () => {
   const other = watching({pos: 'a', ...BY_BEA})
   await other.ask('', 'https://x.org/_matrix/client/v3/rooms')
   await other.ask('a')
   expect(other.news).toEqual([])
-  const {news, ask} = watching({pos: 'a', ...BY_BEA}, {}, {})
-  await ask()
-  await ask()
+  const answers = ['a', 'b', 'c', 'd', 'e', 'f'].map(pos => ({pos, ...BY_BEA}))
+  const {news, ask} = watching(...answers)
+  for (let i = 0; i < answers.length; i++) await ask()
   await ask('a')
   expect(news).toEqual([])
+  await ask('b')
+  expect(news, 'also after another sync has begun').toHaveLength(1)
 })

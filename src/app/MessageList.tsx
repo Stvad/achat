@@ -36,7 +36,7 @@ const Marks = ({message, marks}: {message: Message; marks: readonly (Mark & Pick
 const MarkButton = ({message, mark, action}: {message: Message; mark: Mark; action: string}) => {
   const run = useAction('message', action, usePlaceOf(message))
   const sign = <MarkSign mark={mark} />
-  return run ? <button className="mark-button" onClick={() => void run()}>{sign}</button> : sign
+  return run ? <button className="mark-button" data-hold onClick={() => void run()}>{sign}</button> : sign
 }
 
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {

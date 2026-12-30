@@ -1,6 +1,6 @@
 // How far what you wrote got: check marks in a chat with one person, and the faces of who has read it in a group.
 import assert from 'node:assert/strict'
-import {device, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {device, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
 
 export const run = async ({page, context, app, homeserver, me, alice, bob, signIn, unlock, step, shot}) => {
   const [bobId, cleo] = [bob.getUserId(), await device(homeserver, `cleo-of-${me}`, {register: true})]
@@ -12,7 +12,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   }
   const say = async (id, text, client = alice) => (await (await plainText(client, id, text)).json()).event_id
   const read = async (id, eventId, client = bob) => {
-    const {status} = await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/receipt/m.read/${encodeURIComponent(eventId)}`, {method: 'POST', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: '{}'})
+    const {status} = await post(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(id)}/receipt/m.read/${encodeURIComponent(eventId)}`, client.getAccessToken())
     assert.equal(status, 200)
   }
   const [boat, cabin, tent] = [await room('Boat', [bob], {is_direct: true}), await room('Cabin', [bob], {is_direct: true}), await room('Tent', [bob], {is_direct: true})]
@@ -28,9 +28,9 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await signIn()
   await unlock()
   const row = name => page.locator('.rooms > li', {hasText: name})
-  const mark = (name, says) => row(name).getByRole('img', {name: says, exact: true}).waitFor()
-  await mark('Boat', 'Read')
-  await mark('Cabin', 'Sent')
+  const mark = (name, says) => row(name).getByRole('img', {name: `Yours, ${says}`, exact: true}).waitFor()
+  await mark('Boat', 'read')
+  await mark('Cabin', 'sent')
   assert.match(await row('Lake house').locator('.preview').innerText(), /^You: Friday at 8$/, 'in a group, one sign can’t say it for all')
   assert.equal(await row('Lake house').locator('.mark').count(), 0)
   await shot('list')
@@ -42,18 +42,19 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   step('a long message has the whole width of the row')
 
   await read(cabin, keys)
-  await mark('Cabin', 'Read')
+  await mark('Cabin', 'read')
   step('and it hears of it at once, without the chat being open')
 
-  // What they do elsewhere is no sign that they've read it. The receipt in the boat comes after all that, so once it's here, the rest is too.
+  // The receipt in the boat comes after the new name, so once it's here, that is too.
   const [question, fence] = [await say(cabin, 'Under the mat?'), await say(boat, 'Or you do')]
-  await mark('Cabin', 'Sent')
-  await mark('Boat', 'Sent')
+  await mark('Cabin', 'sent')
+  await mark('Boat', 'sent')
   await bob.setDisplayName('Anna B')
-  await sendInThread(bob, cabin, keys, 'Which ones?')
   await read(boat, fence)
-  await mark('Boat', 'Read')
-  await mark('Cabin', 'Sent')
+  await mark('Boat', 'read')
+  await mark('Cabin', 'sent')
+  await sendInThread(bob, cabin, keys, 'Which ones?')
+  await row('Cabin').getByText('New in threads').or(row('Cabin').getByText('1 new in threads')).waitFor()
   await openRoom(page, /Cabin/)
   const message = text => page.locator('.message', {hasText: text})
   const inChat = (text, says) => message(text).getByRole('button', {name: says, exact: true})
@@ -75,6 +76,15 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await page.keyboard.press('Escape')
   step('in the chat, the marks change as they read, and say when that was')
 
+  await alice.sendEvent(cabin, 'm.room.message', {msgtype: 'm.text', body: '* Under the red mat?', 'm.new_content': {msgtype: 'm.text', body: 'Under the red mat?'}, 'm.relates_to': {rel_type: 'm.replace', event_id: question}})
+  await message('Under the red mat?').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await row('Cabin').getByText('Under the red mat?').waitFor()
+  await mark('Cabin', 'read')
+  await openRoom(page, /Cabin/)
+  await inChat('Under the red mat?', 'Read').waitFor()
+  step('what’s changed after that was read all the same')
+
   await context.setOffline(true)
   const box = page.getByRole('main').locator('.composer > textarea')
   await box.fill('Found them')
@@ -83,17 +93,17 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   assert.equal(await message('Found them').locator('.mark').count(), 0, 'it isn’t sent')
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
   await back()
-  await mark('Cabin', 'Being sent')
+  await mark('Cabin', 'being sent')
   await context.setOffline(false)
-  await mark('Cabin', 'Sent')
+  await mark('Cabin', 'sent')
   step('nothing is called sent before the server has it')
 
   await page.reload()
-  await mark('Boat', 'Read')
-  await mark('Cabin', 'Sent')
+  await mark('Boat', 'read')
+  await mark('Cabin', 'sent')
   await openRoom(page, /Cabin/)
   await inChat('Found them', 'Sent').waitFor()
-  await inChat('Under the mat?', 'Read').waitFor()
+  await inChat('Under the red mat?', 'Read').waitFor()
   await back()
   step('it’s all the same after a restart')
 

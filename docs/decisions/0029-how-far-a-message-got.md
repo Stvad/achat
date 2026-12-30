@@ -13,6 +13,7 @@ In the room list, "You:" stood before what you wrote, which you know anyway. Whe
 | A group, in the list | "You:" stays, as others' names do | Nothing |
 
 - **Groups have no check marks,** because one sign can't say it for all. ✓✓ for "everybody" would hardly ever come, and for "anybody" it would say little.
+- **Faces are also under what others wrote,** or somebody who has read on would be nowhere. They stand at the right end, below each other. When somebody reads on, their face moves, and the rows in between move with it. Whoever wrote the message has none there, because the message says it.
 - **The two marks differ in number and weight,** not only in colour. Each has a word for screen readers.
 - **One rule for the list and the chat** (`src/chat/reached.ts`), so they never differ.
 
@@ -40,4 +41,5 @@ What was found out is kept for the 500 newest chats (`src/chat/keptReached.ts`: 
 ## What it can't do
 
 - **Your own reply in a thread,** if it's the last thing in a chat that isn't open, has ✓ in the list, also if it was read. Opening the thread finds out.
+- **If the clock of the server went back,** or a bridge gives old messages their old times, the order can be wrong: it goes by when messages were sent.
 - **After a restart, somebody in a group who did nothing but change their name since they last read** has no face until they read on.

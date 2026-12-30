@@ -92,7 +92,7 @@ describe('under a room’s name', () => {
     const [sent, read, sending] = [{...room('Sent', 3), preview: 'hello', previewRead: false}, {...room('Read', 2), preview: 'hi', previewRead: true}, {...room('Sending', 1), preview: 'well', unsent: 'waits' as const}]
     const {page, previews, end} = await show([sent, read, sending, {...cellar, lastActivity: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
     const marks = [...page.querySelectorAll('.preview')].map(preview => preview.querySelector<HTMLElement>('.mark'))
-    expect(marks.map(mark => mark?.getAttribute('aria-label') ?? null)).toEqual(['Sent', 'Read', 'Being sent', null])
+    expect(marks.map(mark => mark?.getAttribute('aria-label') ?? null)).toEqual(['Yours, sent', 'Yours, read', 'Yours, being sent', null])
     expect(previews()).toEqual([' hello', ' hi', ' well', 'Bea: hi'])
     expect(marks[0]!.querySelector('path')!.getAttribute('d'), 'not only by its colour').not.toBe(marks[1]!.querySelector('path')!.getAttribute('d'))
     expect(marks.slice(0, 2).map(mark => mark!.dataset.strong)).toEqual([undefined, 'true'])

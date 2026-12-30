@@ -56,6 +56,9 @@ export type OwnMessage = Omit<Message, keyof FromOthers>
 /** For a list of messages apart from their conversation. */
 export const alone = (own: OwnMessage): Message => ({...own, replyTo: null, linked: [], thread: null, seenBy: [], read: null, isChanging: false})
 
+/** With a `send_state`, it hasn't come back from the server, and its time is this device's. */
+export const hasArrived = (item: TimelineItemView) => item.event_id !== null && !item.send_state
+
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
 
 /** Everything about a message that it says itself. `createAssembler` adds what depends on others.

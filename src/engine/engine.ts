@@ -115,7 +115,7 @@ export const startEngine = (): Engine => {
   const earlyNews: EditNews[] = []
   const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
   /** What came before anybody listened. */
-  let earlyReceipts: ReceiptNews[] = []
+  const earlyReceipts: ReceiptNews[] = []
   const loadedListeners = new Set<(percent: number) => void>()
   let roomsAnswered = false
   let lastId = 0
@@ -199,8 +199,8 @@ export const startEngine = (): Engine => {
       return listen(editListeners, listener)
     },
     onReceipts: listener => {
-      if (earlyReceipts.length) listener(earlyReceipts)
-      earlyReceipts = []
+      const early = earlyReceipts.splice(0)
+      if (early.length) listener(early)
       return listen(receiptListeners, listener)
     },
     onUpload: listener => listen(uploadListeners, listener),

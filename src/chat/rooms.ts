@@ -13,7 +13,7 @@ const ENGINE_MODE: Record<NotifyMode, NotificationModeView> = {all: 'all', menti
 export const toPreview = ({kind, body, own, sender_label}: Pick<LatestEventView, 'kind' | 'body' | 'own' | 'sender_label'>, {byExtension = false, isAlone = false} = {}): string => {
   const words = kind === 'location' ? placeWords(body) : body
   const what = kind === 'text' ? body : [KIND_NAME[kind], words].filter(Boolean).join(': ')
-  // In a chat with one person, `previewRead` marks what's one's own. An extension's answer is named all the same: nobody typed that.
+  // In a chat with one person, `previewRead` marks what's one's own, unless it wasn't sent. An extension's answer is named all the same: nobody typed that.
   const person = !own ? sender_label : isAlone && !byExtension ? null : 'You'
   const who = !byExtension ? person : person ? `${person} (extension)` : 'Extension'
   return who && what ? `${who}: ${what}` : what
@@ -55,7 +55,7 @@ export const toRoom = (room: RoomListItemView): RoomSummary => ({
   favourite: room.tags.includes('favourite'),
   lowPriority: room.tags.includes('low_priority'),
   lastActivity: possibleTime(room.latest_event?.timestamp ?? 0),
-  preview: room.latest_event ? toPreview(room.latest_event, {isAlone: personIn(room) !== null}) : '',
+  preview: room.latest_event ? toPreview(room.latest_event, {isAlone: personIn(room) !== null && !room.latest_event.failed}) : '',
   previewRead: null, // src/chat/reached.ts knows it
   lastEventId: room.latest_event?.event_id ?? null,
   unsent: room.latest_event?.failed ? 'failed' : room.latest_event?.sending ? 'waits' : null,

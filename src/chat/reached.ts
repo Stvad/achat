@@ -3,24 +3,20 @@ import type {RoomSummary} from './api'
 import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {createKeptReached, type KeptReached} from './keptReached'
-import {isInPassing, isMessage, repliesTo} from './message'
-import {readUpTo, type Told} from './reading'
+import {hasArrived, isInPassing, isMessage, repliesTo} from './message'
+import {readUpTo, type ToldRead} from './reading'
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
 
 /** The engine sets no limit. */
 const ANSWER_MS = 20_000
-const NOTHING: KeptReached = {readUpTo: 0, last: null}
-
-/** With a `send_state`, it hasn't come back from the server, and its time is this device's. */
-export const hasArrived = (item: TimelineItemView) => item.event_id !== null && !item.send_state
 
 /**
  * Whether the other one in a chat with one person has read what this person wrote. One rule for the list of rooms and the conversation: they have
- * if they've read a message of this person's that was sent then or later. All those times are from one server, this person's own.
+ * if they've read a message of this person's that was sent then or later (`readUpTo`). All those times are from one server, this person's own.
  *
- * What was read stays read. The engine doesn't see to that: it moves the sign of it on to whatever they send next, such as a new name, and that says
- * nothing (`readUpTo`). In a group, `Message.seenBy` says who is where, and nothing here is about those.
+ * What was read stays read, though the engine's sign of it can move on to something that says nothing. In a group, `Message.seenBy` says who is
+ * where, and nothing here is about those.
  */
 export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {itemsIn, lastOf, changed}: {
   /** What an open room has loaded. */
@@ -32,32 +28,39 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
 }) => {
   const kept = createKeptReached(userId)
   const known = new Map(kept.all())
-  /** By place. Not kept: opening a thread finds it out. */
+  /** By person and place. Not kept: opening a thread finds it out. */
   const inThreads = new Map<string, number>()
-  /** By room and person, outside of threads. The engine has a sign for each at one event only, which moves on when they change their name. Not kept
-   *  either: what follows from it is, in a chat with one person. */
-  const told = new Map<string, Map<string, {eventId: string; at: number | null}>>()
+  /** By room and person, outside of threads. Not kept either: what follows from it is, in a chat with one person. */
+  const told = new Map<string, Map<string, ToldRead>>()
   let isOver = false
   onDispose(() => { isOver = true })
   const viewOf = (roomId: string) => rooms().find(({room_id}) => room_id === roomId)
-  const personOf = (roomId: string) => {
-    const view = viewOf(roomId)
-    return view ? personIn(view) : null
+  const inThread = (personId: string, roomId: string, threadId: string) => `${personId} ${placeOf(roomId, threadId)}`
+  /** A chat can become one with somebody else. */
+  const knownOf = (roomId: string, personId: string): KeptReached => {
+    const now = known.get(roomId)
+    return now?.personId === personId ? now : {personId, readUpTo: 0, last: null}
   }
 
-  /** When the message was sent that the list shows, if it's this person's and in the room itself. */
-  const lastIn = (view: RoomListItemView, items: readonly TimelineItemView[]): KeptReached['last'] => {
+  /** `latest` is what the engine called the last thing said there when `items` were asked for. An edit isn't among them, but its message is. */
+  const lastIn = (items: readonly TimelineItemView[], view: RoomListItemView, latest: string | undefined): KeptReached['last'] => {
     const id = view.latest_event?.event_id
-    const said = items.findLast(item => isMessage(item) && !isInPassing(item) && item.event_id !== null)
-    return id && said?.is_own && hasArrived(said) && repliesTo(said) === null ? {id, at: said.timestamp} : null
+    const itself = items.find(({event_id}) => event_id === id)
+    const said = itself ?? (id === latest ? items.findLast(item => isMessage(item) && !isInPassing(item) && item.event_id !== null) : undefined)
+    if (!id || !said?.is_own || !isMessage(said) || !hasArrived(said) || repliesTo(said) !== null) return null
+    const isEdited = 'edited' in said.content && said.content.edited
+    return itself || isEdited ? {id, at: said.timestamp} : null
   }
-  const learn = (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => {
-    const [view, person] = [viewOf(roomId), personOf(roomId)]
-    if (!view || person === null) return
-    const upTo = readUpTo(items, person, threadId, threadId === null ? told.get(roomId) : undefined)
-    if (threadId !== null) return void inThreads.set(placeOf(roomId, threadId), Math.max(upTo, inThreads.get(placeOf(roomId, threadId)) ?? 0))
-    const before = known.get(roomId) ?? NOTHING
-    const now = {readUpTo: Math.max(upTo, before.readUpTo), last: lastIn(view, items) ?? before.last}
+  const learn = (roomId: string, threadId: string | null, items: readonly TimelineItemView[], latest?: string) => {
+    const view = viewOf(roomId)
+    const personId = view ? personIn(view) : null
+    if (!view || personId === null) return
+    if (threadId !== null) {
+      const place = inThread(personId, roomId, threadId)
+      return void inThreads.set(place, Math.max(readUpTo(items, personId, threadId), inThreads.get(place) ?? 0))
+    }
+    const before = knownOf(roomId, personId)
+    const now = {personId, readUpTo: Math.max(readUpTo(items, personId, null, told.get(roomId)?.get(personId)), before.readUpTo), last: lastIn(items, view, latest) ?? before.last}
     if (now.readUpTo === before.readUpTo && now.last?.id === before.last?.id && now.last?.at === before.last?.at) return
     known.set(roomId, now)
     if (!isOver) kept.keep(roomId, now)
@@ -68,9 +71,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   const inTurn = fewAtOnce(1, ANSWER_MS)
   /** By room, for which last thing it was looked at. Again only when there's news. */
   const looked = new Map<string, string>()
-  let failed: string[] = []
-  /** Rooms with news from before they were listed, as right after a start. */
-  const unlisted = new Set<string>()
+  const failed: string[] = []
   const look = (roomId: string, id: string) => {
     if (looked.get(roomId) === id) return
     looked.set(roomId, id)
@@ -80,7 +81,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
       const all = openTimeline(engine, roomId, async () => {})
       try {
         await all.opened
-        learn(roomId, null, all.items)
+        learn(roomId, null, all.items, id)
       } finally {
         all.close()
       }
@@ -89,75 +90,75 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
       failed.push(roomId)
     })
   }
-  const isMine = (view: RoomListItemView) => view.state === 'joined' && personIn(view) !== null && !!lastOf(view)?.own
-  const lookAgain = (roomId: string) => {
-    looked.delete(roomId)
-    const view = viewOf(roomId)
-    if (view && isMine(view) && !itemsIn(roomId).length) look(roomId, view.latest_event!.event_id!)
+  /** Then `addTo` looks at them again, if it still has to. */
+  const lookAgain = (roomIds: Iterable<string>) => {
+    for (const roomId of roomIds) {
+      looked.delete(roomId)
+      changed(roomId)
+    }
   }
   onDispose(engine.onEvent(event => {
-    if (event.type !== 'sync_status' || event.state !== 'live' || !failed.length) return
-    const again = failed
-    failed = []
-    again.forEach(lookAgain)
+    if (event.type === 'sync_status' && event.state === 'live') lookAgain(failed.splice(0))
   }))
   onDispose(engine.onReceipts(news => {
+    const stale = new Set<string>()
     for (const {roomId, personId, eventId, at, threadId} of news) {
       if (personId === userId) continue
       if (threadId === null) {
-        const inRoom = told.get(roomId) ?? new Map<string, {eventId: string; at: number | null}>()
+        const inRoom = told.get(roomId) ?? new Map<string, ToldRead>()
         // The one for threads as well, and the one without them, can come together.
         if ((inRoom.get(personId)?.at ?? 0) <= (at ?? 0)) told.set(roomId, inRoom.set(personId, {eventId, at}))
       }
       const items = itemsIn(roomId)
-      if (items.length) {
-        // An open one hears of the rest by itself.
-        if (items.some(item => item.event_id === eventId && !item.read_by.includes(personId))) {
-          learn(roomId, null, items)
-          changed(roomId)
-        }
-        continue
+      if (!items.length) {
+        // Also if there's nothing to look for now, as when somebody else's message is the last one: it can be deleted.
+        const view = viewOf(roomId)
+        if (!view || personIn(view) !== null) stale.add(roomId)
+      } else if (items.some(item => item.event_id === eventId && !item.read_by.includes(personId))) { // it hears of the rest by itself
+        learn(roomId, null, items)
+        stale.add(roomId)
       }
-      if (!viewOf(roomId)) unlisted.add(roomId)
-      else if (personId === personOf(roomId)) lookAgain(roomId)
     }
+    lookAgain(stale)
   }))
 
   const of = (roomId: string, threadId: string | null, item: TimelineItemView): boolean | null => {
-    if (!item.is_own || item.event_id === null || personOf(roomId) === null) return null
+    if (!item.is_own || item.event_id === null) return null
+    const view = viewOf(roomId)
+    const personId = view ? personIn(view) : null
+    if (personId === null) return null
     if (!hasArrived(item)) return false
     const upTo = [
       // What a thread is about is in the room and in the thread.
-      threadId === null || threadId === item.event_id ? known.get(roomId)?.readUpTo : undefined, inThreads.get(placeOf(roomId, threadId ?? item.event_id)),
+      threadId === null || threadId === item.event_id ? knownOf(roomId, personId).readUpTo : 0, inThreads.get(inThread(personId, roomId, threadId ?? item.event_id)) ?? 0,
     ]
-    return upTo.some(at => at !== undefined && at >= item.timestamp)
+    return Math.max(...upTo) >= item.timestamp
   }
-  const isLastRead = (view: RoomListItemView, id: string): boolean => {
+  const isLastRead = (view: RoomListItemView, personId: string, eventId: string): boolean => {
     const roomId = view.room_id
-    const items = itemsIn(roomId)
-    const item = items.find(({event_id}) => event_id === lastOf(view)?.eventId)
+    const item = itemsIn(roomId).find(({event_id}) => event_id === eventId)
     if (item) return of(roomId, repliesTo(item), item) ?? false
-    if (unlisted.delete(roomId) || known.get(roomId)?.last?.id !== id) {
-      if (items.length) learn(roomId, null, items)
-      else look(roomId, id)
-    }
-    const now = known.get(roomId)
-    return now?.last?.id === id && now.readUpTo >= now.last.at
+    const id = view.latest_event!.event_id!
+    const {last, readUpTo: upTo} = knownOf(roomId, personId)
+    if (last?.id === id && upTo >= last.at) return true
+    look(roomId, id)
+    return false
   }
 
   const summaries = new WeakMap<RoomSummary, RoomSummary>()
   return {
     /** Call with what a room or a thread has loaded, whenever that changes. */
-    learn,
+    learn: (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => learn(roomId, threadId, items),
     /** For `Message.read`. */
     of,
     /** For `seenBy`. */
-    told: (roomId: string, threadId: string | null): Told | undefined => (threadId === null ? told.get(roomId) : undefined),
+    told: (roomId: string, threadId: string | null): ReadonlyMap<string, ToldRead> | undefined => (threadId === null ? told.get(roomId) : undefined),
     /** `summary` has what was said last. The same object as long as nothing changes. */
     addTo: (view: RoomListItemView, summary: RoomSummary): RoomSummary => {
-      const id = view.latest_event?.event_id
-      if (!id || !isMine(view)) return summary
-      const previewRead = isLastRead(view, id)
+      const [personId, last] = [personIn(view), lastOf(view)]
+      // Of a call, for example, the list has no words to mark.
+      if (view.state !== 'joined' || personId === null || !last?.own || !view.latest_event?.event_id || !summary.preview) return summary
+      const previewRead = isLastRead(view, personId, last.eventId)
       const before = summaries.get(summary)
       if (before?.previewRead === previewRead) return before
       const read = {...summary, previewRead}

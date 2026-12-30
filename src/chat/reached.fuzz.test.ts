@@ -8,7 +8,7 @@ import {createReached} from './reached'
 import {toRoom} from './rooms'
 
 // Two people write to each other, in the room and in a thread, and change their names. She reads on, and all the while the chat is opened and
-// closed here, achat starts anew, and the engine fails or takes long. No mark ever says that she has read what she hasn't, none is taken back
+// closed here, achat starts anew, and the engine fails or takes long, and answers with what was then. No mark ever says that she has read what she hasn't, none is taken back
 // while the chat is open, and the list and the open chat never differ. In the end achat knows all that the engine does.
 //
 // As in the engine, the sign of how far she's read is at one event only: the last one she has sent or read. But the server tells of what she's read.
@@ -46,7 +46,10 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   const start = () => {
     const endings: (() => void)[] = []
     const {engine, emit, tellOfReceipts} = fakeEngine({timeline: {
-      subscribe: () => new Promise((resolve, reject) => waiting.push(ok => (ok ? resolve({subscription: 1, items: items(), read_marker: null}) : reject(new Error('It broke.'))))),
+      subscribe: () => {
+        const now = items() // changes since then come as events, which aren't waited for
+        return new Promise((resolve, reject) => waiting.push(ok => (ok ? resolve({subscription: 1, items: now, read_marker: null}) : reject(new Error('It broke.')))))
+      },
       unsubscribe: async () => null,
     }})
     let now = view()

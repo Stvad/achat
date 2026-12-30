@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {messageMarksFacet} from '@/app/extensionPoints'
+import {actionsFacet, messageMarksFacet} from '@/app/extensionPoints'
 import {MessageList} from '@/app/MessageList'
 import {Shortcuts} from '@/app/shortcuts'
 import type {Message} from '@/chat/api'
@@ -22,9 +22,12 @@ afterEach(() => {
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
+const inRoom = vi.fn(async () => PEOPLE)
 const show = async (messages: readonly Message[], personId: string | null, features: unknown = seenFeature) => {
+  const now = {messages, version: 0}
+  const listeners = new Set<() => void>()
   const chat = standIn({
-    room: () => ({personId}), messages: () => messages, happenings: () => [], people: {inRoom: async () => PEOPLE}, identities: {others: () => [], of: () => null}, pictures: {url: async () => ''},
+    room: () => ({personId}), messages: () => now.messages, version: () => now.version, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, happenings: () => [], people: {inRoom}, identities: {others: () => [], of: () => null}, pictures: {url: async () => ''},
   })
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -35,7 +38,11 @@ const show = async (messages: readonly Message[], personId: string | null, featu
     return {name: sheet.getAttribute('aria-label'), rows: [...sheet.querySelectorAll('.person-row')].map(row => [row.querySelector('.name')?.textContent, row.querySelector('.role')?.textContent ?? null]), text: sheet.textContent}
   }
   const marks = () => [...page.querySelectorAll('.message')].map(row => row.querySelector('.meta .mark')?.getAttribute('aria-label') ?? null)
-  return {page, marks, press, end: () => act(async () => root.unmount())}
+  const change = (next: readonly Message[]) => act(async () => {
+    Object.assign(now, {messages: next, version: now.version + 1})
+    listeners.forEach(listener => listener())
+  })
+  return {page, marks, press, change, end: () => act(async () => root.unmount())}
 }
 
 it('marks one’s own messages in a chat with one person, and shows no faces there', async () => {
@@ -72,6 +79,37 @@ it('shows in a group who is where, a few faces and how many more, and no check m
   const {rows} = await press('[data-id="3"] .seen')
   expect(rows.map(([name]) => name)).toEqual(PEOPLE.map(({name}) => name))
   expect(rows.slice(0, 2).map(([, at]) => at)).toEqual([expect.stringMatching(/^Today, /), null])
+  await end()
+})
+
+it('goes on with what the sheet says while it’s open', async () => {
+  const {press, change, end} = await show(READ_THEN, BEA)
+  await press('[data-id="2"] .mark-button')
+  await change([READ_THEN[0], {...READ_THEN[1], read: true, seenBy: [{id: BEA, at: Date.now()}]}])
+  expect(document.querySelector('dialog')!.textContent).toMatch(/Bea.*Today/)
+  await end()
+  document.body.replaceChildren()
+  const group = [message('1', {read: null, seenBy: [{id: BEA, at: Date.now()}]}), message('2', hers)]
+  const open = await show(group, null)
+  await open.press('.seen')
+  await open.change([{...group[0], seenBy: []}, {...group[1], seenBy: group[0].seenBy}])
+  expect(document.querySelector('dialog')!.textContent, 'she has read on').toMatch(/Bea.*Today/)
+  await open.end()
+})
+
+it('asks once who is there for all faces, and shows no name that could pass for something else', async () => {
+  inRoom.mockClear()
+  inRoom.mockResolvedValueOnce([{...PEOPLE[1], name: 'Bea\n✓ and 9 more'}])
+  const {page, end} = await show([message('1', {read: null, seenBy: [{id: BEA, at: 1}]}), message('2', {read: null, seenBy: [{id: BEA, at: 1}]})], null)
+  expect(inRoom).toHaveBeenCalledTimes(1)
+  expect([...page.querySelectorAll('.seen')].map(seen => seen.getAttribute('aria-label'))).toEqual(['Seen by Bea and 9 more', 'Seen by Bea and 9 more'])
+  await end()
+})
+
+it('leaves holding the mark to the menu of its message', async () => {
+  const {page, end} = await show(READ_THEN, BEA, [seenFeature, actionsFacet.of({about: 'message', id: 'copy', label: 'Copy', run: () => {}})])
+  await act(async () => void page.querySelector('.mark-button')!.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})))
+  expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('Message options')
   await end()
 })
 

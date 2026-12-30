@@ -55,8 +55,38 @@ it('says in the list whether the other one has read the last message, also of a 
   expect(list(), 'nothing is drawn again for it').toBe(list())
 })
 
-it('says nothing where there’s nothing to say: what somebody else wrote, a group, one that’s on its way, an invitation', () => {
-  for (const [latest, over] of [[{own: false}, {}], [{}, {is_direct: false}], [{}, {direct_targets: [BEA, '@c:x']}], [{event_id: null}, {}], [null, {}], [{}, {state: 'invited'}]] as const) {
+it('takes no message for another one that’s newer', async () => {
+  const {now, reached, list, settle} = setUp(viewOf({}), [mine('last', 7, BEA)])
+  list()
+  now.view = viewOf({event_id: '$next'}) // while it looks
+  now.stored = [mine('last', 7, BEA), mine('next', 9)]
+  expect(await settle()).toBe(false)
+  expect(await settle()).toBe(false)
+  now.view = viewOf({event_id: '$third'})
+  now.open = [mine('last', 7, BEA)]
+  reached.learn(ROOM, null, now.open)
+  expect(list().previewRead, 'the open chat hasn’t got it yet').toBe(false)
+})
+
+it('looks again at what it heard of while something else was last', async () => {
+  const {now, read, settle} = setUp(viewOf({}), [mine('last', 7)])
+  expect(await settle()).toBe(false)
+  now.view = viewOf({event_id: '$hers', own: false})
+  read(BEA, '$hers')
+  now.view = viewOf({}) // hers was deleted
+  now.stored = [mine('last', 7, BEA)]
+  expect(await settle()).toBe(true)
+})
+
+it('starts over when the chat is one with somebody else', async () => {
+  const {now, settle} = setUp(viewOf({}), [mine('last', 7, BEA)])
+  expect(await settle()).toBe(true)
+  now.view = viewOf({}, {direct_targets: ['@c:x']})
+  expect(await settle()).toBe(false)
+})
+
+it('says nothing where there’s nothing to say: a call, what somebody else wrote, a group, one that’s on its way, an invitation', () => {
+  for (const [latest, over] of [[{own: false}, {}], [{}, {is_direct: false}], [{}, {direct_targets: [BEA, '@c:x']}], [{event_id: null}, {}], [{kind: 'text', body: ''}, {}], [null, {}], [{}, {state: 'invited'}]] as const) {
     const {list, subscribe} = setUp(viewOf(latest, over), [mine('last', 7, BEA)])
     expect(list().previewRead).toBe(null)
     expect(subscribe).not.toHaveBeenCalled()
@@ -134,9 +164,10 @@ it('tells threads and the room apart, except for the message that a thread is ab
 })
 
 it('knows of an edited message that the message itself was read', async () => {
-  const {settle, now, read} = setUp(viewOf({event_id: '$edit', timestamp: 9}), [mine('last', 7, BEA)])
+  const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
+  const {settle, now, read} = setUp(viewOf({event_id: '$edit', timestamp: 9}), [edited])
   expect(await settle()).toBe(true)
-  now.stored = [mine('last', 7, BEA), hers('words', 12)]
+  now.stored = [edited, hers('words', 12)]
   now.view = viewOf({event_id: '$other', timestamp: 13})
   read(BEA)
   expect(await settle(), 'something else is last by now').toBe(false)
@@ -168,7 +199,7 @@ it('hears of what was read while it was closed before it has a list of rooms', a
 
 it('keeps only the newest chats', () => {
   const kept = createKeptReached(ME)
-  for (let i = 0; i < 503; i++) kept.keep(`!${i}`, {readUpTo: 0, last: {id: `$${i}`, at: i}})
+  for (let i = 0; i < 503; i++) kept.keep(`!${i}`, {personId: BEA, readUpTo: 0, last: {id: `$${i}`, at: i}})
   expect([...kept.all().keys()].slice(-1)).toEqual(['!3'])
   expect(localStorage.length).toBe(500)
 })

@@ -30,13 +30,6 @@ interface Found {
   said: Said | null
 }
 
-/** Whether the preview says who it's from. */
-interface Naming {
-  withNames: boolean
-  /** In a chat with one person. */
-  isAlone: boolean
-}
-
 const NEARBY = 50
 const MOST_PAGES = 5
 /** The engine sets no limit. */
@@ -109,13 +102,13 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     if (!item) throw new Error('The message couldn’t be loaded')
     return item
   }
-  const toSaid = (item: TimelineItemView, {withNames, isAlone}: Naming, id = item.event_id!, at = item.timestamp, byExtension = false): Said | null => {
+  const toSaid = (item: TimelineItemView, view: RoomListItemView, id = item.event_id!, at = item.timestamp, byExtension = false): Said | null => {
     const parts = partsOf(item)
-    const sender_label = withNames ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
-    return parts && {id, eventId: item.event_id!, own: item.is_own, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}, {byExtension, isAlone}), lastActivity: possibleTime(at)}}
+    const sender_label = view.latest_event?.sender_label != null ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
+    return parts && {id, eventId: item.event_id!, own: item.is_own, shown: {preview: toPreview({...parts, own: item.is_own, sender_label}, {byExtension, isAlone: personIn(view) !== null}), lastActivity: possibleTime(at)}}
   }
 
-  const loadOlder = async (roomId: string, naming: Naming): Promise<Said | null> => {
+  const loadOlder = async (roomId: string, view: RoomListItemView): Promise<Said | null> => {
     const all = openTimeline(engine, roomId, async () => {})
     const last = () => all.items.findLast(item => item.event_id !== null && !isInPassing(item) && partsOf(item))
     const loaded = loadBackTo(all, () => last() !== undefined, MOST_PAGES).catch(error => {
@@ -125,14 +118,14 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     try {
       await inTime(loaded, false, PAGES_MS)
       const item = last()
-      return item ? toSaid(item, naming) : null
+      return item ? toSaid(item, view) : null
     } finally {
       all.close()
     }
   }
   /** Once for all the steps that come meanwhile. */
-  const older = (roomId: string, naming: Naming): Promise<Said | null> => {
-    const running = loading.get(roomId) ?? loadOlder(roomId, naming).finally(() => loading.delete(roomId))
+  const older = (roomId: string, view: RoomListItemView): Promise<Said | null> => {
+    const running = loading.get(roomId) ?? loadOlder(roomId, view).finally(() => loading.delete(roomId))
     loading.set(roomId, running)
     return running
   }
@@ -149,19 +142,18 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     // After missing some, the device can have only what came after it, such as an edit of something else.
     if (!(latest?.isStep ?? isInPassing(await itemOf(room.id, latestId)))) return itself
     const before = found.get(room.id)
-    const naming = {withNames: view.latest_event?.sender_label != null, isAlone: personIn(view) !== null}
     const message = events.find(({isSaid}) => isSaid)
     if (!message) {
       // With the one from the last time still there, nothing is missing in between. What's edited or deleted further back goes unnoticed.
       const isHere = (id: string | null | undefined) => events.some(event => event.id === id)
       // If what was said is here too, it's deleted.
       if (before?.said && isHere(before.view.latest_event?.event_id) && !isHere(before.said.id)) return {view, isStep: true, said: before.said}
-      return {view, isStep: true, said: failed.get(room.id)?.isWaiting ? null : await older(room.id, naming)}
+      return {view, isStep: true, said: failed.get(room.id)?.isWaiting ? null : await older(room.id, view)}
     }
     const {id, at} = events.find(({edits, sender}) => edits === message.id && sender === message.sender) ?? message
     const {byExtension} = message
     if (before?.said?.id === id) return {view, isStep: true, said: {...before.said, eventId: message.id}}
-    return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), naming, id, at, byExtension) ?? await older(room.id, naming)} // it can be deleted by now
+    return {view, isStep: true, said: toSaid(await itemOf(room.id, message.id), view, id, at, byExtension) ?? await older(room.id, view)} // it can be deleted by now
   }
 
   const lookAgain = (roomIds: readonly string[]) => {
