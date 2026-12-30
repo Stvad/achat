@@ -63,7 +63,7 @@ it('leaves everything else to fetch', async () => {
   const follow = followUploads(direct, one => news.push(one))
   await follow('https://one.example/_matrix/client/v3/sync')
   await follow('https://one.example/_matrix/client/v1/media/config')
-  await follow(URL_, {method: 'PUT', body: 'x'})
+  await follow(URL_, {method: 'DELETE'})
   expect([direct.mock.calls.length, news]).toEqual([3, []])
 })
 

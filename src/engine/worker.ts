@@ -2,12 +2,14 @@
 // Runs the Rust engine off the main thread. Knows nothing about chat: it passes calls in and
 // results and events out.
 import {addToDirectChats} from './directChats'
+import {createDeliveries, type Deliveries, type DeliveryEnded} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
+import {NOT_YET, watchNotYet} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
 import {watchReceipts} from './receiptWatch'
 import {renewFromDevice, type KeepLogin} from './renewals'
@@ -16,6 +18,7 @@ import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
 import {followUploads} from './uploads'
 import {keepVerificationOrder} from './verificationOrder'
+import '../../public/sw/deliveries.js'
 import '../../public/sw/login.js'
 
 const STORE_ID = 'achat'
@@ -24,8 +27,11 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 const place = sayThatItKeeps().then(() => replaceWorker(() => self.close()))
 const session = place.then(isMine => createSavedSession(isMine))
-const {keepLogin} = self as unknown as {keepLogin: KeepLogin}
-const renewing = renewFromDevice(followUploads(self.fetch.bind(self), upload => send({upload})), keepLogin, session)
+const {keepLogin, deliveries: store, deliveryEnded: ended} = self as unknown as {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded}
+const usual = self.fetch.bind(self)
+const deliveries = createDeliveries({send: usual, upload: tell => followUploads(usual, tell), store, ended, tell: upload => send({upload})})
+const notYet = watchNotYet(deliveries.fetch)
+const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = watchReceipts(watched, receipts => send({receipts}))
 self.fetch = answerOnlineAsks(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
@@ -63,6 +69,7 @@ const engine = session.then(async saved => {
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
   attachSearchIndex(core)
+  void deliveries.resume().catch(error => console.warn('What wasn’t delivered yet can’t be read', error))
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
 })
@@ -74,7 +81,9 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'call':
       return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
     case 'media': {
-      const bytes = await core.fetchMedia(request.source, request.within, request.within, false)
+      const bytes = await core.fetchMedia(request.source, request.within, request.within, false).catch((error: unknown) => {
+        throw notYet.isMissing(request.source) ? new Error(JSON.stringify({code: NOT_YET})) : error
+      })
       return {value: bytes, transfer: [bytes.buffer]}
     }
     case 'upload':
@@ -82,6 +91,11 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'attachment':
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
       return {value: null}
+    case 'dropDelivery':
+      await deliveries.drop(request.address)
+      return {value: null}
+    case 'sendAgain':
+      return {value: await deliveries.sendAgain(request.address)}
     case 'online': // Chromium says it only to the page
       self.dispatchEvent(new Event('online'))
       return {value: null}

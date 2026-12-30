@@ -2,13 +2,15 @@ import type {EditNews} from './editWatch'
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
-import type {UploadNews} from './uploads'
+import type {DeliveryNews, UploadNews} from './uploads'
 
 export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
+  | {kind: 'dropDelivery'; address: string}
+  | {kind: 'sendAgain'; address: string}
   | {kind: 'online'}
   | {kind: 'shutdown'}
 
@@ -24,7 +26,7 @@ export type EngineReply =
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
   | {receipts: readonly ReceiptNews[]}
-  | {upload: UploadNews}
+  | {upload: UploadNews | DeliveryNews}
   | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

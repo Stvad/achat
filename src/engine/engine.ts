@@ -4,7 +4,7 @@ import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
-import type {UploadNews} from './uploads'
+import type {DeliveryNews, UploadNews} from './uploads'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -68,7 +68,11 @@ export interface Engine {
   /** Calls back when somebody has read further in a room, also one that isn't open. The engine has stored it by then. */
   onReceipts(listener: (news: readonly ReceiptNews[]) => void): () => void
   /** Calls back when a file on its way to the server gets on, fails or is over. */
-  onUpload(listener: (news: UploadNews) => void): () => void
+  onUpload(listener: (news: UploadNews | DeliveryNews) => void): () => void
+  /** For a file that's delivered after its message (deliveries.ts), by its `mxc:` address: stops that, and forgets it. */
+  dropDelivery(address: string): Promise<void>
+  /** Puts one that the server refused there under a new address, and gives that. */
+  sendAgain(address: string): Promise<string>
   /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
   onDeletionRefused(listener: (eventId: string) => void): () => void
   /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
@@ -109,7 +113,9 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
-  const uploadListeners = new Set<(news: UploadNews) => void>()
+  const uploadListeners = new Set<(news: UploadNews | DeliveryNews) => void>()
+  /** The last of each that isn't over. What an earlier run left goes on at once, and whoever listens comes a moment later. */
+  const deliveries = new Map<string, DeliveryNews>()
   const deletionListeners = new Set<(eventId: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
@@ -152,7 +158,14 @@ export const startEngine = (): Engine => {
       if (!receiptListeners.size) earlyReceipts.push(...data.receipts)
       return receiptListeners.forEach(listener => listener(data.receipts))
     }
-    if ('upload' in data) return uploadListeners.forEach(listener => listener(data.upload))
+    if ('upload' in data) {
+      const {upload} = data
+      if (upload.address !== undefined) {
+        if (upload.state === 'sent' || upload.state === 'cancelled') deliveries.delete(upload.address)
+        else deliveries.set(upload.address, upload)
+      }
+      return uploadListeners.forEach(listener => listener(upload))
+    }
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
@@ -203,7 +216,15 @@ export const startEngine = (): Engine => {
       if (early.length) listener(early)
       return listen(receiptListeners, listener)
     },
-    onUpload: listener => listen(uploadListeners, listener),
+    onUpload: listener => {
+      deliveries.forEach(news => listener(news))
+      return listen(uploadListeners, listener)
+    },
+    dropDelivery: address => {
+      deliveries.delete(address)
+      return ask('dropDelivery', {kind: 'dropDelivery', address})
+    },
+    sendAgain: address => ask('sendAgain', {kind: 'sendAgain', address}),
     onDeletionRefused: listener => listen(deletionListeners, listener),
     onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),

@@ -19,10 +19,10 @@ const timeWords = (ms: number) => {
 /**
  * How full the bar is, and what's said below it. The bytes go out in a moment, because something on the way to the server takes
  * them, and then the server needs its time for them, of which it says nothing. So the time that files usually take counts, too,
- * whichever is behind. `share` is null when all is out and nobody knows how long the rest takes, and 1 only when the server has it.
+ * whichever is behind. `isOut`: the others have the message already, and only the file is still to come. `share` is null when all is out and nobody knows how long the rest takes, and 1 only when the server has it.
  */
-export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed}: UploadOnItsWay, now: number): {share: number | null; words: string | null} => {
-  const say = (share: number | null, words: string) => ({share, words: size >= WORTH_WORDS ? words : null})
+export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed}: UploadOnItsWay, now: number, isOut = false): {share: number | null; words: string | null} => {
+  const say = (share: number | null, words: string, more = '') => ({share, words: isOut ? `Still on its way${more}. Keep achat open.` : size >= WORTH_WORDS ? words + more : null})
   if (isIn) return say(1, 'The server has it')
   const passed = Math.max(0, now - beganAt)
   const usualMs = usualSpeed === null ? null : size / usualSpeed * 1000
@@ -34,6 +34,6 @@ export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed}: UploadO
   const expectedMs = Math.max(usualMs, allOutAt - beganAt)
   const share = Math.min(byTime, nearing(SPARE_BYTES, (now - allOutAt) / expectedMs))
   // It can also be the connection: what's out may still be in this device's buffers.
-  if (passed > expectedMs * LATE_BY + LATE_BY_MS) return say(share, 'This is taking longer than usual')
-  return say(share, passed < usualMs ? `${takingIn}, ${timeWords(usualMs - passed)}` : takingIn)
+  if (passed > expectedMs * LATE_BY + LATE_BY_MS) return say(share, 'This is taking longer than usual', isOut ? ', longer than usual' : '')
+  return say(share, takingIn, passed < usualMs ? `, ${timeWords(usualMs - passed)}` : '')
 }

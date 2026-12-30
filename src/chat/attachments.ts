@@ -1,5 +1,6 @@
 import {decode, isBlurhashValid} from 'blurhash'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
+import {NOT_YET} from '@/engine/notYet'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, Mention, Message} from './api'
 import type {ChatCore} from './core'
@@ -97,6 +98,22 @@ export const toAttachment = (content: TimelineItemContentView): Attachment | nul
 export const fetchFile = async (engine: Engine, {content: {source}, attachment}: FileOf, within = 0): Promise<Blob> => {
   if (typeof source !== 'string') throw new Error('This message has no file.')
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
+}
+
+/** The server itself waits some 20 seconds each time before it says that a file isn't there yet. */
+const [ASK_AGAIN_MS, LOOKS] = [1000, 30]
+/** The whole file, also if it's still on its way because its message went out first (src/engine/deliveries.ts). `onNotYet` is told if so. */
+export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: () => void): Promise<Blob> => {
+  for (let looks = 1; ; looks++) {
+    try {
+      return await fetchFile(engine, message)
+    } catch (error) {
+      if (!(error instanceof EngineError) || error.code !== NOT_YET) throw error
+      if (looks >= LOOKS) throw new Error('It’s still on its way. Whoever sent it may have to open their app again.', {cause: error})
+      onNotYet?.()
+      await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
+    }
+  }
 }
 
 export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {

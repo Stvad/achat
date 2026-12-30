@@ -41,6 +41,14 @@ it('says nothing about small files', () => {
   expect(after(.1, {size: 5e5, sent: 5e5}).words).toBeNull()
 })
 
+it('says what it means for the others once the message is out, whatever the size', () => {
+  const words = (seconds: number, over: Partial<UploadOnItsWay> = {}) => barOf({...film, ...over}, 1000 + seconds * 1000, true).words
+  expect([words(.2, {sent: 0, allOutAt: null}), words(1), words(60), words(1, {size: 10, usualSpeed: null})]).toEqual([
+    'Still on its way. Keep achat open.', 'Still on its way, about 20 s more. Keep achat open.',
+    'Still on its way, longer than usual. Keep achat open.', 'Still on its way. Keep achat open.',
+  ])
+})
+
 it('is full once the server has it', () => {
   expect(after(9, {isIn: true})).toEqual({share: 1, words: 'The server has it'})
 })

@@ -2,7 +2,7 @@ import {vi} from 'vitest'
 import {EngineError, type Engine} from '@/engine/engine'
 import type {EditNews} from '@/engine/editWatch'
 import type {ReceiptNews} from '@/engine/receiptWatch'
-import type {UploadNews} from '@/engine/uploads'
+import type {DeliveryNews, UploadNews} from '@/engine/uploads'
 import type {CoreEvent, TimelineItemView} from '@/engine/generated/protocol'
 
 /** A text message as the engine reports it. */
@@ -24,7 +24,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   const listeners = new Set<(event: CoreEvent) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
   const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
-  const uploadListeners = new Set<(news: UploadNews) => void>()
+  const uploadListeners = new Set<(news: UploadNews | DeliveryNews) => void>()
   const engine = {
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
@@ -48,12 +48,12 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       receiptListeners.add(listener)
       return () => void receiptListeners.delete(listener)
     },
-    onUpload: (listener: (news: UploadNews) => void) => {
+    onUpload: (listener: (news: UploadNews | DeliveryNews) => void) => {
       uploadListeners.add(listener)
       return () => void uploadListeners.delete(listener)
     },
   } as unknown as Engine
-  const tellOfUpload = (news: UploadNews) => uploadListeners.forEach(listener => listener(news))
+  const tellOfUpload = (news: UploadNews | DeliveryNews) => uploadListeners.forEach(listener => listener(news))
   const tellOfEdit = (news: EditNews) => editListeners.forEach(listener => listener(news))
   const tellOfReceipts = (news: readonly ReceiptNews[]) => receiptListeners.forEach(listener => listener(news))
   return {engine, tellOfReceipts, tellOfEdit, tellOfUpload, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}

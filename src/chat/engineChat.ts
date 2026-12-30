@@ -5,7 +5,7 @@ import {createAnswers} from './answers'
 import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeAround, readingAround, summaryAround, type AroundIn} from './around'
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
-import {createAttachments, fetchFile} from './attachments'
+import {createAttachments, waitForFile} from './attachments'
 import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
@@ -30,6 +30,7 @@ import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
+import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
@@ -369,6 +370,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
+  const deliveries = createDeliveries(core, {...loaded, remove: changes.delete})
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,
@@ -385,7 +387,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const {mentions, ...outgoing} = toOutgoing(text)
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
-    media: message => fetchFile(engine, message),
+    media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver),
     places: createPlaces(core),
     drafts,
@@ -399,10 +401,16 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
         settle()
       },
     },
-    uploads: uploads.api,
+    uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},
     reactions: createReactions(core, ownReactions.toggle),
     reminders: createReminders(core),
-    changes,
+    changes: {
+      ...changes,
+      delete: async message => {
+        await changes.delete(message)
+        deliveries.deleted(message)
+      },
+    },
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),

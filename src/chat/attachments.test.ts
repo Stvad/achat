@@ -1,8 +1,8 @@
 import {expect, it, vi} from 'vitest'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
-import {createAttachments, fetchFile, toAttachment} from './attachments'
+import {createAttachments, fetchFile, toAttachment, waitForFile} from './attachments'
 import type {ChatCore} from './core'
 import {fitInside} from './measure'
 import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
@@ -244,4 +244,24 @@ it('never gives a file a type that could run script here, whatever the sender ca
     expect((await fetchFile(engine as unknown as Engine, message)).type).toBe('application/octet-stream')
     expect((await attachments.preview(message))?.type).toBe('application/octet-stream')
   }
+})
+
+it('waits for a file that’s still on its way, and says so, but not for one that’s gone', async () => {
+  vi.useFakeTimers()
+  const notYet = () => new EngineError('media', JSON.stringify({code: 'not_yet_there'}))
+  const media = vi.fn<Engine['media']>().mockRejectedValueOnce(notYet()).mockRejectedValueOnce(notYet()).mockResolvedValueOnce(new Uint8Array([1]))
+  const film = {content: {source: 'mxc://x/film'}, attachment: {mime: 'video/mp4'}} as unknown as Message
+  const onNotYet = vi.fn()
+  const waiting = waitForFile({media} as unknown as Engine, film, onNotYet)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect((await waiting).size).toBe(1)
+  expect(onNotYet).toHaveBeenCalledTimes(2)
+  media.mockImplementation(async () => { throw notYet() })
+  const never = expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('may have to open their app again')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await never
+  media.mockReset().mockRejectedValue(new Error('Gone'))
+  await expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('Gone')
+  expect(media).toHaveBeenCalledTimes(1)
+  vi.useRealTimers()
 })
