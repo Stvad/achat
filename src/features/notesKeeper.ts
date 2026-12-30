@@ -18,13 +18,16 @@ const ask = (worker: ServiceWorker): Promise<Answer | null> => new Promise(resol
 
 /** Nothing where there's no service worker, as in a development build. */
 export const aboutNotesKeeper = async (): Promise<string | undefined> => {
-  const worker = (await navigator.serviceWorker?.getRegistration())?.active
-  if (!worker) return undefined
-  const answer = await ask(worker)
-  if (!answer) return 'What shows notifications here didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.'
+  const registration = await navigator.serviceWorker?.getRegistration()
+  if (!registration?.active) return undefined
+  const answer = await ask(registration.active)
+  // However new the page is: the browser lets the one before finish first, and hands it every push until then.
+  const waits = registration.waiting && 'A newer one is here, and waits until this one is done.'
+  if (!answer) return [waits, 'What shows notifications here didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.'].filter(Boolean).join(' ')
   const {since, ms, failure} = answer
   return [
     since !== undefined && `What shows notifications here is from ${new Date(since).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}. The one before may have noted less.`,
     failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now: ${failure}, after ${ms} ms.`,
+    waits,
   ].filter(Boolean).join(' ')
 }

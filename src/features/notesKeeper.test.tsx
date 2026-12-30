@@ -10,7 +10,7 @@ afterEach(() => {
 })
 
 type Port = Pick<MessagePort, 'postMessage'>
-const open = async (List: () => React.ReactNode, {answer, userAgent = 'Browser/1'}: {answer?: (port: Port) => void; userAgent?: string}) => {
+const open = async (List: () => React.ReactNode, {answer, waiting = null, userAgent = 'Browser/1'}: {answer?: (port: Port) => void; waiting?: object | null; userAgent?: string}) => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('caches', {open: async () => ({match: async () => undefined})})
@@ -19,7 +19,7 @@ const open = async (List: () => React.ReactNode, {answer, userAgent = 'Browser/1
     port2 = {postMessage: (data: unknown) => this.port1.onmessage?.({data})}
   })
   const active = {postMessage: (_: string, [port]: Port[]) => answer?.(port)}
-  vi.stubGlobal('navigator', {userAgent, serviceWorker: {getRegistration: async () => ({active})}})
+  vi.stubGlobal('navigator', {userAgent, serviceWorker: {getRegistration: async () => ({active, waiting})}})
   const page = document.createElement('div')
   await act(async () => createRoot(page).render(<List />))
   const details = page.querySelector('details')!
@@ -40,6 +40,13 @@ it('says beside an empty list that an older service worker may have been at work
 it('says since when the service worker is the one here, and that it can keep notes', async () => {
   const text = await open(LastPushes, {answer: port => port.postMessage({since: new Date(2026, 0, 2, 3, 4).getTime(), ms: 7})})
   expect(text).toMatch(/is from .*3:04.*It can keep notes \(7 ms\)/)
+})
+
+it('says that a newer service worker waits, whether the one that is there answers or not', async () => {
+  const waits = 'A newer one is here, and waits until this one is done.'
+  expect(await open(LastPushes, {waiting: {}, answer: port => port.postMessage({ms: 7})})).toContain(waits)
+  expect(await open(LastPushes, {waiting: {}})).toContain(waits)
+  expect(await open(LastPushes, {answer: port => port.postMessage({ms: 7})})).not.toContain(waits)
 })
 
 it('says why no notes can be kept', async () => {
