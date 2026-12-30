@@ -15,18 +15,17 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   const readBy = async id => (await receiptsIn(alice, roomId))[id]?.['m.read']?.[alice.getUserId()]
   const isOpen = () => until('the thread to open', async () => await thread.count() && !(await thread.locator('.timeline[data-opening]').count()))
 
+  // Waits when the server answers, so a sync that's under way is held, too.
+  gate.meddle = ({path, body}) => /\/sync\?/.test(path) && !body.includes('"conn_id":"encryption"') && {before: () => gate.sync}
   await page.goto(app)
   await signIn()
   await unlock()
   await goTo(roomId)
   const {event_id: rootId} = await (await plainText(alice, roomId, 'how does it work?')).json()
   await sendInThread(bob, roomId, rootId, 'like this')
-  await start.getByText('1 new').waitFor()
-  // The sync that's under way brings this one. Any after it has to wait.
-  gate.meddle = ({path, body}) => /\/sync\?/.test(path) && !body.includes('"conn_id":"encryption"') && {before: () => gate.sync}
-  const letGo = hold(gate, 'sync')
   const {event_id: lastId} = await sendInThread(bob, roomId, rootId, 'and here is the long story')
   await start.getByText('2 new').waitFor()
+  const letGo = hold(gate, 'sync')
   await start.click()
   await thread.getByText('and here is the long story').waitFor()
   await until('it to count as read in the thread', async () => (await readBy(lastId))?.thread_id === rootId)
