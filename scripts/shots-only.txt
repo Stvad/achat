@@ -1,1 +1,1 @@
---only check-marks --only reading --only files-wait --only zz-many-chats
+--only check-marks --only reading
