@@ -9,7 +9,7 @@ import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
-import {NOT_YET, watchNotYet} from './notYet'
+import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
 import {watchReceipts} from './receiptWatch'
 import {renewFromDevice, type KeepLogin} from './renewals'
@@ -27,14 +27,14 @@ const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMes
 
 const place = sayThatItKeeps().then(() => replaceWorker(() => self.close()))
 const session = place.then(isMine => createSavedSession(isMine))
-const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered, borrowLogin} = self as unknown as
-  {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered; borrowLogin: (about: {besideEngine: true}) => ReturnType<Borrow>}
+const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered, askForFile, borrowLogin} = self as unknown as
+  {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered; askForFile: AskForFile; borrowLogin: (about: {besideEngine: true}) => ReturnType<Borrow>}
 const usual = self.fetch.bind(self)
 const asking = new Map<string, (is: boolean) => void>()
 const deliveries = createDeliveries({
-  isInBackground: address => new Promise(resolve => {
+  isInBackground: (address, isTooLong) => new Promise(resolve => {
     asking.set(address, resolve)
-    send({askBackground: address})
+    send({askBackground: address, isTooLong})
   }),
   send: usual, upload: tell => followUploads(usual, tell), store, ended, isDelivered, borrow: () => borrowLogin({besideEngine: true}), tell: upload => send({upload}),
   // The service worker waits for this to end, also with the page (public/sw/deliveries.js).
@@ -46,7 +46,7 @@ const deliveries = createDeliveries({
   }),
 })
 new BroadcastChannel('achat-delivering').onmessage = ({data}: MessageEvent<string>) => deliveries.changedHands(data) // from the service worker
-const notYet = watchNotYet(deliveries.fetch)
+const notYet = watchNotYet(deliveries.fetch, askForFile)
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = watchReceipts(watched, receipts => send({receipts}))

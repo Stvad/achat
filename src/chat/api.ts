@@ -572,6 +572,8 @@ export interface LostUpload {
   status: number | null
   /** Null if its message was never seen here, such as when achat was closed just then. */
   place: DeliveryPlace | null
+  /** It's just being sent again or given up. */
+  isBusy: boolean
 }
 /** `beganAt` and `allOutAt` are times of `performance.now()`. */
 export interface UploadOnItsWay {

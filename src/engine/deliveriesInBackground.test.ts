@@ -21,14 +21,20 @@ let told: string[]
 /** What the server says to a PUT, and whether it has the file when asked. */
 let answer: () => Promise<Response>
 let hasIt: boolean
+/** Whether Chrome takes one more without asking. */
+let mayGive: () => boolean
+/** The page's lock is shared, and the service worker's isn't. */
+let heldAs: string[]
 /** Until the page has delivered everything, or is gone. */
 let page: Promise<void>
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory())
   ;[asked, told, hasIt] = [[], [], false]
+  mayGive = () => true
+  heldAs = ['shared']
   worker.tellOfHands = address => { told.push(address) }
   let held = Promise.resolve()
-  vi.stubGlobal('navigator', {locks: {request: (_: string, act: () => Promise<void>) => (held = held.then(() => page).then(act))}})
+  vi.stubGlobal('navigator', {locks: {query: async () => ({held: heldAs.map(mode => ({name: 'achat-delivering', mode}))}), request: (_: string, act: () => Promise<void>) => (held = held.then(() => page).then(act))}, permissions: {query: async ({name}: {name: string}) => ({state: name === 'background-fetch' && mayGive() ? 'granted' : 'prompt'})}})
   page = Promise.resolve()
   answer = async () => Response.json({})
   worker.borrowLogin = async () => ({homeserver: 'https://one.example', token: 't', userId: '@me:x'})
@@ -120,11 +126,38 @@ it('gives each to the browser once where that can go on alone, and says so', asy
   await worker.giveToBrowser({}) // such as Safari
 })
 
+it('gives only as many as Chrome takes without asking, also if achat says it twice, and the others stay here', async () => {
+  let isSpent = false
+  const fetch = vi.fn(async () => {
+    await worker.deliveries.all() // it takes a moment until the browser knows
+    isSpent = true
+  })
+  mayGive = () => !isSpent
+  for (const name of ['one', 'two', 'three']) await worker.deliveries.put(delivery({address: `mxc://one.example/${name}`}))
+  const registration = {backgroundFetch: {get: async () => undefined, fetch}}
+  await Promise.all([worker.giveToBrowser(registration), worker.giveToBrowser(registration)])
+  expect(fetch).toHaveBeenCalledOnce()
+  expect((await worker.deliveries.all()).filter(({handedOver}) => handedOver).length).toBe(1)
+  expect(told.length).toBe(1)
+})
+
+it('gives the browser nothing while the service worker is still at it', async () => {
+  const fetch = vi.fn(async () => {})
+  await worker.deliveries.put(delivery())
+  heldAs = ['exclusive']
+  await worker.giveToBrowser({backgroundFetch: {get: async () => undefined, fetch}})
+  expect(fetch).not.toHaveBeenCalled()
+  heldAs = ['shared']
+  await worker.giveToBrowser({backgroundFetch: {get: async () => undefined, fetch}})
+  expect(fetch).toHaveBeenCalledOnce()
+})
+
 it('delivers by itself what the browser won’t, but not what it has, once the page is gone', async () => {
   const backgroundFetch = {get: async (id: string) => (id.endsWith('two') ? {} : undefined), fetch: async () => { throw new Error('Not allowed') }}
   await worker.deliveries.put(delivery())
   await worker.deliveries.put(delivery({address: 'mxc://one.example/two', to: TO.replace(/one$/, 'two')}))
   await worker.giveToBrowser({backgroundFetch})
+  expect([told, (await worker.deliveries.get(ONE))?.handedOver]).toEqual([[], undefined])
   await worker.deliverHere({backgroundFetch})
   expect(asked).toEqual([`PUT ${TO}`])
 })
@@ -135,4 +168,11 @@ it.each([[200, []], [403, [ONE]]])('hears how that ended (%s)', async (status, s
   await worker.deliveredInBackground({id: ONE, matchAll: async () => [record]})
   expect([await left(), told]).toEqual([still, [ONE]])
   await worker.deliveredInBackground({id: ONE, matchAll: async () => [{responseReady: Promise.reject(new Error('aborted'))}]})
+})
+
+it.each([[401, undefined], [500, 7]])('gives the browser one more try only if the login had run out (%s)', async (status, handedOver) => {
+  await worker.deliveries.put(delivery({handedOver: 7}))
+  const record = {request: new Request(TO, {method: 'PUT', headers: {authorization: 'Bearer t'}}), responseReady: Promise.resolve(new Response('{}', {status}))}
+  await worker.deliveredInBackground({id: ONE, matchAll: async () => [record]})
+  expect((await worker.deliveries.get(ONE))?.handedOver).toBe(handedOver)
 })

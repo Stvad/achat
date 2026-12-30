@@ -20,11 +20,13 @@ const signIn = (token: string, userId = '@me:x') => { login = {homeserver: 'http
 let busy: Promise<void>[]
 /** What the browser delivers in the background. */
 let away: Set<string>
+/** Whether achat may take it back. */
+let isOnScreen: boolean
 let asked: string[]
 let store: Deliveries
 let puts: {login: string | null; size: number; signal: AbortSignal; answer: (status: number | null, errcode?: string | null) => void}[]
 let posts: string[]
-const start = () => {
+const start = (turn = async () => {}) => {
   const send = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.endsWith('/create')) return create()
@@ -51,7 +53,10 @@ const start = () => {
       }})
     })
   }
-  const all = createDeliveries({send, upload, ended, isDelivered, isInBackground: async address => away.has(address), borrow: async () => login, tell: one => { if (one.address !== undefined) news.push(one) }, busy: async until => void busy.push(until), store})
+  const all = createDeliveries({send, upload, ended, isDelivered, isInBackground: async (address, isTooLong) => away.has(address) && !(isTooLong && isOnScreen && away.delete(address)), borrow: async () => login, tell: one => { if (one.address !== undefined) news.push(one) }, busy: async until => {
+    busy.push(until)
+    await turn()
+  }, store})
   for (const size of [2_000_000, 900_000]) all.announce(size, true)
   return all
 }
@@ -68,6 +73,7 @@ beforeEach(() => {
   ;[kept, news, puts, posts, asked, hasIt, busy] = [new Map(), [], [], [], [], false, []]
   signIn('1')
   away = new Set()
+  isOnScreen = true
   store = {
     all: async () => [...kept.values()], get: async address => kept.get(address), put: async one => { kept.set(one.address, one) }, remove: async address => { kept.delete(address) },
     change: async (address, more) => {
@@ -211,14 +217,13 @@ it.each([[false, 'lost'], [true, 'sent']] as const)('says once the time has run 
   ;(await nth(1)).answer(null)
   hasIt = null
   vi.setSystemTime(NOW + 38 * HOUR)
-  await vi.advanceTimersByTimeAsync(2000)
-  ;(await nth(2)).answer(null)
-  await vi.advanceTimersByTimeAsync(4000)
+  await vi.advanceTimersByTimeAsync(6000)
   expect(asked.length).toBeGreaterThan(0)
   expect(states(), 'nobody can say yet').not.toContain(state)
   hasIt = has
-  ;(await nth(3)).answer(null)
+  await vi.advanceTimersByTimeAsync(8000)
   await vi.waitFor(() => expect(news.at(-1)?.state).toBe(state))
+  expect(puts.length, 'asking is enough').toBe(1)
   expect(kept.get('mxc://one.example/abc')?.lost).toEqual(has ? undefined : {status: null})
 })
 
@@ -283,12 +288,78 @@ it('calls a refused one lost only once it’s sure that the server doesn’t hav
   await start().fetch(file())
   hasIt = null
   ;(await nth(1)).answer(403)
-  await vi.advanceTimersByTimeAsync(2000)
-  const again = await nth(2)
+  await vi.advanceTimersByTimeAsync(600_000)
   expect(states()).not.toContain('lost')
+  expect(puts.length, 'all of it again would be for nothing').toBe(1)
   hasIt = true
-  again.answer(404)
+  await vi.advanceTimersByTimeAsync(60_000)
   await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
+})
+
+it('takes one back that the browser has had for too long, such as paused, but only while achat is on the screen', async () => {
+  const {fetch, changedHands} = start()
+  await fetch(file())
+  const {signal} = await nth(1)
+  away.add('mxc://one.example/abc')
+  kept.set('mxc://one.example/abc', {...kept.get('mxc://one.example/abc')!, handedOver: Date.now()})
+  changedHands('mxc://one.example/abc')
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  expect([signal.aborted, puts.length]).toEqual([true, 1])
+  isOnScreen = false
+  await vi.advanceTimersByTimeAsync(30 * 60_000)
+  expect(puts.length).toBe(1)
+  isOnScreen = true
+  await vi.advanceTimersByTimeAsync(60_000)
+  await nth(2)
+  expect(news.at(-1), 'from now on only achat delivers it').toMatchObject({state: 'going', onlyHere: true})
+  expect(news[0].onlyHere).toBeUndefined()
+})
+
+it('asks after a restart whether the browser has delivered it meanwhile, before it sends anything', async () => {
+  kept.set('mxc://one.example/abc', {address: 'mxc://one.example/abc', to: TO, until: NOW + HOUR, file: new Blob(['x']), owner: '@me:x', handedOver: NOW - HOUR})
+  hasIt = true
+  void start().resume()
+  await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
+  expect([puts.length, kept.size]).toEqual([0, 0])
+})
+
+it('begins only after the service worker, which goes on for up to five minutes, also if the connection comes back', async () => {
+  let go = () => {}
+  const turn = new Promise<void>(resolve => { go = resolve })
+  const {fetch} = start(() => turn)
+  await fetch(file())
+  await vi.advanceTimersByTimeAsync(300_000)
+  self.dispatchEvent(new Event('online'))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(puts).toEqual([])
+  go()
+  await nth(1)
+})
+
+it.each([['another person’s', () => signIn('1', '@other:x'), '@other:x'], ['a newer one', () => signIn('2'), null], ['one for another server', () => { login = {homeserver: 'https://two.example', token: '1', userId: '@me:x'} }, null]])('writes down whose a file is only if the login on the device is the one it comes with (%s)', async (_, change, owner) => {
+  const {fetch} = start()
+  change()
+  const address = await said(fetch(file()))
+  expect(address).toBe(owner ? 'mxc://one.example/abc' : 'mxc://one.example/usual')
+  expect([...kept.values()].map(one => one.owner)).toEqual(owner ? [owner] : [])
+})
+
+it('tells nobody else of a loss who has signed in meanwhile', async () => {
+  await start().fetch(file())
+  const put = await nth(1)
+  hasIt = null
+  put.answer(403)
+  await vi.advanceTimersByTimeAsync(500)
+  const {change} = store
+  store.change = async (address, more) => {
+    signIn('2', '@other:x')
+    return change(address, more)
+  }
+  hasIt = false
+  await vi.advanceTimersByTimeAsync(10_000)
+  await vi.waitFor(() => expect(kept.get('mxc://one.example/abc')?.lost).toEqual({status: 403}))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(states()).not.toContain('lost')
 })
 
 it('says for how long it’s busy', async () => {
@@ -301,9 +372,9 @@ it('says for how long it’s busy', async () => {
   await vi.waitFor(() => expect(isOver).toHaveBeenCalled())
 })
 
-it('goes on after a refusal that isn’t the Matrix server’s', async () => {
+it.each([403, 401])('goes on after a refusal that isn’t the Matrix server’s (%s)', async status => {
   await start().fetch(file())
-  ;(await nth(1)).answer(403, null)
+  ;(await nth(1)).answer(status, null)
   await vi.advanceTimersByTimeAsync(2000)
   await nth(2)
   expect(states()).not.toContain('lost')

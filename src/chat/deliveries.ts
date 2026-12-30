@@ -6,6 +6,7 @@ import {contentOf, fields, type ChatCore} from './core'
 import type {OwnMessage} from './message'
 import {noteUpload} from './uploadNotes'
 import {noteUploadSpeed, usualUploadSpeed} from './uploadSpeed'
+import {fieldsOf, redactedBy} from './raw'
 import {calledBy} from './words'
 import {toOutgoing} from '../../shared/markdown'
 
@@ -36,12 +37,14 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
   const ways = new Map<string, UploadOnItsWay>()
   const lost = new Map<string, number | null>()
   const places = new Map<string, DeliveryPlace>()
+  /** Lost ones that are just being sent again or given up. */
+  const busy = new Set<string>()
   core.onDispose(engine.onUpload(news => {
-    const {address, size, sent, state, place} = news
+    const {address, size, sent, state, place, onlyHere} = news
     if (address === undefined) return
     if (place && !places.has(address)) places.set(address, place)
     const now = performance.now()
-    const known = ways.get(address) ?? {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed(), goesOn: GOES_ON}
+    const known = {...ways.get(address) ?? {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed()}, goesOn: GOES_ON && !onlyHere}
     if (state === 'lost') {
       ways.delete(address)
       lost.set(address, news.status)
@@ -53,7 +56,7 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
       else ways.set(address, {...known, sent: 0, beganAt: now, allOutAt: null}) // the next try begins from zero
     }
     if (state === 'sent') noteUploadSpeed(size, news.sendMs + (news.answerMs ?? 0))
-    if (state !== 'going' && state !== 'lost') noteUpload({...news, address: undefined, place: undefined, state}, {readyMs: null, storedMs: null})
+    if (state !== 'going' && state !== 'lost') noteUpload({...news, address: undefined, place: undefined, onlyHere: undefined, state}, {readyMs: null, storedMs: null})
     void core.changed()
   }))
   /** Only for one's own message with this address: anybody can name any. */
@@ -71,13 +74,44 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
     void core.changed()
     engine.dropDelivery(address).catch(error => console.warn('A file that nobody needs any more is still kept', error))
   }
+  const isStillIn = async ({roomId, eventId}: DeliveryPlace, address: string) => {
+    const content = await contentOf(engine, roomId, eventId)
+    return (fields(content.file).url ?? content.url) === address
+  }
+  // Also on another device, or by whoever may delete it. This one's own are dealt with where they're deleted. Anybody can write an event that says so
+  // of any message, so what counts is whether the server still has it.
+  core.onDispose(engine.onEvent(event => {
+    if (event.type !== 'widget_room_event') return
+    const heard = fieldsOf(event.event)
+    const gone = redactedBy(heard)
+    for (const [address, place] of gone.length ? places : []) {
+      if (place.roomId !== heard.room_id || !gone.includes(place.eventId) || !(lost.has(address) || ways.get(address)?.isIn === false)) continue
+      isStillIn(place, address).then(is => { if (!is) forget(address) }).catch(error => console.warn('Whether a message was deleted can’t be seen', error))
+    }
+  }))
   const lookIn = (roomId: string) => itemsIn(roomId).forEach(item => {
     const own = item.is_own ? read(roomId, item) : null
     const address = own && addressOf(own)
     if (address && lost.has(address)) placeIn(own, address)
   })
   /** In the queue of the room, as any deletion. If that's refused, people hear of it as of any other. */
-  const remove = ({roomId, eventId}: DeliveryPlace) => messages.redact({room_id: roomId, event_id: eventId})
+  const remove = async ({roomId, eventId}: DeliveryPlace) => {
+    await core.listed
+    const isMember = core.rooms().some(room => room.room_id === roomId && room.state === 'joined')
+    if (isMember) await messages.redact({room_id: roomId, event_id: eventId}) // nobody else may
+  }
+  /** Sending one again takes a while, and somebody can leave the room and come back, or have it open twice. */
+  const alone = async (address: string, act: () => Promise<void>) => {
+    if (busy.has(address)) throw new Error('This file is just being sent again or deleted.')
+    busy.add(address)
+    void core.changed()
+    try {
+      await act()
+    } finally {
+      busy.delete(address)
+      void core.changed()
+    }
+  }
   const placeOf = ({address}: LostUpload): DeliveryPlace => {
     const place = places.get(address)
     if (!lost.has(address) || !place) throw new Error('This file isn’t lost.')
@@ -87,22 +121,28 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
     of: message => {
       const address = message.mine ? addressOf(message) : null
       const way = address === null ? undefined : ways.get(address)
-      if (way && !way.isIn) placeIn(message, address!)
-      return way ?? null
+      if (!way) return null
+      const item = way.isIn ? null : core.item(message) // `message` can come from an extension, and say anything
+      const own = item && read(message.roomId, item)
+      if (own && addressOf(own) === address) placeIn(own, address!)
+      // The browser takes only one for each tap in achat, and which one isn't known here.
+      return {...way, goesOn: way.goesOn && ![...ways.values()].some(other => other !== way && !other.isIn)}
     },
     lost: roomId => {
       if (lost.size === 0) return []
       if (roomId !== undefined) lookIn(roomId)
-      const all = [...lost].map(([address, status]) => ({address, status, place: places.get(address) ?? null}))
+      else if ([...lost.keys()].some(address => !places.has(address))) core.rooms().forEach(room => lookIn(room.room_id))
+      const all = [...lost].map(([address, status]) => ({address, status, place: places.get(address) ?? null, isBusy: busy.has(address)}))
       return roomId === undefined ? all : all.filter(({place}) => place?.roomId === roomId)
     },
-    sendAgain: async upload => {
+    sendAgain: async upload => alone(upload.address, async () => {
       const {address} = upload
       const place = placeOf(upload)
       const original = await contentOf(engine, place.roomId, place.eventId)
       const file = fields(original.file)
       if ((file.url ?? original.url) !== address) throw new Error('Its message is gone.')
       const again = await engine.sendAgain(address)
+      if (!lost.has(address)) throw new Error('Its message is gone.') // somebody deleted it meanwhile
       // The original doesn't say what its caption was changed to.
       const filename = original.filename ?? original.body
       const outgoing = place.caption === null ? null : toOutgoing({body: place.caption})
@@ -114,11 +154,11 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
       }})
       forget(address)
       await remove(place) // or friends would have its picture twice
-    },
-    giveUp: async upload => {
+    }),
+    giveUp: upload => alone(upload.address, async () => {
       if (upload.place) await remove(placeOf(upload))
       forget(upload.address)
-    },
+    }),
   }
   return {
     api,

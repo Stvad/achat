@@ -123,18 +123,13 @@ const whyLost = (status: number | null) => status === 413 ? 'It’s larger than 
 /** The others have its message, with a picture at best, and nobody can open it. */
 const NeverGotThere = ({upload, more}: {upload: LostUpload & {place: NonNullable<LostUpload['place']>}; more: number}) => {
   const {uploads, threads: {here}} = useChat()
-  const [isBusy, setIsBusy] = useState(false)
   const {error, run} = useRun()
-  const {place: {name, threadId}, status} = upload
-  const busily = (act: () => Promise<void>) => run(async () => {
-    setIsBusy(true)
-    await act().finally(() => setIsBusy(false))
-  })
+  const {place: {name, threadId}, status, isBusy} = upload
   return (
     <aside className="unsent">
       <p role="status">“{shortened(name)}”{whereFrom(here, {threadId})} didn’t get through, so nobody can open it: {whyLost(status)}.{more > 0 && ` Nor did ${more} more.`}</p>
-      <button className="chip" disabled={isBusy} onClick={() => busily(() => uploads.sendAgain(upload))}>{isBusy ? 'One moment…' : 'Send again'}</button>
-      <button className="chip" disabled={isBusy} onClick={() => { if (confirm('Delete this message for everyone?')) busily(() => uploads.giveUp(upload)) }}>Delete</button>
+      <button className="chip" disabled={isBusy} onClick={() => run(() => uploads.sendAgain(upload))}>{isBusy ? 'One moment…' : 'Send again'}</button>
+      <button className="chip" disabled={isBusy} onClick={() => { if (confirm('Delete this message for everyone?')) run(() => uploads.giveUp(upload)) }}>Delete</button>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
@@ -146,16 +141,19 @@ const FirstLost = ({roomId}: {roomId: string}) => {
 /** Above the list of rooms, because nobody would look for it in a room. */
 const LostSomewhere = () => {
   const chat = useChat()
-  const [first] = useChatData(({uploads}) => uploads.lost(), [])
+  const [first, room] = useChatData(({uploads, room, ready}) => {
+    const [first] = uploads.lost()
+    // Whoever has left can't look at it there.
+    return [first, first?.place && ready() ? room(first.place.roomId) : undefined] as const
+  }, [])
   const {run} = useRun()
   if (!first) return null
   const {place} = first
-  const room = place && chat.room(place.roomId)?.name
   return (
     <aside className="banner">
-      <span>{place ? `“${shortened(place.name)}”` : 'A file you sent'}{room && ` in “${room}”`} didn’t get through, so nobody can open it.</span>
+      <span>{place ? `“${shortened(place.name)}”` : 'A file you sent'}{room && ` in “${room.name}”`} didn’t get through, so nobody can open it.</span>
       <span className="choices">
-        {place ? <a className="chip" href={messageHref(place.roomId, place.eventId)}>Show</a> : <button className="chip" onClick={() => run(() => chat.uploads.giveUp(first))}>OK</button>}
+        {place && room !== null ? <a className="chip" href={messageHref(place.roomId, place.eventId)}>Show</a> : <button className="chip" onClick={() => run(() => chat.uploads.giveUp(first))}>OK</button>}
       </span>
     </aside>
   )

@@ -12,8 +12,8 @@ export interface Delivery {
   file: Blob
   /** The server won't take it any more. */
   lost?: {status: number | null}
-  /** The browser had it once to deliver in the background. It doesn't get it again, or it could begin from the start for ever. */
-  handedOver?: boolean
+  /** When the browser got it to deliver in the background. It doesn't get it again, or it could begin from the start for ever. */
+  handedOver?: number
   /** Its message, once that's out and the chat has seen it. */
   place?: DeliveryPlace
 }
@@ -41,10 +41,12 @@ const LEAST_MS = 10 * 60_000
 const [FIRST_WAIT_MS, LONGEST_WAIT_MS] = [2000, 60_000]
 /** Until a login is looked for again without having heard of a new one. */
 const LOGIN_WAIT_MS = 30_000
-/** Longer than a browser lets the service worker go on. */
-const TURN_WITHIN_MS = 30_000
+/** Longer than a browser lets the service worker go on: 5 minutes in Chromium. */
+const TURN_WITHIN_MS = 330_000
 /** Until the browser is asked again about one that it delivers in the background. It says so itself when that ends. */
 const BACKGROUND_LOOK_MS = 60_000
+/** The browser has had one for too long: it can be paused in its notification, and nothing says so. Longer than a slow connection takes. */
+const tookTooLong = ({handedOver, file: {size}}: Delivery) => handedOver !== undefined && Date.now() > handedOver + 5 * 60_000 + size / 50
 /** For how much a clock can be wrong. */
 const SPARE_MS = 3600_000
 
@@ -65,7 +67,7 @@ const either = (...signals: AbortSignal[]): AbortSignal => {
   }
   return first.signal
 }
-const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+const wait = (ms: number, signal: AbortSignal, orOnline = true) => new Promise<void>(resolve => {
   const over = new AbortController()
   const end = () => {
     clearTimeout(timer)
@@ -73,7 +75,7 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
     resolve()
   }
   const timer = setTimeout(end, ms)
-  self.addEventListener('online', end, {signal: over.signal})
+  if (orOnline) self.addEventListener('online', end, {signal: over.signal})
   signal.addEventListener('abort', end, {signal: over.signal})
 })
 
@@ -84,7 +86,7 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
  * doesn't change.
  *
  * Only one delivers a file at a time. Once the browser has taken one to deliver in the background, which goes on without achat, this stops its own try, and
- * begins another only if that ended without the server having it. `isInBackground` asks the browser.
+ * begins another only if that ended without the server having it. `isInBackground` asks the browser, and with `isTooLong` ends that if achat is on the screen.
  *
  * `send` is the browser's, and `upload` says how it goes. `store` is on this device. `busy` gets a promise for as long as something is being delivered,
  * and says when that may begin: the service worker can be delivering what an earlier run left.
@@ -95,7 +97,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
   store: Deliveries
   ended: DeliveryEnded
   isDelivered: IsDelivered
-  isInBackground: (address: string) => Promise<boolean>
+  isInBackground: (address: string, isTooLong: boolean) => Promise<boolean>
   borrow: Borrow
   tell: (news: UploadNews | DeliveryNews) => void
   busy: (until: Promise<void>) => Promise<void>
@@ -146,41 +148,44 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
   const deliver = async (delivery: Delivery, signal: AbortSignal) => {
     const {address, to, file, until} = delivery
     let refused: string | undefined
-    let wasAway = false
+    /** The last try ended so that only the server can say whether it has the file. If not, it `isOver` with those that it refused. */
+    let unsure: {isOver: boolean; status: number | null} | null = null
+    const pause = (failures: number) => wait(Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failures), signal)
     for (let failures = 0; !signal.aborted; failures++) {
       const token = await loginFor(delivery, refused, signal)
       if (token === null || signal.aborted) return // it stays here for whoever it belongs to
       const news = hearing(address) // before asking, or it could end in between
-      if (await inTime(isInBackground(address)).catch(() => false)) {
-        wasAway = true
+      const before = await inTime(store.get(address)).catch(() => undefined)
+      if (await inTime(isInBackground(address, !!before && tookTooLong(before))).catch(() => false)) {
         failures = -1
         await wait(BACKGROUND_LOOK_MS, either(signal, news))
         continue
       }
       const authorization = `Bearer ${token}`
-      const isThere = () => isDelivered(send, to, authorization, signal)
       const kept = await inTime(store.get(address)).catch(() => delivery)
-      if (!kept) {
-        // The service worker has delivered it, or the browser has lost it. The bytes are still here.
+      // Without `kept` the service worker has delivered it, or the browser has lost it. The bytes are still here.
+      if (!kept || kept.handedOver || unsure) {
         if (signal.aborted) return
-        const has = await isThere()
-        if (signal.aborted) return
-        if (has) return wasThere(delivery)
-        await inTime(store.put(delivery)).catch(() => {})
-        if (signal.aborted) return // `drop` removes it again
-      }
-      if (wasAway) {
-        wasAway = false
-        const has = await isThere()
+        const has = await isDelivered(send, to, authorization, signal)
         if (signal.aborted) return
         if (has) {
           wasThere(delivery)
-          return void await store.remove(address)
+          return void (kept && await store.remove(address))
         }
+        if (unsure) {
+          if (has === false && unsure.isOver) return lose(delivery, unsure.status, kept?.place)
+          if (has === false) unsure = null
+          await pause(failures) // while nobody can say, sending all of it again would be for nothing
+          continue
+        }
+      }
+      if (!kept) {
+        await inTime(store.put(delivery)).catch(() => {})
+        if (signal.aborted) return // `drop` removes it again
       }
       const isTaken = () => news.aborted && !signal.aborted
       // What 409 means isn't known yet, and one that somebody else goes on with isn't cancelled.
-      const via = upload(one => { if (one.state === 'going' || (one.status !== 409 && !isTaken())) tell({...one, address}) })
+      const via = upload(one => { if (one.state === 'going' || (one.status !== 409 && !isTaken())) tell({...one, address, ...kept?.handedOver && {onlyHere: true}}) })
       const [status, errcode] = await via(new Request(to, {method: 'PUT', body: file, signal: either(signal, news), headers: {authorization, 'content-type': ENCRYPTED}}))
         .then(async answer => [answer.status, answer.ok ? undefined : (await answer.json().catch(() => null) as {errcode?: unknown} | null)?.errcode] as const, () => [null, undefined] as const)
       if (signal.aborted) return
@@ -190,17 +195,13 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
       }
       const end = status === null ? 'again' : ended(status, errcode)
       if (end === 'there') return void await store.remove(address)
-      // Only the server knows whether an earlier try got through, or another one did.
-      const isLate = end === 'again' && Date.now() > until + SPARE_MS
-      const has = end === 'perhaps' || end === 'lost' || isLate ? await isThere() : null
-      if (signal.aborted) return
-      if (has) {
-        wasThere(delivery)
-        return void await store.remove(address)
-      }
-      if ((end === 'lost' || isLate) && has === false) return lose(delivery, status, kept?.place)
       refused = end === 'login' ? token : undefined
-      if (end !== 'login') await wait(Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failures), signal)
+      // Only the server knows whether an earlier try got through, or another one did.
+      const isOver = end === 'lost' || (end === 'again' && Date.now() > until + SPARE_MS)
+      if (isOver || end === 'perhaps') {
+        unsure = {isOver, status}
+        failures--
+      } else if (end !== 'login') await pause(failures)
     }
   }
   let release = () => {}
@@ -210,7 +211,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
     const stop = new AbortController()
     if (running.size === 0) turn = busy(new Promise(resolve => { release = resolve }))
     tell({...about(delivery), sent: 0, state: 'going'})
-    const mine = Promise.race([turn, wait(TURN_WITHIN_MS, stop.signal)])
+    const mine = Promise.race([turn, wait(TURN_WITHIN_MS, stop.signal, false)])
     const ended = mine.then(() => deliver(delivery, stop.signal)).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => {
       running.delete(delivery.address)
       heard.delete(delivery.address)
@@ -269,7 +270,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, isInB
     if (file.size < WORTH_IT || !mayFollow.get(file.size)) return usual(input, init)
     const reserved = await reserve(url, login, signal)
     const mine = reserved && await inTime(borrow()).catch(() => null)
-    const delivery = mine && mine.why === undefined && `Bearer ${mine.token}` === login && {...reserved, file, owner: mine.userId}
+    const delivery = mine && mine.why === undefined && `Bearer ${mine.token}` === login && fits({owner: mine.userId, to: reserved.to}, mine) && {...reserved, file, owner: mine.userId}
     if (!delivery) return usual(input, init)
     const keeping = store.put(delivery)
     if (!await inTime(keeping).then(() => true, () => false)) {

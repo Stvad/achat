@@ -31,7 +31,7 @@ export type EngineReply =
   | {receipts: readonly ReceiptNews[]}
   | {upload: UploadNews | DeliveryNews}
   /** Only the page can ask the browser. The answer is `inBackground`. */
-  | {askBackground: string}
+  | {askBackground: string; isTooLong: boolean}
   | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

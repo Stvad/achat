@@ -100,20 +100,19 @@ it('says that an upload keeps breaking off or failing, and can let it go', async
 
 describe('a file that never got there although its message is out', () => {
   const place = {roomId: '!r', eventId: '$film', threadId: null, name: 'hike.mp4', caption: null}
-  const lost = (over: Partial<LostUpload> = {}): LostUpload => ({address: 'mxc://x/film', status: 403, place, ...over})
+  const lost = (over: Partial<LostUpload> = {}): LostUpload => ({address: 'mxc://x/film', status: 403, place, isBusy: false, ...over})
 
   it('is named above the text box, and can be sent again', async () => {
-    let end = () => {}
-    const sendAgain = vi.fn(() => new Promise<void>((_, reject) => { end = () => reject(new Error('The connection broke off.')) }))
+    const sendAgain = vi.fn(async () => { throw new Error('The connection broke off.') })
     await show([], {}, null, {uploads: {lost: () => [lost(), lost({address: 'mxc://x/other'})], sendAgain}})
     expect(words()).toBe('“hike.mp4” didn’t get through, so nobody can open it: The server didn’t take it (error 403). Nor did 1 more.')
     await press('Send again')
     expect(sendAgain).toHaveBeenCalledWith(lost())
-    expect([...page.querySelectorAll('button')].map(({disabled}) => disabled), 'no second one meanwhile').toEqual([true, true])
-    await act(async () => end())
     expect(page.querySelector('[role=alert]')?.textContent).toBe('The connection broke off.')
     await show([], {}, null, {uploads: {lost: () => [lost({status: 404, place: {...place, threadId: '$t'}})]}})
     expect(words()).toBe('“hike.mp4” in a thread didn’t get through, so nobody can open it: It took too long.')
+    await show([], {}, null, {uploads: {lost: () => [lost({isBusy: true})]}})
+    expect([...page.querySelectorAll('button')].map(({textContent, disabled}) => [textContent, disabled]), 'no second one meanwhile').toEqual([['One moment…', true], ['Delete', true]])
   })
 
   it('is deleted only after asking', async () => {
@@ -132,8 +131,8 @@ describe('a file that never got there although its message is out', () => {
     const runtime = resolveFacetRuntimeSync(unsentFeature)
     const [{Component}] = runtime.read(noticesFacet)
     const giveUp = vi.fn(async () => {})
-    const at = async (upload: LostUpload) => {
-      const chat = standIn({room: () => ({name: 'Hikes'}), uploads: {lost: () => [upload], giveUp}})
+    const at = async (upload: LostUpload, over: object = {}) => {
+      const chat = standIn({room: () => ({name: 'Hikes'}), ready: () => true, ...over, uploads: {lost: () => [upload], giveUp}})
       await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component key={upload.address} /></AppProvider>))
     }
     await at(lost())
@@ -143,6 +142,12 @@ describe('a file that never got there although its message is out', () => {
     expect(page.querySelector('span')?.textContent).toBe('A file you sent didn’t get through, so nobody can open it.')
     await press('OK')
     expect(giveUp).toHaveBeenCalledOnce()
+    await at(lost({address: 'mxc://x/third'}), {room: () => null, ready: () => false})
+    expect(page.querySelector('a'), 'the rooms aren’t known yet').not.toBeNull()
+    await at(lost({address: 'mxc://x/fourth'}), {room: () => null})
+    expect(page.querySelector('span')?.textContent, 'in a room that they have left').toBe('“hike.mp4” didn’t get through, so nobody can open it.')
+    await press('OK')
+    expect(giveUp).toHaveBeenCalledTimes(2)
   })
 })
 

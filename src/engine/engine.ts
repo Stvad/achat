@@ -178,8 +178,8 @@ export const startEngine = (): Engine => {
       return receiptListeners.forEach(listener => listener(data.receipts))
     }
     if ('askBackground' in data) {
-      const {askBackground: address} = data
-      return void isInBackground(address).catch(() => false).then(is => ask('inBackground', {kind: 'inBackground', address, is})).catch(() => {})
+      const {askBackground: address, isTooLong} = data
+      return void isInBackground(address, isTooLong).catch(() => false).then(is => ask('inBackground', {kind: 'inBackground', address, is})).catch(() => {})
     }
     if ('upload' in data) {
       const {upload} = data

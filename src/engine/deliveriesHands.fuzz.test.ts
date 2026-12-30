@@ -6,8 +6,9 @@ import {createDeliveries, type Deliveries, type Delivery, type DeliveryEnded, ty
 import type {UploadNews} from './uploads'
 
 // Who delivers a file: the page, the service worker, or the browser in the background. Achat leaves the screen, is frozen, closed and opened again at
-// any moment, and connections break off. Never two at once, because each begins with the first byte. And where the browser can go on alone, it has
-// every file as soon as achat isn't on the screen, unless it had it once already. In the end the server has them all.
+// any moment, connections break off, logins run out, and somebody pauses what the browser does. Never two at once, because each begins with the first byte.
+// And where the browser can go on alone, it has every file as soon as achat isn't on the screen, except for those that it had once already, and as many as
+// it takes: as Chrome, one for each time that somebody uses achat. In the end the server has them all.
 
 const worker = globalThis as unknown as {
   deliveries: Deliveries
@@ -52,6 +53,7 @@ const createLocks = () => {
       waiting.push(one)
       next()
     }),
+    held: () => held.map(({isShared}) => ({name: 'achat-delivering', mode: isShared ? 'shared' : 'exclusive'})),
     /** It's gone, with all that it held. */
     end: (owner: unknown) => {
       held = held.filter(one => one.owner !== owner)
@@ -62,16 +64,17 @@ const createLocks = () => {
 }
 
 const step = fc.record({
-  act: fc.constantFrom('send', 'send', 'take', 'take', 'break off', 'break off', 'leave', 'leave', 'freeze', 'freeze', 'look', 'look', 'close', 'open', 'open', 'delete', 'wait', 'wait'),
+  act: fc.constantFrom('send', 'send', 'take', 'take', 'break off', 'break off', 'leave', 'leave', 'freeze', 'freeze', 'look', 'look', 'close', 'open', 'open', 'delete', 'wait', 'wait', 'end worker', 'run out', 'pause'),
   which: fc.nat(3),
 })
 fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array(step, {maxLength: 25}), async (canGoOn, steps) => {
   const [kept, there, sent, deleted] = [new Map<string, Delivery>(), new Set<string>(), new Set<string>(), new Set<string>()]
   /** The browser had it, and it didn't work. */
   const failed = new Set<string>()
-  let open: {by: 'page' | 'worker' | 'browser'; address: string; end: (status: number | null) => void}[] = []
+  let open: {by: 'page' | 'worker' | 'browser'; address: string; isPaused?: boolean; since: number; end: (status: number | null) => void}[] = []
+  let mayGive = false
   const connect = (by: 'page' | 'worker' | 'browser', url: string, answer: (status: number | null) => void) => {
-    const one = {by, address: addressIn(url), end: (status: number | null) => {
+    const one = {by, address: addressIn(url), since: Date.now(), end: (status: number | null) => {
       open = open.filter(other => other !== one)
       answer(status)
     }}
@@ -128,7 +131,11 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
       send: whenAwake(async (input: RequestInfo | URL) => (String(input).endsWith('/create')
         ? Response.json({content_uri: `mxc://one.example/${++ids}`, unused_expires_at: Date.now() + 1000 * 24 * 3600_000}) : has(String(input)))) as typeof fetch,
       upload, ended, isDelivered, borrow: whenAwake(async () => LOGIN), tell: () => {},
-      isInBackground: whenAwake(async address => open.some(one => one.by === 'browser' && one.address === address)),
+      isInBackground: whenAwake(async (address, isTooLong) => {
+        const one = open.find(({by, address: other}) => by === 'browser' && address === other)
+        if (one && isTooLong && where === 'front') one.end(null)
+        return !!one && open.includes(one)
+      }),
       busy: until => new Promise(begin => void locks.take(mine, true, () => {
         begin()
         return until
@@ -139,10 +146,14 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
 
   const registration = canGoOn ? {backgroundFetch: {
     get: async (id: string) => open.find(({by, address}) => by === 'browser' && address === id) && {abort: async () => { open = open.filter(({by, address}) => by !== 'browser' || address !== id) }},
-    fetch: async (id: string, request: Request) => void connect('browser', request.url, status => {
-      if (status === null) failed.add(id)
-      void worker.deliveredInBackground({id, matchAll: async () => [{request, responseReady: status === null ? Promise.reject(new Error('It failed')) : Promise.resolve(Response.json({}, {status}))}]})
-    }),
+    fetch: async (id: string, request: Request) => {
+      if (!mayGive) return new Promise(() => {}) // it asks somebody who doesn't look
+      mayGive = false
+      connect('browser', request.url, status => {
+        if (status !== 200 && status !== 409) failed.add(id)
+        void worker.deliveredInBackground({id, matchAll: async () => [{request, responseReady: status === null ? Promise.reject(new Error('It failed')) : Promise.resolve(Response.json({}, {status}))}]})
+      })
+    },
   }} : {}
   Object.assign(worker, {
     deliveries: store, borrowLogin: async () => LOGIN,
@@ -151,15 +162,19 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
       else page?.changedHands(address)
     },
   })
-  vi.stubGlobal('navigator', {locks: {request: (_: string, act: () => Promise<void>) => locks.take('worker', false, act)}})
+  vi.stubGlobal('navigator', {locks: {query: async () => ({held: locks.held()}), request: (_: string, act: () => Promise<void>) => locks.take('worker', false, act)}, permissions: {query: async () => ({state: mayGive ? 'granted' : 'prompt'})}})
   vi.stubGlobal('fetch', async (input: Request | string) => (typeof input === 'string' ? has(input) : put('worker', input)))
+  /** The service worker had something to do when somebody left, so nothing went to the browser. */
+  let isBusy = false
   const handOff = () => {
+    isBusy = locks.held().some(({mode}) => mode === 'exclusive')
     void worker.deliverHere(registration)
     void worker.giveToBrowser(registration)
   }
 
   const wake = async () => {
     where = 'front'
+    mayGive = true
     thaw()
     await settle()
     unheard.splice(0).forEach(address => page?.changedHands(address))
@@ -171,7 +186,8 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
     await settle()
   }
   const doIt = async (act: string, which: number) => {
-    const one = open.length ? open[which % open.length] : undefined
+    const going = open.filter(({isPaused}) => !isPaused)
+    const one = going.length ? going[which % going.length] : undefined
     if (act === 'send') {
       if (!page || where === 'frozen') return
       const size = 1_000_000 + ids
@@ -185,6 +201,9 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
       there.add(one.address)
       one.end(wasThere ? 409 : 200)
     } else if (act === 'break off') one?.end(null)
+    else if (act === 'run out') open.find(({by, isPaused}) => by === 'browser' && !isPaused)?.end(401)
+    else if (act === 'pause') open.filter(({by}) => by === 'browser').forEach(one => { one.isPaused = true })
+    else if (act === 'end worker') open.filter(({by}) => by === 'worker').forEach(({end}) => end(null))
     else if (act === 'leave') await leave()
     else if (act === 'freeze' && where === 'away') {
       where = 'frozen'
@@ -202,6 +221,7 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
       locks.end(run - 1)
     } else if (act === 'open' && where === 'closed') {
       where = 'front'
+      mayGive = true
       start()
       void page!.resume()
     } else if (act === 'delete' && page && where !== 'frozen') {
@@ -212,7 +232,7 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
       open = open.filter(({by, address: other}) => by !== 'browser' || other !== address)
       await Promise.race([dropping, settle()])
     } else if (act === 'wait') {
-      open.filter(({by}) => by === 'worker').forEach(({end}) => end(null)) // the browser ends it after some seconds
+      open.filter(({by, since}) => by === 'worker' && Date.now() > since + 230_000).forEach(({end}) => end(null)) // after five minutes the browser ends it
       await settle()
       await vi.advanceTimersByTimeAsync(70_000)
     }
@@ -221,7 +241,7 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
     for (const address of sent) {
       const by = open.filter(one => one.address === address).map(one => one.by)
       expect(by.length, `${address} after “${after}”: ${by.join(' and ')}`).toBeLessThan(2)
-      if (canGoOn && (where === 'frozen' || where === 'closed') && !deleted.has(address) && !there.has(address) && !failed.has(address)) expect(by, `${address} goes on after “${after}”`).toEqual(['browser'])
+      if (canGoOn && mayGive && !isBusy && (where === 'frozen' || where === 'closed') && !deleted.has(address) && !there.has(address) && !failed.has(address)) expect(by, `${address} goes on after “${after}”`).toEqual(['browser'])
     }
   }
   await doIt('open', 0)
@@ -232,7 +252,7 @@ fuzz('one delivers, and it goes on', 80, fc.asyncProperty(fc.boolean(), fc.array
   }
   if (where === 'closed') await doIt('open', 0)
   else await wake()
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     await settle()
     check('the end')
     for (let n = open.length; n > 0; n--) await doIt('take', 0)

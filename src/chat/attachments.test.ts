@@ -35,26 +35,38 @@ it('says whether its sender hid it, and why', () => {
 })
 
 const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
-const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: () => Promise<{user_id: string}[]>} = {}) => {
+const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: (about: {memberships: string[]}) => Promise<{user_id: string}[]>; encrypted?: boolean} = {}) => {
   const engine = {
     media: vi.fn(async () => new Uint8Array(1)), sendAttachment: vi.fn(async () => {}),
     rpc: {members: {list: over.members ?? (async () => [])}, room_state: {accountData: async () => over.setting ?? null, setAccountData: async () => null}, messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
   }
-  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}} as unknown as ChatCore
+  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, rooms: () => [{room_id: '!r', encrypted: over.encrypted ?? true}]} as unknown as ChatCore
   const takeBack = vi.fn()
   return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
 }
 
-it.each<[string, number, () => Promise<{user_id: string}[]>, boolean]>([
+it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: string}[]>, boolean, boolean?]>([
   ['a large one, with everybody on this server', 1e6, async () => [{user_id: '@me:x'}, {user_id: '@bea:x'}], true],
   ['a small one', 1e6 - 1, async () => [{user_id: '@me:x'}], false],
   ['somebody on another server, such as a bridge', 1e6, async () => [{user_id: '@me:x'}, {user_id: '@bea:x'}, {user_id: '@fay:bridge.x'}], false],
+  ['somebody on another server who’s only invited yet', 1e6, async ({memberships}) => [{user_id: '@me:x'}, ...memberships.includes('invite') ? [{user_id: '@fay:other.x'}] : []], false],
+  ['a chat that isn’t encrypted', 1e6, async () => [{user_id: '@me:x'}], false, false],
   ['nobody knows who’s there', 1e6, async () => [], false],
   ['that can’t be found out', 1e6, async () => { throw new Error('No connection') }, false],
-])('lets the message go out before its file only if nobody has to get that from here: %s', async (_, size, members, may) => {
-  const {engine, attachments} = setUp({members})
+])('lets the message go out before its file only if nobody has to get that from here: %s', async (_, size, members, may, encrypted = true) => {
+  const {engine, attachments} = setUp({members, encrypted})
   await attachments.send('!r', {file: file(size)})
   expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(may)
+})
+
+it('waits only a moment to learn who’s there', async () => {
+  vi.useFakeTimers()
+  const {engine, attachments} = setUp({members: () => new Promise(() => {})})
+  const sending = attachments.send('!r', {file: file(1e6)})
+  await vi.advanceTimersByTimeAsync(3000)
+  await sending
+  vi.useRealTimers()
+  expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(false)
 })
 
 it('refuses a file the server won’t take before reading it', async () => {

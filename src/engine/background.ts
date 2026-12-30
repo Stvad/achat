@@ -20,7 +20,13 @@ export const goOnInBackground = async (): Promise<void> => {
   if (here) await given?.giveToBrowser(here)
 }
 
-export const isInBackground = async (address: string): Promise<boolean> => (await (await background())?.get(address))?.result === ''
+/** `isTooLong`: while achat is on the screen, it goes on better here. Otherwise the page may be frozen at any moment. */
+export const isInBackground = async (address: string, isTooLong = false): Promise<boolean> => {
+  const one = await (await background())?.get(address)
+  if (one?.result !== '') return false
+  if (!isTooLong || document.visibilityState !== 'visible') return true
+  return !await one.abort()
+}
 
 /** Ends the one for this address, and what the browser shows of it. */
 export const stopInBackground = async (address: string): Promise<void> => {

@@ -135,7 +135,8 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
   /** Whether a file's message may go out before it. Another server gets it from this one as soon as somebody there wants it, a bridge at once for whoever
    *  is behind it. If it isn't there yet, that fails for them without a word. So only if everybody is on this server, as far as is known soon. */
   const mayFollow = async (roomId: string, {size}: File): Promise<boolean> => {
-    if (size < WORTH_IT) return false
+    // The engine's worker can't tell a file that isn't encrypted from one that is if nobody knows its kind.
+    if (size < WORTH_IT || !core.rooms().some(room => room.room_id === roomId && room.encrypted)) return false
     const members = await inTime(engine.rpc.members.list({room_id: roomId, memberships: ['join', 'invite']}), [], MEMBERS_MS)
     return members.length > 0 && members.every(({user_id: id}) => serverOf(id) === serverOf(core.userId))
   }

@@ -114,7 +114,7 @@ export const run = async ({browserName, page, app, gate, bob, roomId, signIn, un
 
   // As a friend: a film of Bob's whose file isn't there yet.
   let isThere = false
-  gate.meddle = ({path, method}) => (method === 'GET' && /\/download\//.test(path) && !isThere ? {status: 504, json: {errcode: 'M_NOT_YET_UPLOADED', error: 'Media has not been uploaded yet'}} : null)
+  gate.meddle = ({path, method}) => (method === 'GET' && /\/download\//.test(path) && !path.includes('/none') && !isThere ? {status: 504} : null)
   const {file, info} = got('film.webm').getContent()
   const {content_uri: again} = await (await fetch(`${gate.url}/_matrix/media/v3/upload`, {method: 'POST', ...asBob, body: await (await fetch(bob.mxcUrlToHttp(file.url, undefined, undefined, undefined, false, true, true), asBob)).arrayBuffer().catch(() => null)})).json()
   await bob.sendMessage(roomId, {msgtype: 'm.video', body: 'his.webm', filename: 'his.webm', file: {...file, url: again}, info: {w: 320, h: 240, mimetype: 'video/webm', size: info.size}})
