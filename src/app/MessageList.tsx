@@ -1,14 +1,15 @@
 import {memo, useMemo, type CSSProperties, type PointerEvent} from 'react'
 import type {Message} from '@/chat/api'
 import {calledBy} from '@/chat/words'
-import {doesApply, isInMenu, runAction, useActions, usePlaceOf} from './actions'
+import {doesApply, isInMenu, runAction, useAction, useActions, usePlaceOf} from './actions'
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {dayOf, formatTime} from './dates'
-import {messageExtrasFacet, messageGroupsFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type MessageExtra} from './extensionPoints'
+import {messageExtrasFacet, messageGroupsFacet, messageMarksFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type Mark, type MessageExtra, type MessageMark} from './extensionPoints'
 import {ActionIcon} from './ActionIcon'
 import {useHold, usePointedAt, useSwipe} from './gestures'
 import {Happened, useHappenings, weave} from './Happened'
+import {MarkSign} from './MarkSign'
 import {MessageBar} from './MessageBar'
 import {MessageMenu} from './MessageMenu'
 import {personHref, useRoute} from './route'
@@ -29,6 +30,15 @@ const whenOf = ({status, edited, isChanging, sentAt}: Message) => `${edited ? 'e
 /** The rest around a message has things of its own to show and to tap, which the bar would lie over: the name, a face, reactions. */
 const isAtMessage = ({currentTarget: row, target}: PointerEvent) => target === row || row.querySelector('.bubble')!.contains(target as Node)
 
+/** After the time. Each says what it means, and some lead to more. */
+const Marks = ({message, marks}: {message: Message; marks: readonly (Mark & Pick<MessageMark, 'id' | 'action'>)[]}) => marks.map(({id, action, ...mark}) =>
+  action === undefined ? <MarkSign key={id} mark={mark} /> : <MarkButton key={id} message={message} mark={mark} action={action} />)
+const MarkButton = ({message, mark, action}: {message: Message; mark: Mark; action: string}) => {
+  const run = useAction('message', action, usePlaceOf(message))
+  const sign = <MarkSign mark={mark} />
+  return run ? <button className="mark-button" data-hold onClick={() => void run()}>{sign}</button> : sign
+}
+
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
@@ -37,6 +47,10 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
   const hasMenu = actions.some(isInMenu) || tops.length > 0
   const menu = useOpened<true>()
+  const marks = useFacet(messageMarksFacet).flatMap(({id, action, mark}) => {
+    const shown = mark(message)
+    return shown ? [{...shown, id, action}] : []
+  })
   const [isPointedAt, pointed] = usePointedAt(isAtMessage)
   const hold = useHold(hasMenu ? () => menu.open(true) : null)
   const swiped = actions.findLast(action => action.swipeIcon)
@@ -45,7 +59,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} {...swipe} {...pointed}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
-      <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message))} as CSSProperties} {...hold}>
+      <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message)), '--marks': marks.length} as CSSProperties} {...hold}>
         {swiped && <span className="swipe-icon" aria-hidden><ActionIcon icon={swiped.swipeIcon!} /></span>}
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{calledBy(message)}</p>}>
@@ -56,7 +70,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
         <span className="meta">
           {message.status === 'failed'
             ? <button className="not-sent" onClick={() => menu.open(true)}><b>Not sent</b>{message.notSentBecause && `: ${message.notSentBecause}`} ›</button>
-            : whenOf(message)}
+            : <>{whenOf(message)}<Marks message={message} marks={marks} /></>}
         </span>
         {hasMenu && <MessageBar message={message} isOpen={isPointedAt}><button className="more" aria-label="Message options" onClick={() => menu.open(true)}>⋯</button></MessageBar>}
       </div>

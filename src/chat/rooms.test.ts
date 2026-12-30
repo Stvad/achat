@@ -40,6 +40,7 @@ it('previews who wrote it in a group, and what it is when there are no words', (
   expect(latest({})).toBe('hi')
   expect(latest({sender_label: 'Bea'})).toBe('Bea: hi')
   expect(latest({own: true})).toBe('You: hi')
+  expect(room({is_direct: true, direct_targets: ['@b:x'], latest_event: {own: true, kind: 'text', body: 'hi', timestamp: 5}}).preview, 'a check mark says so').toBe('hi')
   expect(latest({kind: 'image', body: ''})).toBe('Photo')
   expect(latest({kind: 'image', body: 'the lake'})).toBe('Photo: the lake')
   expect(latest({kind: 'location', body: 'Location was shared at geo:1,2'})).toBe('Location')

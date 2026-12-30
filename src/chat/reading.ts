@@ -1,12 +1,12 @@
 import {EngineError} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
-import type {ChatApi, Message, Sharing} from './api'
+import type {ChatApi, Message, Seen, Sharing} from './api'
 import {eventIdOf, sentAt, type ChatCore} from './core'
 import {fewAtOnce, TookTooLong} from './fewAtOnce'
 import {loadBackTo} from './history'
 import {createKeptMarks, type KeptMark} from './keptMarks'
 import {isForNow} from './lockedReplies'
-import {isByProgram, isMessage, repliesTo} from './message'
+import {hasArrived, isByProgram, isMessage, repliesTo} from './message'
 import type {ThreadsSince} from './threadNews'
 import type {ThreadIn} from './threads'
 import {placeOf, type Timeline} from './timeline'
@@ -72,24 +72,50 @@ export const firstUnread = (items: readonly TimelineItemView[], {eventId, at}: R
   return {known: true, item: (index < 0 ? events.filter(item => item.timestamp > at!) : items.slice(index + 1)).find(item => !item.is_own && counts(item))}
 }
 
-/** For each of your messages, who has read it but none of your later ones. Leaves out those who
- *  have written since, because that says it already. Only what `isShown` counts as a message. What's said in passing says nothing of
- *  its sender, though the engine takes it for read by them. */
-export const seenBy = (items: readonly TimelineItemView[], isShown = isMessage): Map<string, string[]> => {
-  const seen = new Map<string, string[]>()
-  const [arrived, done] = [new Set<string>(), new Set<string>()]
+/** What somebody has said themselves that they've read last, and when (`createReached`). */
+export interface ToldRead {
+  eventId: string
+  at: number | null
+}
+/** Whom this shows to have read everything up to here. The engine takes whatever somebody sends for a sign of that. It holds for what they write
+ *  here, but not for a new name, which reaches all rooms at once, nor for what a program sends for them, nor in the room for what they write
+ *  in a thread. Of those who did such a thing last, only what they told themselves says what they've read. */
+const readersAt = (item: TimelineItemView, isShown: boolean): ReadonlySet<string> => {
+  const hasWritten = isShown && !isByProgram(item)
+  const readers = new Set(item.read_by.filter(reader => reader !== item.sender || hasWritten))
+  if (hasWritten && item.sender) readers.add(item.sender)
+  return readers
+}
+const showsIn = (threadId: string | null) => (item: TimelineItemView) => isMessage(item) && (threadId !== null || repliesTo(item) === null)
+
+/** At which message each of the others is: the last one they've read. Leaves out those who wrote that one, because that says it already. */
+export const seenBy = (items: readonly TimelineItemView[], me: string, threadId: string | null = null, told?: ReadonlyMap<string, ToldRead>): Map<string, Seen[]> => {
+  const isShown = showsIn(threadId)
+  const seen = new Map<string, Seen[]>()
+  const [arrived, done] = [new Map<string, number | null>(), new Set([me])]
+  const toldOf = Map.groupBy(told ?? [], ([, {eventId}]) => eventId)
   for (const item of items.toReversed()) {
-    const isAside = isByProgram(item)
-    item.read_by.forEach(reader => { if (!isAside || reader !== item.sender) arrived.add(reader) })
-    if (!isShown(item)) continue
-    if (!item.is_own) { if (!isAside) done.add(item.sender!) }
-    else if (item.event_id) {
-      const readers = [...arrived].filter(reader => reader !== item.sender && !done.has(reader))
-      if (readers.length) seen.set(item.event_id, readers)
-      readers.forEach(reader => done.add(reader))
+    const shown = isShown(item)
+    const arrive = (id: string, at: number | null) => { if (!done.has(id) && !arrived.has(id)) arrived.set(id, at) }
+    toldOf.get(item.event_id ?? '')?.forEach(([id, {at}]) => arrive(id, at))
+    readersAt(item, shown).forEach(id => arrive(id, item.read_timestamps?.[id] ?? null))
+    if (!shown || !item.event_id) continue
+    if (!isByProgram(item) && item.sender) {
+      done.add(item.sender)
+      arrived.delete(item.sender)
     }
+    if (arrived.size) seen.set(item.event_id, [...arrived].map(([id, at]) => ({id, at})))
+    arrived.forEach((_, id) => done.add(id))
+    arrived.clear()
   }
   return seen
+}
+
+/** When the last of one's own messages was sent that this person has read, by the server's clock. 0 if none of these. */
+export const readUpTo = (items: readonly TimelineItemView[], personId: string, threadId: string | null = null, told?: ToldRead): number => {
+  const isShown = showsIn(threadId)
+  const at = items.findLastIndex(item => (told !== undefined && item.event_id === told.eventId) || readersAt(item, isShown(item)).has(personId))
+  return items.slice(0, at + 1).findLast(item => item.is_own && isShown(item) && hasArrived(item))?.timestamp ?? 0
 }
 
 /** Whether something is in a thread, or in the room itself. To the server, what a thread is about isn't in it,

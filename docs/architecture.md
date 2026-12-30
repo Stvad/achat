@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -55,6 +55,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `messageRenderersFacet` | How one kind of message looks |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
+| `messageMarksFacet` | A small sign beside the time of a message, such as ✓✓ for one that was read. It has a word for screen readers, and can lead to an action by its id |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
 | `happeningWordsFacet` | What the quiet line between messages says of one kind of thing that happened, such as somebody leaving ([below](#what-happens-in-a-conversation)) |
 | `actionsFacet` | Something people can do ([below](#actions)): with a message, a conversation, a person, what they're writing, or achat as a whole. It's an entry in the menu of what it's about, and with `keys` a shortcut. With a `swipeIcon`, a character or the outline of an icon, swiping a message does it too, with a finger or with two on a touchpad, once they're lifted, and with `inBar`, another of those, it's in the bar at a message under a mouse |
@@ -78,7 +79,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `searchSectionsFacet` | More results under the rooms that match a search |
 | `listHeaderFacet` | A button at the top of the room list, beside the settings wheel |
 | `roomListButtonsFacet` | A button floating over the room list |
-| `roomWordsFacet` | What a room says under its name in the list, such as its newest message. An invitation, and what somebody hasn't sent, always come first, and no extension is asked then |
+| `roomWordsFacet` | What a room says under its name in the list, such as its newest message, with a mark before it if it has one, such as ✓. An invitation, and what somebody hasn't sent, always come first, and no extension is asked then |
 | `roomSignsFacet` | Something short beside how much is unread in a room's row in the list, such as a heart for a new reaction ([decision 28](decisions/0028-reactions-you-have-not-seen.md)) |
 | `newChatRowsFacet` | Something to start, on the screen "New chat", such as a group or a space. It names the action that does it |
 | `noticesFacet` | A question or warning above the room list. For what someone should know without opening Settings, until they answer it |
@@ -272,6 +273,8 @@ So a room gets slow only as far back as someone went since opening it. With 1,00
 - What comes while somebody looks scrolls in. So does what a sleep of less than 45 seconds held up, if the page wasn't hidden and no request failed, because nothing tells that from silence (`FRESH_MS` in `src/chat/live.ts`). After the page was hidden, what comes in the first second and a half counts as missed (`WAKE_MS`).
 
 **Unread from a message on** (`src/chat/unreadFrom.ts`). Matrix has a mark for a whole room (`m.marked_unread`), which other apps show and take away too. achat puts the message's id into it, so all of a person's devices with achat open the room there. Like any mark, it goes as soon as something is read there: how far somebody got after that isn't kept. The server's own marker (`m.fully_read`) can't do that: Synapse answers that it was moved back, and leaves it where it was (tried with 1.167.1). A room that's open somewhere when the mark comes goes to the message there too, unless it isn't at its end, and doesn't count as read until somebody does something in it.
+
+**Who has read what** ([decision 29](decisions/0029-how-far-a-message-got.md)). `Message.seenBy` has everybody at the last message they've read, whoever wrote it. `Message.read` and `RoomSummary.previewRead` are about your messages in a chat with one person, and null everywhere else. Both come from `src/chat/reached.ts`, with one rule for rooms that are open and those that aren't. The engine has only one sign of it for each person, at the last thing they sent or read, and anything they send moves it. So `src/chat/reading.ts` says which of these count. How they look is a feature (`src/features/reading/Seen.tsx`), except in the list, where the shell also has to show what isn't sent (`src/app/sentMark.ts`).
 
 ### Threads
 

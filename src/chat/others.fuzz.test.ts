@@ -4,7 +4,7 @@ import {fuzz} from '@/fuzz.testing'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {tellApart} from './lookalike'
-import {firstUnread, seenBy} from './reading'
+import {firstUnread, readUpTo, seenBy} from './reading'
 import {createReplies, readSource} from './replies'
 
 // What people see of each other: names that can't be taken for someone else's, and who has read what.
@@ -37,16 +37,17 @@ const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), 
 const isNotice = ({content}: ReturnType<typeof item>) => content.kind === 'message' && content.msgtype === 'notice'
 const shows = ({row, content}: ReturnType<typeof item>) => row === 'message' && content.kind !== 'redacted'
 
-fuzz('says who has seen what, each person once, at the last of your messages they reached', 300, fc.property(timeline, items => {
-  const seen = seenBy(items)
+fuzz('says where each person is: at the last message they’ve read, once, and never where only a program or a state change speaks for them', 300, fc.property(timeline, items => {
+  const seen = seenBy(items, ME)
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
-    const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.includes(reader))
-    // Straight from the rule: the last own message at or before what they read, unless they wrote after it.
-    // A program may have sent a notice, so that says nothing of its sender.
-    const reached = items.findLastIndex(one => one.read_by.includes(reader) && !(isNotice(one) && one.sender === reader))
-    const mine = items.slice(0, reached + 1).findLastIndex(one => one.is_own && shows(one) && one.event_id)
-    const wroteSince = items.slice(mine + 1).some(one => shows(one) && !isNotice(one) && one.sender === reader)
-    expect(places.map(({id: place}) => place)).toEqual(reader === ME || mine < 0 || wroteSince ? [] : [items[mine].id])
+    const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.some(({id}) => id === reader))
+    const isWriting = (one: typeof items[number]) => one.sender === reader && shows(one) && !isNotice(one)
+    const reached = items.findLastIndex(one => isWriting(one) || (one.read_by.includes(reader) && one.sender !== reader))
+    const there = items.slice(0, reached + 1).findLast(one => shows(one) && one.event_id)
+    expect(places.map(({id: place}) => place)).toEqual(reader === ME || !there || isWriting(there) ? [] : [there.id])
+    // The same as whoever has read one's own messages goes by, unless they wrote something after the last of them.
+    const ownRead = items.slice(0, reached + 1).findLast(one => one.is_own && shows(one) && one.event_id)
+    if (reader !== ME) expect(readUpTo(items, reader)).toBe(ownRead?.timestamp ?? 0)
   }
 }))
 

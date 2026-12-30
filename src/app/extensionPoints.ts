@@ -96,6 +96,25 @@ export interface MessageExtra {
 }
 export const messageExtrasFacet = listFacet<MessageExtra>('message-extras', 'room', {place: word('top', 'bottom', 'below', 'beside'), Component: component})
 
+/** A small sign that says how something is, such as ✓ for a message that was sent. */
+export interface Mark {
+  icon: string | IconOutline
+  /** Says it in words, to a screen reader and under a mouse. */
+  label: string
+  /** In the colour that stands out, instead of a quiet one. */
+  isStrong?: boolean
+}
+const characterOrIcon: Check<string | IconOutline> = (value, guard) => (typeof value === 'object' ? exactly<IconOutline>({path: text}) : text)(value, guard)
+const mark = exactly<Mark>({icon: characterOrIcon, label: text, isStrong: maybe(flag)})
+/** Something short after the time of a message, such as whether the other one has read it. Of several, all show. */
+export interface MessageMark {
+  id: string
+  mark(message: Message): Mark | null
+  /** The id of an action about the message, which pressing it does. */
+  action?: string
+}
+export const messageMarksFacet = listFacet<MessageMark>('message-marks', 'room', {mark: asks(orNothing(mark), null), action: maybe(text)})
+
 /** A reason to begin a new group of messages, with a space above it and the name again. Another person or day always does,
  *  and so does the line above new messages: nobody's words may stand under somebody else's name. */
 export interface MessageGroups {
@@ -227,7 +246,6 @@ type Named<Of extends About> = Omit<ActionOn<Of>, 'label'> & {label: string}
 export interface IconOutline {
   readonly path: string
 }
-const characterOrIcon: Check<string | IconOutline> = (value, guard) => (typeof value === 'object' ? exactly<IconOutline>({path: text}) : text)(value, guard)
 export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character or icon meanwhile. With
    *  several, the last one that applies wins. */
@@ -531,6 +549,8 @@ export const screensFacet = listFacet<Screen>('screens', 'person', {title: text,
 
 /** What a room says under its name in the list, in one line. The label is bold, with a colon after it. */
 export interface RoomWords {
+  /** Before everything else, such as ✓ for a message of one's own. */
+  mark?: Mark
   label?: string
   text: string
 }
@@ -541,7 +561,7 @@ export interface RoomWordsSource {
   id: string
   words(at: {room: RoomSummary; isOpen: boolean}): RoomWords | null
 }
-const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({label: maybe(text), text})(value, guard))
+const roomWords: Check<RoomWords | null> = (value, guard) => (value === null || value === undefined ? null : exactly<RoomWords>({mark: maybe(mark), label: maybe(text), text})(value, guard))
 export const roomWordsFacet = Object.assign(listFacet<RoomWordsSource>('room-words', 'person', {words: asks(roomWords, null)}), {isReadPerRoom: true} as const)
 
 /** Something short at the end of a room's row in the list, before how much is unread, such as a heart for a new reaction. Of several, all show. */

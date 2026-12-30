@@ -19,15 +19,17 @@
 .pick .room-name, .pick .preview { grid-column: 2 / -1; }
 .room-name { align-self: end; font-weight: 600; }
 .preview { align-self: start; }
+/* The rest of the row, also under the time. Only what stands at its end takes from that. */
+.room-says { display: flex; grid-column: 2 / -1; align-items: center; align-self: start; gap: .4rem; min-width: 0; }
+.room-says > .preview { flex: 1; }
 .room-when, .preview { color: var(--quiet); font-size: .85rem; }
 .room-when { display: flex; align-items: center; align-self: end; gap: .3rem; }
 .room-when svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .unread .preview { color: var(--ink); }
 .unread time { color: var(--accent); font-weight: 600; }
-.badge { justify-self: end; min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 600; text-align: center; }
-.badge.dot { flex: none; min-width: 0; width: .7rem; height: .7rem; margin-right: .35rem; padding: 0; }
+.badge { flex: none; min-width: 1.4rem; padding: 0 .4rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .8rem; font-weight: 600; text-align: center; }
+.badge.dot { min-width: 0; width: .7rem; height: .7rem; margin-right: .35rem; padding: 0; }
 .badge.quiet-news { background: var(--quiet); opacity: .6; }
-.room-signs { display: flex; align-items: center; justify-self: end; gap: .4rem; }
 .room-sign { flex: none; max-width: 3rem; overflow: hidden; color: var(--accent); font-size: 1.05rem; line-height: 1.2; white-space: nowrap; }
 .rooms .more { top: .35rem; right: 1rem; }
 @media (hover: hover) { .rooms > li:hover .more { opacity: 1; } }

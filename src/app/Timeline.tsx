@@ -23,6 +23,14 @@ import {useWaysBack} from './waysBack'
 const RETRY_MS = 5000
 const AHEAD_PX = 600
 
+/** For what's placed by the conversation's edges from within a message, such as the bar at one: `--conversation` in the stylesheets. */
+const useWidth = (scroller: Scroller) => useEffect(() => {
+  const el = scroller.current!
+  const observer = new ResizeObserver(() => el.style.setProperty('--conversation', `${el.clientWidth}px`))
+  observer.observe(el)
+  return () => observer.disconnect()
+}, [scroller])
+
 /** Loads another page whenever `marker`, above the first message or below the last, comes near the visible part. */
 export const usePages = (scroller: RefObject<Element | null>, marker: RefObject<Element | null>, more: boolean, load: () => Promise<void>) => {
   const [pages, setPages] = useState(0)
@@ -286,6 +294,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isCutOff = useChatData(c => c.history.isCutOff(roomId), [roomId])
   const before = useChatData(c => c.replaced.before(roomId), [roomId])
   const scroller = useRef<HTMLDivElement>(null)
+  useWidth(scroller)
   const [top, bottom] = [useRef<HTMLLIElement>(null), useRef<HTMLLIElement>(null)]
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
   const {isAway, isHidden} = useAway()
