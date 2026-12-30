@@ -72,24 +72,33 @@ export const firstUnread = (items: readonly TimelineItemView[], {eventId, at}: R
   return {known: true, item: (index < 0 ? events.filter(item => item.timestamp > at!) : items.slice(index + 1)).find(item => !item.is_own && counts(item))}
 }
 
+/** By person, what they themselves have said that they've read last (`createReached`). */
+export type Told = ReadonlyMap<string, {eventId: string; at: number | null}>
+const NOBODY: Told = new Map()
 /** Whom this shows to have read everything up to here. The engine takes whatever somebody sends for a sign of that. It holds for what they write
  *  here, but not for a new name, which reaches all rooms at once, nor for what a program sends for them, nor in the room for what they write
- *  in a thread. */
-const readersAt = (item: TimelineItemView, isShown: boolean): readonly string[] => {
+ *  in a thread. Of those who did such a thing last, only `told` says what they've read before that, or whether they have read that. */
+const readersAt = (item: TimelineItemView, isShown: boolean, told: Told): readonly string[] => {
   const hasWritten = isShown && !isByProgram(item)
-  const readers = item.read_by.filter(reader => reader !== item.sender || hasWritten)
-  return hasWritten && item.sender && !readers.includes(item.sender) ? [...readers, item.sender] : readers
+  const readers = new Set(item.read_by.filter(reader => reader !== item.sender || hasWritten))
+  if (hasWritten && item.sender) readers.add(item.sender)
+  told.forEach(({eventId}, id) => { if (eventId === item.event_id) readers.add(id) })
+  return [...readers]
 }
 const showsIn = (threadId: string | null) => (item: TimelineItemView) => isMessage(item) && (threadId !== null || repliesTo(item) === null)
 
 /** At which message each of the others is: the last one they've read. Leaves out those who wrote that one, because that says it already. */
-export const seenBy = (items: readonly TimelineItemView[], me: string, threadId: string | null = null): Map<string, Seen[]> => {
+export const seenBy = (items: readonly TimelineItemView[], me: string, threadId: string | null = null, told = NOBODY): Map<string, Seen[]> => {
   const isShown = showsIn(threadId)
   const seen = new Map<string, Seen[]>()
   const [arrived, done] = [new Map<string, number | null>(), new Set([me])]
   for (const item of items.toReversed()) {
     const shown = isShown(item)
-    for (const id of readersAt(item, shown)) if (!done.has(id) && !arrived.has(id)) arrived.set(id, item.read_timestamps?.[id] ?? null)
+    for (const id of readersAt(item, shown, told)) {
+      if (done.has(id) || arrived.has(id)) continue
+      const said = told.get(id)
+      arrived.set(id, (said?.eventId === item.event_id ? said?.at : null) ?? item.read_timestamps?.[id] ?? null)
+    }
     if (!shown || !item.event_id) continue
     if (!isByProgram(item) && item.sender) {
       done.add(item.sender)
@@ -103,9 +112,9 @@ export const seenBy = (items: readonly TimelineItemView[], me: string, threadId:
 }
 
 /** When the last of one's own messages was sent that this person has read, by the server's clock. 0 if none of these. */
-export const readUpTo = (items: readonly TimelineItemView[], personId: string, threadId: string | null = null): number => {
+export const readUpTo = (items: readonly TimelineItemView[], personId: string, threadId: string | null = null, told = NOBODY): number => {
   const isShown = showsIn(threadId)
-  const at = items.findLastIndex(item => readersAt(item, isShown(item)).includes(personId))
+  const at = items.findLastIndex(item => readersAt(item, isShown(item), told).includes(personId))
   // With a `send_state`, its time is this device's.
   return items.slice(0, at + 1).findLast(item => item.is_own && isShown(item) && item.event_id !== null && !item.send_state)?.timestamp ?? 0
 }

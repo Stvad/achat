@@ -17,7 +17,7 @@ const viewOf = (latest: object | null, over: object = {}) => ({
 beforeEach(() => localStorage.clear())
 /** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. */
 const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
-  const now = {view, stored, open: [] as TimelineItemView[], isOffline: false}
+  const now = {view, stored, isListed: true, open: [] as TimelineItemView[], isOffline: false}
   const endings: (() => void)[] = []
   const subscribe = vi.fn(async () => {
     if (now.isOffline) throw new Error('offline')
@@ -26,7 +26,7 @@ const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
   const unsubscribe = vi.fn(async () => null)
   const {engine, emit, tellOfReceipts} = fakeEngine({timeline: {subscribe, unsubscribe}})
   const changed = vi.fn()
-  const reached = createReached({engine, userId: ME, rooms: () => [now.view], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {
+  const reached = createReached({engine, userId: ME, rooms: () => (now.isListed ? [now.view] : []), onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {
     itemsIn: () => now.open, changed,
     lastOf: ({latest_event: latest}) => (latest?.event_id ? {eventId: latest.event_id, own: latest.own} : null),
   })
@@ -37,7 +37,7 @@ const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
     await new Promise(resolve => setTimeout(resolve))
     return list().previewRead
   }
-  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (...readers: string[]) => tellOfReceipts([{roomId: ROOM, readers}]), end: () => endings.forEach(act => act())}
+  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (personId: string, eventId = '$last', over: object = {}) => tellOfReceipts([{roomId: ROOM, personId, eventId, at: 50, threadId: null, ...over}]), end: () => endings.forEach(act => act())}
 }
 
 it('says in the list whether the other one has read the last message, also of a chat that isn’t open', async () => {
@@ -91,6 +91,25 @@ it('keeps what was read when the sign of it moves on to something that says noth
   expect(reached.of(ROOM, null, mine('next', 10))).toBe(false)
 })
 
+it('knows what they said that they’ve read, though they did something since that says nothing', async () => {
+  const {now, reached, settle, read, changed} = setUp(viewOf({}), [mine('last', 7), hers('name', 9, {row: 'event', content: {kind: 'profile_change'}})])
+  expect(await settle()).toBe(false)
+  read(BEA, '$last', {threadId: '$root'})
+  expect(await settle(), 'elsewhere').toBe(false)
+  read(BEA, '$name')
+  expect(await settle(), 'they opened the chat after that').toBe(true)
+  now.open = [mine('last', 7), mine('next', 10), hers('again', 12, {row: 'event', content: {kind: 'profile_change'}})]
+  reached.learn(ROOM, null, now.open)
+  changed.mockClear()
+  read(BEA, '$next', {at: 60})
+  expect(changed, 'the engine itself says nothing about it').toHaveBeenCalledWith(ROOM)
+  expect(reached.of(ROOM, null, now.open[1])).toBe(true)
+  expect(reached.told(ROOM, null)?.get(BEA)).toEqual({eventId: '$next', at: 60})
+  read(BEA, '$last', {at: 40})
+  expect(reached.told(ROOM, null)?.get(BEA), 'one for threads as well can be older').toEqual({eventId: '$next', at: 60})
+  expect(reached.told(ROOM, '$root')).toBeUndefined()
+})
+
 it('doesn’t go by this device’s clock', () => {
   const {reached} = setUp(viewOf({}))
   const sending = {...mine('new', 99_999, BEA), send_state: {status: 'sent'}} as unknown as TimelineItemView
@@ -138,6 +157,15 @@ it('remembers it for the next start, and no longer than this person is signed in
   expect(createKeptReached(ME).all().size).toBe(0)
 })
 
+it('hears of what was read while it was closed before it has a list of rooms', async () => {
+  expect(await setUp(viewOf({}), [mine('last', 7)]).settle()).toBe(false)
+  const {now, read, settle} = setUp(viewOf({}), [mine('last', 7, BEA)])
+  now.isListed = false
+  read(BEA)
+  now.isListed = true
+  expect(await settle()).toBe(true)
+})
+
 it('keeps only the newest chats', () => {
   const kept = createKeptReached(ME)
   for (let i = 0; i < 503; i++) kept.keep(`!${i}`, {readUpTo: 0, last: {id: `$${i}`, at: i}})
@@ -153,6 +181,6 @@ it('tries again with the next connection', async () => {
   now.isOffline = false
   expect(await settle(), 'not all the time').toBe(false)
   emit({type: 'sync_status', state: 'live'})
-  expect(changed).toHaveBeenCalled()
+  await vi.waitFor(() => expect(changed).toHaveBeenCalled())
   expect(await settle()).toBe(true)
 })
