@@ -279,7 +279,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
-  })
+  }, () => invitations.servers())
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)

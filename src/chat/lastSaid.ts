@@ -1,6 +1,7 @@
 import type {LatestEventView, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
 import {nameIn} from './answers'
+import {bridgedChatIn} from './bridge'
 import {fields, remembered, type ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {loadBackTo} from './history'
@@ -11,6 +12,7 @@ import {fieldsOf} from './raw'
 import {personIn, toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
+import type {StateEvent} from './unstarted'
 import {captionLine, wordsFor} from './words'
 
 /** What a room shows in the list about the last thing said there. */
@@ -83,10 +85,11 @@ const insteadIn = (found: Found | undefined): Shown | null => (found?.isStep && 
  * nor becomes its preview (decision 13). The engine's latest message doesn't say whether it's one, so that's looked up
  * among the stored messages: one of them when a room has a new one, and more only for a step.
  *
- * Neither does joining a room that was written in before, or whatever a bridge brings would look like it's from today.
+ * Neither does joining a chat from a bridge of this person's own. What it brings was there before, and may be from years ago. Any other
+ * room that somebody joins is new to them, so there it counts.
  */
-export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: () => void) => {
-  const {timeline} = engine.rpc
+export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: () => void, ownBridges: () => readonly string[] | null) => {
+  const {timeline, room_state: roomState} = engine.rpc
   const found = new Map<string, Found>()
   /** What's being looked up. Only the newest counts, so that nothing slow keeps back what was said after it. */
   const looking = new Map<string, RoomListItemView>()
@@ -135,6 +138,11 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
       all.close()
     }
   }
+  /** The server of the bridge that a room is from. The engine often has that only from its next start on. */
+  const bridgeOf = async (roomId: string) => {
+    const known = bridgedChatIn(await roomState.eventsRaw({room_id: roomId, event_type: 'm.bridge'}) as StateEvent[])
+    return (known ?? bridgedChatIn(await inTurn(() => roomState.fullState({room_id: roomId})) as StateEvent[]))?.server ?? null
+  }
   /** Once for all the steps that come meanwhile. */
   const olderOrNothing = (roomId: string, view: RoomListItemView): Promise<Said | typeof NOTHING | null> => {
     const running = loading.get(roomId) ?? inTurn(() => loadOlder(roomId, view)).finally(() => loading.delete(roomId))
@@ -150,7 +158,9 @@ export const createLastSaid = ({engine, userId, onDispose}: ChatCore, changed: (
     const itself: Found = {view, isStep: false, said: {id: latestId, eventId: latestId, own: view.latest_event!.own, shown: shownIn(room)}}
     const isLatest = ({id}: {id: string}) => id === latestId
     if (canBeJoining(view.latest_event!)) {
-      if (!(await stored(room.id, NEARBY, 'm.room.member')).some(isLatest)) return itself
+      const servers = ownBridges()
+      if (servers === null) return {view, isStep: true, said: null} // not known yet
+      if (!servers.length || !(await stored(room.id, NEARBY, 'm.room.member')).some(isLatest) || !servers.includes(await bridgeOf(room.id) ?? '')) return itself
       const message = (await stored(room.id, NEARBY)).find(({isSaid}) => isSaid)
       const said = message ? toSaid(await itemOf(room.id, message.id), view) : null
       if (said) return {view, isStep: true, said}

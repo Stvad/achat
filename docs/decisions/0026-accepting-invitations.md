@@ -38,6 +38,10 @@ What follows from it:
 
 In the account's data (`dev.achat.invitations`), so it's for all devices. The rooms you said no to are in an entry of their own (`dev.achat.left_rooms`): achat saves those without anybody looking, and that must never bring back a server that another device has just taken out. It isn't encrypted, unlike reminders and extensions: it has to work on a device that isn't unlocked, and it gives your homeserver no new power. That server can put your account into any room anyway, and sees who invites you.
 
+## Joining a bridged chat isn't news
+
+If a chat was full before you joined it, your joining is the newest thing there. Then the list would have no words for it, and put it above chats in which somebody has just written. For rooms of the servers that you named, groups as well, the list goes by the last message instead (`src/chat/lastSaid.ts`). In any other room your joining counts, because that's new to you.
+
 ## Chats of two become direct chats
 
 Matrix takes a bridged chat of two for a group, because four are in it: you, your friend's account, the bridge's bot, and a second account that stands for you. So it was listed under Groups and, where groups notify only for mentions, made no sound. For rooms of the servers that you named, also those accepted before or by hand, achat does what you'd otherwise do yourself (`src/chat/bridgedChats.ts`): it puts the chat on the account's list of direct ones, with your friend, and has it notify if your direct chats do.

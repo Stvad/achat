@@ -30,12 +30,16 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
     return {reached_end: true, added: true}
   })
   const unsubscribe = vi.fn(async () => null)
-  const {engine, emit} = fakeEngine({timeline: {
+  const says = {type: 'm.bridge', sender: '@bot:own.bridge', content: {protocol: {id: 'facebook'}, channel: {id: '7'}}}
+  const bridge = {stored: [] as object[], onServer: [says] as object[]}
+  let servers: string[] | null = ['own.bridge']
+  const fullState = vi.fn(async () => bridge.onServer)
+  const {engine, emit} = fakeEngine({room_state: {eventsRaw: async () => bridge.stored, fullState}, timeline: {
     events, eventItems, paginate, unsubscribe,
     subscribe: async () => ({subscription: 1, items: [...loaded, ...stored].map(toItem), read_marker: null}),
   }})
   const changed = vi.fn()
-  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, changed)
+  const lastSaid = createLastSaid({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, changed, () => servers)
   let view: RoomListItemView
   const summary = remembered(toRoom)
   const show = () => lastSaid.addTo(view, summary(view))
@@ -61,7 +65,7 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
     if (isJoining) joinings.push(event_id)
     return {event_id, body: '', own: true, sender: '@me:x', sender_label: null, timestamp: 5000}
   }
-  return {wordless, shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
+  return {wordless, says, bridge, fullState, name: (names: string[] | null) => { servers = names }, shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
 }
 
 it('goes by the last thing said, not by what a program says in passing in a thread', async () => {
@@ -353,13 +357,13 @@ it('shows the step when nothing else can be found, and tries again once there’
   await vi.waitFor(() => expect(show().preview).toBe('Bea: hello'))
 })
 
-describe('after joining a room that was written in before', () => {
+describe('after joining a chat that one’s own bridge has filled before', () => {
   it('goes by the last thing said, also if only the server has it', async () => {
     for (const {settled, wordless, show} of [world([said('hello')]), world([], [said('hello')])]) {
       const joined = wordless('$joined')
-      expect(await settled(joined)).toBe('b: hello')
+      expect(await settled(joined)).toBe('Bea: hello')
       expect(show().lastActivity).toBe(100)
-      expect(await settled({...joined, event_id: '$said', body: 'new', own: false, timestamp: 6000}), 'what comes later').toBe('Bea: new')
+      expect(await settled({...joined, event_id: '$said', body: 'new', own: false, sender_label: 'Bea', timestamp: 6000}), 'what comes later').toBe('Bea: new')
     }
   })
   it('names nobody in a chat of two', async () => {
@@ -373,6 +377,54 @@ describe('after joining a room that was written in before', () => {
     await settled(joined)
     expect(show().lastActivity).toBe(5000)
     expect(paginate).toHaveBeenCalledTimes(1)
+  })
+  it('looks again later if there’s something that can’t be read yet', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const {list, wordless, paginate, emit} = world([], [said('hello', {msgtype: ''})])
+    const joined = wordless('$joined')
+    paginate.mockImplementationOnce(async () => {
+      emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_front', value: item('locked', {content: {kind: 'unable_to_decrypt', reason: 'unknown', session_id: null}})}]})
+      return {reached_end: true, added: true}
+    })
+    list(joined)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(paginate).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    list(joined)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(paginate).toHaveBeenCalledTimes(2)
+  })
+  it.each<[string, (given: ReturnType<typeof world>) => void]>([
+    ['isn’t from a bridge', ({bridge}) => { bridge.onServer = [] }],
+    ['is from somebody else’s', ({bridge, says}) => { bridge.onServer = [{...says, sender: '@bot:else.where'}] }],
+    ['is from one, but this person has named none', ({name}) => name([])],
+  ])('counts the joining of a room that %s', async (_, change) => {
+    const given = world([said('hello')])
+    change(given)
+    expect(await given.settled(given.wordless('$joined'))).toBe('')
+    expect(given.show().lastActivity).toBe(5000)
+  })
+  it('asks the server where a room is from only if the engine doesn’t know', async () => {
+    const {settled, wordless, bridge, says, fullState} = world([said('hello')])
+    bridge.stored = [says]
+    expect(await settled(wordless('$joined'))).toBe('Bea: hello')
+    expect(fullState).not.toHaveBeenCalled()
+  })
+  it('waits until it’s known which bridges are one’s own', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const {list, show, wordless, name} = world([said('hello')])
+    name(null)
+    const joined = wordless('$joined')
+    list(joined)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(show().preview).toBe('')
+    name(['own.bridge'])
+    await vi.advanceTimersByTimeAsync(5000)
+    show()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(show().preview).toBe('Bea: hello')
   })
   it('doesn’t take a call for that, which is news', async () => {
     const {settled, wordless, show, paginate} = world([said('hello')])
