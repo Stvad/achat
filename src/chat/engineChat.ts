@@ -42,6 +42,7 @@ import {createReactions} from './reactions'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createModerating} from './moderating'
+import {createReached} from './reached'
 import {createReading, seenBy} from './reading'
 import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
@@ -179,6 +180,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
         calls.follow(roomId, own)
         newReactions.follow(roomId, own)
       }
+      if (around === null && open.get(place)) reached.learn(roomId, threadId, open.get(place)!.items)
       return changed(place, atOnce)
     }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items)})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
@@ -278,6 +280,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
+  const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
@@ -329,13 +332,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     // A thread can quote what only the room has loaded.
     const loaded = new Map([...usual, ...items].map(item => [item.event_id, item]))
     const isHere = (item: TimelineItemView) => threadId !== null || repliesTo(item) === null
-    const seen = seenBy(items, item => isHere(item) && isMessage(item))
+    const seen = seenBy(items, session.userId, threadId)
     if (threadId === null && around === null) news.learnLoaded(roomId, items)
     const begun = threadId === null ? threadsBegunIn(roomId, items, usual) : new Map<string, ThreadSummary>()
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], isChanging: edits.isWaiting(eventId)}} : []
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
     })))
     const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
     shown.set(place, now)
@@ -352,7 +355,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room)))) // first, because `messageOf` goes by it
+    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
   }

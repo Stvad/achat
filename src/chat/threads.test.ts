@@ -226,9 +226,9 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
   expect(inClear.last).toMatchObject({words: 'Voice message', trustIssue: {level: 'warning'}})
 })
 
-it('leaves out who has seen a message in the room only for what they wrote there', async () => {
-  const {chat} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), item('2', {...inThread, read_by: ['@b:x']})], thread: []})
-  expect(chat.messages(ROOM)[0].seenBy).toEqual(['@b:x'])
+it('doesn’t take what somebody writes in a thread as a sign that they’ve read the room', async () => {
+  const {chat} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), item('2', {...inThread, read_by: ['@b:x', '@c:x']})], thread: []})
+  expect(chat.messages(ROOM)[0].seenBy, 'while @c:x did read up to there').toEqual([{id: '@c:x', at: null}])
 })
 
 it('counts what others wrote in a thread since this device shows them apart, until the thread was read', async () => {

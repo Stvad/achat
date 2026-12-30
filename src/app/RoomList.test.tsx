@@ -16,7 +16,7 @@ import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
 import {takeFocus} from './shortcuts/focus'
 
-const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: ''}) as RoomSummary
+const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: '', previewRead: null}) as RoomSummary
 
 it.each([
   ['the list', <RoomList selected={null} />],
@@ -77,7 +77,7 @@ describe('under a room’s name', () => {
     const root = createRoot(page)
     await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><RoomList selected={selected} /></AppProvider>))
     const signs = () => [...page.querySelectorAll('.rooms > li')].map(row => [...row.querySelectorAll('.room-sign, .badge')].map(sign => (sign.classList.contains('badge') ? sign.textContent : sign.getAttribute('aria-label'))))
-    return {signs, composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
+    return {page, signs, composers: composersOf(chat), previews: () => [...page.querySelectorAll('.preview')].map(({textContent}) => textContent), end: () => act(async () => root.unmount())}
   }
 
   it('has signs beside how much is unread, each with a name, and one’s own extensions can add some', async () => {
@@ -88,11 +88,22 @@ describe('under a room’s name', () => {
     await end()
   })
 
+  it('marks what one wrote oneself as sent or read, and that it’s on its way, in words too', async () => {
+    const [sent, read, sending] = [{...room('Sent', 3), preview: 'hello', previewRead: false}, {...room('Read', 2), preview: 'hi', previewRead: true}, {...room('Sending', 1), preview: 'well', unsent: 'waits' as const}]
+    const {page, previews, end} = await show([sent, read, sending, {...cellar, lastActivity: 0}], ({roomWordsFacet: words}) => words.of({id: 'quiet', words: () => null}))
+    const marks = [...page.querySelectorAll('.preview')].map(preview => preview.querySelector<HTMLElement>('.mark'))
+    expect(marks.map(mark => mark?.getAttribute('aria-label') ?? null)).toEqual(['Sent', 'Read', 'Being sent', null])
+    expect(previews()).toEqual([' hello', ' hi', ' well', 'Bea: hi'])
+    expect(marks[0]!.querySelector('path')!.getAttribute('d'), 'not only by its colour').not.toBe(marks[1]!.querySelector('path')!.getAttribute('d'))
+    expect(marks.slice(0, 2).map(mark => mark!.dataset.strong)).toEqual([undefined, 'true'])
+    await end()
+  })
+
   it('says that something wasn’t sent, and what waits only once that takes a while', async () => {
     const {previews, end} = await show([attic, books, cellar, den], ({roomWordsFacet: words}) => words.of({id: 'loud', words: () => ({text: 'nothing to see'})}))
-    expect(previews()).toEqual(['You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'You: bye'])
+    expect(previews()).toEqual([' You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'You: bye'])
     await act(async () => void vi.advanceTimersByTime(6000))
-    expect(previews()).toEqual(['Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'Not sent: You: bye'])
+    expect(previews()).toEqual([' Not sent yet: You: see you', 'Not sent: hike.mp4', 'Bea: hi', 'Not sent: You: bye'])
     await end()
   })
 

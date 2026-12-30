@@ -9,6 +9,7 @@ import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {attachSearchIndex} from './searchIndex'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
+import {watchReceipts} from './receiptWatch'
 import {renewFromDevice, type KeepLogin} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
@@ -26,7 +27,8 @@ const session = place.then(isMine => createSavedSession(isMine))
 const {keepLogin} = self as unknown as {keepLogin: KeepLogin}
 const renewing = renewFromDevice(followUploads(self.fetch.bind(self), upload => send({upload})), keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
-self.fetch = answerOnlineAsks(brakeSyncs(watched, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
+const heard = watchReceipts(watched, receipts => send({receipts}))
+self.fetch = answerOnlineAsks(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {

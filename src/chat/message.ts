@@ -50,11 +50,11 @@ export const messageId = ({id}: TimelineItemView, threadId: string | null) => (t
 /** Also one's own, and outside of threads: an extension can answer by itself. Nobody has to have read anything for that. */
 export const isByProgram = ({content}: TimelineItemView) => content.kind === 'message' && content.msgtype === 'notice'
 
-/** What a message has only next to others: what it answers or links to, the thread it began, and who has seen it. */
-export type FromOthers = Pick<Message, 'replyTo' | 'linked' | 'thread' | 'seenBy' | 'isChanging'>
+/** What a message has only next to others: what it answers or links to, the thread it began, and who has read it. */
+export type FromOthers = Pick<Message, 'replyTo' | 'linked' | 'thread' | 'seenBy' | 'read' | 'isChanging'>
 export type OwnMessage = Omit<Message, keyof FromOthers>
 /** For a list of messages apart from their conversation. */
-export const alone = (own: OwnMessage): Message => ({...own, replyTo: null, linked: [], thread: null, seenBy: [], isChanging: false})
+export const alone = (own: OwnMessage): Message => ({...own, replyTo: null, linked: [], thread: null, seenBy: [], read: null, isChanging: false})
 
 export const isMessage = (item: TimelineItemView) => item.sender !== null && describe(item) !== null
 

@@ -1,6 +1,7 @@
 import {vi} from 'vitest'
 import {EngineError, type Engine} from '@/engine/engine'
 import type {EditNews} from '@/engine/editWatch'
+import type {ReceiptNews} from '@/engine/receiptWatch'
 import type {UploadNews} from '@/engine/uploads'
 import type {CoreEvent, TimelineItemView} from '@/engine/generated/protocol'
 
@@ -22,6 +23,7 @@ export const offline = () => new EngineError('request', JSON.stringify({code: 'u
 export const fakeEngine = (rpc: Record<string, Record<string, (params: never) => unknown>>) => {
   const listeners = new Set<(event: CoreEvent) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
+  const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
   const uploadListeners = new Set<(news: UploadNews) => void>()
   const engine = {
     rpc: {
@@ -42,6 +44,10 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       editListeners.add(listener)
       return () => void editListeners.delete(listener)
     },
+    onReceipts: (listener: (news: readonly ReceiptNews[]) => void) => {
+      receiptListeners.add(listener)
+      return () => void receiptListeners.delete(listener)
+    },
     onUpload: (listener: (news: UploadNews) => void) => {
       uploadListeners.add(listener)
       return () => void uploadListeners.delete(listener)
@@ -49,5 +55,6 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   } as unknown as Engine
   const tellOfUpload = (news: UploadNews) => uploadListeners.forEach(listener => listener(news))
   const tellOfEdit = (news: EditNews) => editListeners.forEach(listener => listener(news))
-  return {engine, tellOfEdit, tellOfUpload, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
+  const tellOfReceipts = (news: readonly ReceiptNews[]) => receiptListeners.forEach(listener => listener(news))
+  return {engine, tellOfReceipts, tellOfEdit, tellOfUpload, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
 }

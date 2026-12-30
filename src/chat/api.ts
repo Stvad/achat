@@ -60,7 +60,10 @@ export interface RoomSummary {
   favourite: boolean
   lowPriority: boolean
   lastActivity: number
+  /** What was said last, in a line. In a group it begins with who said it. */
   preview: string
+  /** As `Message.read` has it of that. Null where it isn't yours, in a group, and while it's `unsent`. */
+  previewRead: boolean | null
   /** The server's id of that message, or of the last one that has none in words. */
   lastEventId: string | null
   /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
@@ -71,6 +74,14 @@ export interface RoomSummary {
   leftBehind: boolean
   /** Something you wrote only got there once it was closed (`ChatApi.replaced.tooLate`). */
   sentTooLate: boolean
+}
+
+/** Somebody has read up to here. */
+export interface Seen {
+  /** The user id. */
+  id: string
+  /** When, if that's known. */
+  at: number | null
 }
 
 export type NotifyMode = 'all' | 'mentions' | 'none'
@@ -218,8 +229,12 @@ export interface Message {
   threadId: string | null
   /** The thread it began, where the room shows it. */
   thread: ThreadSummary | null
-  /** On a message of yours: who has read it but none of your later ones, and hasn't written since. */
-  seenBy: readonly string[]
+  /** Whose last read message this is. Not whoever wrote it, nor whoever has written something after it since. */
+  seenBy: readonly Seen[]
+  /** Only on a message of yours in a chat with one person (`RoomSummary.personId`), once the server has it: whether they've read it, or something
+   *  after it, or have written since. False says only that nobody knows: they can keep it to themselves. And Matrix doesn't
+   *  say whether a message is on somebody's device. */
+  read: boolean | null
   /** `waiting`: a try failed, for example offline, and it will be tried again. `failed`: it won't. */
   status: 'sent' | 'sending' | 'waiting' | 'failed'
   /** Why it failed, if that's known and worth saying. */

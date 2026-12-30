@@ -2,6 +2,7 @@ import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
+import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {UploadNews} from './uploads'
 
@@ -64,6 +65,8 @@ export interface Engine {
   onRoomsAnswered(listener: (answered: boolean) => void): () => void
   /** Calls back when an edit of a message is sent, and when the server has taken it, or won't ever. */
   onEditNews(listener: (news: EditNews) => void): () => void
+  /** Calls back when somebody has read further in a room, also one that isn't open. The engine has stored it by then. */
+  onReceipts(listener: (news: readonly ReceiptNews[]) => void): () => void
   /** Calls back when a file on its way to the server gets on, fails or is over. */
   onUpload(listener: (news: UploadNews) => void): () => void
   /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
@@ -110,6 +113,9 @@ export const startEngine = (): Engine => {
   const deletionListeners = new Set<(eventId: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
+  const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
+  /** What came before anybody listened. */
+  let earlyReceipts: ReceiptNews[] = []
   const loadedListeners = new Set<(percent: number) => void>()
   let roomsAnswered = false
   let lastId = 0
@@ -141,6 +147,10 @@ export const startEngine = (): Engine => {
     if ('editNews' in data) {
       if (!editListeners.size) earlyNews.push(data.editNews)
       return editListeners.forEach(listener => listener(data.editNews))
+    }
+    if ('receipts' in data) {
+      if (!receiptListeners.size) earlyReceipts.push(...data.receipts)
+      return receiptListeners.forEach(listener => listener(data.receipts))
     }
     if ('upload' in data) return uploadListeners.forEach(listener => listener(data.upload))
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
@@ -187,6 +197,11 @@ export const startEngine = (): Engine => {
     onEditNews: listener => {
       earlyNews.splice(0).forEach(listener)
       return listen(editListeners, listener)
+    },
+    onReceipts: listener => {
+      if (earlyReceipts.length) listener(earlyReceipts)
+      earlyReceipts = []
+      return listen(receiptListeners, listener)
     },
     onUpload: listener => listen(uploadListeners, listener),
     onDeletionRefused: listener => listen(deletionListeners, listener),

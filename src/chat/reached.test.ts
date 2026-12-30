@@ -1,0 +1,158 @@
+import {beforeEach, expect, it, vi} from 'vitest'
+import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
+import {remembered, type ChatCore} from './core'
+import {fakeEngine, item} from './engine.testing'
+import {createKeptReached, forgetReached} from './keptReached'
+import {createReached} from './reached'
+import {toRoom} from './rooms'
+
+const [ROOM, ME, BEA] = ['!r:x', '@me:x', '@b:x']
+const mine = (id: string, at: number, ...by: string[]) => item(id, {is_own: true, sender: ME, timestamp: at, read_by: by})
+const hers = (id: string, at: number, over: object = {}) => item(id, {timestamp: at, read_by: [BEA], ...over})
+const viewOf = (latest: object | null, over: object = {}) => ({
+  room_id: ROOM, display_name: 'Bea', state: 'joined', is_direct: true, direct_targets: [BEA], tags: [], counts: {}, notification: {},
+  latest_event: latest && {own: true, kind: 'text', body: 'x', timestamp: 1, event_id: '$last', ...latest}, ...over,
+}) as unknown as RoomListItemView
+
+beforeEach(() => localStorage.clear())
+/** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. */
+const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
+  const now = {view, stored, open: [] as TimelineItemView[], isOffline: false}
+  const endings: (() => void)[] = []
+  const subscribe = vi.fn(async () => {
+    if (now.isOffline) throw new Error('offline')
+    return {subscription: 1, items: now.stored, read_marker: null}
+  })
+  const unsubscribe = vi.fn(async () => null)
+  const {engine, emit, tellOfReceipts} = fakeEngine({timeline: {subscribe, unsubscribe}})
+  const changed = vi.fn()
+  const reached = createReached({engine, userId: ME, rooms: () => [now.view], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {
+    itemsIn: () => now.open, changed,
+    lastOf: ({latest_event: latest}) => (latest?.event_id ? {eventId: latest.event_id, own: latest.own} : null),
+  })
+  const summary = remembered(toRoom)
+  const list = () => reached.addTo(now.view, summary(now.view))
+  const settle = async () => {
+    list()
+    await new Promise(resolve => setTimeout(resolve))
+    return list().previewRead
+  }
+  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (...readers: string[]) => tellOfReceipts([{roomId: ROOM, readers}]), end: () => endings.forEach(act => act())}
+}
+
+it('says in the list whether the other one has read the last message, also of a chat that isn’t open', async () => {
+  const {now, list, settle, read, subscribe, unsubscribe} = setUp(viewOf({}), [mine('last', 7)])
+  expect(list().previewRead, 'at first that’s all that’s sure').toBe(false)
+  expect(await settle()).toBe(false)
+  now.stored = [mine('last', 7, BEA)]
+  expect(await settle()).toBe(false)
+  expect(subscribe, 'it isn’t asked again and again').toHaveBeenCalledTimes(1)
+  read(ME)
+  expect(subscribe, 'nor for one’s own reading').toHaveBeenCalledTimes(1)
+  read(BEA)
+  expect(await settle()).toBe(true)
+  expect(unsubscribe).toHaveBeenCalledTimes(subscribe.mock.calls.length)
+  expect(list(), 'nothing is drawn again for it').toBe(list())
+})
+
+it('says nothing where there’s nothing to say: what somebody else wrote, a group, one that’s on its way, an invitation', () => {
+  for (const [latest, over] of [[{own: false}, {}], [{}, {is_direct: false}], [{}, {direct_targets: [BEA, '@c:x']}], [{event_id: null}, {}], [null, {}], [{}, {state: 'invited'}]] as const) {
+    const {list, subscribe} = setUp(viewOf(latest, over), [mine('last', 7, BEA)])
+    expect(list().previewRead).toBe(null)
+    expect(subscribe).not.toHaveBeenCalled()
+  }
+})
+
+it('goes by what an open chat has loaded, and by the same rule there', () => {
+  const {now, reached, list, subscribe} = setUp(viewOf({}))
+  now.open = [mine('one', 3), mine('two', 5, BEA), mine('last', 7)]
+  reached.learn(ROOM, null, now.open)
+  expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, false])
+  expect(list().previewRead).toBe(false)
+  now.open = [mine('one', 3), mine('two', 5), mine('last', 7, BEA)]
+  reached.learn(ROOM, null, now.open)
+  expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, true])
+  expect(list().previewRead).toBe(true)
+  expect(subscribe).not.toHaveBeenCalled()
+})
+
+it('takes nobody but the other one for having read it, such as a bridge’s helper', async () => {
+  const {settle} = setUp(viewOf({}), [mine('last', 7, '@bot:x')])
+  expect(await settle()).toBe(false)
+})
+
+it('keeps what was read when the sign of it moves on to something that says nothing', () => {
+  const {now, reached} = setUp(viewOf({}))
+  const last = mine('last', 7, BEA)
+  reached.learn(ROOM, null, [last])
+  now.open = [{...last, read_by: []}, hers('name', 9, {row: 'event', content: {kind: 'profile_change'}})]
+  reached.learn(ROOM, null, now.open)
+  expect(reached.of(ROOM, null, last)).toBe(true)
+  expect(reached.of(ROOM, null, mine('next', 10))).toBe(false)
+})
+
+it('doesn’t go by this device’s clock', () => {
+  const {reached} = setUp(viewOf({}))
+  const sending = {...mine('new', 99_999, BEA), send_state: {status: 'sent'}} as unknown as TimelineItemView
+  reached.learn(ROOM, null, [mine('old', 3), sending])
+  expect(reached.of(ROOM, null, mine('next', 50)), 'its time was ahead').toBe(false)
+  reached.learn(ROOM, null, [mine('last', 7, BEA)])
+  expect(reached.of(ROOM, null, {...sending, timestamp: 1}), 'or behind').toBe(false)
+  expect(reached.of(ROOM, null, mine('sending', 1, BEA)), 'once the server has it').toBe(true)
+  expect(reached.of(ROOM, null, {...mine('x', 1), event_id: null})).toBe(null)
+  expect(reached.of(ROOM, null, hers('hers', 1))).toBe(null)
+})
+
+it('tells threads and the room apart, except for the message that a thread is about', () => {
+  const {reached} = setUp(viewOf({}))
+  const [root, reply] = [mine('root', 3), item('reply', {is_own: true, sender: ME, timestamp: 4, thread_root: '$root'})]
+  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA]}])
+  expect(reached.of(ROOM, '$root', reply)).toBe(true)
+  expect(reached.of(ROOM, null, root), 'whoever has read the replies has read what they’re about').toBe(true)
+  expect(reached.of(ROOM, '$root', root)).toBe(true)
+  expect(reached.of(ROOM, null, mine('before', 2)), 'nobody knows that').toBe(false)
+  expect(reached.of(ROOM, '$other', reply)).toBe(false)
+})
+
+it('knows of an edited message that the message itself was read', async () => {
+  const {settle, now, read} = setUp(viewOf({event_id: '$edit', timestamp: 9}), [mine('last', 7, BEA)])
+  expect(await settle()).toBe(true)
+  now.stored = [mine('last', 7, BEA), hers('words', 12)]
+  now.view = viewOf({event_id: '$other', timestamp: 13})
+  read(BEA)
+  expect(await settle(), 'something else is last by now').toBe(false)
+})
+
+it('remembers it for the next start, and no longer than this person is signed in', async () => {
+  const first = setUp(viewOf({}), [mine('last', 7, BEA)])
+  expect(await first.settle()).toBe(true)
+  const next = setUp(viewOf({}))
+  expect(next.list().previewRead).toBe(true)
+  expect(next.subscribe).not.toHaveBeenCalled()
+  next.end()
+  await forgetReached()
+  next.reached.learn(ROOM, null, [mine('later', 9, BEA)])
+  expect(localStorage.length, 'nothing comes back after signing out').toBe(0)
+  localStorage.setItem(`achat.reached ${ME} ${ROOM}`, '{"readUpTo":"x"}')
+  localStorage.setItem(`achat.reached ${ME} !other:x`, 'x')
+  expect(createKeptReached(ME).all().size).toBe(0)
+})
+
+it('keeps only the newest chats', () => {
+  const kept = createKeptReached(ME)
+  for (let i = 0; i < 503; i++) kept.keep(`!${i}`, {readUpTo: 0, last: {id: `$${i}`, at: i}})
+  expect([...kept.all().keys()].slice(-1)).toEqual(['!3'])
+  expect(localStorage.length).toBe(500)
+})
+
+it('tries again with the next connection', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {now, settle, emit, changed} = setUp(viewOf({}), [mine('last', 7, BEA)])
+  now.isOffline = true
+  expect(await settle()).toBe(false)
+  now.isOffline = false
+  expect(await settle(), 'not all the time').toBe(false)
+  emit({type: 'sync_status', state: 'live'})
+  expect(changed).toHaveBeenCalled()
+  expect(await settle()).toBe(true)
+})

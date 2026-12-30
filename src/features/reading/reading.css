@@ -1,4 +1,8 @@
-.seen { padding: .1rem .75rem 0; color: var(--quiet); font-size: .7rem; }
+/* On the right, whoever wrote the message: that's where everybody is, going down. */
+.seen { position: relative; align-self: flex-end; display: flex; align-items: center; margin: 2px 0; padding: 0 .25rem; border: 0; background: none; color: var(--quiet); font-size: .7rem; }
+.seen::after { content: ''; position: absolute; inset: -8px -4px; }
+.seen .picture { width: 18px; height: 18px; margin-left: -4px; border: 1.5px solid var(--bg); font-size: .42rem; }
+.seen > span:last-child:not(.picture) { margin-left: .25rem; }
 /* Over the space under the last message, so that nothing being read moves when someone starts or stops.
    Further up it lies over messages, which can still be touched. */
 .typing { position: relative; display: flex; height: 1.4rem; margin-top: -1.4rem; padding: 0 1.25rem; background: var(--bg); color: var(--quiet); font-size: .8rem; line-height: 1.4rem; white-space: pre; pointer-events: none; }

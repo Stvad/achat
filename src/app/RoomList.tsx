@@ -16,9 +16,11 @@ import {useOpened} from './Sheet'
 import {focusAt} from './shortcuts/focus'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
 import {MOST_PLACES} from './shortcuts/shell'
+import {lastWords} from './sentMark'
 import {useStill} from './still'
 import {useLasting} from './useLasting'
 import {When} from './When'
+import {Words} from './Words'
 
 const Badge = ({room}: {room: RoomSummary}) => {
   if (room.mentions > 0) return <span className="badge" aria-label={`${room.mentions} mentions`}>@{room.mentions > 1 && ` ${room.mentions}`}</span>
@@ -46,7 +48,7 @@ const useWaiting = (room: RoomSummary, isOpen: boolean): RoomWords | null => {
   if ((draft || filesWait) && !isOpen) return {label: 'Draft', text: draft}
   if (draftInThread !== undefined && !isOpen) return {label: 'Draft in a thread', text: draftInThread}
   // After a restart, that's all that says so of one that the server has refused.
-  return room.unsent ? {...(isLate && {label: room.unsent === 'failed' ? 'Not sent' : 'Not sent yet'}), text: room.preview} : null
+  return room.unsent ? {...(isLate && {label: room.unsent === 'failed' ? 'Not sent' : 'Not sent yet'}), ...lastWords(room)} : null
 }
 const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selected: boolean; place?: number; onMenu: (roomId: string) => void}) => {
   const chat = useChat()
@@ -70,13 +72,12 @@ const RoomRow = memo(({room, selected, place, onMenu}: {room: RoomSummary; selec
           {room.notify === 'none' && <span role="img" aria-label="Notifications off"><MutedIcon /></span>}
           <When at={room.lastActivity} />
         </span>
-        <span className="preview">{says?.label && <><b>{says.label}{says.text && ':'}</b> </>}{says?.text}</span>
-        {signs.length === 0 ? badge : (
-          <span className="room-signs">
-            {signs.map(({id, text, label}) => <span key={id} className="room-sign" role="img" aria-label={label}>{text}</span>)}
-            {badge}
-          </span>
-        )}
+        {/* A line of its own, so that the words go on under the time. */}
+        <span className="room-says">
+          <span className="preview">{says && <Words says={says} />}</span>
+          {signs.map(({id, text, label}) => <span key={id} className="room-sign" role="img" aria-label={label}>{text}</span>)}
+          {badge}
+        </span>
       </a>
       {place !== undefined && <PlaceKeys place={place} />}
       {hasMenu && <button className="more" aria-label={`Options for ${room.name}`} onClick={() => onMenu(room.id)}>⋯</button>}

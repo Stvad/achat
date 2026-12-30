@@ -198,10 +198,10 @@ label input { color: var(--ink); font-size: 1rem; }
 /* Where a text says that it ends in words, the time stands in their last line, or under them if it doesn't fit:
    a hidden copy of it at their end keeps its place. Not where a warning stands between the two. No `:has()` here: in a long chat it made typing slow. */
 .message:not([data-status=failed], [data-trust=warning], [data-trust=note]) > .bubble > [data-ends-in-words] {
-  &::after { content: var(--when); display: inline-block; height: 0; margin-left: .7rem; font-size: .7rem; white-space: nowrap; visibility: hidden; }
+  &::after { content: var(--when); display: inline-block; height: 0; margin-left: .7rem; padding-right: calc(var(--marks) * var(--mark-room)); font-size: .7rem; white-space: nowrap; visibility: hidden; }
   & + .meta, & + .trust-sign + .meta { margin-top: -1lh; }
 }
-.message[data-trust=sign] > .bubble > [data-ends-in-words]::after { padding-right: 17px; }
+.message[data-trust=sign] > .bubble > [data-ends-in-words]::after { padding-right: calc(17px + var(--marks) * var(--mark-room)); }
 [data-status=failed] .meta { color: var(--error); }
 .not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
 [data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }
