@@ -449,6 +449,30 @@ describe('telling the server how far threads were read', () => {
       expect([markRead, next.markRead].flatMap(({mock}) => mock.calls)).toEqual([])
     })
 
+    it('drops what was told, too, once somebody has left the room', async () => {
+      await setUp().read()
+      const {room, again} = setUp()
+      room.state = 'left'
+      await again()
+      expect(left()).toEqual([])
+    })
+
+    it('tells what was read in private before and is shared now, whatever becomes of the first telling', async () => {
+      const first = setUp()
+      await first.share({reading: false})
+      const slow = Promise.withResolvers<null>()
+      first.markRead.mockReturnValueOnce(slow.promise).mockImplementation(refuse('unavailable'))
+      const inPrivate = first.reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1})
+      await settle()
+      await first.share({reading: true})
+      await first.reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1}).catch(() => {})
+      slow.resolve(null)
+      await inPrivate
+      const {markRead, again} = setUp()
+      await again()
+      expect(markRead).toHaveBeenCalledTimes(1)
+    })
+
     it('leaves what another tab has kept since', async () => {
       const old = setUp()
       const slow = Promise.withResolvers<null>()
