@@ -71,8 +71,6 @@ const NOTHING: readonly never[] = []
 
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
-  Object.assign(globalThis, {probeRpc: rpc, probeEvents: [] as unknown[]})
-  engine.onEvent(event => { (globalThis as unknown as {probeEvents: unknown[]}).probeEvents.push({at: Date.now(), event}) })
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
   const gapListeners: ((roomId: string) => void)[] = [roomId => open.forEach((timeline, place) => place.startsWith(`${roomId} `) && timeline.catchUp())]
