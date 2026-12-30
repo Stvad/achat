@@ -76,15 +76,6 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await page.keyboard.press('Escape')
   step('in the chat, the marks change as they read, and say when that was')
 
-  await alice.sendEvent(cabin, 'm.room.message', {msgtype: 'm.text', body: '* Under the red mat?', 'm.new_content': {msgtype: 'm.text', body: 'Under the red mat?'}, 'm.relates_to': {rel_type: 'm.replace', event_id: question}})
-  await message('Under the red mat?').waitFor()
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await row('Cabin').getByText('Under the red mat?').waitFor()
-  await mark('Cabin', 'read')
-  await openRoom(page, /Cabin/)
-  await inChat('Under the red mat?', 'Read').waitFor()
-  step('what’s changed after that was read all the same')
-
   await context.setOffline(true)
   const box = page.getByRole('main').locator('.composer > textarea')
   await box.fill('Found them')
@@ -98,12 +89,23 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await mark('Cabin', 'sent')
   step('nothing is called sent before the server has it')
 
+  const {event_id: found} = alice.getRoom(cabin).getLiveTimeline().getEvents().findLast(event => event.getContent().body === 'Found them').event
+  await read(cabin, found)
+  await mark('Cabin', 'read')
+  await alice.sendEvent(cabin, 'm.room.message', {msgtype: 'm.text', body: '* Found them all', 'm.new_content': {msgtype: 'm.text', body: 'Found them all'}, 'm.relates_to': {rel_type: 'm.replace', event_id: found}})
+  await row('Cabin').getByText('Found them all').waitFor()
+  await mark('Cabin', 'read')
+  await say(cabin, 'And the lamp')
+  await row('Cabin').getByText('And the lamp').waitFor()
+  await mark('Cabin', 'sent')
+  step('what’s changed after that was read all the same, and what comes next wasn’t')
+
   await page.reload()
   await mark('Boat', 'read')
   await mark('Cabin', 'sent')
   await openRoom(page, /Cabin/)
-  await inChat('Found them', 'Sent').waitFor()
-  await inChat('Under the red mat?', 'Read').waitFor()
+  await inChat('And the lamp', 'Sent').waitFor()
+  await inChat('Found them all', 'Read').waitFor()
   await back()
   step('it’s all the same after a restart')
 
