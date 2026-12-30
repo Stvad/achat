@@ -61,6 +61,14 @@ export const Picture = ({message}: {message: Message}) => {
   return <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : open)}>{frame}</button>
 }
 
+/** `isNotYet`: whoever sent it is still sending the file. */
+const Coming = ({isNotYet}: {isNotYet: boolean}) => (
+  <span className="coming">
+    <span className="coming-ring" aria-hidden />
+    <span role="status">{isNotYet ? <>Still on its way<small>It opens by itself once it’s here</small></> : 'Loading…'}</span>
+  </span>
+)
+
 export const Video = ({message}: {message: Message}) => {
   const chat = useChat()
   const player = usePlayer()
@@ -81,8 +89,10 @@ export const Video = ({message}: {message: Message}) => {
   return (
     <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : play)}>
       <Frame message={message} preview={preview} size={size}>
-        <span className="video-play" data-busy={wanted}><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
-        {wanted && isNotYet ? <span className="video-length" role="status">Still on its way</span> : durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
+        {wanted ? <Coming isNotYet={isNotYet} /> : <>
+          <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
+          {durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
+        </>}
       </Frame>
     </button>
   )
