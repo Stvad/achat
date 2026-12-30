@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useState, useSyncExternalStore} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
 import {useChatData, useWholeChat} from '@/app/context'
 import {formatTime} from '@/app/dates'
@@ -16,31 +16,43 @@ const MOST_FACES = 5
 const WHO_READ = 'who-read'
 
 const asStranger = (id: string): Person => ({id, name: id, me: false, picture: null})
-/** Who is in a conversation, for all the faces in there: whoever reads on has theirs under another message, with their picture at once. */
-interface Known {at: number; now: ReadonlyMap<string, Person>; next: Promise<unknown>}
-const knownBy = new WeakMap<ChatApi, Map<string, Known>>()
-const SAME_MS = 5000
-const lookUp = (chat: ChatApi, roomId: string, ids: readonly string[]): Known => {
-  const rooms = knownBy.get(chat) ?? new Map<string, Known>()
-  knownBy.set(chat, rooms)
-  const before = rooms.get(roomId)
-  if (before && (Date.now() - before.at < SAME_MS || ids.every(id => before.now.has(id)))) return before
-  const known: Known = {at: Date.now(), now: before?.now ?? new Map(), next: chat.people.inRoom(roomId).then(people => { known.now = new Map(people.map(person => [person.id, person])) }, () => {})} // the ids stay
-  rooms.set(roomId, known)
-  return known
+/** Who is in a conversation, once for all the faces in there: whoever reads on has theirs under another message, with their picture at once. */
+const createPeople = (chat: ChatApi, roomId: string) => {
+  const listeners = new Set<() => void>()
+  let now: ReadonlyMap<string, Person> = new Map()
+  let stop = () => {}
+  const load = () => void chat.people.inRoom(roomId).then(people => {
+    now = new Map(people.map(person => [person.id, person]))
+    listeners.forEach(listener => listener())
+  }, () => {}) // the ids stay
+  return {
+    now: () => now,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      if (listeners.size === 1) {
+        stop = chat.people.watch(roomId, load)
+        load()
+      }
+      return () => {
+        listeners.delete(listener)
+        if (!listeners.size) stop()
+      }
+    },
+  }
+}
+const peopleBy = new WeakMap<ChatApi, Map<string, ReturnType<typeof createPeople>>>()
+const peopleIn = (chat: ChatApi, roomId: string) => {
+  const rooms = peopleBy.get(chat) ?? new Map<string, ReturnType<typeof createPeople>>()
+  peopleBy.set(chat, rooms)
+  const people = rooms.get(roomId) ?? createPeople(chat, roomId)
+  rooms.set(roomId, people)
+  return people
 }
 /** Those who left go by their ids. */
 const usePeople = (roomId: string, ids: readonly string[]): readonly Person[] => {
-  const chat = useWholeChat()
-  const wanted = ids.join(' ')
-  const [known, setKnown] = useState(() => knownBy.get(chat)?.get(roomId)?.now)
-  useEffect(() => {
-    let gone = false
-    const found = lookUp(chat, roomId, wanted.split(' '))
-    void found.next.then(() => { if (!gone) setKnown(found.now) })
-    return () => { gone = true }
-  }, [chat, roomId, wanted])
-  return ids.map(id => known?.get(id) ?? asStranger(id))
+  const {subscribe, now} = peopleIn(useWholeChat(), roomId)
+  const known = useSyncExternalStore(subscribe, now)
+  return ids.map(id => known.get(id) ?? asStranger(id))
 }
 
 /** `at` is when they had read it at the latest. */
@@ -52,7 +64,7 @@ interface Read extends Seen {
 export const whoRead = (message: Message, messages: readonly Message[], personId: string | null): readonly Read[] => {
   if (message.read === null || personId === null) return message.seenBy.map(({id, at}) => ({id, at, isExact: true}))
   if (!message.read) return []
-  const sign = messages.slice(messages.findIndex(({id}) => id === message.id)).find(({senderId, seenBy}) => senderId === personId || seenBy.some(({id}) => id === personId))
+  const sign = messages.slice(messages.findIndex(({id}) => id === message.id)).find(({senderId, kind, seenBy}) => (senderId === personId && kind !== 'm.notice') || seenBy.some(({id}) => id === personId))
   const seen = sign?.seenBy.find(({id}) => id === personId)
   return [{id: personId, at: seen ? seen.at : sign?.sentAt ?? null, isExact: sign?.id === message.id}]
 }
@@ -65,9 +77,10 @@ const WhoRead = ({message: opened, chat, open, close}: {message: Message; chat: 
   const messages = useChatData(() => chat.messages(roomId), [chat, roomId])
   const message = messages.find(({id}) => id === opened.id) ?? opened
   const now = whoRead(message, messages, personId)
-  const [atFirst] = useState(now)
   // Whoever has read on since has still read this one.
-  const read = [...now, ...atFirst.filter(({id}) => !now.some(one => one.id === id))]
+  const [before, setBefore] = useState(now)
+  const read = [...now, ...before.filter(({id}) => !now.some(one => one.id === id))]
+  if (read.length > before.length) setBefore(read)
   const people = usePeople(roomId, read.map(({id}) => id))
   if (message.read === false) return <p className="quiet pad">The server has it. It isn’t known whether it was read: some people keep that to themselves.</p>
   return (

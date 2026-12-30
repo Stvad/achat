@@ -56,8 +56,10 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     const personId = view ? personIn(view) : null
     if (!view || personId === null) return
     if (threadId !== null) {
-      const place = inThread(personId, roomId, threadId)
-      return void inThreads.set(place, Math.max(readUpTo(items, personId, threadId), inThreads.get(place) ?? 0))
+      const [place, upTo] = [inThread(personId, roomId, threadId), readUpTo(items, personId, threadId)]
+      if (upTo <= (inThreads.get(place) ?? 0)) return
+      inThreads.set(place, upTo)
+      return changed(roomId) // the message that the thread is about has a mark there too
     }
     const before = knownOf(roomId, personId)
     const now = {personId, readUpTo: Math.max(readUpTo(items, personId, null, told.get(roomId)?.get(personId)), before.readUpTo), last: lastIn(items, view, latest) ?? before.last}

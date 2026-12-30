@@ -22,12 +22,13 @@ afterEach(() => {
   document.body.replaceChildren()
   vi.unstubAllGlobals()
 })
+const news: (() => void)[] = []
 const inRoom = vi.fn(async () => PEOPLE)
 const show = async (messages: readonly Message[], personId: string | null, features: unknown = seenFeature) => {
   const now = {messages, version: 0}
   const listeners = new Set<() => void>()
   const chat = standIn({
-    room: () => ({personId}), messages: () => now.messages, version: () => now.version, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, happenings: () => [], people: {inRoom}, identities: {others: () => [], of: () => null}, pictures: {url: async () => ''},
+    room: () => ({personId}), messages: () => now.messages, version: () => now.version, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, happenings: () => [], people: {inRoom, watch: (_: string, changed: () => void) => { news.push(changed); return () => {} }}, identities: {others: () => [], of: () => null}, pictures: {url: async () => ''},
   })
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -94,6 +95,9 @@ it('goes on with what the sheet says while it’s open', async () => {
   await open.press('.seen')
   await open.change([{...group[0], seenBy: []}, {...group[1], seenBy: group[0].seenBy}])
   expect(document.querySelector('dialog')!.textContent, 'she has read on').toMatch(/Bea.*Today/)
+  await open.change([{...group[0], seenBy: [{id: '@cy:x', at: Date.now()}]}, group[1]])
+  await open.change([{...group[0], seenBy: []}, group[1]])
+  expect(document.querySelector('dialog')!.textContent, 'and somebody came and went').toMatch(/Cy.*Bea/)
   await open.end()
 })
 
@@ -103,6 +107,8 @@ it('asks once who is there for all faces, and shows no name that could pass for 
   const {page, end} = await show([message('1', {read: null, seenBy: [{id: BEA, at: 1}]}), message('2', {read: null, seenBy: [{id: BEA, at: 1}]})], null)
   expect(inRoom).toHaveBeenCalledTimes(1)
   expect([...page.querySelectorAll('.seen')].map(seen => seen.getAttribute('aria-label'))).toEqual(['Seen by Bea and 9 more', 'Seen by Bea and 9 more'])
+  await act(async () => news.at(-1)!())
+  expect(page.querySelector('.seen')!.getAttribute('aria-label'), 'with another name by now').toBe('Seen by Bea')
   await end()
 })
 
@@ -118,6 +124,7 @@ it('knows by when an older message was read, from what came after it', () => {
   expect(whoRead(last, [old, last, later], BEA)).toEqual([{id: BEA, at: 7, isExact: true}])
   expect(whoRead(old, [old, last, later], BEA)).toEqual([{id: BEA, at: 7, isExact: false}])
   expect(whoRead(old, [old, answer], BEA), 'whoever answers has read it').toEqual([{id: BEA, at: 9, isExact: false}])
+  expect(whoRead(old, [old, {...answer, kind: 'm.notice'}, {...answer, sentAt: 12}], BEA), 'but not whoever’s program does').toEqual([{id: BEA, at: 12, isExact: false}])
   expect(whoRead(old, [old, later], BEA), 'that’s not always known').toEqual([{id: BEA, at: null, isExact: false}])
   expect(whoRead(later, [old, last, later], BEA)).toEqual([])
 })

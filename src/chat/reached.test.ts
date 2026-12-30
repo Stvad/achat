@@ -165,9 +165,12 @@ it('doesn’t go by this device’s clock', () => {
 })
 
 it('tells threads and the room apart, except for the message that a thread is about', () => {
-  const {reached} = setUp(viewOf({}))
+  const {reached, changed} = setUp(viewOf({}))
   const [root, reply] = [mine('root', 3), item('reply', {is_own: true, sender: ME, timestamp: 4, thread_root: '$root'})]
   reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA]}])
+  expect(changed).toHaveBeenCalledExactlyOnceWith(ROOM)
+  reached.learn(ROOM, '$root', [root, {...reply, read_by: [BEA]}])
+  expect(changed, 'nothing is new').toHaveBeenCalledTimes(1)
   expect(reached.of(ROOM, '$root', reply)).toBe(true)
   expect(reached.of(ROOM, null, root), 'whoever has read the replies has read what they’re about').toBe(true)
   expect(reached.of(ROOM, '$root', root)).toBe(true)
