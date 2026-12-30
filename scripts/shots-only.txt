@@ -1,1 +1,1 @@
---only zz-receipts-probe
+--only check-marks --only reading --only files-wait --only zz-many-chats
