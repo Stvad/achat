@@ -1,0 +1,69 @@
+[
+ {
+  "what": "signed in",
+  "ms": 19856,
+  "syncs": 38,
+  "other": 327,
+  "read": 50,
+  "sent": 56,
+  "kept": 101
+ },
+ {
+  "what": "unlocked",
+  "ms": 21667,
+  "syncs": 39,
+  "other": 446,
+  "read": 55,
+  "sent": 65,
+  "kept": 114
+ },
+ {
+  "what": "looking",
+  "ms": 22177,
+  "syncs": 41,
+  "other": 464,
+  "read": 59,
+  "sent": 61,
+  "kept": 120
+ },
+ {
+  "what": "a new message took",
+  "ms": 140
+ },
+ {
+  "what": "looking",
+  "ms": 24185,
+  "syncs": 43,
+  "other": 553,
+  "read": 60,
+  "sent": 59,
+  "kept": 120
+ },
+ {
+  "what": "looking: done",
+  "ms": 24195,
+  "syncs": 43,
+  "other": 554,
+  "read": 60,
+  "sent": 59,
+  "kept": 120
+ },
+ {
+  "what": "after a restart",
+  "ms": 26170,
+  "syncs": 50,
+  "other": 590,
+  "read": 60,
+  "sent": 59,
+  "kept": 120
+ },
+ {
+  "what": "4 s later",
+  "ms": 30177,
+  "syncs": 50,
+  "other": 590,
+  "read": 60,
+  "sent": 59,
+  "kept": 120
+ }
+]

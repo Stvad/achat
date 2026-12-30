@@ -1,0 +1,92 @@
+(node:3379) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] check-marks: the room list says of chats with one person what they had read before this device was there
+[chromium] check-marks: a long message has the whole width of the row
+[chromium] check-marks: and it hears of it at once, without the chat being open
+[chromium] files-wait: after a start without a connection, files and voice messages wait, and go out once, in order
+[chromium] reading: when it can’t find the first unread message in time, it marks nothing as read
+[chromium] files-wait: with a connection that hangs, achat goes by what the server said before
+[chromium] files-wait: one that waits can be taken out, and what was written after it goes on
+[chromium] reading: found later, it goes there
+[chromium] reading: but it only draws the line for somebody who has begun to answer
+[chromium] reading: a room opens at the first unread message, even when that’s far back
+[chromium] reading: it goes on from where you stopped, and everything read stays read
+[chromium] files-wait: one that the server refuses later is named above the text box and in the room list, and giving it up lets the rest go
+[chromium] files-wait: signing out forgets what the server takes
+browser-test: chromium files-wait passed (42.5s)
+[chromium] reading: messages that arrive while you’re further up count as read once you get to them
+[chromium] reading: both sides see what was read and who is typing
+[chromium] reading: turned off, nobody is told, also after a restart
+browser-test: chromium reading passed (48.6s)
+[chromium] check-marks FAILED locator.waitFor: Timeout 40000ms exceeded.
+Call log:
+  - waiting for locator('.rooms > li').filter({ hasText: 'Boat' }).getByRole('img', { name: 'Read', exact: true }) to be visible
+
+    at mark (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:31:86)
+    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:55:9)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
+    at async runCrowd (/home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 {
+  log: [
+    "  - waiting for locator('.rooms > li').filter({ hasText: 'Boat' }).getByRole('img', { name: 'Read', exact: true }) to be visible"
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+achat
+Get notified about new messages on this device, also while achat is closed?
+Not now
+Turn on
+Unread
+People
+Groups
+C
+Cabin
+9:32 AM
+Which ones?
+1
+⋯
+B
+Boat
+9:32 AM
+ Or you do
+⋯
+LH
+Lake house
+9:32 AM
+You: Friday at 8
+⋯
+T
+Tent
+9:32 AM
+ The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp
+⋯
+SP
+Secret plans
+9:31 AM
+written before achat existed
+1
+⋯
+WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="CITSDHHXBK" curve25519_key="curve25519:EPIh5fArXFB7witfe2hMJm0o5THvbfngcfmaxyr6x0c" ed25519_key="ed25519:kZZzIzY0SCMUiFWk1BWBE4RRlngusmsKEkbIGBjoqX8"
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="CITSDHHXBK" curve25519_key="curve25519:EPIh5fArXFB7witfe2hMJm0o5THvbfngcfmaxyr6x0c" ed25519_key="ed25519:kZZzIzY0SCMUiFWk1BWBE4RRlngusmsKEkbIGBjoqX8"
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!HHDX4gHDwkfZ5dnmMC_F74IQsK6eD-srBkhLASZxHH4" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!SI68IJfdfmH9eHCDcDmiF2XNJUjCOzYbgijF0uFzpSQ" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!ZizFr2EvtPCxQ1K37AsDJbRpD8X3zdcR1MQpiYphym8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!hYnzp2YDKYXG-BRg5iiZyZg4wDMd-N18n-oVsxR6MlE" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!HHDX4gHDwkfZ5dnmMC_F74IQsK6eD-srBkhLASZxHH4" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!SI68IJfdfmH9eHCDcDmiF2XNJUjCOzYbgijF0uFzpSQ" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!ZizFr2EvtPCxQ1K37AsDJbRpD8X3zdcR1MQpiYphym8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!hYnzp2YDKYXG-BRg5iiZyZg4wDMd-N18n-oVsxR6MlE" }
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!hYnzp2YDKYXG-BRg5iiZyZg4wDMd-N18n-oVsxR6MlE"}:decrypt_room_event{room_id="!hYnzp2YDKYXG-BRg5iiZyZg4wDMd-N18n-oVsxR6MlE" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!hYnzp2YDKYXG-BRg5iiZyZg4wDMd-N18n-oVsxR
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+WARN live_update_handler{room_id="!9g5U-rajLD8UYWMlBrM6pukkxCmEetCyMOgtyYmM2cI" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !9g5U-rajLD8UYWMlBrM6pukkxCmEetCyMOgtyYmM2cI, ignoring
+WARN live_update_handler{room_id="!SI68IJfdfmH9eHCDcDmiF2XNJUjCOzYbgijF0uFzpSQ" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !SI68IJfdfmH9eHCDcDmiF2XNJUjCOzYbgijF0uFzpSQ, ignoring
+WARN live_update_handler{room_id="!ZizFr2EvtPCxQ1K37AsDJbRpD8X3zdcR1MQpiYphym8" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !ZizFr2EvtPCxQ1K37AsDJbRpD8X3zdcR1MQpiYphym8, ignoring
+browser-test: chromium zz-many-chats passed (74.7s)
+browser-test: FAIL
