@@ -586,6 +586,8 @@ export interface UploadOnItsWay {
   isIn: boolean
   /** Bytes per second until the server had them, from earlier files on this device (src/chat/uploadSpeed.ts). */
   usualSpeed: number | null
+  /** It gets there also if achat leaves the screen meanwhile. */
+  goesOn: boolean
 }
 
 export interface ChatApi {

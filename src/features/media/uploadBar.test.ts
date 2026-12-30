@@ -5,7 +5,7 @@ import {fuzz} from '@/fuzz.testing'
 import {barOf} from './uploadBar'
 
 /** 8 MB at 400 kB a second is 20 s. All of it is out after half a second. */
-const film: UploadOnItsWay = {size: 8e6, sent: 8e6, beganAt: 1000, allOutAt: 1500, isIn: false, usualSpeed: 400_000}
+const film: UploadOnItsWay = {size: 8e6, sent: 8e6, beganAt: 1000, allOutAt: 1500, isIn: false, usualSpeed: 400_000, goesOn: false}
 const after = (seconds: number, over: Partial<UploadOnItsWay> = {}) => barOf({...film, ...over}, 1000 + seconds * 1000)
 
 it('goes by the time that files usually take, once all is out', () => {
@@ -44,9 +44,13 @@ it('says nothing about small files', () => {
 it('says what it means for the others once the message is out, whatever the size', () => {
   const words = (seconds: number, over: Partial<UploadOnItsWay> = {}) => barOf({...film, ...over}, 1000 + seconds * 1000, true).words
   expect([words(.2, {sent: 0, allOutAt: null}), words(1), words(60), words(1, {size: 10, usualSpeed: null})]).toEqual([
-    'Still on its way. Keep achat open.', 'Still on its way, about 20 s more. Keep achat open.',
-    'Still on its way, longer than usual. Keep achat open.', 'Still on its way. Keep achat open.',
+    'Still on its way. Keep achat on the screen.', 'Still on its way, about 20 s more. Keep achat on the screen.',
+    'Still on its way, longer than usual. Keep achat on the screen.', 'Still on its way. Keep achat on the screen.',
   ])
+})
+
+it('asks nothing of people where it goes on by itself', () => {
+  expect(barOf({...film, goesOn: true}, 2000, true).words).toBe('Still on its way, about 20 s more.')
 })
 
 it('is full once the server has it', () => {
@@ -60,7 +64,7 @@ fuzz('always moves on, and is never full before the server has it', 300, fc.prop
     for (const step of steps) {
       now += step
       const isOut = now >= outMs
-      const {share} = barOf({size, sent: isOut ? size : size * now / outMs, beganAt: 0, allOutAt: isOut ? outMs : null, isIn: false, usualSpeed}, now)
+      const {share} = barOf({size, sent: isOut ? size : size * now / outMs, beganAt: 0, allOutAt: isOut ? outMs : null, isIn: false, usualSpeed, goesOn: false}, now)
       if (share === null) {
         expect(isOut && usualSpeed === null).toBe(true)
         continue

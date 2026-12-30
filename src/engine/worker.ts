@@ -30,11 +30,22 @@ const session = place.then(isMine => createSavedSession(isMine))
 const {keepLogin, deliveries: store, deliveryEnded: ended, isDelivered, borrowLogin} = self as unknown as
   {keepLogin: KeepLogin; deliveries: Deliveries; deliveryEnded: DeliveryEnded; isDelivered: IsDelivered; borrowLogin: (about: {besideEngine: true}) => ReturnType<Borrow>}
 const usual = self.fetch.bind(self)
+const asking = new Map<string, (is: boolean) => void>()
 const deliveries = createDeliveries({
+  isInBackground: address => new Promise(resolve => {
+    asking.set(address, resolve)
+    send({askBackground: address})
+  }),
   send: usual, upload: tell => followUploads(usual, tell), store, ended, isDelivered, borrow: () => borrowLogin({besideEngine: true}), tell: upload => send({upload}),
   // The service worker waits for this to end, also with the page (public/sw/deliveries.js).
-  busy: until => void navigator.locks.request('achat-delivering', {mode: 'shared'}, () => until).catch(() => {}),
+  busy: until => new Promise(begin => {
+    navigator.locks.request('achat-delivering', {mode: 'shared'}, () => {
+      begin()
+      return until
+    }).catch(() => begin())
+  }),
 })
+new BroadcastChannel('achat-delivering').onmessage = ({data}: MessageEvent<string>) => deliveries.changedHands(data) // from the service worker
 const notYet = watchNotYet(deliveries.fetch)
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
@@ -105,6 +116,8 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
       return {value: null}
     case 'sendAgain':
       return {value: await deliveries.sendAgain(request.address)}
+    case 'inBackground':
+      return {value: null}
     case 'online': // Chromium says it only to the page
       self.dispatchEvent(new Event('online'))
       return {value: null}
@@ -116,6 +129,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
 }
 
 self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest}>) => {
+  if (data.request.kind === 'inBackground') asking.get(data.request.address)?.(data.request.is) // also while the engine is still being loaded
   try {
     const {value, transfer} = await run(data.request)
     send({id: data.id, value}, transfer)

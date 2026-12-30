@@ -119,6 +119,9 @@ it('tells everybody who listens which files are still to be delivered, and has t
   expect(postMessage).not.toHaveBeenCalled()
   tell('mxc://x/there', 'sent')
   tell('mxc://x/going', 'going')
+  expect(postMessage, 'one that comes while nobody looks').toHaveBeenCalledExactlyOnceWith('deliver')
+  tell('mxc://x/going', 'going')
+  expect(postMessage).toHaveBeenCalledTimes(1)
   const listen = () => {
     const heard: unknown[] = []
     engine.onUpload(({address}) => heard.push(address))
@@ -126,10 +129,10 @@ it('tells everybody who listens which files are still to be delivered, and has t
   }
   expect([listen(), listen()]).toEqual([['mxc://x/lost', 'mxc://x/going'], ['mxc://x/lost', 'mxc://x/going']])
   leave()
-  expect(postMessage).toHaveBeenCalledExactlyOnceWith('deliver')
+  expect(postMessage).toHaveBeenCalledTimes(2)
   void engine.stop(true)
   leave()
-  expect(postMessage).toHaveBeenCalledTimes(1)
+  expect(postMessage).toHaveBeenCalledTimes(2)
   visibility.mockRestore()
   Reflect.deleteProperty(navigator, 'serviceWorker')
 })

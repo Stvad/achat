@@ -1,4 +1,4 @@
-import {stopInBackground} from './background'
+import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
@@ -139,9 +139,12 @@ export const startEngine = (): Engine => {
     deliveries.delete(address)
     stopInBackground(address).catch(error => console.warn('A file may still be delivered in the background', error))
   }
-  /** Whoever leaves may close achat, or the phone puts it to sleep. The service worker can go on a while longer (public/sw/deliveries.js). */
+  /** Whoever leaves may close achat, or the phone puts it to sleep. The browser goes on where it can, and the service worker with what's left (public/sw/deliveries.js). */
   const handOff = () => {
-    if (document.visibilityState === 'hidden' && [...deliveries.values()].some(({state}) => state !== 'lost')) navigator.serviceWorker?.controller?.postMessage('deliver')
+    if (document.visibilityState === 'hidden' && [...deliveries.values()].some(({state}) => state !== 'lost')) {
+      navigator.serviceWorker?.controller?.postMessage('deliver')
+      goOnInBackground().catch(error => console.warn('A file can’t go on in the background', error))
+    }
   }
   document.addEventListener('visibilitychange', handOff)
   const end = (reason: string) => {
@@ -174,11 +177,17 @@ export const startEngine = (): Engine => {
       if (!receiptListeners.size) earlyReceipts.push(...data.receipts)
       return receiptListeners.forEach(listener => listener(data.receipts))
     }
+    if ('askBackground' in data) {
+      const {askBackground: address} = data
+      return void isInBackground(address).catch(() => false).then(is => ask('inBackground', {kind: 'inBackground', address, is})).catch(() => {})
+    }
     if ('upload' in data) {
       const {upload} = data
+      const isNew = upload.address !== undefined && !deliveries.has(upload.address)
       if (upload.address !== undefined) {
         if (upload.state === 'sent' || upload.state === 'cancelled') isOver(upload.address)
         else deliveries.set(upload.address, upload)
+        if (isNew) handOff() // such as a video that was made smaller meanwhile
       }
       return uploadListeners.forEach(listener => listener(upload))
     }

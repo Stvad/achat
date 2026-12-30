@@ -21,8 +21,8 @@ const timeWords = (ms: number) => {
  * them, and then the server needs its time for them, of which it says nothing. So the time that files usually take counts, too,
  * whichever is behind. `isOut`: the others have the message already, and only the file is still to come. `share` is null when all is out and nobody knows how long the rest takes, and 1 only when the server has it.
  */
-export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed}: UploadOnItsWay, now: number, isOut = false): {share: number | null; words: string | null} => {
-  const say = (share: number | null, words: string, more = '') => ({share, words: isOut ? `Still on its way${more}. Keep achat open.` : size >= WORTH_WORDS ? words + more : null})
+export const barOf = ({size, sent, beganAt, allOutAt, isIn, usualSpeed, goesOn}: UploadOnItsWay, now: number, isOut = false): {share: number | null; words: string | null} => {
+  const say = (share: number | null, words: string, more = '') => ({share, words: isOut ? `Still on its way${more}.${goesOn ? '' : ' Keep achat on the screen.'}` : size >= WORTH_WORDS ? words + more : null})
   if (isIn) return say(1, 'The server has it')
   const passed = Math.max(0, now - beganAt)
   const usualMs = usualSpeed === null ? null : size / usualSpeed * 1000

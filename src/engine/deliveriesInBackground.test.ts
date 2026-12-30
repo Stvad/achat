@@ -8,6 +8,8 @@ const worker = globalThis as unknown as {
   deliverHere(registration: object): Promise<void>
   deliveredInBackground(registration: object): Promise<void>
   borrowLogin: () => Promise<object>
+  tellOfHands(address: string): void
+  giveToBrowser(registration: object): Promise<void>
 }
 const ONE = 'mxc://one.example/one'
 const TO = 'https://one.example/_matrix/media/v3/upload/one.example/one'
@@ -15,6 +17,7 @@ const DOWNLOAD = 'https://one.example/_matrix/client/v1/media/download/one.examp
 const delivery = (over: Partial<Delivery> = {}): Delivery => ({address: ONE, to: TO, until: 9e15, file: new Blob(['film']), owner: '@me:x', ...over})
 const left = async () => (await worker.deliveries.all()).map(({address}) => address)
 let asked: string[]
+let told: string[]
 /** What the server says to a PUT, and whether it has the file when asked. */
 let answer: () => Promise<Response>
 let hasIt: boolean
@@ -22,7 +25,8 @@ let hasIt: boolean
 let page: Promise<void>
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory())
-  ;[asked, hasIt] = [[], false]
+  ;[asked, told, hasIt] = [[], [], false]
+  worker.tellOfHands = address => { told.push(address) }
   let held = Promise.resolve()
   vi.stubGlobal('navigator', {locks: {request: (_: string, act: () => Promise<void>) => (held = held.then(() => page).then(act))}})
   page = Promise.resolve()
@@ -94,7 +98,7 @@ it('leaves what’s refused to the page, which says so', async () => {
   expect((await worker.deliveries.get(ONE))?.lost).toBeUndefined()
 })
 
-it('gives it to the browser where that can go on alone, and takes it back if its message was deleted just then', async () => {
+it('gives each to the browser once where that can go on alone, and says so', async () => {
   const abort = vi.fn()
   const going = new Map<string, object>()
   let meanwhile = async () => {}
@@ -103,19 +107,32 @@ it('gives it to the browser where that can go on alone, and takes it back if its
     await meanwhile()
   })}
   await worker.deliveries.put(delivery())
-  await worker.deliverHere({backgroundFetch})
-  await worker.deliverHere({backgroundFetch})
-  expect([backgroundFetch.fetch.mock.calls.length, abort.mock.calls.length, asked]).toEqual([1, 0, []])
-  going.clear()
-  meanwhile = async () => void await worker.deliveries.remove(ONE)
-  await worker.deliverHere({backgroundFetch})
+  await worker.giveToBrowser({backgroundFetch})
+  await worker.giveToBrowser({backgroundFetch})
+  going.clear() // it failed
+  await worker.giveToBrowser({backgroundFetch})
+  expect([backgroundFetch.fetch.mock.calls.length, abort.mock.calls.length, asked, told]).toEqual([1, 0, [], [ONE]])
+  meanwhile = async () => void await worker.deliveries.remove('mxc://one.example/two')
+  await worker.deliveries.put(delivery({address: 'mxc://one.example/two'}))
+  await worker.giveToBrowser({backgroundFetch})
   expect(abort).toHaveBeenCalledOnce()
+  expect(told, 'its message was deleted just then').toEqual([ONE])
+  await worker.giveToBrowser({}) // such as Safari
+})
+
+it('delivers by itself what the browser won’t, but not what it has, once the page is gone', async () => {
+  const backgroundFetch = {get: async (id: string) => (id.endsWith('two') ? {} : undefined), fetch: async () => { throw new Error('Not allowed') }}
+  await worker.deliveries.put(delivery())
+  await worker.deliveries.put(delivery({address: 'mxc://one.example/two', to: TO.replace(/one$/, 'two')}))
+  await worker.giveToBrowser({backgroundFetch})
+  await worker.deliverHere({backgroundFetch})
+  expect(asked).toEqual([`PUT ${TO}`])
 })
 
 it.each([[200, []], [403, [ONE]]])('hears how that ended (%s)', async (status, still) => {
   await worker.deliveries.put(delivery())
   const record = {request: new Request(TO, {method: 'PUT', headers: {authorization: 'Bearer t'}}), responseReady: Promise.resolve(new Response('{}', {status}))}
   await worker.deliveredInBackground({id: ONE, matchAll: async () => [record]})
-  expect(await left()).toEqual(still)
+  expect([await left(), told]).toEqual([still, [ONE]])
   await worker.deliveredInBackground({id: ONE, matchAll: async () => [{responseReady: Promise.reject(new Error('aborted'))}]})
 })

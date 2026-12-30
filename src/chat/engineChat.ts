@@ -398,10 +398,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     outbox: {
       ...outbox,
       drop: async message => {
-        const [settle, size] = [uploads.givingUp(message), uploads.sizeOf(message)]
+        const settle = uploads.givingUp(message)
         await outbox.drop(message)
-        settle()
-        if (size !== null) deliveries.cancelled(size)
+        settle() // its file still goes if it's being delivered: which one that is can't be told surely, and a wrong one would be lost
       },
     },
     uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},

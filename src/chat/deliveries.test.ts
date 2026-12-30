@@ -18,10 +18,10 @@ const start = (items: TimelineItemView[], original: object = {}) => {
   Object.assign(engine, calls)
   const read = (roomId: string, one: TimelineItemView) => toMessage(one, roomId, '@me:x')
   const changed = vi.fn(async () => {})
-  const {api, deleted, cancelled} = createDeliveries({engine, onDispose: () => {}, changed} as unknown as ChatCore, {itemsIn: roomId => (roomId === 'a' ? items : []), read})
+  const {api, deleted} = createDeliveries({engine, onDispose: () => {}, changed} as unknown as ChatCore, {itemsIn: roomId => (roomId === 'a' ? items : []), read})
   const tell = (address: string, state: 'going' | 'lost' | 'sent' | 'failed', sent = 0, status: number | null = 403, place?: DeliveryPlace) =>
     tellOfUpload({address, size: 4e6, sent, state, ...place && {place}, ...state !== 'going' && {status, sendMs: 1, answerMs: 9999}} as DeliveryNews)
-  return {api, deleted, cancelled, tell, redact, changed, sendRawEvent, ...calls, message: (at = 0) => read('a', items[at]) as Message}
+  return {api, deleted, tell, redact, changed, sendRawEvent, ...calls, message: (at = 0) => read('a', items[at]) as Message}
 }
 const place = (address: string, over: object = {}): DeliveryPlace => ({roomId: 'a', eventId: `$${address}`, threadId: null, name: 'film.mp4', caption: null, ...over})
 beforeEach(async () => { await Promise.all([forgetUploadNotes(), forgetUploadSpeed()]) })
@@ -143,23 +143,6 @@ it('gives one up together with its message, if that’s known', async () => {
   expect(redact).toHaveBeenCalledTimes(1)
   expect(dropDelivery.mock.calls).toEqual([[ONE], [TWO]])
   expect(api.lost()).toEqual([])
-})
-
-it('stops for one that was given up before its message was out, if it’s clear which', () => {
-  const {cancelled, tell, dropDelivery, api, message} = start([film(ONE)])
-  tell(ONE, 'going')
-  api.of(message())
-  cancelled(4e6)
-  expect(dropDelivery, 'its message is out').not.toHaveBeenCalled()
-  tell(TWO, 'going')
-  cancelled(7)
-  expect(dropDelivery).not.toHaveBeenCalled()
-  cancelled(4e6)
-  expect(dropDelivery).toHaveBeenCalledExactlyOnceWith(TWO)
-  tell(TWO, 'going')
-  tell('mxc://x/three', 'going')
-  cancelled(4e6)
-  expect(dropDelivery).toHaveBeenCalledTimes(1)
 })
 
 it('stops for a message that was deleted, and only for that', () => {

@@ -18,6 +18,8 @@ let hasIt: boolean | null
 let login: Awaited<ReturnType<Borrow>>
 const signIn = (token: string, userId = '@me:x') => { login = {homeserver: 'https://one.example', token, userId} }
 let busy: Promise<void>[]
+/** What the browser delivers in the background. */
+let away: Set<string>
 let asked: string[]
 let store: Deliveries
 let puts: {login: string | null; size: number; signal: AbortSignal; answer: (status: number | null, errcode?: string | null) => void}[]
@@ -49,7 +51,7 @@ const start = () => {
       }})
     })
   }
-  const all = createDeliveries({send, upload, ended, isDelivered, borrow: async () => login, tell: one => { if (one.address !== undefined) news.push(one) }, busy: until => void busy.push(until), store})
+  const all = createDeliveries({send, upload, ended, isDelivered, isInBackground: async address => away.has(address), borrow: async () => login, tell: one => { if (one.address !== undefined) news.push(one) }, busy: async until => void busy.push(until), store})
   for (const size of [2_000_000, 900_000]) all.announce(size, true)
   return all
 }
@@ -65,6 +67,7 @@ beforeEach(() => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW, shouldAdvanceTime: true})
   ;[kept, news, puts, posts, asked, hasIt, busy] = [new Map(), [], [], [], [], false, []]
   signIn('1')
+  away = new Set()
   store = {
     all: async () => [...kept.values()], get: async address => kept.get(address), put: async one => { kept.set(one.address, one) }, remove: async address => { kept.delete(address) },
     change: async (address, more) => {
@@ -245,6 +248,47 @@ it('leaves somebody else’s alone who was signed in here before, and tells nobo
   signIn('3')
   await start().resume()
   expect((await nth(2)).login).toBe('Bearer 3')
+})
+
+it('stops its own try once the browser has the file, and waits for what comes of that', async () => {
+  const {fetch, changedHands} = start()
+  await fetch(file())
+  const own = await nth(1)
+  away.add('mxc://one.example/abc')
+  changedHands('mxc://one.example/abc')
+  await vi.waitFor(() => expect(own.signal.aborted).toBe(true))
+  await vi.advanceTimersByTimeAsync(200_000)
+  expect([puts.length, states().includes('cancelled'), states().includes('failed')]).toEqual([1, false, false])
+  away.clear()
+  kept.clear()
+  hasIt = true
+  changedHands('mxc://one.example/abc')
+  await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
+  expect(puts.length).toBe(1)
+})
+
+it('goes on by itself if the browser gave up, and asks for one in the background before it begins', async () => {
+  const {fetch, changedHands} = start()
+  away.add('mxc://one.example/abc')
+  await fetch(file())
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(puts).toEqual([])
+  away.clear()
+  changedHands('mxc://one.example/abc')
+  ;(await nth(1)).answer(200)
+  await vi.waitFor(() => expect(kept.size).toBe(0))
+})
+
+it('calls a refused one lost only once it’s sure that the server doesn’t have it', async () => {
+  await start().fetch(file())
+  hasIt = null
+  ;(await nth(1)).answer(403)
+  await vi.advanceTimersByTimeAsync(2000)
+  const again = await nth(2)
+  expect(states()).not.toContain('lost')
+  hasIt = true
+  again.answer(404)
+  await vi.waitFor(() => expect(news.at(-1)?.state).toBe('sent'))
 })
 
 it('says for how long it’s busy', async () => {

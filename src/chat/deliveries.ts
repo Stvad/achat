@@ -1,4 +1,5 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import {GOES_ON} from '@/engine/background'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {ChatApi, LostUpload, Message, UploadOnItsWay} from './api'
 import {contentOf, fields, type ChatCore} from './core'
@@ -40,7 +41,7 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
     if (address === undefined) return
     if (place && !places.has(address)) places.set(address, place)
     const now = performance.now()
-    const known = ways.get(address) ?? {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed()}
+    const known = ways.get(address) ?? {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed(), goesOn: GOES_ON}
     if (state === 'lost') {
       ways.delete(address)
       lost.set(address, news.status)
@@ -121,11 +122,6 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
   }
   return {
     api,
-    /** Call it once a message was given up before it was out, with its file's size, which is all that's known of it then. */
-    cancelled: (size: number) => {
-      const [address, ...others] = [...ways].flatMap(([address, way]) => (way.size === size && !places.has(address) ? [address] : []))
-      if (address && !others.length) forget(address)
-    },
     /** Call it once a message was deleted. Somebody else's can name the same address, and says nothing about the file. */
     deleted: (message: Message) => {
       const address = message.mine ? addressOf(message) : null

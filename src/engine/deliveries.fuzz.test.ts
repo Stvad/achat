@@ -72,7 +72,7 @@ fuzz('loses no file, and says nothing untrue', 60, fc.asyncProperty(fc.array(ste
         })
       })
     }
-    return createDeliveries({send: send as typeof fetch, upload, ended, isDelivered, busy: () => {}, borrow: async () => ({homeserver: ORIGIN, token: `${login}${who}`, userId: who}), tell: news => {
+    return createDeliveries({send: send as typeof fetch, upload, ended, isDelivered, isInBackground: async () => false, busy: async () => {}, borrow: async () => ({homeserver: ORIGIN, token: `${login}${who}`, userId: who}), tell: news => {
       if (news.address === undefined || isOver()) return
       if (news.state === 'lost' && owners.get(news.address) !== who) wrong.push(`${news.address} is told to somebody else`)
       said.set(news.address, news.state)

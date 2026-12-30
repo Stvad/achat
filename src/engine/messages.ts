@@ -13,6 +13,7 @@ export type EngineRequest =
   | {kind: 'dropDelivery'; address: string}
   | {kind: 'placeDelivery'; address: string; place: DeliveryPlace}
   | {kind: 'sendAgain'; address: string}
+  | {kind: 'inBackground'; address: string; is: boolean}
   | {kind: 'online'}
   | {kind: 'shutdown'}
 
@@ -29,6 +30,8 @@ export type EngineReply =
   | {editNews: EditNews}
   | {receipts: readonly ReceiptNews[]}
   | {upload: UploadNews | DeliveryNews}
+  /** Only the page can ask the browser. The answer is `inBackground`. */
+  | {askBackground: string}
   | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

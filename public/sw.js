@@ -938,7 +938,7 @@ const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   }
 }
 
-for (const ended of ['backgroundfetchsuccess', 'backgroundfetchfail']) self.addEventListener(ended, event => event.waitUntil(self.deliveredInBackground(event.registration)))
+for (const ended of ['backgroundfetchsuccess', 'backgroundfetchfail', 'backgroundfetchabort']) self.addEventListener(ended, event => event.waitUntil(self.deliveredInBackground(event.registration)))
 self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.bringUp(leadTo(), caches.open(KEPT))))
 
 self.addEventListener('notificationclick', event => {

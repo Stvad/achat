@@ -54,49 +54,70 @@
   /** Whether the server has the file, without getting it. Null if nobody can say now. */
   self.isDelivered = async (send, to, authorization, signal) => {
     const over = new AbortController()
-    const limits = [over.signal, AbortSignal.timeout(ANSWER_MS), ...(signal ? [signal] : [])]
+    const end = () => over.abort()
+    const timer = setTimeout(end, ANSWER_MS)
+    signal?.addEventListener('abort', end) // not `AbortSignal.any`, which WebKit forgets
     try {
-      const answer = await send(`${to.replace('/_matrix/media/v3/upload/', '/_matrix/client/v1/media/download/')}?timeout_ms=0`, {headers: {authorization}, signal: AbortSignal.any(limits)})
+      const answer = await send(`${to.replace('/_matrix/media/v3/upload/', '/_matrix/client/v1/media/download/')}?timeout_ms=0`, {headers: {authorization}, signal: over.signal})
       if (answer.ok) return true
       return ['M_NOT_YET_UPLOADED', 'M_NOT_FOUND'].includes((await answer.json()).errcode) ? false : null
     } catch {
       return null
     } finally {
-      over.abort()
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', end)
+      end()
     }
   }
 
-  // For the service worker. It waits until the page has delivered everything, or is gone, because beside the page it would send each file twice.
+  // Once achat has left the screen. Only one delivers a file at a time, because each begins with the first byte:
+  // - Where the browser can deliver in the background, the page gives it each file, once (`giveToBrowser`). It goes on also if the page is frozen or
+  //   closed, and the page stops its own try. Chrome lets only a page do that, no service worker.
+  // - What's left the service worker delivers (`deliverHere`), once the page has delivered everything, or is gone.
   const DELIVERING = 'achat-delivering'
+  let channel
+  /** The browser has taken this one, or is done with it. */
+  self.tellOfHands = address => (channel ??= new BroadcastChannel(DELIVERING)).postMessage(address)
   /** Removes it once it has surely arrived. What's refused for good is left for the page, which finds out by itself and says so. */
   const settle = async (answer, address, to, authorization) => {
     const end = self.deliveryEnded(answer.status)
     if (end === 'there' || (end === 'perhaps' && await self.isDelivered(fetch, to, authorization))) await self.deliveries.remove(address)
   }
-  const deliverOne = async ({address, to, file}, {homeserver, token}, {backgroundFetch: background}) => {
-    if (new URL(to).origin !== new URL(homeserver).origin) return
-    const authorization = `Bearer ${token}`
-    const request = new Request(to, {method: 'PUT', body: file, headers: {authorization, 'content-type': 'application/octet-stream'}})
-    if (background) {
-      if (await background.get(address)) return
-      // It goes on when the browser has ended this worker, and shows that it does.
-      const isTaken = await background.fetch(address, request.clone(), {title: 'Sending a file', icons: [{src: '/icon-192.png', sizes: '192x192', type: 'image/png'}], uploadTotal: file.size}).then(() => true, () => false)
-      if (isTaken && !await self.deliveries.get(address)) await (await background.get(address))?.abort() // its message was deleted just now, or somebody signed out
-      if (isTaken) return
-    }
-    if (await self.deliveries.get(address)) await settle(await fetch(request), address, to, authorization)
+  const requestFor = ({to, file}, {token}) => new Request(to, {method: 'PUT', body: file, headers: {authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream'}})
+  /** Those that this person's login may deliver, and that login. */
+  const waiting = async () => {
+    const all = (await self.deliveries.all()).filter(({lost}) => !lost)
+    const login = all.length ? await self.borrowLogin({besideEngine: true}) : {}
+    return {login, mine: login.token ? all.filter(({owner, to}) => owner === login.userId && new URL(to).origin === new URL(login.homeserver).origin) : []}
   }
-  const deliverAll = async registration => {
-    const waiting = (await self.deliveries.all()).filter(({lost}) => !lost)
-    const login = waiting.length ? await self.borrowLogin({besideEngine: true}) : null
-    if (login?.token) await Promise.allSettled(waiting.filter(({owner}) => owner === login.userId).map(delivery => deliverOne(delivery, login, registration)))
+  /** Only for a page. */
+  self.giveToBrowser = async ({backgroundFetch: background}) => {
+    if (!background) return
+    const {login, mine} = await waiting()
+    await Promise.allSettled(mine.map(async delivery => {
+      const {address, handedOver, file: {size}} = delivery
+      if (handedOver || await background.get(address)) return
+      await background.fetch(address, requestFor(delivery, login), {title: 'Sending a file', icons: [{src: '/icon-192.png', sizes: '192x192', type: 'image/png'}], uploadTotal: size})
+      if (await self.deliveries.change(address, {handedOver: true})) self.tellOfHands(address)
+      else await (await background.get(address))?.abort() // its message was deleted just now, or somebody signed out
+    }))
   }
-  let isWaiting = null
-  self.deliverHere = registration => (isWaiting ??= navigator.locks.request(DELIVERING, () => deliverAll(registration)).finally(() => { isWaiting = null }))
-  /** How one of those in the background ended. What didn't work goes on once achat is opened. */
+  const deliverRest = async ({backgroundFetch: background}) => {
+    const {login, mine} = await waiting()
+    await Promise.allSettled(mine.map(async delivery => {
+      const {address, to} = delivery
+      if (await background?.get(address) || !await self.deliveries.get(address)) return
+      const request = requestFor(delivery, login)
+      await settle(await fetch(request), address, to, request.headers.get('authorization'))
+    }))
+  }
+  let resting = null
+  self.deliverHere = registration => (resting ??= navigator.locks.request(DELIVERING, () => deliverRest(registration)).finally(() => { resting = null }))
+  /** One of those in the background has ended. What didn't work goes on with the page. */
   self.deliveredInBackground = async registration => {
     const [record] = await registration.matchAll()
     const answer = await record?.responseReady.catch(() => null)
     if (answer) await settle(answer, registration.id, record.request.url, record.request.headers.get('authorization'))
+    self.tellOfHands(registration.id)
   }
 }

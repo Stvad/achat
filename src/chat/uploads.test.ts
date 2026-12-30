@@ -65,7 +65,7 @@ it('says since when all of it is out, and when the server has it', () => {
   going(4e6, 4e6)
   now.mockReturnValue(3000)
   going(4e6, 4e6)
-  expect(api.of(message('a'))).toEqual({size: 4e6, sent: 4e6, beganAt: 1000, allOutAt: 2000, isIn: false, usualSpeed: null})
+  expect(api.of(message('a'))).toEqual({size: 4e6, sent: 4e6, beganAt: 1000, allOutAt: 2000, isIn: false, usualSpeed: null, goesOn: false})
   fail(4e6)
   expect(api.of(message('a')), 'between two tries').toBeNull()
   going(4e6, 7)

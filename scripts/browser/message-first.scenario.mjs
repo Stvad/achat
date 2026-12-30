@@ -6,7 +6,7 @@ import {alwaysTakePictures, chooseFiles, menuOf, openRoom, PASSWORD, until} from
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
 
-export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({browserName, page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const accept = dialog => dialog.accept()
   page.on('dialog', accept)
   await page.addInitScript(alwaysTakePictures)
@@ -60,7 +60,8 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await sendFile('film.webm', 3e6)
   await say('look at that')
   await until('the message, and what was written after it', () => got('film.webm') && got('look at that'), 20_000)
-  await page.getByText(/^Still on its way.*Keep achat open\.$/).waitFor()
+  // Only Chromium goes on by itself.
+  await page.getByText(browserName === 'chromium' ? /^Still on its way(, .*)?\.$/ : /^Still on its way.*\. Keep achat on the screen\.$/).waitFor()
   assert.equal(await fetched('film.webm'), null)
   assert.ok(got('film.webm').getContent().info.thumbnail_file, 'with its picture')
   await shot('on-its-way')
@@ -157,6 +158,39 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await page.getByText(/bridge-.*left/).waitFor()
   gate.renamed.length = 0
   step('with somebody on another server there, the file goes first, as ever')
+
+  if (browserName === 'chromium') {
+    // Tests' pages always count as being on the screen, so this one says that it isn't.
+    const show = state => page.evaluate(state => {
+      Object.defineProperty(document, 'visibilityState', {value: state, configurable: true})
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+    const both = []
+    const letGoFrozen = holdDeliveries(both)
+    await sendFile('frozen.webm', 3.6e6)
+    await until('the page to begin', () => got('frozen.webm') && both.length === 1)
+    await show('hidden')
+    await until('the browser to take it', () => both.length === 2)
+    await both[0].ended // the page's own
+    // As a phone does it, and more strictly: all that runs of achat stands still, the page and its workers. Only this test's own browser has these.
+    const browser = await page.context().browser().newBrowserCDPSession()
+    const {processInfo} = await browser.send('SystemInfo.getProcessInfo')
+    const own = processInfo.filter(({type}) => type === 'renderer').map(({id}) => id)
+    assert.ok(own.length)
+    const signal = what => own.forEach(id => { try { process.kill(id, what) } catch { /* it has ended */ } })
+    signal('SIGSTOP')
+    try {
+      letGoFrozen()
+      await until('the file, with achat frozen', () => fetched('frozen.webm'), 20_000)
+      assert.ok((await fetched('frozen.webm')).equals(film(3.6e6)))
+    } finally {
+      signal('SIGCONT')
+    }
+    await show('visible')
+    await bar.waitFor({state: 'detached'})
+    assert.equal(both.length, 2, 'nobody sent it once more')
+    step('the browser goes on alone once achat has left the screen, also while the page is frozen')
+  }
 
   const begun = []
   const letGoLast = holdDeliveries(begun)
