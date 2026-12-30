@@ -1,1 +1,1 @@
---only check-marks,new-reactions
+--only check-marks --only new-reactions
