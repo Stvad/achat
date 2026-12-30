@@ -110,6 +110,7 @@ export const run = async ({page, app, context, gate, problems, bob, roomId, sign
   assert.equal(arrived('regret.bin'), 0)
   step('one that waits can be taken out, and what was written after it goes on')
 
+  gate.givesNoAddresses = true // or its message would be out before the file: message-first has that
   await context.setOffline(true)
   await sendFile('hike.bin', Buffer.alloc(3e6, 1))
   await say('look at this')
