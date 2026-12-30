@@ -44,11 +44,11 @@ const setUp = (view: RoomListItemView, stored: TimelineItemView[] = [], hasSaid 
     await new Promise(resolve => setTimeout(resolve))
     return list().previewRead
   }
-  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (personId: string, eventId = '$last', over: object = {}) => tellOfReceipts([{roomId: ROOM, personId, eventId, at: SAID, threadId: null, isForAll: false, ...over}]), end: () => endings.forEach(act => act())}
+  return {now, reached, changed, subscribe, unsubscribe, emit, list, settle, read: (personId: string, eventId = '$last', over: object = {}) => tellOfReceipts([{roomId: ROOM, personId, eventId, at: SAID, threadId: null, ...over}]), end: () => endings.forEach(act => act())}
 }
 
 it('says in the list whether the other one has read the last message, also of a chat that isn’t open', async () => {
-  const {now, list, settle, read, subscribe, unsubscribe} = setUp(viewOf({}), [mine('last', 7)])
+  const {now, list, settle, read, subscribe, unsubscribe} = setUp(viewOf({}), [mine('last', 7)], false)
   expect(list().previewRead, 'at first that’s all that’s sure').toBe(false)
   expect(await settle()).toBe(false)
   now.stored = [mine('last', 7, BEA)]
@@ -102,12 +102,12 @@ it('takes a reaction to an older message for no sign that what came after that w
 
 it('knows after a restart what she had said, though the engine only tells of what she sent since', async () => {
   const stored = [mine('last', 7), {...mine('next', 9), ...guessedAt(60)}]
-  const first = setUp(viewOf({event_id: '$next', own: false}), stored)
+  const first = setUp(viewOf({event_id: '$next', own: false}), stored, false)
   first.read(BEA)
   first.read('@c:x', '$next', {at: 55})
   first.end()
-  const told = setUp(viewOf({}), stored).reached.told(ROOM, null)!
-  expect([...told]).toEqual([['@c:x', [{eventId: '$next', at: 55, isForAll: false}]], [BEA, [{eventId: '$last', at: SAID, isForAll: false}]]])
+  const told = setUp(viewOf({}), stored).reached.receipts(ROOM, null)!
+  expect([...told]).toEqual([['@c:x', [{eventId: '$next', at: 55, isPlaced: false}]], [BEA, [{eventId: '$last', at: SAID, isPlaced: false}]]])
   expect([...seenBy(stored, ME, null, told)].map(([event, all]) => [event, all.map(({id}) => id)])).toEqual([['$next', ['@c:x']], ['$last', [BEA]]])
   first.read(BEA, '$next', {at: 90})
   await forgetReceipts()
@@ -118,13 +118,47 @@ it('knows after a restart what she had said, though the engine only tells of wha
   }
 })
 
-it('keeps where a receipt is that’s for something the list doesn’t show, for when she sends something else', () => {
-  const {now, reached, read} = setUp(viewOf({}), [], false)
-  now.open = [mine('old', 3), mine('last', 7, BEA), mine('next', 9)]
-  read(BEA, '$reaction')
-  expect(reached.told(ROOM, null)?.get(BEA)?.[0].eventId).toBe('$last')
-  now.open = [{...mine('old', 3), ...hearted}, mine('last', 7), {...mine('next', 9), ...guessedAt(60)}]
-  for (const {told} of [reached, setUp(viewOf({}), [], false).reached]) expect([...seenBy(now.open, ME, null, told(ROOM, null))].map(([event]) => event)).toEqual(['$last'])
+const faces = ({now, reached}: Pick<ReturnType<typeof setUp>, 'now' | 'reached'>) => Object.fromEntries([...seenBy(now.open, ME, null, reached.receipts(ROOM, null))].map(([event, all]) => [event, all.map(({id, at}) => [id, at])]))
+it('knows where a receipt is that’s for something the list doesn’t show, also once she sends something else, and after a restart', () => {
+  const before = setUp(viewOf({}), [], false)
+  before.now.open = [mine('old', 3), mine('last', 7, BEA), mine('next', 9)]
+  before.read(BEA, '$reaction')
+  before.now.open = [{...mine('old', 3), ...hearted}, mine('last', 7), {...mine('next', 9), ...guessedAt(60)}]
+  const after = setUp(viewOf({}), [], false)
+  after.now.open = before.now.open
+  for (const each of [before, after]) {
+    expect(faces(each)).toEqual({$last: [[BEA, SAID]]})
+    each.read(BEA, '$reaction')
+    expect(faces(each), 'the server can say it again').toEqual({$last: [[BEA, SAID]]})
+  }
+})
+
+it('goes by an older receipt as long as nothing says where the newer ones are', () => {
+  const chat = setUp(viewOf({}), [], false)
+  chat.now.open = [mine('old', 3), mine('last', 7)]
+  chat.read(BEA, '$old')
+  // The engine leaves the time that it shows as it was when both are at the same message.
+  for (let i = 1; i < 9; i++) chat.read(BEA, `$hidden${i}`, {at: SAID + i})
+  expect(faces(chat)).toEqual({$old: [[BEA, SAID]]})
+  chat.now.open = [mine('old', 3), {...mine('last', 7), ...guessedAt(58)}]
+  chat.read(BEA, '$old')
+  chat.reached.learn(ROOM, null, chat.now.open)
+  expect(faces(chat)).toEqual({$last: [[BEA, 58]]})
+  chat.read(BEA, '$old', {at: 70})
+  chat.reached.learn(ROOM, null, chat.now.open)
+  expect(faces(chat), 'another app can be behind').toEqual({$last: [[BEA, 58]]})
+  expect(chat.reached.receipts(ROOM, null)!.get(BEA)!.map(({eventId}) => eventId), 'and only those that matter are kept').toEqual(['$last', '$hidden6', '$hidden7'])
+  chat.changed.mockClear()
+  chat.read(BEA, '$last', {at: 58})
+  expect(chat.changed, 'the server can say it again').not.toHaveBeenCalled()
+})
+
+it('keeps receipts in threads too', () => {
+  const [root, reply] = [mine('root', 3), {...mine('reply', 4), thread_root: '$root'}]
+  setUp(viewOf({})).read(BEA, '$reply', {threadId: '$root'})
+  const {reached} = setUp(viewOf({}))
+  reached.learn(ROOM, '$root', [root, reply])
+  expect(reached.of(ROOM, '$root', reply)).toBe(true)
 })
 
 it('goes by nothing that the engine only guesses', () => {
@@ -136,13 +170,15 @@ it('goes by nothing that the engine only guesses', () => {
 
 it('keeps the receipts of the newest rooms and readers only', () => {
   const kept = createKeptReceipts(ME)
-  const by = (count: number) => new Map(Array.from({length: count}, (_, i) => [`@${i}:x`, [{eventId: '$1', at: i, isForAll: i === 40}]]))
-  for (let i = 0; i < 203; i++) kept.keep(`!${i}:x`, by(1))
-  kept.keep('!3:x', by(41))
-  kept.keep('!new:x', by(1))
-  const all = createKeptReceipts(ME).all()
-  expect([all.size, ...['!3:x', '!4:x', '!5:x'].map(id => all.has(id))]).toEqual([200, true, false, true])
-  expect([...all.get('!3:x')!.values()].flat().map(({at, isForAll}) => [at, isForAll])).toEqual(Array.from({length: 30}, (_, i) => [40 - i, i === 0]))
+  const by = (count: number, from: number) => new Map(Array.from({length: count}, (_, i) => [`@${i}:x`, [{eventId: '$1', at: from + i, isPlaced: i === 40}]]))
+  for (let i = 0; i < 203; i++) kept.keep(`!${i}:x`, by(1, 1000 - i))
+  const all = () => createKeptReceipts(ME).all()
+  expect([all().size, ...['!0:x', '!199:x', '!200:x'].map(id => all().has(id))]).toEqual([200, true, true, false])
+  kept.keep('!new:x', by(41, 2000))
+  expect(['!0:x', '!199:x'].map(id => all().has(id))).toEqual([true, false])
+  expect([...all().get('!new:x')!.values()].flat().map(({at, isPlaced}) => [at, isPlaced])).toEqual(Array.from({length: 30}, (_, i) => [2040 - i, i === 0]))
+  for (let i = 0; i < 9; i++) localStorage.setItem(`achat.receipts ${ME} !kept${i}:x`, '[["@b:x","$1",1]]')
+  expect(all().size, 'also those that another version left').toBe(200)
 })
 
 it('keeps no old receipt when the device has no room for the new one', () => {
@@ -150,10 +186,10 @@ it('keeps no old receipt when the device has no room for the new one', () => {
   expect(localStorage.getItem(RECEIPTS)).not.toBeNull()
   const real = localStorage
   vi.stubGlobal('localStorage', {setItem: () => { throw new Error('full') }, removeItem: (key: string) => real.removeItem(key)})
-  read(BEA)
+  read(BEA, '$last', {at: 60})
   vi.unstubAllGlobals()
   expect(localStorage.getItem(RECEIPTS)).toBeNull()
-  expect(reached.told(ROOM, null)?.size).toBe(1)
+  expect(reached.receipts(ROOM, null)?.size).toBe(1)
 })
 
 it('waits until the engine has stored what it told of, but not for ever', async () => {
@@ -204,7 +240,7 @@ it('takes no message for another one that’s newer', async () => {
 })
 
 it('looks again at what it heard of while something else was last', async () => {
-  const {now, read, settle} = setUp(viewOf({}), [mine('last', 7)])
+  const {now, read, settle} = setUp(viewOf({}), [mine('last', 7)], false)
   expect(await settle()).toBe(false)
   now.view = viewOf({event_id: '$hers', own: false})
   read(BEA, '$hers')
@@ -235,7 +271,7 @@ it('goes by what an open chat has loaded, and by the same rule there', () => {
   expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, false])
   expect(list().previewRead).toBe(false)
   now.open = [mine('one', 3), mine('two', 5), mine('last', 7)]
-  read(BEA)
+  read(BEA, '$last', {at: 60})
   expect(now.open.map(each => reached.of(ROOM, null, each))).toEqual([true, true, true])
   expect(list().previewRead).toBe(true)
   expect(subscribe).not.toHaveBeenCalled()
@@ -257,7 +293,7 @@ it('keeps what was read when the sign of it moves on to something that says noth
 })
 
 it('knows what they said that they’ve read, though they did something since that says nothing', async () => {
-  const {now, reached, settle, read, changed} = setUp(viewOf({}), [mine('last', 7), hers('name', 9, {row: 'event', content: {kind: 'profile_change'}})])
+  const {now, reached, settle, read, changed} = setUp(viewOf({}), [mine('last', 7), hers('name', 9, {row: 'event', content: {kind: 'profile_change'}})], false)
   expect(await settle()).toBe(false)
   read(BEA, '$last', {threadId: '$root'})
   expect(await settle(), 'elsewhere').toBe(false)
@@ -269,10 +305,9 @@ it('knows what they said that they’ve read, though they did something since th
   read(BEA, '$next', {at: 60})
   expect(changed, 'the engine itself says nothing about it').toHaveBeenCalledWith(ROOM)
   expect(reached.of(ROOM, null, now.open[1])).toBe(true)
-  expect(reached.told(ROOM, null)?.get(BEA)).toEqual([{eventId: '$next', at: 60, isForAll: false}])
-  read(BEA, '$last', {at: 70, isForAll: true})
-  expect(reached.told(ROOM, null)?.get(BEA)?.map(({eventId}) => eventId), 'another app, that knows no threads, can be at another place').toEqual(['$next', '$last'])
-  expect(reached.told(ROOM, '$root')?.get(BEA)?.map(({eventId}) => eventId), 'threads have their own').toEqual(['$last'])
+  expect(reached.receipts(ROOM, null)?.get(BEA)?.find(({eventId}) => eventId === '$next')).toMatchObject({at: 60})
+  read(BEA, '$x', {threadId: '$root', at: 70})
+  expect(reached.receipts(ROOM, null)?.get(BEA)?.some(({eventId}) => eventId === '$x'), 'threads have their own').toBe(false)
 })
 
 it('doesn’t go by this device’s clock', () => {

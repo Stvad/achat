@@ -188,9 +188,16 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await react(group, settled)
   await message('Nine it is').getByRole('button', {name: '❤️ 2'}).waitFor()
   await seenAt('I’ll bring the bread', 'Anna B')
+  // Another app says that they've read something that isn't shown, after they were already there.
+  const breadHeart = await react(group, bring, cleo)
+  await message('I’ll bring the bread').getByRole('button', {name: '❤️ 1'}).waitFor()
+  await read(group, breadHeart)
+  await seenAt('I’ll bring the bread', 'Cleo, Anna B')
+  await react(group, plan)
+  await message('Friday at 8').getByRole('button', {name: '❤️ 1'}).waitFor()
+  await seenAt('I’ll bring the bread', 'Cleo, Anna B')
   await page.reload()
-  await seenAt('I’ll bring the bread', 'Anna B')
-  await seenAt('Nine it is', 'Cleo')
+  await seenAt('I’ll bring the bread', 'Cleo, Anna B')
   cleo.stopClient()
   step('somebody who reacts is at that message at least, and what they’ve said that they’ve read isn’t forgotten for it')
 }

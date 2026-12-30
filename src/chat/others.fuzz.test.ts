@@ -4,7 +4,8 @@ import {fuzz} from '@/fuzz.testing'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {tellApart} from './lookalike'
-import {firstUnread, readUpTo, seenBy, type Told} from './reading'
+import {firstUnread, readUpTo, seenBy} from './reading'
+import type {Receipts} from './receipts'
 import {createReplies, readSource} from './replies'
 
 // What people see of each other: names that can't be taken for someone else's, and who has read what.
@@ -38,10 +39,10 @@ const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), 
 const isNotice = ({content}: ReturnType<typeof item>) => content.kind === 'message' && content.msgtype === 'notice'
 const shows = ({row, content}: ReturnType<typeof item>) => row === 'message' && content.kind !== 'redacted'
 
-/** What each has said, at one of the messages or at something that isn't shown, with up to two apps. */
-const receipts = fc.dictionary(person, fc.uniqueArray(fc.record({on: fc.nat(13), isForAll: fc.boolean()}), {maxLength: 2, selector: ({isForAll}) => isForAll}), {maxKeys: 3})
+/** What each has said, at one of the messages or at something that isn't shown. */
+const receipts = fc.dictionary(person, fc.array(fc.nat(13), {maxLength: 3}), {maxKeys: 3})
 fuzz('says where each person is: at the last message they’ve read, once, and never where only a program, a state change or the engine speaks for them', 300, fc.property(timeline, receipts, (items, said) => {
-  const now: Told = new Map(Object.entries(said).map(([id, all]) => [id, all.map(({on, isForAll}) => ({eventId: items[on]?.event_id ?? '$elsewhere', at: 1, isForAll}))]))
+  const now: Receipts = new Map(Object.entries(said).map(([id, all]) => [id, all.map(on => ({eventId: items[on]?.event_id ?? '$elsewhere', at: 1, isPlaced: true}))]))
   const seen = seenBy(items, ME, null, now)
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
     const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.some(({id}) => id === reader))

@@ -4,7 +4,8 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {forgetMarks} from './keptMarks'
 import type {Timeline} from './timeline'
-import {createReading, firstUnread, readUpTo, seenBy, type Told} from './reading'
+import {createReading, firstUnread, readUpTo, seenBy} from './reading'
+import type {Receipts} from './receipts'
 
 const at = (name: string, timestamp: number, over: object = {}) => item(name, {timestamp, ...over})
 const mine = {is_own: true, sender: '@me:x'}
@@ -37,8 +38,8 @@ describe('who has read how far', () => {
   /** What the engine says once they've sent something else. */
   const guess = (by: string) => ({read_by: [by], read_timestamps: {[by]: 4}})
   /** The receipts that are in there (`read`). */
-  const saidIn = (items: ReturnType<typeof item>[]): Told => new Map(items.flatMap(({event_id: eventId, read_by: by, read_timestamps: times}) => by.filter(id => times[id] === 50).map(id => [id, [{eventId: eventId!, at: 50, isForAll: false}]])))
-  const told = (eventId: string, time: number | null, id = BEA): Told => new Map([[id, [{eventId, at: time, isForAll: false}]]])
+  const saidIn = (items: ReturnType<typeof item>[]): Receipts => new Map(items.flatMap(({event_id: eventId, read_by: by, read_timestamps: times}) => by.filter(id => times[id] === 50).map(id => [id, [{eventId: eventId!, at: 50, isPlaced: true}]])))
+  const told = (eventId: string, time: number | null, id = BEA): Receipts => new Map([[id, [{eventId, at: time, isPlaced: true}]]])
   it('shows each person at the last message they have read, whoever wrote it, and when that was', () => {
     const items = [at('1', 1, {...mine, ...read('@c:x')}), at('2', 2, {sender: '@d:x'}), at('3', 3, {...state, sender: '@d:x', ...read(BEA)}), at('4', 4, mine)]
     expect(seenBy(items, ME, null, saidIn(items))).toEqual(new Map([['$2', [{id: BEA, at: 50}]], ['$1', [{id: '@c:x', at: 50}]]]))
@@ -54,11 +55,11 @@ describe('who has read how far', () => {
 
   it('goes by receipts, and not by what the engine makes of something else that they sent', () => {
     const items = [at('1', 1, mine), at('2', 2, mine), at('3', 3, {...mine, ...read(BEA)})]
-    const where = (now: Told) => [ids(seenBy(items, ME, null, now)), readUpTo(items, BEA, null, now)]
+    const where = (now: Receipts) => [ids(seenBy(items, ME, null, now)), readUpTo(items, BEA, null, now)]
     expect(where(told('$1', 40))).toEqual([{$1: [BEA]}, 1])
     expect(where(new Map())).toEqual([{}, 0])
-    const [one, other] = [...told('$2', 40).get(BEA)!, {eventId: '$1', at: 60, isForAll: true}]
-    for (const both of [[one, other], [other, one]]) expect(where(new Map([[BEA, both]])), 'with two apps, the one that’s further').toEqual([{$2: [BEA]}, 2])
+    const [one, other] = [...told('$2', 40).get(BEA)!, {eventId: '$1', at: 60, isPlaced: true}]
+    for (const both of [[one, other], [other, one]]) expect(where(new Map([[BEA, both]])), 'the one that’s further').toEqual([{$2: [BEA]}, 2])
   })
 
   it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {

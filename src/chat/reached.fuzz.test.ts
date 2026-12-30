@@ -5,6 +5,7 @@ import {fuzz} from '@/fuzz.testing'
 import {remembered, type ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {createReached} from './reached'
+import {seenBy} from './reading'
 import {toRoom} from './rooms'
 
 // Two people write to each other, in the room and in a thread, change what they wrote, and their names. She reads on, reacts, and takes that back,
@@ -12,7 +13,7 @@ import {toRoom} from './rooms'
 // ever says that she has read what she hasn't, none is taken back, and the list and the open chat never differ. In the end achat knows all that she said.
 //
 // As in the engine, the sign of how far she's read is at one event only: the last one of what she has sent or read. If it's hers, it's a guess, and
-// hides what she has read before that.
+// hides what she has read before that. An open list leaves the time as it was when the sign moves to something that isn't shown after the same message.
 
 const [ROOM, ME, BEA] = ['!r:x', '@me:x', '@b:x']
 const TYPES = {heart: 'm.reaction', undo: 'm.room.redaction', edit: 'm.room.message'}
@@ -42,11 +43,15 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   const events: Sent[] = []
   /** What she said that she has read, and all that she has, with what she reacted to and what's before her words. */
   let [sign, said, truth, isOpen, time] = [{on: -1, at: 0}, {on: -1, at: 0}, -1, false, 1]
+  /** It's shown at the last one before it that is. */
+  const shownAt = () => events.findLastIndex((event, i) => i <= sign.on && !isHidden(event))
+  /** For as long as the chat is open. */
+  let shown = {on: -1, at: 0}
   const items = (): TimelineItemView[] => events.filter(event => !isHidden(event)).map(({id, mine, what, at, hearted}) => {
-    // It's shown at the last one before it that is.
-    const isSigned = events.findLastIndex((event, i) => i <= sign.on && !isHidden(event)) === events.findIndex(event => event.id === id)
+    if (!isOpen || shown.on !== shownAt()) shown = {on: shownAt(), at: sign.at}
+    const isSigned = events[shown.on]?.id === id
     return item(id, {
-      is_own: mine, sender: mine ? ME : BEA, timestamp: at, read_by: isSigned ? [BEA] : [], read_timestamps: isSigned ? {[BEA]: sign.at} : {}, reactions: hearted ? [{key: '❤️', senders: [BEA]}] : [],
+      is_own: mine, sender: mine ? ME : BEA, timestamp: at, read_by: isSigned ? [BEA] : [], read_timestamps: isSigned ? {[BEA]: shown.at} : {}, reactions: hearted ? [{key: '❤️', senders: [BEA]}] : [],
       ...(what === 'reply' && {thread_root: '$elsewhere'}), ...(what === 'name' && {row: 'event', content: {kind: 'profile_change'}}),
     })
   })
@@ -81,7 +86,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
     const summary = remembered(toRoom)
     return {
       reached, hear: (event: Sent) => emit({type: 'widget_room_event', event: rawOf(event)} as unknown as CoreEvent),
-      connect: () => emit({type: 'sync_status', state: 'live'}), tell: (upTo: number, at: number) => tellOfReceipts([{roomId: ROOM, personId: BEA, eventId: `$${events[upTo].id}`, at, threadId: null, isForAll: false}]), end: () => endings.forEach(act => act()),
+      connect: () => emit({type: 'sync_status', state: 'live'}), tell: (upTo: number, at: number) => tellOfReceipts([{roomId: ROOM, personId: BEA, eventId: `$${events[upTo].id}`, at, threadId: null}]), end: () => endings.forEach(act => act()),
       list: () => {
         now = view()
         return reached.addTo(now, summary(now)).previewRead
@@ -90,6 +95,7 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
   }
   let app = start()
   let before = new Set<string>()
+  let furthest = -1
   let listedRead: number | null = null
   const check = () => {
     if (isOpen) app.reached.learn(ROOM, null, items())
@@ -99,6 +105,11 @@ fuzz('a mark says that something was read only if it was, in the list as in the 
     if (last === listedRead) expect(listed).toBe(true)
     if (listed) listedRead = last
     if (!isOpen) return
+    // As in a group, where nothing else keeps how far she's read. Reactions can be taken back.
+    const all = items().map(one => ({...one, reactions: []}))
+    const face = Math.max(all.findLastIndex(({is_own: isMine, row, thread_root: thread}) => !isMine && row === 'message' && !thread), all.findIndex(({event_id: id}) => seenBy(all, ME, null, app.reached.receipts(ROOM, null)).has(id!)))
+    expect(face).toBeGreaterThanOrEqual(furthest)
+    furthest = face
     const read = new Set(events.filter(({id, what}) => what === 'words' && app.reached.of(ROOM, null, items().find(one => one.id === id)!)).map(({id}) => id))
     events.forEach(({id}, i) => { if (read.has(id)) expect(i).toBeLessThanOrEqual(truth) })
     before.forEach(id => expect(read.has(id)).toBe(true))

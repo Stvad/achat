@@ -229,7 +229,7 @@ it('says who wrote in a thread, the latest first, and what came last', async () 
 it('doesn’t take what somebody writes in a thread as a sign that they’ve read the room', async () => {
   const reply = item('2', {...inThread, read_timestamps: {'@e:x': 6}})
   const {chat, only, tellOfReceipts} = await setUp({room: [item('1', {event_id: '$mine', ...mine}), reply], thread: [reply]})
-  const read = (personId: string, threadId: string | null) => ({roomId: ROOM, personId, eventId: '$2', at: 5, threadId, isForAll: false})
+  const read = (personId: string, threadId: string | null) => ({roomId: ROOM, personId, eventId: '$2', at: 5, threadId})
   tellOfReceipts([read('@c:x', null), read('@d:x', ROOT), {...read('@e:x', ROOT), eventId: '$reaction', at: 6}])
   expect(chat.messages(ROOM)[0].seenBy, 'while @c:x did read up to there').toEqual([{id: '@c:x', at: 5}])
   expect(only.messages(ROOM)[0].seenBy).toEqual([{id: '@d:x', at: 5}, {id: '@e:x', at: 6}])
