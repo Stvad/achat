@@ -1,80 +1,13 @@
-(node:2835) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2697) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] check-marks: the room list says of chats with one person what they had read before this device was there
 [chromium] check-marks: a long message has the whole width of the row
 [chromium] check-marks: and it hears of it at once, without the chat being open
 [chromium] check-marks: a new name, or words in a thread, don’t count as having read the chat
 [chromium] check-marks: in the chat, the marks change as they read, and say when that was
-[chromium] check-marks FAILED locator.waitFor: Timeout 40000ms exceeded.
-Call log:
-  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByRole('img', { name: 'Yours, sent', exact: true }) to be visible
-
-    at mark (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:31:98)
-    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:89:9)
-    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
-    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
-    at async runCrowd (/home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
-    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 {
-  log: [
-    "  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByRole('img', { name: 'Yours, sent', exact: true }) to be visible"
-  ],
-  name: 'TimeoutError'
-} 
-The page said:
-achat
-Get notified about new messages on this device, also while achat is closed?
-Not now
-Turn on
-Unread
-People
-Groups
-C
-Cabin
-10:04 AM
-1 new in threads
-1
-⋯
-B
-Boat
-10:03 AM
- Or you do
-⋯
-LH
-Lake house
-10:03 AM
-You: Friday at 8
-⋯
-T
-Tent
-10:03 AM
- The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp
-⋯
-SP
-Secret plans
-10:03 AM
-written before achat existed
-1
-⋯
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!Tqnx36VmQAOTEQvCaOPN3abaIx9IBxRT4r_A9CuTeCU" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!ny30G42N9fIb9o9AEB7UUb5grSp3s6OBrzFu8pxOT1M" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!ny30G42N9fIb9o9AEB7UUb5grSp3s6OBrzFu8pxOT1M" }
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="EHCQPFFAHB" curve25519_key="curve25519:x26Rl22c+BML20sJCv9VOTg6fHg7ADENKFzroaBgT0g" ed25519_key="ed25519:H+V118UZjZhW3985kRzwEiBKzIZyGvNm960FDxQzOec"
-WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!A0rg6rPxVFn_--Ia63pni4YR_Um-LDexc2sTBa42jCY"}:decrypt_room_event{room_id="!A0rg6rPxVFn_--Ia63pni4YR_Um-LDexc2sTBa42jCY" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
-WARN decrypt_room_event{room_id="!A0rg6rPxVFn_--Ia63pni4YR_Um-LDexc2sTBa42jCY" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$bZAQ4TOPZPM9rydgAuEoi26gEuOULdvT8fTSIityZTs" event_id="$bZAQ4TOPZPM9rydgAuEoi26gEuOULdvT8fTSIityZTs" origin_server_ts="2
-WARN retry_decryption:decrypt_room_event{room_id="!A0rg6rPxVFn_--Ia63pni4YR_Um-LDexc2sTBa42jCY" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$bZAQ4TOPZPM9rydgAuEoi26gEuOULdvT8fTSIityZTs" event_id="$bZAQ4TOPZPM9rydgAuEoi26gEuOULdvT8fTSIityZTs" or
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!A0rg6rPxVFn_--Ia63pni4YR_Um-LDexc2sTBa4
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
-WARN live_update_handler{room_id="!3oQJB-_95VLK1dWc2Z5qCem5wQPhK-Q8vugoMOoKLtE" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !3oQJB-_95VLK1dWc2Z5qCem5wQPhK-Q8vugoMOoKLtE, ignoring
-WARN live_update_handler{room_id="!FcLs0oWL1BPmFK85P4Fure-hzC8cb_DQBlnForTZWbU" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !FcLs0oWL1BPmFK85P4Fure-hzC8cb_DQBlnForTZWbU, ignoring
-WARN live_update_handler{room_id="!Tqnx36VmQAOTEQvCaOPN3abaIx9IBxRT4r_A9CuTeCU" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !Tqnx36VmQAOTEQvCaOPN3abaIx9IBxRT4r_A9CuTeCU, ignoring
-No available adapters.
-WARN rpc{method="widgets.send_to_device" method=PUT method=PUT}: sable_core::errors: homeserver request failed context="widget_send_to_device" category="network" error=error sending request: JsValue(TypeError: Failed to fetch
-TypeError: Failed to fetch
-    at http://localhost:23003/assets/worker-B1g
-Failed to load resource: net::ERR_FAILED
-Failed to load resource: net::ERR_FAILED
-Failed to load resource: net::ERR_INTERNET_DISCONNECTED
-WARN rpc{method="timeline.subscribe"}:build{room_id="!FcLs0oWL1BPmFK85P4Fure-hzC8cb_DQBlnForTZWbU" track_read_receipts=AllEvents}:sending_task{room_id=!FcLs0oWL1BPmFK85P4Fure-hzC8cb_DQBlnForTZWbU}: matrix_sdk::send_queue: Recoverable error when sending request: error sending request, disabling send 
-browser-test: FAIL
+[chromium] check-marks: nothing is called sent before the server has it
+[chromium] check-marks: what’s changed after that was read all the same, and what comes next wasn’t
+[chromium] check-marks: it’s all the same after a restart
+[chromium] check-marks: in a group, small faces show how far each one has read, and a tap says who and when
+browser-test: chromium check-marks passed (14.8s)
+browser-test: PASS
