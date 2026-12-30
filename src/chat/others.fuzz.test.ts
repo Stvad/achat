@@ -5,7 +5,6 @@ import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
 import {tellApart} from './lookalike'
 import {firstUnread, readUpTo, seenBy} from './reading'
-import type {Receipts} from './receipts'
 import {createReplies, readSource} from './replies'
 
 // What people see of each other: names that can't be taken for someone else's, and who has read what.
@@ -25,13 +24,12 @@ fuzz('no two people in a room look the same', 400, fc.property(fc.uniqueArray(fc
 }))
 
 const ME = '@me:x'
-const person = fc.constantFrom('@a:x', '@b:x', '@c:x', ME)
-const readers = fc.uniqueArray(person, {maxLength: 3})
-const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, reactedBy: fc.option(person), kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
+const readers = fc.uniqueArray(fc.constantFrom('@a:x', '@b:x', '@c:x', ME), {maxLength: 3})
+const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), readBy: readers, kind: fc.constantFrom('text', 'text', 'notice', 'redacted', 'state'), sent: fc.boolean(), at: fc.nat(3)}), {maxLength: 12})
   .map(all => {
     let at = 0
-    return all.map(({from, readBy, reactedBy, kind, sent, at: later}, i) => item(`m${i}`, {
-      sender: from, is_own: from === ME, read_by: readBy, reactions: reactedBy ? [{key: '❤️', senders: [reactedBy]}] : [], event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
+    return all.map(({from, readBy, kind, sent, at: later}, i) => item(`m${i}`, {
+      sender: from, is_own: from === ME, read_by: readBy, event_id: sent || from !== ME ? `$m${i}` : null, timestamp: at += later,
       ...(kind === 'notice' && {content: {kind: 'message', msgtype: 'notice', body: 'x'}}),
       ...(kind === 'redacted' && {content: {kind: 'redacted'}}), ...(kind === 'state' && {row: 'state', content: {kind: 'membership'}}),
     }))
@@ -39,23 +37,17 @@ const timeline = fc.array(fc.record({from: fc.constantFrom(ME, '@a:x', '@b:x'), 
 const isNotice = ({content}: ReturnType<typeof item>) => content.kind === 'message' && content.msgtype === 'notice'
 const shows = ({row, content}: ReturnType<typeof item>) => row === 'message' && content.kind !== 'redacted'
 
-/** What each has said, at one of the messages or at something that isn't shown. */
-const receipts = fc.dictionary(person, fc.array(fc.nat(13), {maxLength: 3}), {maxKeys: 3})
-fuzz('says where each person is: at the last message they’ve read, once, and never where only a program, a state change or the engine speaks for them', 300, fc.property(timeline, receipts, (items, said) => {
-  const now: Receipts = new Map(Object.entries(said).map(([id, all]) => [id, all.map(on => ({eventId: items[on]?.event_id ?? '$elsewhere', at: 1, isPlaced: true}))]))
-  const seen = seenBy(items, ME, null, now)
+fuzz('says where each person is: at the last message they’ve read, once, and never where only a program or a state change speaks for them', 300, fc.property(timeline, items => {
+  const seen = seenBy(items, ME)
   for (const reader of ['@a:x', '@b:x', '@c:x', ME]) {
     const places = items.filter(({event_id}) => event_id && seen.get(event_id)?.some(({id}) => id === reader))
     const isWriting = (one: typeof items[number]) => one.sender === reader && shows(one) && !isNotice(one)
-    const reached = Math.max(
-      items.findLastIndex(one => isWriting(one) || (shows(one) && one.reactions.some(({senders}) => senders.includes(reader)))),
-      ...(now.get(reader) ?? []).map(({eventId}) => items.findIndex(({event_id}) => event_id === eventId)),
-    )
+    const reached = items.findLastIndex(one => isWriting(one) || (one.read_by.includes(reader) && one.sender !== reader))
     const there = items.slice(0, reached + 1).findLast(one => shows(one) && one.event_id)
     expect(places.map(({id: place}) => place)).toEqual(reader === ME || !there || isWriting(there) ? [] : [there.id])
     // The same as whoever has read one's own messages goes by, unless they wrote something after the last of them.
     const ownRead = items.slice(0, reached + 1).findLast(one => one.is_own && shows(one) && one.event_id)
-    if (reader !== ME) expect(readUpTo(items, reader, null, now)).toBe(ownRead?.timestamp ?? 0)
+    if (reader !== ME) expect(readUpTo(items, reader)).toBe(ownRead?.timestamp ?? 0)
   }
 }))
 
