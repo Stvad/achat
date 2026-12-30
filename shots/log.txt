@@ -1,0 +1,4 @@
+(node:2888) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+browser-test: chromium zz-receipts-probe passed (53.7s)
+browser-test: PASS

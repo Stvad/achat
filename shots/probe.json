@@ -1,0 +1,255 @@
+[
+ {
+  "t": "09:38.448",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,19]]},\"subs\":[]}"
+ },
+ {
+  "t": "09:38.472",
+  "what": "server receipts",
+  "data": "{\"<Read before>\":{\"$uXSDe6Ag4BNcYBC7OpkwkNv51GkYIiJPe5mDbai0jH4\":{\"m.read\":{\"HIM\":{\"ts\":1798621777523}}}}}"
+ },
+ {
+  "t": "09:38.474",
+  "what": "request",
+  "data": "{\"lists\":{},\"subs\":[]}"
+ },
+ {
+  "t": "09:39.068",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[]}"
+ },
+ {
+  "t": "09:43.733",
+  "what": "eventItems read before sign-in",
+  "data": {
+   "ms": 25,
+   "read_by": [],
+   "stamps": {}
+  }
+ },
+ {
+  "t": "09:43.747",
+  "what": "eventItems not read",
+  "data": {
+   "ms": 13,
+   "read_by": [],
+   "stamps": {}
+  }
+ },
+ {
+  "t": "09:43.748",
+  "what": "stored receipts?",
+  "data": "[]"
+ },
+ {
+  "t": "09:43.792",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\"]}"
+ },
+ {
+  "t": "09:43.805",
+  "what": "subscribe read before sign-in, never opened",
+  "data": "{\"ms\":53,\"subscription\":2,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read before\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"and a second\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"the third\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621777523}}]}"
+ },
+ {
+  "t": "09:43.840",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\",\"<Locked>\"]}"
+ },
+ {
+  "t": "09:43.850",
+  "what": "subscribe locked, never opened",
+  "data": "{\"ms\":41,\"subscription\":3,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621777434}},{\"kind\":\"message\",\"body\":\"locked words\",\"own\":true,\"read_by\":[],\"stamps\":{}}]}"
+ },
+ {
+  "t": "09:46.358",
+  "what": "subscribe the same again, 2.5 s later",
+  "data": "{\"ms\":5,\"subscription\":4,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read before\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"and a second\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"the third\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621777523}}]}"
+ },
+ {
+  "t": "09:46.359",
+  "what": "events by then",
+  "data": [
+   "83798 {\"type\":\"room_list_diff\",\"subscription\":1,\"diffs\":[{\"op\":\"set\",\"index\":3,\"value\":{\"room_id\":\"<Read before>\",\"canonical_alias\":nul",
+   "83802 {\"type\":\"threads_changed\",\"room_id\":\"<Read before>\"}",
+   "83802 {\"type\":\"timeline_pagination\",\"subscription\":2,\"loading\":false,\"reached_start\":false}",
+   "83846 {\"type\":\"threads_changed\",\"room_id\":\"<Locked>\"}",
+   "83846 {\"type\":\"timeline_pagination\",\"subscription\":3,\"loading\":false,\"reached_start\":false}",
+   "83897 {\"type\":\"room_list_diff\",\"subscription\":1,\"diffs\":[{\"op\":\"set\",\"index\":0,\"value\":{\"room_id\":\"<Locked>\",\"canonical_alias\":nul",
+   "84010 {\"type\":\"search_coverage\",\"coverage\":{\"documents\":54,\"rooms_pending\":5,\"rooms_failed\":0,\"state\":\"indexing\"}}",
+   "86356 {\"type\":\"threads_changed\",\"room_id\":\"<Read before>\"}",
+   "86356 {\"type\":\"timeline_pagination\",\"subscription\":4,\"loading\":false,\"reached_start\":false}"
+  ]
+ },
+ {
+  "t": "09:46.367",
+  "what": "bob reads \"Read later\" while only the list shows",
+  "data": 200
+ },
+ {
+  "t": "09:46.370",
+  "what": "server receipts",
+  "data": "{\"<Read later>\":{\"$PSIWrfMtDWzNLRg07sjqepzz8VKpq7rWdGHamg1G7go\":{\"m.read\":{\"HIM\":{\"ts\":1798621786362}}}}}"
+ },
+ {
+  "t": "09:51.369",
+  "what": "events after that",
+  "data": []
+ },
+ {
+  "t": "09:51.386",
+  "what": "eventItems read while closed",
+  "data": {
+   "ms": 16,
+   "read_by": [],
+   "stamps": {}
+  }
+ },
+ {
+  "t": "09:51.414",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\",\"<Read later>\",\"<Locked>\"]}"
+ },
+ {
+  "t": "09:51.422",
+  "what": "subscribe read while closed",
+  "data": "{\"ms\":34,\"subscription\":5,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read later\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621786362}}]}"
+ },
+ {
+  "t": "09:54.430",
+  "what": "subscribe the same again, 3 s later",
+  "data": "{\"ms\":5,\"subscription\":6,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read later\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621786362}}]}"
+ },
+ {
+  "t": "09:54.431",
+  "what": "events by then",
+  "data": [
+   "91416 {\"type\":\"room_list_diff\",\"subscription\":1,\"diffs\":[{\"op\":\"set\",\"index\":2,\"value\":{\"room_id\":\"<Read later>\",\"canonical_alias\":nul",
+   "91420 {\"type\":\"threads_changed\",\"room_id\":\"<Read later>\"}",
+   "91420 {\"type\":\"timeline_pagination\",\"subscription\":5,\"loading\":false,\"reached_start\":false}",
+   "94429 {\"type\":\"threads_changed\",\"room_id\":\"<Read later>\"}",
+   "94429 {\"type\":\"timeline_pagination\",\"subscription\":6,\"loading\":false,\"reached_start\":false}"
+  ]
+ },
+ {
+  "t": "09:54.462",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\",\"<Read later>\",\"<Live>\",\"<Locked>\"]}"
+ },
+ {
+  "t": "09:54.467",
+  "what": "subscribe live, kept",
+  "data": "{\"ms\":35,\"subscription\":7,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621777328}},{\"kind\":\"message\",\"body\":\"mine, live\",\"own\":true,\"read_by\":[],\"stamps\":{}}]}"
+ },
+ {
+  "t": "09:57.477",
+  "what": "bob reads \"Live\" with a subscription kept",
+  "data": 200
+ },
+ {
+  "t": "09:57.481",
+  "what": "server receipts",
+  "data": "{\"<Live>\":{\"$_r47sNENVRXYdUqlPAV-JacmJ-4RN8hkI4oDiZulaXI\":{\"m.read\":{\"HIM\":{\"ts\":1798621797473}}}}}"
+ },
+ {
+  "t": "10:01.479",
+  "what": "events after that",
+  "data": [
+   "97492 {\"type\":\"timeline_diff\",\"subscription\":7,\"diffs\":[{\"op\":\"set\",\"index\":9,\"value\":{\"id\":\"8\",\"row\":\"event\",\"forwardable\":false,\"redactable\":true,\"visibility\":\"memb",
+   "99091 {\"type\":\"search_coverage\",\"coverage\":{\"documents\":54,\"rooms_pending\":0,\"rooms_failed\":0,\"state\":\"complete\"}}"
+  ]
+ },
+ {
+  "t": "10:03.713",
+  "what": "bob reads second",
+  "data": 200
+ },
+ {
+  "t": "10:03.715",
+  "what": "server receipts",
+  "data": "{\"<Live>\":{\"$aQfXEUII4JeXl0DS0XXxHCK3EQW86AGIymS2eILiIFU\":{\"m.read\":{\"HIM\":{\"ts\":1798621803708}}}}}"
+ },
+ {
+  "t": "10:07.714",
+  "what": "events after that",
+  "data": [
+   "3720 {\"type\":\"timeline_diff\",\"subscription\":7,\"diffs\":[{\"op\":\"set\",\"index\":10,\"value\":{\"id\":\"9\",\"row\":\"message\",\"forwardable\":true,\"redactable\":true,\"visibility\":\"al"
+  ]
+ },
+ {
+  "t": "10:09.749",
+  "what": "bob reads third",
+  "data": 200
+ },
+ {
+  "t": "10:09.752",
+  "what": "server receipts",
+  "data": "{\"<Live>\":{\"$14_xkTAcGT1oMsQa68Wd9CjxzRD0IuC3xmanKK1BMCg\":{\"m.read\":{\"HIM\":{\"ts\":1798621809744}}}}}"
+ },
+ {
+  "t": "10:13.750",
+  "what": "events after that",
+  "data": []
+ },
+ {
+  "t": "10:13.757",
+  "what": "subscribe after having unsubscribed",
+  "data": "{\"ms\":5,\"subscription\":8,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, live\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"second live\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"third, after unsubscribing\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621809744}}]}"
+ },
+ {
+  "t": "10:13.764",
+  "what": "bob reads the locked one",
+  "data": 200
+ },
+ {
+  "t": "10:13.766",
+  "what": "server receipts",
+  "data": "{\"<Locked>\":{\"$1jW62XvZdz0vzrE6CGlNHZjJ7WwAa5FCapk0CaEU5U0\":{\"m.read\":{\"HIM\":{\"ts\":1798621813759}}}}}"
+ },
+ {
+  "t": "10:16.767",
+  "what": "listItem?",
+  "data": "{\"room_id\":\"<Locked>\",\"canonical_alias\":null,\"name\":\"Locked\",\"topic\":null,\"topic_html\":null,\"topic_preview\":null,\"avatar_url\":null,\"display_name\":\"Locked\",\"display_avatar_url\":null,\"is_direct\":false,\"direct_targets\":[],\"join_rule\":\"invite\",\"tags\":[],\"state\":\"joined\",\"encrypted\":true,\"is_tombstoned\":false,\"room_kind\":\"text\",\"call_participants\":[],\"screen_sharers\":[],\"supports_knock\":true,\"supports_restricted\":true,\"supports_knock_restricted\":true,\"space_children\":[],\"can_manage_children\":false,\"bridge\":null,\"media_previews\":null,\"unread\":0,\"notifying\":0,\"highlight\":0,\"marked_unread\":false,\"notification\":{\"room\":null,\"default\":\"all\"},\"counts\":{\"unread\":0,\"notifying\":0,\"highlight\":0,\"marked\":false},\"latest_event\":{\"sender\":\"ME\",\"own\":true,\"sender_label\":null,\"kind\":\"text\",\"body\":\"locked words\",\"emotes\":[],\"timestamp\":1798621777582,\"sending\":false,\"failed\":false,\"event_id\":\"$1jW62XvZdz0vzrE6CGlNHZjJ7WwAa5FCapk0CaEU5U0\"},\"group_members\":[]}"
+ },
+ {
+  "t": "10:21.721",
+  "what": "subscribe after a reload: before",
+  "data": "{\"ms\":54,\"subscription\":2,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read before\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"and a second\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"the third\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621777523}}]}"
+ },
+ {
+  "t": "10:21.744",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\",\"<Read later>\"]}"
+ },
+ {
+  "t": "10:21.750",
+  "what": "subscribe after a reload: later",
+  "data": "{\"ms\":26,\"subscription\":3,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read later\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621786362}}]}"
+ },
+ {
+  "t": "10:21.776",
+  "what": "request",
+  "data": "{\"receipts\":{\"enabled\":true,\"rooms\":[\"*\"]},\"typing\":{\"enabled\":true},\"lists\":{\"all_rooms\":[[0,4]]},\"subs\":[\"<Read before>\",\"<Read later>\",\"<Live>\"]}"
+ },
+ {
+  "t": "10:21.787",
+  "what": "subscribe after a reload: live",
+  "data": "{\"ms\":33,\"subscription\":4,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, live\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"second live\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"third, after unsubscribing\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621809744}}]}"
+ },
+ {
+  "t": "10:21.826",
+  "what": "subscribe after a reload: locked",
+  "data": "{\"ms\":35,\"subscription\":5,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"locked words\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621813759}}]}"
+ },
+ {
+  "t": "10:23.857",
+  "what": "server receipts",
+  "data": "{\"<Read before>\":{\"$UTpl4eApc4cHkzYR-eqYKOanHEemj6S31gAz8Re-AS8\":{\"m.read\":{\"HIM\":{\"ts\":1798621823850}}}}}"
+ },
+ {
+  "t": "10:26.866",
+  "what": "subscribe fourth, closed, read",
+  "data": "{\"ms\":8,\"subscription\":6,\"items\":[{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"state_event\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"membership\",\"own\":false,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"mine, read before\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"and a second\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"the third\",\"own\":true,\"read_by\":[],\"stamps\":{}},{\"kind\":\"message\",\"body\":\"fourth, by the other device\",\"own\":true,\"read_by\":[\"HIM\"],\"stamps\":{\"HIM\":1798621823850}}]}"
+ }
+]
