@@ -1,1 +1,1 @@
---only check-marks --only reading
+--only check-marks
