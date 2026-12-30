@@ -1,13 +1,17 @@
 import {decode, isBlurhashValid} from 'blurhash'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
+import {WORTH_IT} from '@/engine/deliveries'
+import {NOT_YET} from '@/engine/notYet'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, Mention, Message} from './api'
+import {serverOf} from './address'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {takeOutLocation, withPlaceOf} from './placeInFile'
+import {inTime} from './people'
 import {answerTo} from './replies'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -65,6 +69,8 @@ export interface Attachments {
 const MAX_SIDE = 100_000
 const MAX_WAVEFORM = 1024
 const PREVIEW_PX = 800
+/** The engine has them already, unless the chat was never open. */
+const MEMBERS_MS = 3000
 const BLUR_PX = 32
 
 const positive = (value: unknown, max = Number.MAX_SAFE_INTEGER): number | null =>
@@ -99,6 +105,22 @@ export const fetchFile = async (engine: Engine, {content: {source}, attachment}:
   return new Blob([await engine.media(source, within)], {type: safeMimeType(attachment?.mime)})
 }
 
+/** The server itself waits some 20 seconds each time before it says that a file isn't there yet. */
+const [ASK_AGAIN_MS, LOOKS] = [1000, 30]
+/** The whole file, also if it's still on its way because its message went out first (src/engine/deliveries.ts). `onNotYet` is told if so. */
+export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: () => void): Promise<Blob> => {
+  for (let looks = 1; ; looks++) {
+    try {
+      return await fetchFile(engine, message)
+    } catch (error) {
+      if (!(error instanceof EngineError) || error.code !== NOT_YET) throw error
+      if (looks >= LOOKS) throw new Error('It’s still on its way. Whoever sent it may have to open their app again.', {cause: error})
+      onNotYet?.()
+      await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
+    }
+  }
+}
+
 export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
@@ -110,6 +132,14 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
   const tooLarge = ({name, size}: File, max: number | null) =>
     max !== null && size > max ? `${name} is too large. This server takes up to ${Math.floor(max / 1_000_000)} MB.` : null
   const location = createLocation(core)
+  /** Whether a file's message may go out before it. Another server gets it from this one as soon as somebody there wants it, a bridge at once for whoever
+   *  is behind it. If it isn't there yet, that fails for them without a word. So only if everybody is on this server, as far as is known soon. */
+  const mayFollow = async (roomId: string, {size}: File): Promise<boolean> => {
+    // The engine's worker can't tell a file that isn't encrypted from one that is if nobody knows its kind.
+    if (size < WORTH_IT || !core.rooms().some(room => room.room_id === roomId && room.encrypted)) return false
+    const members = await inTime(engine.rpc.members.list({room_id: roomId, memberships: ['join', 'invite']}), [], MEMBERS_MS)
+    return members.length > 0 && members.every(({user_id: id}) => serverOf(id) === serverOf(core.userId))
+  }
   return {
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
@@ -132,11 +162,12 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
+      const itMayFollow = await mayFollow(roomId, file)
       const takeBack = handingOver(roomId, file, thumbnail && thumbnail.file.size, performance.now() - began)
       await engine.sendAttachment({
         room_id: roomId, filename: file.name, mime: file.type || 'application/octet-stream', caption: words.body || null, formatted_caption: words.formatted, ...answerTo({replyTo, threadId}, words.mentions), mentions_room: words.mentions_room, spoiler: !!spoiler,
         info: {...measured, voice: !!voice, waveform: voice ? [...voice.waveform] : null, animated: null, audio_metadata: null, gif: false},
-      }, file, thumbnail).catch((error: unknown) => {
+      }, file, thumbnail, itMayFollow).catch((error: unknown) => {
         takeBack()
         throw error
       })
@@ -148,7 +179,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
-      return fetchFile(engine, message, animated ? 0 : PREVIEW_PX)
+      return animated ? waitForFile(engine, message) : fetchFile(engine, message, PREVIEW_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null

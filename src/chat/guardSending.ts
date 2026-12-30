@@ -25,9 +25,9 @@ export const guardSending = (engine: Engine, check: (roomId: string) => Promise<
   return {
     ...engine,
     rpc: {...engine.rpc, messages: {...messages, ...Object.fromEntries(guarded) as Partial<Rpc['messages']>}},
-    sendAttachment: async (details, file, thumbnail) => {
+    sendAttachment: async (details, file, thumbnail, mayFollow) => {
       await inTurn(details.room_id)
-      await engine.sendAttachment(details, file, thumbnail)
+      await engine.sendAttachment(details, file, thumbnail, mayFollow)
     },
   }
 }

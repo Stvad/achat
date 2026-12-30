@@ -1,9 +1,10 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
 import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} from '@/app/context'
-import {actionsFacet, roomStatusFacet} from '@/app/extensionPoints'
+import {actionsFacet, noticesFacet, roomStatusFacet} from '@/app/extensionPoints'
+import {messageHref} from '@/app/route'
 import {useLasting} from '@/app/useLasting'
-import type {ChatApi, Message} from '@/chat/api'
+import type {ChatApi, LostUpload, Message} from '@/chat/api'
 import {calledBy} from '@/chat/words'
 import {canKeepAsDraft, keepAsDraft} from './keepAsDraft'
 import './unsent.css'
@@ -54,7 +55,7 @@ const useRun = () => {
   return {error, run}
 }
 
-const whereFrom = (here: string | null, {threadId}: Message) => threadId !== here && (threadId === null ? ' in the room' : ' in a thread')
+const whereFrom = (here: string | null, {threadId}: Pick<Message, 'threadId'>) => threadId !== here && (threadId === null ? ' in the room' : ' in a thread')
 
 const NotSent = ({message, more, roomId}: {message: Message; more: number; roomId: string}) => {
   const {outbox, threads: {here}} = useChat()
@@ -118,6 +119,45 @@ const FirstStuck = ({roomId}: {roomId: string}) => {
   return stuck && <Stuck key={stuck.message.id} {...stuck} />
 }
 
+const whyLost = (status: number | null) => status === 413 ? 'It’s larger than the server takes' : status === null || status === 404 ? 'It took too long' : `The server didn’t take it (error ${status})`
+/** The others have its message, with a picture at best, and nobody can open it. */
+const NeverGotThere = ({upload, more}: {upload: LostUpload & {place: NonNullable<LostUpload['place']>}; more: number}) => {
+  const {uploads, threads: {here}} = useChat()
+  const {error, run} = useRun()
+  const {place: {name, threadId}, status, isBusy} = upload
+  return (
+    <aside className="unsent">
+      <p role="status">“{shortened(name)}”{whereFrom(here, {threadId})} didn’t get through, so nobody can open it: {whyLost(status)}.{more > 0 && ` Nor did ${more} more.`}</p>
+      <button className="chip" disabled={isBusy} onClick={() => run(() => uploads.sendAgain(upload))}>{isBusy ? 'One moment…' : 'Send again'}</button>
+      <button className="chip" disabled={isBusy} onClick={() => { if (confirm('Delete this message for everyone?')) run(() => uploads.giveUp(upload)) }}>Delete</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </aside>
+  )
+}
+const FirstLost = ({roomId}: {roomId: string}) => {
+  const [first, ...others] = useChatData(({uploads}) => uploads.lost(roomId), [roomId])
+  return first?.place && <NeverGotThere key={first.address} upload={{...first, place: first.place}} more={others.length} />
+}
+/** Above the list of rooms, because nobody would look for it in a room. */
+const LostSomewhere = () => {
+  const chat = useChat()
+  const [first, room] = useChatData(({uploads, room, ready}) => {
+    const [first] = uploads.lost()
+    // Whoever has left can't look at it there.
+    return [first, first?.place && ready() ? room(first.place.roomId) : undefined] as const
+  }, [])
+  const {run} = useRun()
+  if (!first) return null
+  const {place} = first
+  return (
+    <aside className="banner">
+      <span>{place ? `“${shortened(place.name)}”` : 'A file you sent'}{room && ` in “${room.name}”`} didn’t get through, so nobody can open it.</span>
+      <span className="choices">
+        {place && room !== null ? <a className="chip" href={messageHref(place.roomId, place.eventId)}>Show</a> : <button className="chip" onClick={() => run(() => chat.uploads.giveUp(first))}>OK</button>}
+      </span>
+    </aside>
+  )
+}
 /** It isn't lost, but nobody would know that they have to look there. */
 const SentTooLate = ({message, others}: {message: Message; others: readonly Message[]}) => {
   const more = others.length
@@ -144,6 +184,8 @@ const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(m
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
   roomStatusFacet.of({id: 'not-through', Component: FirstStuck}),
+  roomStatusFacet.of({id: 'never-got-there', Component: FirstLost}),
+  noticesFacet.of({id: 'never-got-there', Component: LostSomewhere}),
   roomStatusFacet.of({id: 'sent-too-late', Component: FirstSentTooLate}),
   actionsFacet.of({
     about: 'message', id: 'retry', label: 'Try again', applies: ({message, chat}) => chat.outbox.canRetry(message) && chat.identities.mayWrite(message.roomId),

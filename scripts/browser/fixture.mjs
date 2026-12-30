@@ -105,11 +105,15 @@ export const serveApp = async homeserver => {
     stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
 }
 
+/** Cloudflare stands before matrix.org, and puts this in place of the server's own 502 and 504. Browsers don't show it to achat, because it doesn't say that they may.
+ *  Here only for files. */
+const asCloudflare = (response, status) => response.writeHead(status, {'content-type': 'text/plain; charset=UTF-8', server: 'cloudflare'}).end(`error code: ${status}`)
+
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, downloadsHeld: null, configHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -142,6 +146,10 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
+    // As an older server, which knows a file's address only once it has the file.
+    if (gate.givesNoAddresses && /\/media\/v1\/create$/.test(incoming.url) && incoming.method === 'POST') {
+      return response.writeHead(404, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify({errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request'}))
+    }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
@@ -150,12 +158,14 @@ export const startGate = async homeserver => {
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
+    const isMedia = /\/media\//.test(incoming.url)
     const gone = Symbol('the page closed meanwhile')
     const body = (gate.meddle || gate.renamed.length) && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told === 'cut') return response.destroy()
+    if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
       await passRenamed(gate, homeserver, incoming, body, response)
@@ -165,6 +175,7 @@ export const startGate = async homeserver => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
+      if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
       if (gate.changeSync && /\/sync\?/.test(incoming.url) && answer.statusCode === 200) {
         const body = await text(answer).catch(() => '')
         if (!body) return response.destroy() // the page was closed meanwhile
@@ -355,6 +366,23 @@ const setUpPeople = async (homeserver, name) => {
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
   return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
+}
+
+/** For the page: a film's picture always comes, and is white. On GitHub's machines WebKit now and then refuses to play any film, and then achat sends it without
+ *  one. This is about uploads: whether real films get theirs is for the scenario `media`. */
+export const alwaysTakePictures = () => {
+  const create = document.createElement.bind(document)
+  document.createElement = (kind, ...more) => {
+    const element = create(kind, ...more)
+    if (kind === 'video') {
+      Object.defineProperties(element, {
+        src: {set: () => { setTimeout(() => element.dispatchEvent(new Event('loadedmetadata'))) }},
+        duration: {value: 2}, videoWidth: {value: 320}, videoHeight: {value: 240},
+        play: {value: async () => {}}, requestVideoFrameCallback: {value: act => setTimeout(act)},
+      })
+    }
+    return element
+  }
 }
 
 /** For the page. WebKit on Linux plays with GStreamer, and freezes for good if a video goes away while it's still being loaded: the page waits

@@ -1,10 +1,11 @@
+import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
 import {noteSearchIndex} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
-import type {UploadNews} from './uploads'
+import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
 
 /** The engine refused or failed. `code` is one of its documented reasons. */
 export class EngineError extends Error {
@@ -56,7 +57,8 @@ export interface Engine {
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
   /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
   upload(file: Blob): Promise<string>
-  sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null): Promise<void>
+  /** With `mayFollow`, a large file's message can go out before the server has the file (deliveries.ts). */
+  sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null, mayFollow?: boolean): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
   /** Calls back when syncing gets into trouble, and out of it. */
   onSyncState(listener: (state: SyncState) => void): () => void
@@ -68,7 +70,15 @@ export interface Engine {
   /** Calls back when somebody has read further in a room, also one that isn't open. The engine has stored it by then. */
   onReceipts(listener: (news: readonly ReceiptNews[]) => void): () => void
   /** Calls back when a file on its way to the server gets on, fails or is over. */
-  onUpload(listener: (news: UploadNews) => void): () => void
+  onUpload(listener: (news: UploadNews | DeliveryNews) => void): () => void
+  /** For a file that's delivered after its message (deliveries.ts), by its `mxc:` address: stops that, and forgets it. */
+  dropDelivery(address: string): Promise<void>
+  /** Says which message it's for, so that this is known after a restart, too. */
+  placeDelivery(address: string, place: DeliveryPlace): Promise<void>
+  /** Whether there's a file here whose message is out, and which the server doesn't have yet. */
+  hasUndelivered(): boolean
+  /** Puts one that the server refused there under a new address, and gives that. */
+  sendAgain(address: string): Promise<string>
   /** Calls back with the server's id of a message, reaction or the like that the server wouldn't delete. The engine has given up on it. */
   onDeletionRefused(listener: (eventId: string) => void): () => void
   /** Calls back with how much of the engine has arrived, in percent, when it comes over the network. */
@@ -109,7 +119,9 @@ export const startEngine = (): Engine => {
   const syncListeners = new Set<(state: SyncState) => void>()
   const answerListeners = new Set<(answered: boolean) => void>()
   const editListeners = new Set<(news: EditNews) => void>()
-  const uploadListeners = new Set<(news: UploadNews) => void>()
+  const uploadListeners = new Set<(news: UploadNews | DeliveryNews) => void>()
+  /** The last of each that isn't over. What an earlier run left goes on at once, and whoever listens comes a moment later. */
+  const deliveries = new Map<string, DeliveryNews>()
   const deletionListeners = new Set<(eventId: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
@@ -123,10 +135,23 @@ export const startEngine = (): Engine => {
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
+  const isOver = (address: string) => {
+    deliveries.delete(address)
+    stopInBackground(address).catch(error => console.warn('A file may still be delivered in the background', error))
+  }
+  /** Whoever leaves may close achat, or the phone puts it to sleep. The browser goes on where it can, and the service worker with what's left (public/sw/deliveries.js). */
+  const handOff = () => {
+    if (document.visibilityState === 'hidden' && [...deliveries.values()].some(({state}) => state !== 'lost')) {
+      navigator.serviceWorker?.controller?.postMessage('deliver')
+      goOnInBackground().catch(error => console.warn('A file can’t go on in the background', error))
+    }
+  }
+  document.addEventListener('visibilitychange', handOff)
   const end = (reason: string) => {
     if (ended) return
     ended = reason
     removeEventListener('online', sayOnline)
+    document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
@@ -152,7 +177,20 @@ export const startEngine = (): Engine => {
       if (!receiptListeners.size) earlyReceipts.push(...data.receipts)
       return receiptListeners.forEach(listener => listener(data.receipts))
     }
-    if ('upload' in data) return uploadListeners.forEach(listener => listener(data.upload))
+    if ('askBackground' in data) {
+      const {askBackground: address, isTooLong} = data
+      return void isInBackground(address, isTooLong).catch(() => false).then(is => ask('inBackground', {kind: 'inBackground', address, is})).catch(() => {})
+    }
+    if ('upload' in data) {
+      const {upload} = data
+      const isNew = upload.address !== undefined && !deliveries.has(upload.address)
+      if (upload.address !== undefined) {
+        if (upload.state === 'sent' || upload.state === 'cancelled') isOver(upload.address)
+        else deliveries.set(upload.address, upload)
+        if (isNew) handOff() // such as a video that was made smaller meanwhile
+      }
+      return uploadListeners.forEach(listener => listener(upload))
+    }
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {
       roomsAnswered = data.roomsAnswered
@@ -184,9 +222,9 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
-    sendAttachment: async (details, file, thumbnail) => {
+    sendAttachment: async (details, file, thumbnail, mayFollow = false) => {
       const bytes = await frameAttachment(file, thumbnail)
-      await ask('attachment', {kind: 'attachment', details, bytes}, [bytes.buffer])
+      await ask('attachment', {kind: 'attachment', details, bytes, size: file.size, mayFollow}, [bytes.buffer])
     },
     onEvent: listener => listen(eventListeners, listener),
     onSyncState: listener => listen(syncListeners, listener),
@@ -203,7 +241,17 @@ export const startEngine = (): Engine => {
       if (early.length) listener(early)
       return listen(receiptListeners, listener)
     },
-    onUpload: listener => listen(uploadListeners, listener),
+    onUpload: listener => {
+      deliveries.forEach(news => listener(news))
+      return listen(uploadListeners, listener)
+    },
+    dropDelivery: address => {
+      isOver(address)
+      return ask('dropDelivery', {kind: 'dropDelivery', address})
+    },
+    placeDelivery: (address, place) => ask('placeDelivery', {kind: 'placeDelivery', address, place}),
+    hasUndelivered: () => deliveries.size > 0,
+    sendAgain: address => ask('sendAgain', {kind: 'sendAgain', address}),
     onDeletionRefused: listener => listen(deletionListeners, listener),
     onLoaded: listener => listen(loadedListeners, listener),
     onCrash: listener => listen(crashListeners, listener),
