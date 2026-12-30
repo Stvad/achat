@@ -50,7 +50,8 @@ export const readRaw = (event: unknown, me: string) => {
   }
 }
 
-const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
+/** What the list says of it. Null if nothing. */
+export const partsOf = ({content}: TimelineItemView): Pick<LatestEventView, 'kind' | 'body'> | null => {
   switch (content.kind) {
     case 'message':
     case 'gallery': return {kind: 'text', body: wordsFor({kind: 'm.text', body: content.body, caption: null, voice: false, marked: false, html: content.html || null})}
