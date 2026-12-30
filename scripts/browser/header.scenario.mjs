@@ -16,6 +16,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   const header = page.locator('.conversation > header')
   const warning = header.getByText('Not encrypted')
+  const threads = header.getByRole('link', {name: /^Threads?(, |$)/})
   const isWhole = async (what, within) => {
     await what.waitFor()
     const [box, around, needs] = await Promise.all([what.boundingBox(), within.boundingBox(), what.evaluate(element => element.scrollWidth)])
@@ -29,9 +30,10 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await shot(`open-${width}`)
     assert.ok(await isWhole(warning, header), `at ${width} px a long name must leave the warning whole`)
     assert.ok((await header.getByRole('link', {name: LONG}).boundingBox()).width > 60, `at ${width} px the name must still be there`)
+    assert.ok(await isWhole(threads, header), `at ${width} px a long name must leave the way to the threads whole`)
   }
   // As the controls of an extension, which can be of any width.
-  await header.locator('.chip').evaluate(chip => { for (let i = 0; i < 3; i++) chip.after(Object.assign(chip.cloneNode(true), {id: 'more'})) })
+  await threads.evaluate(link => { for (let i = 0; i < 3; i++) link.after(Object.assign(document.createElement('span'), {id: 'more', className: 'chip', textContent: 'By an extension'})) })
   await page.setViewportSize({width: 320, height: 844})
   assert.ok(await isWhole(warning, header), 'other controls in the header must leave the warning whole')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'nor may they make the page wider than the screen')
@@ -107,7 +109,18 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.setViewportSize({width: 1280, height: 844})
   assert.ok(!await badge.isVisible(), 'the list is in sight there')
   await page.setViewportSize({width: 390, height: 844})
+  step('the way back says how much waits in other chats, as the browser’s tab does, and moves nothing')
+
+  const inHeader = async () => JSON.stringify(await Promise.all([threads, header.locator('.name')].map(each => each.boundingBox())))
+  await header.getByRole('link', {name: 'Threads', exact: true}).waitFor()
+  await shot('no-new-replies')
+  const withoutNews = await inHeader()
+  await sendInThread(bob, openId, rootId, 'and a hose')
+  await header.getByRole('link', {name: 'Thread, 1 new', exact: true}).getByText('1', {exact: true}).waitFor()
+  await shot('new-reply')
+  assert.equal(await inHeader(), withoutNews, 'nothing in the header may move when a number of new replies comes')
+  step('the way to the threads is always there, and the number on it moves nothing')
+
   await badge.click()
   await page.getByRole('link', {name: /Choir/}).waitFor()
-  step('the way back says how much waits in other chats, as the browser’s tab does, and moves nothing')
 }

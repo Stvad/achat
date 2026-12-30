@@ -33,9 +33,12 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
 
 const LIST = 'threads'
 
-/** In the room's header while something in its threads needs a look, because the message they're about can be far back.
+const MOST = 99
+
+/** In the room's header, always in the same place, because the messages that threads are about can be far back.
  *  Leads to the thread if only one has something new. If that's open already, scrolled up maybe, it leads to all of them. */
-const News = ({roomId}: {roomId: string}) => {
+const Threads = ({roomId}: {roomId: string}) => {
+  const isInvited = useChatData(chat => !!chat.room(roomId)?.invited, [roomId])
   const unread = useChatData(({threads}) => threads.unread(roomId), [roomId])
   const mayBeFewer = useChatData(({threads}) => threads.mayBeFewer(roomId), [roomId])
   const failed = useChatData(({threads}) => threads.failed(roomId), [roomId])
@@ -45,13 +48,18 @@ const News = ({roomId}: {roomId: string}) => {
   }, [roomId])
   const {threadId: open} = useRoute()
   const hasDraft = useThreadDrafts(roomId).size > 0
-  if (unread === 0 && !failed && !hasDraft) return null
+  if (isInvited) return null // nothing in there can be read yet
   const isOne = only !== null && only !== open && !failed
-  const what = isOne ? 'Thread' : 'Threads'
-  const [badge, said] = failed ? ['!', 'something wasn’t sent'] : !unread ? [null, 'with a draft'] : mayBeFewer ? ['New', 'new'] : [unread, `${unread} new`]
+  const [sign, said] = failed ? [<span className="badge not-sent-badge">!</span>, 'something wasn’t sent']
+    : unread && mayBeFewer ? [<span className="badge dot" />, 'new']
+    : unread ? [<span className="badge">{unread > MOST ? `${MOST}+` : unread}</span>, `${unread} new`]
+    : hasDraft ? [<span className="badge draft-badge"><svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.500 3.200a1.400 1.400 0 0 1 2 0l.300.300a1.400 1.400 0 0 1 0 2L6 12.300z" /></svg></span>, 'with a draft']
+    : [null, null]
+  const label = [isOne ? 'Thread' : 'Threads', said].filter(Boolean).join(', ')
   return (
-    <a className="chip" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={`${what}, ${said}`}>
-      {what} {badge === null ? <b>Draft</b> : <span className={`badge${failed ? ' not-sent-badge' : ''}`}>{badge}</span>}
+    <a className="icon-button threads-link" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={label} title={label}>
+      <svg viewBox="0 0 24 24" aria-hidden><path d={THREAD_ICON.path} /></svg>
+      {sign}
     </a>
   )
 }
@@ -63,7 +71,7 @@ export const threadsFeature = [
     about: 'message', id: 'reply-in-thread', after: 'reply', label: 'Reply in a thread', keys: ['t', 'ArrowRight'], inBar: THREAD_ICON, applies: ({message, chat}) => chat.threads.here === null && chat.replies.canReply(message),
     run: ({message: {roomId, eventId}}) => goTo(threadHref(roomId, eventId!)),
   }),
-  roomActionsFacet.of({id: 'thread-news', Component: News}),
+  roomActionsFacet.of({id: 'thread-news', Component: Threads}),
   actionsFacet.of({
     about: 'openRoom', id: 'threads', label: 'Threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
     run: ({roomId, open}) => open(panelHref(roomId, LIST)),
