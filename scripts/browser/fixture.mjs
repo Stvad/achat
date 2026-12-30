@@ -105,7 +105,8 @@ export const serveApp = async homeserver => {
     stop: () => server.close(), refuseOnce: name => { refused = name }, answerPush: answer => { answerPush = answer }, refusing: () => refused !== null, answers, serveFrom: path => { folder = path }}
 }
 
-/** Cloudflare stands before matrix.org, and puts this in place of the server's own 502 and 504. Browsers don't show it to achat, because it doesn't say that they may. */
+/** Cloudflare stands before matrix.org, and puts this in place of the server's own 502 and 504. Browsers don't show it to achat, because it doesn't say that they may.
+ *  Here only for files. */
 const asCloudflare = (response, status) => response.writeHead(status, {'content-type': 'text/plain; charset=UTF-8', server: 'cloudflare'}).end(`error code: ${status}`)
 
 // Stands between the page and the homeserver, because the page's requests come from a worker,
@@ -157,13 +158,14 @@ export const startGate = async homeserver => {
     if (/\/messages\?/.test(incoming.url)) {
       if (++gate.pagesAsked > 1) await gate.held
     }
+    const isMedia = /\/media\//.test(incoming.url)
     const gone = Symbol('the page closed meanwhile')
     const body = (gate.meddle || gate.renamed.length) && incoming.method !== 'OPTIONS' ? await buffer(incoming).catch(() => gone) : null
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told === 'cut') return response.destroy()
-    if (told?.status === 504) return asCloudflare(response, 504)
+    if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
       await passRenamed(gate, homeserver, incoming, body, response)
@@ -173,7 +175,7 @@ export const startGate = async homeserver => {
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
-      if ([502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
+      if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
       if (gate.changeSync && /\/sync\?/.test(incoming.url) && answer.statusCode === 200) {
         const body = await text(answer).catch(() => '')
         if (!body) return response.destroy() // the page was closed meanwhile
