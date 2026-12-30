@@ -1,4 +1,4 @@
-import {expect, it, onTestFinished, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import {remembered, type ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
@@ -21,7 +21,8 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
   })
   /** What the server has sent of `older`. */
   const loaded: typeof stored = []
-  const events = vi.fn(async ({limit}: {limit: number}) => stored.toReversed().slice(0, limit))
+  const joinings: string[] = []
+  const events = vi.fn(async ({limit, event_type: type}: {limit: number; event_type?: string}) => (type === 'm.room.member' ? joinings.map(event_id => ({event_id, type, sender: '@me:x', content: {membership: 'join'}})) : stored.toReversed().slice(0, limit)))
   const eventItems = vi.fn(async ({event_ids: ids}: {event_ids: string[]}): Promise<TimelineItemView[]> => [...loaded, ...stored].filter(({event_id}) => ids.includes(event_id)).map(event => toItem(event, stored.indexOf(event))))
   const paginate = vi.fn(async () => {
     loaded.push(...older)
@@ -39,23 +40,28 @@ const world = (stored: ReturnType<typeof said>[], older: ReturnType<typeof said>
   const summary = remembered(toRoom)
   const show = () => lastSaid.addTo(view, summary(view))
   /** The engine lists the room anew, by default with the last message that's stored. */
-  const list = (latest: object = {}) => {
+  const list = (latest: object = {}, more: object = {}) => {
     const last = stored.at(-1) ?? said('')
     view = {
       room_id: ROOM, display_name: 'Room', state: 'joined', direct_targets: [], tags: [], counts: {}, notification: {},
-      latest_event: {sender: last.sender, own: false, sender_label: 'Bea', kind: 'text', body: last.content.body, timestamp: 1000 + stored.length, sending: false, event_id: last.event_id, ...latest},
+      latest_event: {sender: last.sender, own: false, sender_label: 'Bea', kind: 'text', body: last.content.body, timestamp: 1000 + stored.length, sending: false, event_id: last.event_id, ...latest}, ...more,
     } as unknown as RoomListItemView
     return show()
   }
-  const settled = async (latest?: object) => {
-    list(latest)
+  const settled = async (latest?: object, more?: object) => {
+    list(latest, more)
     for (let round = 0; round < 3; round++) {
       await new Promise(resolve => setTimeout(resolve))
       show() // as the interface does when it hears of a change
     }
     return show().preview
   }
-  return {shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
+  /** This person's own, with no words, as the engine tells of it and of a call. */
+  const wordless = (event_id: string, isJoining = true) => {
+    if (isJoining) joinings.push(event_id)
+    return {event_id, body: '', own: true, sender: '@me:x', sender_label: null, timestamp: 5000}
+  }
+  return {wordless, shownMessage: () => lastSaid.messageOf(view), stored, texts, events, eventItems, paginate, unsubscribe, changed, emit, list, show, settled}
 }
 
 it('goes by the last thing said, not by what a program says in passing in a thread', async () => {
@@ -345,4 +351,33 @@ it('shows the step when nothing else can be found, and tries again once there’
   emit({type: 'sync_status', state: 'live'})
   expect(changed).toHaveBeenCalled()
   await vi.waitFor(() => expect(show().preview).toBe('Bea: hello'))
+})
+
+describe('after joining a room that was written in before', () => {
+  it('goes by the last thing said, also if only the server has it', async () => {
+    for (const {settled, wordless, show} of [world([said('hello')]), world([], [said('hello')])]) {
+      const joined = wordless('$joined')
+      expect(await settled(joined)).toBe('b: hello')
+      expect(show().lastActivity).toBe(100)
+      expect(await settled({...joined, event_id: '$said', body: 'new', own: false, timestamp: 6000}), 'what comes later').toBe('Bea: new')
+    }
+  })
+  it('names nobody in a chat of two', async () => {
+    const {settled, wordless} = world([said('hello')])
+    expect(await settled(wordless('$joined'), {is_direct: true, direct_targets: ['@b:x']})).toBe('hello')
+  })
+  it('leaves a room as it is in which nobody has said anything, and asks only once', async () => {
+    const {settled, wordless, show, paginate} = world([])
+    const joined = wordless('$joined')
+    expect(await settled(joined)).toBe('')
+    await settled(joined)
+    expect(show().lastActivity).toBe(5000)
+    expect(paginate).toHaveBeenCalledTimes(1)
+  })
+  it('doesn’t take a call for that, which is news', async () => {
+    const {settled, wordless, show, paginate} = world([said('hello')])
+    expect(await settled(wordless('$call', false))).toBe('')
+    expect(show().lastActivity).toBe(5000)
+    expect(paginate).not.toHaveBeenCalled()
+  })
 })
