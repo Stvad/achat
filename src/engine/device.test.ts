@@ -1,6 +1,7 @@
-import {afterEach, expect, it, vi} from 'vitest'
+import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import * as device from './device'
-import {afterSignOut, isErasing, otherLogins} from './device'
+import {afterSignOut, isErasing, NothingLeft, otherLogins} from './device'
 import type {Engine} from './engine'
 import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
@@ -81,6 +82,60 @@ it('deletes the engine’s data even when erasing the old version’s fails, and
   expect(deleted).toEqual(['achat-session', 'achat-account-a1'])
   expect(localStorage.getItem('achat.oauth-pending')).toBeNull()
   expect(isKeyUnsaved('@me:x')).toBe(false)
+})
+
+describe('when the browser keeps a database open', () => {
+  /** With the login in it. Those of `hanging` can't be deleted. */
+  const setUp = async (...hanging: string[]) => {
+    const databases = new IDBFactory()
+    const make = (name: string) => new Promise<void>(resolve => {
+      const opening = databases.open(name, 1)
+      opening.onupgradeneeded = () => opening.result.createObjectStore('session').put('a login', 'current')
+      opening.onsuccess = () => {
+        opening.result.close()
+        resolve()
+      }
+    })
+    for (const name of ['achat-session', 'achat-account-a1']) await make(name)
+    const deleteDatabase = databases.deleteDatabase.bind(databases)
+    databases.deleteDatabase = name => (hanging.includes(name) ? {} as IDBOpenDBRequest : deleteDatabase(name))
+    vi.stubGlobal('indexedDB', databases)
+    vi.useFakeTimers({toFake: ['setTimeout']})
+    const failure = wipe(stopped, []).then(() => null, (error: Error) => error)
+    for (let i = 0; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    vi.useRealTimers()
+    return {databases, failure: await failure}
+  }
+  const loginsIn = (databases: IDBFactory) => new Promise(resolve => {
+    databases.open('achat-session').onsuccess = ({target}) => {
+      const {result} = target as IDBOpenDBRequest
+      result.transaction('session').objectStore('session').count().onsuccess = event => resolve((event.target as IDBRequest).result)
+    }
+  })
+
+  it('empties the login all the same, and says that nothing is left', async () => {
+    const {databases, failure} = await setUp('achat-session')
+    expect(failure).toBeInstanceOf(NothingLeft)
+    expect(await loginsIn(databases)).toBe(0)
+    expect(isErasing(), 'the next start goes on with it').toBe(true)
+  })
+
+  it.each([[['achat-account-a1']], [['achat-session', 'achat-account-a1']]])('doesn’t say so if it’s %s', async hanging => {
+    const {failure} = await setUp(...hanging)
+    expect(failure).not.toBeInstanceOf(NothingLeft)
+    hanging.forEach(name => expect(failure?.message).toContain(name))
+  })
+
+  it('doesn’t say so if the login couldn’t be emptied', async () => {
+    vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(() => { throw new Error('broken') })
+    const {failure} = await setUp('achat-session')
+    vi.restoreAllMocks()
+    expect(failure).not.toBeInstanceOf(NothingLeft)
+    expect(failure?.message).toContain('achat-session')
+  })
 })
 
 it('says that it failed when the search index may be left, and goes on with it on the next start', async () => {

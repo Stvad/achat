@@ -1,9 +1,10 @@
 import {toEncryptionStatus} from './recovery'
-import {deleteDatabases} from './databases'
+import {deleteDatabases, StillOpen} from './databases'
 import type {Engine} from './engine'
 import type {SessionInfo} from './generated/protocol'
 import {forgetPendingOAuth} from './oauth'
 import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
+import {DATABASE as LOGIN, emptySavedSession} from './savedSession'
 import {deleteSearchIndex} from './searchIndex'
 import {forgetUnsavedKey, isKeyUnsaved} from './unsavedKey'
 
@@ -48,6 +49,9 @@ const noteErasing = (): string | null => {
   }
 }
 
+/** All is erased, but the browser keeps the empty place of the login open. Nobody can sign in until it lets go: once this tab is closed. */
+export class NothingLeft extends Error {}
+
 /** Whether this tab is still the one that may erase. */
 type IsMine = () => Promise<boolean>
 
@@ -75,10 +79,13 @@ const eraseWhile = async (wanted: () => boolean, alsoForget: (() => Promise<void
   forgetPendingOAuth()
   forgetUnsavedKey()
   // Each on its own, so that none can keep another from being deleted.
+  const isEmptied = await emptySavedSession(wanted) // before it's to be deleted: after that, nothing can open it
   const results = await Promise.allSettled([deleteDatabases(name => name.startsWith(PREFIX) && wanted()), inTime(deleteSearchIndex(wanted)), eraseOldVersion(),
     ...alsoForget.map(forget => inTime(forget()).catch(error => console.warn('Not everything else was forgotten', error)))])
-  const failure = results.find(result => result.status === 'rejected')
-  if (failure) throw failure.reason
+  const [failure, ...others] = results.flatMap(result => (result.status === 'rejected' ? [result.reason as Error] : []))
+  if (!failure) return
+  const isAll = !others.length && failure instanceof StillOpen && failure.databases.every(name => name === LOGIN)
+  throw isAll && isEmptied ? new NothingLeft(failure.message) : failure
 }
 
 /** Ends the engine and deletes every login, message and key on this device. Rejects if some may be
