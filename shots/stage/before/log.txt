@@ -1,5 +1,5 @@
-  200
-  200
-  200
-(node:3427) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+  FAILED Error: This step took over 90 seconds, and may still be going on.
+      at file:///home/runner/work/achat/achat/scripts/browser/stage.mjs:130:119
+      at async Server.<anonymous> (file:///home/runner/work/achat/achat/scripts/browser/stage.mjs:130:20)
+(node:3235) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
