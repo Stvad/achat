@@ -11,7 +11,7 @@ import {forgetBecomingDirect} from '@/chat/staysDirect'
 import {createEngineChat} from '@/chat/engineChat'
 import {forgetUnstarted} from '@/chat/unstarted'
 import {forgetInBackground} from '@/engine/background'
-import {afterSignOut, finishErasing, isErasing, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, NothingLeft, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -220,11 +220,13 @@ const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
 const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
-const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
+const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
+const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. Before anybody signs in again, close achat everywhere, here too, and open it again.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
-const sayErasingFailed = async (show: (phase: Phase) => void) => {
-  show({kind: 'failed', message: ERASING_FAILED})
-  if (!(await canStillDraw()) && confirm(`${ERASING_FAILED}\n\nTry again now?`)) location.reload()
+const sayErasingFailed = async (show: (phase: Phase) => void, failure: unknown) => {
+  const message = failure instanceof NothingLeft ? CLOSE_FIRST : ERASING_FAILED
+  show({kind: 'failed', message})
+  if (!(await canStillDraw()) && confirm(`${message}\n\nTry again now?`)) location.reload()
 }
 
 const LOADED_AGAIN = 'achat.could-not-draw'
@@ -337,7 +339,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
         const failure = await finished
         if (failure) {
           console.warn('Not everything was erased', failure)
-          return sayErasingFailed(show)
+          return sayErasingFailed(show, failure)
         }
         if (!(await canStillDraw())) return location.reload()
         // Last, because another tab can take over during any of that.
@@ -389,7 +391,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     } catch (e) {
       console.warn('Not everything was erased', e)
       if (isErasing()) return location.reload() // which finishes it
-      return await sayErasingFailed(setPhase)
+      return await sayErasingFailed(setPhase, e)
     } finally {
       erasing.current = false
       done()

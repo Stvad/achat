@@ -727,6 +727,24 @@ describe('erasing this device in a browser whose storage process ends over it, s
     expect(localStorage.getItem('achat.erasing')).toBe('1')
   })
 
+  it('says that all is erased when only the empty place of the login can’t be deleted', async () => {
+    const databases = new IDBFactory()
+    await new Promise<void>(resolve => {
+      const opening = databases.open('achat-session', 1)
+      opening.onupgradeneeded = () => opening.result.createObjectStore('session')
+      opening.onsuccess = () => {
+        opening.result.close()
+        resolve()
+      }
+    })
+    databases.deleteDatabase = () => ({}) as IDBOpenDBRequest
+    vi.stubGlobal('indexedDB', databases)
+    localStorage.setItem('achat.erasing', '1')
+    await start()
+    await vi.waitFor(() => expect(page.textContent).toContain('are erased from this device'), 8000)
+    expect(page.textContent).not.toContain('may still be')
+  })
+
   it('stays on the same page in any other browser', async () => {
     localStorage.setItem('achat.erasing', '1')
     await start()

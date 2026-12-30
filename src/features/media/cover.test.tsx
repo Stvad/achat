@@ -54,6 +54,20 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+it('says of a video that was tapped that it’s loading, and whether it’s still on its way', async () => {
+  await show(file('1', 'm.video', null))
+  expect([page.querySelector('.video-play') !== null, page.querySelector('[role=status]')]).toEqual([true, null])
+  await tap()
+  expect([page.querySelector('.video-play'), page.querySelector('[role=status]')?.textContent]).toEqual([null, 'Loading…'])
+  const [, onNotYet] = media.mock.calls[0] as unknown as [Message, () => void]
+  await act(async () => onNotYet())
+  expect(page.querySelector('[role=status]')?.textContent).toBe('Still on its wayIt opens by itself once it’s here')
+  await show(file('1', 'm.video', 'the end of the film')) // an edit hides it
+  await tap()
+  await tap()
+  expect(page.querySelector('[role=status]')?.textContent, 'nobody has asked again yet').toBe('Loading…')
+})
+
 it('neither shows, loads nor names a photo that its sender hid, until someone taps it', async () => {
   await show(file('1', 'm.image', 'the end of the film'))
   expect(page.textContent).toContain('the end of the film')

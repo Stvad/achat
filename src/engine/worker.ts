@@ -8,6 +8,7 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
+import {watchOpenings} from './openings'
 import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
@@ -22,6 +23,8 @@ import '../../public/sw/deliveries.js'
 import '../../public/sw/login.js'
 
 const STORE_ID = 'achat'
+
+const openings = watchOpenings(indexedDB) // before anything is opened
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
@@ -46,9 +49,11 @@ const deliveries = createDeliveries({
   }),
 })
 new BroadcastChannel('achat-delivering').onmessage = ({data}: MessageEvent<string>) => deliveries.changedHands(data) // from the page and the service worker
+let ownServer = ''
 const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
-  const login = await borrowLogin({besideEngine: true})
-  return login.why === undefined && login.userId.slice(login.userId.indexOf(':') + 1) === server
+  const login = ownServer ? null : await borrowLogin({besideEngine: true})
+  if (login?.why === undefined && login) ownServer = login.userId.slice(login.userId.indexOf(':') + 1)
+  return ownServer === server
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
@@ -98,7 +103,11 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
   const core = await engine
   switch (request.kind) {
     case 'call':
-      return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
+      try {
+        return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
+      } finally {
+        if (request.method.startsWith('auth.')) ownServer = '' // it can be another one now
+      }
     case 'media': {
       const bytes = await core.fetchMedia(request.source, request.within, request.within, false).catch((error: unknown) => {
         throw notYet.isMissing(request.source) ? new Error(JSON.stringify({code: NOT_YET})) : error
@@ -127,6 +136,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'shutdown':
       await core.shutdown()
       await (await session).settled()
+      await openings.end() // last, because the page ends this worker once it has the answer
       return {value: null}
   }
 }
