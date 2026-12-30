@@ -33,16 +33,10 @@ const Tools = ({message}: {message: Message}) => {
   )
 }
 
-/** The bar may go over its message, but not over the edge of the conversation. */
-const measure = (place: HTMLElement | null) => {
-  const width = place?.closest('.timeline')?.clientWidth
-  if (width) place!.style.setProperty('--conversation', `${width}px`)
-}
-
 /** What's used most with a message, over its corner while a mouse is on it, and always the button for its menu (`children`). Fingers have
  *  that and swiping instead. */
 export const MessageBar = ({message, isOpen, children}: {message: Message; isOpen: boolean; children: ReactNode}) => (
-  <div className={isOpen ? 'message-bar-place' : undefined} ref={isOpen ? measure : undefined}>
+  <div className={isOpen ? 'message-bar-place' : undefined}>
     {/* The focus stays, and with it what someone was typing. */}
     <div className={isOpen ? 'message-bar' : undefined} onMouseDown={isOpen ? event => event.preventDefault() : undefined}>
       {isOpen && <Tools message={message} />}

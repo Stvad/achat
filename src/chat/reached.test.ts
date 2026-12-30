@@ -48,11 +48,23 @@ it('says in the list whether the other one has read the last message, also of a 
   expect(await settle()).toBe(false)
   expect(subscribe, 'it isn’t asked again and again').toHaveBeenCalledTimes(1)
   read(ME)
+  await settle()
   expect(subscribe, 'nor for one’s own reading').toHaveBeenCalledTimes(1)
   read(BEA)
   expect(await settle()).toBe(true)
   expect(unsubscribe).toHaveBeenCalledTimes(subscribe.mock.calls.length)
   expect(list(), 'nothing is drawn again for it').toBe(list())
+})
+
+const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
+it('takes no message for another one that isn’t there', async () => {
+  expect(await setUp(viewOf({event_id: '$next'}), [mine('last', 7, BEA)]).settle()).toBe(false)
+  const {now, list} = setUp(viewOf({}), [edited])
+  list()
+  now.view = viewOf({event_id: '$next'}) // while it looks
+  await new Promise(resolve => setTimeout(resolve))
+  now.stored = []
+  expect(list().previewRead).toBe(false)
 })
 
 it('takes no message for another one that’s newer', async () => {
@@ -164,7 +176,6 @@ it('tells threads and the room apart, except for the message that a thread is ab
 })
 
 it('knows of an edited message that the message itself was read', async () => {
-  const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
   const {settle, now, read} = setUp(viewOf({event_id: '$edit', timestamp: 9}), [edited])
   expect(await settle()).toBe(true)
   now.stored = [edited, hers('words', 12)]
