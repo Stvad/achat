@@ -1,6 +1,8 @@
 import {IDBFactory} from 'fake-indexeddb'
-import {expect, it, vi} from 'vitest'
+import {afterEach, expect, it, vi} from 'vitest'
 import {watchOpenings} from './openings'
+
+afterEach(() => { vi.useRealTimers() })
 
 const answered = (request: IDBOpenDBRequest) => new Promise((resolve, reject) => {
   request.addEventListener('success', () => resolve(request.result))
@@ -27,6 +29,19 @@ it('lets nothing be opened after that', async () => {
   await ending
   expect(() => databases.open('later')).toThrow('ending')
   expect(open).not.toHaveBeenCalled()
+})
+
+it('doesn’t wait long for one that the browser never answers', async () => {
+  vi.useFakeTimers()
+  const databases = {open: () => new EventTarget()} as unknown as IDBFactory
+  const openings = watchOpenings(databases)
+  databases.open('stuck')
+  const ended = vi.fn()
+  void openings.end().then(ended)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ended).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(ended).toHaveBeenCalled()
 })
 
 it('opens with a version only if there’s one given', async () => {

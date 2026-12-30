@@ -1,6 +1,6 @@
 import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {createSavedSession} from './savedSession'
+import {createSavedSession, emptySavedSession} from './savedSession'
 
 /** What the engine saves, with these tokens for account x. */
 const login = (refresh?: string, more = '', device = 'D1') => new TextEncoder().encode(JSON.stringify({more, accounts: refresh ? [{account_id: 'x', session: {credentials: {user: {user_id: '@me:x', device_id: device, access_token: `access-${refresh}`, refresh_token: refresh}}}}] : []}))
@@ -112,4 +112,17 @@ it('needs no other entry for that, which could be broken', async () => {
   await mine.save(login('B', '', 'D2'))
   vi.restoreAllMocks()
   expect(await there()).toBe(text(login('B', '', 'D2')))
+})
+
+it('leaves the login be once it isn’t to be erased any more, because it can be the next one’s', async () => {
+  await createSavedSession(async () => true).save(login('new'))
+  expect(await emptySavedSession(() => false)).toBe(false)
+  expect(await inStore('readonly', store => store.count())).toBe(1)
+  expect(await emptySavedSession(() => true)).toBe(true)
+  expect(await inStore('readonly', store => store.count())).toBe(0)
+})
+
+it('makes no place for a login only to empty it', async () => {
+  expect(await emptySavedSession(() => true)).toBe(true)
+  expect(await indexedDB.databases()).toEqual([])
 })
