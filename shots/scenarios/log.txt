@@ -1,0 +1,92 @@
+(node:2716) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] start-chat: an invitation says who sent it, and can be accepted or declined, which touches no other room
+[chromium] check-marks: the room list says of chats with one person what they had read before this device was there
+[chromium] check-marks: a long message has the whole width of the row
+[chromium] start-chat: an invitation that’s gone already, without this device knowing, can be declined as well
+[chromium] start-chat: a new direct chat is encrypted, and back leads to the list
+[chromium] start-chat: writing to someone who left the chat asks them back into it
+[chromium] start-chat: a new group is encrypted
+[chromium] start-chat: a room can be renamed, given a picture, made quieter, and people removed
+[chromium] start-chat: inviting someone says that they can read the history
+[chromium] start-chat: without the rights, a room offers only leaving
+[chromium] start-chat: a chat with a friend can be removed, and begun anew
+[chromium] start-chat: a matrix.to link shows the room here, and joins it
+[chromium] start-chat: a link to a space leads to the list, not to an empty conversation
+browser-test: chromium start-chat passed (31.4s)
+[chromium] shared: all photos of a chat are in one place, also those that the chat hasn’t loaded, without the deleted one
+[chromium] shared: one opens large, leads to the ones around it, and back to the same place
+[chromium] shared: what wasn’t encrypted says so once it’s large, and each leads to its message, in a thread too
+[chromium] shared: files and links lead to their messages, and none says what a spoiler hides
+[chromium] shared: the list needs no connection
+[chromium] shared: the address of a photo leads to it, however far back it is, and from there to all of them
+[chromium] shared: on a wide screen the list is beside the chat, and a photo covers both
+browser-test: chromium shared passed (44.1s)
+[chromium] check-marks FAILED locator.waitFor: Timeout 40000ms exceeded.
+Call log:
+  - waiting for locator('.rooms > li').filter({ hasText: 'Boat' }).getByRole('img', { name: 'Yours, read', exact: true }) to be visible
+
+    at mark (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:34:98)
+    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:55:9)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
+    at async runCrowd (/home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 {
+  log: [
+    "  - waiting for locator('.rooms > li').filter({ hasText: 'Boat' }).getByRole('img', { name: 'Yours, read', exact: true }) to be visible"
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+‹
+1
+Boat
+Not encrypted
+Start of the conversation
+Today
+“Anna” joined
+I’ll row
+10:37 PM
+⋯
++
+‹
+Forward to
+LH
+Lake house
+Not encrypted
+A
+Attic
+Not encrypted
+T
+Tent
+Not encrypted
+C
+Cabin
+Not encrypted
+B
+Boat
+Not encrypted
+SP
+Secret plans
+written before achat existed
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="OKLMRSRSZY" curve25519_key="curve25519:UohQT0pbv8Z9vmLVsucoJWMrEBeroaRYR9r5nDuuey4" ed25519_key="ed25519:/G7sigdf1CmwSmKgz/+7wxMUbUMJuUgDVrZletp/E2w"
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!HUehEKB3XmAyJzuOVfjmnkEU6jlhYcJAjYXpASsba_w" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!IhywSYWG3nwotZi_w8TAMv0Lj6M0tEdYyRGRm-7CO14" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!HUehEKB3XmAyJzuOVfjmnkEU6jlhYcJAjYXpASsba_w" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!IhywSYWG3nwotZi_w8TAMv0Lj6M0tEdYyRGRm-7CO14" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!Lc9kIFbcN0N77iJtdTEHcFcyJ3--wOUljJXc9oLo5s4" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!Lc9kIFbcN0N77iJtdTEHcFcyJ3--wOUljJXc9oLo5s4" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!rXPDKsuQAbY5Of9K8uEtFB5qtV7IeV9BPSgzHHtxiwo" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!rXPDKsuQAbY5Of9K8uEtFB5qtV7IeV9BPSgzHHtxiwo" }
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk"}:decrypt_room_event{room_id="!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
+WARN decrypt_room_event{room_id="!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$XwLUHid1kycfB6UpxGS_P8epuECEP8Ymz2YHu13UOZ8" event_id="$XwLUHid1kycfB6UpxGS_P8epuECEP8Ymz2YHu13UOZ8" origin_server_ts="2
+WARN retry_decryption:decrypt_room_event{room_id="!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8bKXk" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$XwLUHid1kycfB6UpxGS_P8epuECEP8Ymz2YHu13UOZ8" event_id="$XwLUHid1kycfB6UpxGS_P8epuECEP8Ymz2YHu13UOZ8" or
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!G85VF3WDdBbMEFAMRAshyCGhaPNXbsEo2KKrvm8
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+No available adapters.
+browser-test: FAIL
