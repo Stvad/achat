@@ -1,0 +1,101 @@
+(node:2726) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] header: that a chat isn’t encrypted is never pushed out by its name, and a tap says what it means
+[chromium] header: a thread that covers the chat says it too
+[chromium] drafts: after a reload, a reply is still there with what it answers
+[chromium] header: an encrypted chat is at no moment called not encrypted, also right after joining
+[chromium] header: the warning goes once somebody turns encryption on
+[chromium] thread-news: a reply shows on the conversation and on the message it’s about until it’s read, and the header leads right to it, and to all threads once it is
+[chromium] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
+[chromium] drafts: what was typed is the caption of files added after it, and back in the text box without them
+[chromium] thread-news: with news in more than one thread it leads to their list, until only one is left
+[chromium] header: the way back says how much waits in other chats, as the browser’s tab does, and moves nothing
+[chromium] drafts: files that were picked are still there, with their caption
+[chromium] thread-news: what a program says in passing in a thread shows there, isn’t counted as new, and changes nothing in the room list
+[chromium] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
+[chromium] drafts: a recording that was cut off is there up to about the last second
+[chromium] many-threads: older threads that can’t be fetched come after the newer ones
+[chromium] many-threads: and all with something new are there without asking
+browser-test: chromium many-threads passed (29.9s)
+[chromium] thread-news: it doesn’t hide a reply that came before much of that while the device was offline
+[chromium] drafts: on a device that is full, a recording says that it isn’t kept
+[chromium] thread-news: reading the room leaves what’s in a thread marked as new, and its notification, and the list says that it’s in a thread
+[chromium] drafts: on a device that is full, text says that it isn’t kept, until it is
+[chromium] thread-news: so does a reply to something from long ago
+[chromium] thread-news: threads can be marked as read from outside, and those read on another device are read here
+[chromium] drafts: files that wait in a thread show outside it, after a reload too, until they’re gone
+[chromium] drafts: a thread keeps what’s half written in it apart from its room
+[chromium] beside: the page about a chat is beside it, where one can go on reading and writing
+[chromium] drafts: a draft goes along to another tab and back
+[chromium] beside: the list of threads leads to one in the same place, and other pages cover only that
+[chromium] beside: who is typing shows only where they type
+[chromium] beside: keys reach both, and Escape closes the page only from there
+[chromium] beside: on a narrower screen it covers the conversation, as before
+browser-test: chromium beside passed (10.0s)
+[chromium] thread-news: what was read is told also when achat was closed before the server had heard of it
+[chromium] drafts: half-filled forms are still there, and so is a time for a reminder
+[chromium] drafts: after the server signed this device out, the draft is there on signing in again
+[chromium] drafts: signing out says that it deletes drafts, and does
+browser-test: chromium drafts passed (55.1s)
+[chromium] thread-news: links, notifications, quotes and search results lead to the thread or the room, wherever the message is
+[chromium] header FAILED locator.waitFor: Timeout 40000ms exceeded.
+Call log:
+  - waiting for locator('.conversation > header').getByRole('link', { name: 'Threads', exact: true }) to be visible
+
+    at run (/home/runner/work/achat/achat/scripts/browser/header.scenario.mjs:115:66)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  log: [
+    "  - waiting for locator('.conversation > header').getByRole('link', { name: 'Threads', exact: true }) to be visible"
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+‹
+99+
+Everybody who helps with the garden behind the old school on weekends
+1
+Start of the conversation
+Today
+You joined
+bob-chromium-header
+who brings the rake?
+Not encrypted
+11:53 PM
+⋯
+BC
+1 reply
+11:53 PM
+1 new
+Not encrypted
+bob-chromium-header
+I do
+“bob-chromium-header” turned on encryption
++
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-header:localhost" device_id="TPZTOAQPMU" curve25519_key="curve25519:vehID9nfgxzeuq7PiDl//DFWG/o45vSxxh0rODo/q0U" ed25519_key="ed25519:4jYAYn2IQdxW0jpwGwP5Q26EnOABvXXLXCwsVEPxD/4"
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc" }
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-header:localhost" device_id="TPZTOAQPMU" curve25519_key="curve25519:vehID9nfgxzeuq7PiDl//DFWG/o45vSxxh0rODo/q0U" ed25519_key="ed25519:4jYAYn2IQdxW0jpwGwP5Q26EnOABvXXLXCwsVEPxD/4"
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc"}:decrypt_room_event{room_id="!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc" sender="@bob-chromium-header:localhost" sender="@bob-chromium-header:localhost" event_id="
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
+WARN decrypt_room_event{room_id="!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc" sender="@bob-chromium-header:localhost" sender="@bob-chromium-header:localhost" event_id="$MHuvvypZeNnUiLqMPJaP7XZZjyfGgh3_0nv-OvmSxzc" event_id="$MHuvvypZeNnUiLqMPJaP7XZZjyfGgh3_0nv-OvmSxzc" origin_server_ts="2026-12-30T
+WARN retry_decryption:decrypt_room_event{room_id="!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFGmCRc" sender="@bob-chromium-header:localhost" sender="@bob-chromium-header:localhost" event_id="$MHuvvypZeNnUiLqMPJaP7XZZjyfGgh3_0nv-OvmSxzc" event_id="$MHuvvypZeNnUiLqMPJaP7XZZjyfGgh3_0nv-OvmSxzc" origin_serve
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!IiQvqIluCA0jnKhnkTnVdESjp3bHqHNFE09UvFG
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+No available adapters.
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!2dfR5Mo7FQPh2UycFLz1Tid1NKcxytr9Teg5on0wuPQ" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!2dfR5Mo7FQPh2UycFLz1Tid1NKcxytr9Teg5on0wuPQ" }
+ERROR rpc{method="timeline.subscribe"}:push_context_internal{with_threads_subscriptions=false}: matrix_sdk::room: Could not compute power levels for push conditions: Local cache doesn't contain all necessary data to perform the action.
+ERROR rpc{method="timeline.subscribe"}:push_context_internal{with_threads_subscriptions=false}: matrix_sdk::room: Could not compute power levels for push conditions: Local cache doesn't contain all necessary data to perform the action.
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!nLZjQx1Jv51pN3RWJmiLlBjUaSkau5DVSZLb3i26jZI" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!nLZjQx1Jv51pN3RWJmiLlBjUaSkau5DVSZLb3i26jZI" }
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+[chromium] thread-news: a reminder about a reply is set in its thread and leads back into it
+[chromium] thread-news: something that didn’t send in a thread shows in the room, and can be tried again
+[chromium] thread-news: on a wide screen the thread is beside the room, and each gets what’s meant for it
+[chromium] thread-news: a thread stays when the message it’s about is deleted
+[chromium] thread-news: a reply that the server could have forged is marked in the room too
+browser-test: chromium thread-news passed (66.5s)
+browser-test: FAIL
