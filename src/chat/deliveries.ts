@@ -142,7 +142,7 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
       const file = fields(original.file)
       if ((file.url ?? original.url) !== address) throw new Error('Its message is gone.')
       const again = await engine.sendAgain(address)
-      if (!lost.has(address)) throw new Error('Its message is gone.') // somebody deleted it meanwhile
+      if (!await isStillIn(place, address) || !lost.has(address)) throw new Error('Its message is gone.') // somebody deleted it meanwhile
       // The original doesn't say what its caption was changed to.
       const filename = original.filename ?? original.body
       const outgoing = place.caption === null ? null : toOutgoing({body: place.caption})

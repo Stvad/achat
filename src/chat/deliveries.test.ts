@@ -223,6 +223,29 @@ it('doesn’t send again what was deleted meanwhile, such as on another device',
   expect([sendRawEvent.mock.calls.length, dropDelivery.mock.calls]).toEqual([0, [[ONE]]])
 })
 
+it('looks at the message once more before it sends it again, also if nobody has said that it was deleted', async () => {
+  const content = {...original} as {file?: object}
+  const {api, tell, sendRawEvent, sendAgain} = start([film(ONE)], content)
+  tell(ONE, 'lost')
+  sendAgain.mockImplementation(async () => {
+    delete content.file
+    return 'mxc://x/again'
+  })
+  await expect(api.sendAgain(api.lost('a')[0])).rejects.toThrow('gone')
+  expect(sendRawEvent).not.toHaveBeenCalled()
+})
+
+it('doesn’t send again what was deleted here meanwhile, although the server hasn’t heard of that yet', async () => {
+  const {api, tell, sendRawEvent, sendAgain, deleted, message} = start([film(ONE)], original)
+  tell(ONE, 'lost')
+  sendAgain.mockImplementation(async () => {
+    deleted(message())
+    return 'mxc://x/again'
+  })
+  await expect(api.sendAgain(api.lost('a')[0])).rejects.toThrow('gone')
+  expect(sendRawEvent).not.toHaveBeenCalled()
+})
+
 it('stops for a message that was deleted elsewhere, and only for that', async () => {
   const {api, tell, message, redacted, dropDelivery} = start([film(ONE), film(TWO)])
   for (const [at, address] of [ONE, TWO].entries()) {

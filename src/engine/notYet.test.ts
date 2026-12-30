@@ -3,7 +3,7 @@ import '../../public/sw/deliveries.js'
 import {watchNotYet as watch, type AskForFile} from './notYet'
 
 const {askForFile} = globalThis as unknown as {askForFile: AskForFile}
-const watchNotYet = (send: typeof fetch) => watch(send, askForFile)
+const watchNotYet = (send: typeof fetch) => watch(send, askForFile, async server => server === 'one.example')
 
 const DOWNLOAD = 'https://one.example/_matrix/client/v1/media/download/one.example/abc?allow_redirect=true'
 const no = (errcode: string) => () => Response.json({errcode}, {status: 504})
@@ -43,6 +43,22 @@ it.each([['the connection is gone', blocked, false], ['it doesn’t say so of ot
   if (comes) expect(await (await answer).text()).toBe('film')
   else await expect(answer).rejects.toThrow('Failed to fetch')
   expect(isMissing('mxc://one.example/abc')).toBe(false)
+})
+
+it.each([['hidden by the browser', blocked], ['Cloudflare’s', page]])('guesses nothing of a file on another server, which may never come: the failure (%s) is said at once', async (_, answer) => {
+  const other = DOWNLOAD.replace('download/one.example', 'download/other.example')
+  const send = vi.fn(async (input: RequestInfo | URL) => (String(input).includes('/none') ? unknown() : answer()))
+  const {fetch, isMissing} = watchNotYet(send)
+  const said = await fetch(other).then(({status}) => status, (error: Error) => error.message)
+  expect(said).toBe(answer === blocked ? 'Failed to fetch' : 504)
+  expect(send).toHaveBeenCalledOnce()
+  expect(isMissing('mxc://other.example/abc')).toBe(false)
+})
+
+it('believes another server that says so itself', async () => {
+  const {fetch, isMissing} = watchNotYet(async () => no('M_NOT_YET_UPLOADED')())
+  await fetch(DOWNLOAD.replace('download/one.example', 'download/other.example'))
+  expect(isMissing('mxc://other.example/abc')).toBe(true)
 })
 
 it('asks no more once nobody waits for it', async () => {

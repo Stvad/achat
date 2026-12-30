@@ -54,8 +54,9 @@
   const codeOf = async answer => (await answer.clone().json().catch(() => null))?.errcode
   /** The answer to a download. A server says with 504 that a file isn't there yet, and Cloudflare, which stands before matrix.org, puts a page of its own
    *  in place of that, which a browser hides from achat as if the connection had failed. So then this asks for a file that surely doesn't exist. If the
-   *  server says so, only this one is missing. It's asked for once more, because the first time may have been chance. */
-  self.askForFile = async (send, input, init) => {
+   *  server says so, only this one is missing. It's asked for once more, because the first time may have been chance.
+   *  Not unless it `isOwn`: with 502 a server says that it can't get one from another server, and that looks the same. */
+  self.askForFile = async (send, input, init, isOwn = async () => true) => {
     const isClear = async answer => ![502, 504].includes(answer.status) || typeof await codeOf(answer) === 'string'
     const first = await send(input, init).then(answer => ({answer}), error => ({error}))
     if (first.answer && await isClear(first.answer)) return first.answer
@@ -64,7 +65,7 @@
       const answer = signal.aborted ? null : await send(address, {headers, signal}).catch(() => null)
       return answer && await isClear(answer) ? answer : null
     }
-    const other = await ask(url.replace(/\/(?:download|thumbnail)\/([^/?]+)\/.*$/, '/download/$1/none?timeout_ms=0'))
+    const other = await isOwn() && await ask(url.replace(/\/(?:download|thumbnail)\/([^/?]+)\/.*$/, '/download/$1/none?timeout_ms=0'))
     if (other && await codeOf(other) === 'M_NOT_FOUND') {
       const again = new URL(url)
       again.searchParams.set('timeout_ms', '0')

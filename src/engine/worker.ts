@@ -46,7 +46,10 @@ const deliveries = createDeliveries({
   }),
 })
 new BroadcastChannel('achat-delivering').onmessage = ({data}: MessageEvent<string>) => deliveries.changedHands(data) // from the page and the service worker
-const notYet = watchNotYet(deliveries.fetch, askForFile)
+const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
+  const login = await borrowLogin({besideEngine: true})
+  return login.why === undefined && login.userId.slice(login.userId.indexOf(':') + 1) === server
+})
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = watchReceipts(watched, receipts => send({receipts}))
