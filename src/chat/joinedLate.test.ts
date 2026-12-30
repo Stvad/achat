@@ -20,7 +20,9 @@ const locked = item('locked', {content: {kind: 'unable_to_decrypt'}})
 
 const world = (inRoom: Record<string, TimelineItemView[]>, servers: string[] | null = [OWN]) => {
   const subscribe = vi.fn(async ({room_id: roomId}: {room_id: string}) => ({subscription: Object.keys(inRoom).indexOf(roomId) + 1, items: inRoom[roomId], read_marker: null}))
-  const {engine, emit} = fakeEngine({timeline: {subscribe, paginate: async () => ({reached_end: true, added: false}), unsubscribe: async () => null}})
+  const paginate = vi.fn(async (): Promise<object> => ({reached_end: true, added: false}))
+  const unsubscribe = vi.fn(async () => null)
+  const {engine, emit} = fakeEngine({timeline: {subscribe, paginate, unsubscribe}})
   const own = {servers}
   const summary = remembered(toRoom)
   const views = new Map<string, RoomListItemView>()
@@ -38,7 +40,7 @@ const world = (inRoom: Record<string, TimelineItemView[]>, servers: string[] | n
     }
     return {show, late, changed}
   }
-  return {begin, list, own, subscribe, emit, views, summary}
+  return {begin, list, own, paginate, unsubscribe, subscribe, emit, views, summary}
 }
 const settle = () => vi.advanceTimersByTimeAsync(3000)
 
@@ -119,6 +121,33 @@ it('looks again a few times if nothing can be read yet, and with the next connec
   emit({type: 'sync_status', state: 'live'})
   await settle()
   expect(show()).toEqual(['Bea: hello', 100])
+})
+it('shows what can be read, and what came after it once that can be read, too', async () => {
+  const room = [said('hello'), locked, joining]
+  const {begin, subscribe} = world({'!r:x': room})
+  const {show} = begin()
+  show()
+  await settle()
+  expect(show()).toEqual(['Bea: hello', 100])
+  room[1] = said('are you there?')
+  const answer = subscribe.getMockImplementation()!
+  subscribe.mockImplementation(async given => {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    return answer(given)
+  })
+  await vi.advanceTimersByTimeAsync(2500)
+  expect([show(), subscribe.mock.calls.length], 'while it looks again').toEqual([['Bea: hello', 100], 2])
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(show()).toEqual(['Bea: are you there?', 100])
+})
+it('ends a look that gets no answer, and leaves nothing open', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {begin, paginate, unsubscribe, subscribe} = world({'!r:x': [joining]})
+  paginate.mockImplementation(() => new Promise(() => {}))
+  begin().show()
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect([subscribe.mock.calls.length, unsubscribe.mock.calls.length]).toEqual([3, 3])
+  expect(vi.getTimerCount(), 'nothing goes on in the background').toBe(0)
 })
 it('looks at two at a time', async () => {
   const {begin, subscribe} = world(Object.fromEntries(Array.from({length: 40}, (_, i) => [`!${i}:x`, [said('hello'), joining]])))

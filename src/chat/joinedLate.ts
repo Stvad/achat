@@ -12,9 +12,12 @@ import {fieldsOf} from './raw'
 import {personIn, toPreview} from './rooms'
 import {possibleTime} from './time'
 import {openTimeline} from './timeline'
+import {within} from './until'
 
 const MOST_PAGES = 5
-const LONGEST_MS = 30_000
+const LOAD_MS = 20_000
+/** Only if even closing it hangs. */
+const LONGEST_MS = 2 * LOAD_MS
 const TRY_AGAIN_MS = [5_000, 60_000]
 /** Then the user and the room. */
 const KIND = 'achat.joined-late'
@@ -64,57 +67,62 @@ export const createJoinedLate = ({engine, userId, onDispose}: ChatCore, {ownBrid
   const found = new Map<string, Found>()
   const failures = new Map<string, number>()
   const timers = new Set<ReturnType<typeof setTimeout>>()
+  /** To look at again, although it's the same joining. */
+  const due = new Set<string>()
   const shown = new WeakMap<RoomSummary, {said: object | number; summary: RoomSummary}>()
   /** There can be dozens after a start. */
   const inTurn = fewAtOnce(2, LONGEST_MS)
 
-  const look = async (view: RoomListItemView, joining: string): Promise<Found['said']> => {
+  /** `isWhole`: there's nothing after it that can't be read yet. */
+  const look = async (view: RoomListItemView, joining: string): Promise<{said: Found['said']; isWhole: boolean}> => {
     const all = openTimeline(engine, view.room_id, async () => {})
+    let isOver = false
     const last = () => all.items.findLast(item => item.event_id !== null && !isInPassing(item) && partsOf(item))
     try {
-      await loadBackTo(all, () => last() !== undefined, MOST_PAGES)
-      if (!all.items.some(({event_id: id, content}) => id === joining && content.kind === 'membership' && content.user_id === userId)) return null // a call
+      await within(LOAD_MS, loadBackTo(all, () => isOver || last() !== undefined, MOST_PAGES), 'The messages didn’t load in time.')
+      if (!all.items.some(({event_id: id, content}) => id === joining && content.kind === 'membership' && content.user_id === userId)) return {said: null, isWhole: true} // a call
       const item = last()
-      if (!item) {
-        if (all.reachedStart && !all.items.some(isLocked)) return null
-        throw new Error('Nothing that can be read has come yet')
-      }
+      const isWhole = !all.items.slice(item ? all.items.indexOf(item) : 0).some(isLocked)
+      if (!item) return {said: null, isWhole: isWhole && all.reachedStart}
       const sender_label = personIn(view) === null ? nameOf(item.sender ?? '', item.sender_name, item.sender_name_ambiguous) : null
-      return {preview: toPreview({...partsOf(item)!, own: item.is_own, sender_label}, {isAlone: personIn(view) !== null}), at: possibleTime(item.timestamp), server: serverOf(item.sender ?? '')}
+      return {isWhole, said: {preview: toPreview({...partsOf(item)!, own: item.is_own, sender_label}, {isAlone: personIn(view) !== null}), at: possibleTime(item.timestamp), server: serverOf(item.sender ?? '')}}
     } finally {
+      isOver = true
       all.close()
     }
   }
-  const start = (view: RoomListItemView, joining: string) => {
+  const start = (view: RoomListItemView, joining: string, before: Found['said'] = null) => {
     const roomId = view.room_id
-    const mine: Found = {joining, said: null}
+    const mine: Found = {joining, said: before}
     found.set(roomId, mine)
+    due.delete(roomId)
     const isCurrent = () => found.get(roomId) === mine
-    void inTurn(async () => (isCurrent() ? look(view, joining) : null)).then(said => {
-      if (!isCurrent()) return
-      failures.delete(roomId)
-      mine.said = said
-      if (!said) return
-      kept.keep(roomId, joining, said.at)
-      changed()
-    }).catch(error => {
-      console.warn('What was said before this person joined isn’t known', error)
-      if (!isCurrent()) return
+    const again = () => {
       const times = failures.get(roomId) ?? 0
       failures.set(roomId, times + 1)
       if (times >= TRY_AGAIN_MS.length) return
       const timer = setTimeout(() => {
         timers.delete(timer)
-        if (!isCurrent()) return
-        found.delete(roomId)
-        changed()
+        if (isCurrent()) start(view, joining, mine.said)
       }, TRY_AGAIN_MS[times])
       timers.add(timer)
+    }
+    void inTurn(async () => (isCurrent() ? look(view, joining) : null)).then(result => {
+      if (!result || !isCurrent()) return
+      if (result.isWhole) failures.delete(roomId)
+      else again()
+      if (!result.said) return
+      mine.said = result.said
+      kept.keep(roomId, joining, result.said.at)
+      changed()
+    }).catch(error => {
+      console.warn('What was said before this person joined isn’t known', error)
+      if (isCurrent()) again()
     })
   }
   onDispose(engine.onEvent(event => {
     if (event.type !== 'sync_status' || event.state !== 'live' || !failures.size) return
-    failures.forEach((_, roomId) => found.delete(roomId))
+    failures.forEach((_, roomId) => due.add(roomId))
     failures.clear()
     changed()
   }))
@@ -141,8 +149,10 @@ export const createJoinedLate = ({engine, userId, onDispose}: ChatCore, {ownBrid
       }
       const servers = ownBridges()
       if (servers?.length === 0) return room
-      if (servers && found.get(room.id)?.joining !== latest.event_id) start(view, latest.event_id)
-      const said = found.get(room.id)?.said
+      const known = found.get(room.id)
+      const isKnown = known?.joining === latest.event_id
+      if (servers && (!isKnown || due.has(room.id))) start(view, latest.event_id, isKnown ? known.said : null)
+      const said = isKnown ? known.said : null
       if (said && servers) {
         if (servers.includes(said.server)) return withSaid(room, said, {preview: said.preview, lastActivity: said.at})
         kept.drop(room.id)
