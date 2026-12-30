@@ -1,0 +1,41 @@
+name: Shots
+on:
+  push:
+    branches: [claude/reactions-as-read-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [scenarios]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          browser: chromium
+      - run: pnpm build
+      - if: matrix.what == 'scenarios'
+        run: mkdir -p out && node scripts/browser-test.mjs chromium $(cat scripts/shots-only.txt) --shots out 2>&1 | tee out/log.txt
+      - if: matrix.what == 'stage'
+        run: |
+          here=$PWD
+          git worktree add -q ../before e55233ad
+          for each in node_modules .local; do [ -e $each ] && ln -s "$here/$each" ../before/$each; done
+          for each in src/engine/generated*; do [ -e ../before/$each ] || cp -r $each ../before/$each; done
+          (cd ../before && pnpm build) || exit 1
+          mkdir -p out
+          bash scripts/stage-shots.sh after "$here"
+          bash scripts/stage-shots.sh before "$(realpath ../before)"
+      - if: always()
+        run: |
+          mkdir -p shots/${{ matrix.what }} && cp -r out/* shots/${{ matrix.what }}/ || true
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from ${{ matrix.what }}"
+          for i in 1 2 3 4; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; done
