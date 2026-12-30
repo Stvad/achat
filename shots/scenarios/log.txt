@@ -1,19 +1,21 @@
-(node:2824) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2902) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] check-marks: the room list says of chats with one person what they had read before this device was there
 [chromium] check-marks: a long message has the whole width of the row
 [chromium] check-marks: and it hears of it at once, without the chat being open
+[chromium] check-marks: a new name, or words in a thread, don’t count as having read the chat
+[chromium] check-marks: in the chat, the marks change as they read, and say when that was
 [chromium] check-marks FAILED locator.waitFor: Timeout 40000ms exceeded.
 Call log:
-  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('New in threads').or(locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('1 new in threads')) to be visible
+  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('Under the red mat?') to be visible
 
-    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:57:97)
+    at run (/home/runner/work/achat/achat/scripts/browser/check-marks.scenario.mjs:82:54)
     at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
     at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
     at async runCrowd (/home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
     at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 {
   log: [
-    "  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('New in threads').or(locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('1 new in threads')) to be visible"
+    "  - waiting for locator('.rooms > li').filter({ hasText: 'Cabin' }).getByText('Under the red mat?') to be visible"
   ],
   name: 'TimeoutError'
 } 
@@ -27,49 +29,49 @@ People
 Groups
 C
 Cabin
-9:52 AM
+9:57 AM
 Which ones?
 1
 ⋯
 B
 Boat
-9:52 AM
+9:57 AM
  Or you do
 ⋯
 LH
 Lake house
-9:52 AM
+9:57 AM
 You: Friday at 8
 ⋯
 T
 Tent
-9:52 AM
+9:57 AM
  The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp
 ⋯
 SP
 Secret plans
-9:52 AM
+9:57 AM
 written before achat existed
 1
 ⋯
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="FAGPKFZITE" curve25519_key="curve25519:i7Un5h4EMzNaYi3vehCR9S9BcGddm5jhPp40sFi8bDk" ed25519_key="ed25519:1vRt90ZP5NvDMeTXv9MXTpFlQywOoC9KuqchpuVZg0s"
-WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!fZgNPjZvO1n6TQUAfoG_tq0HmxiQL0_aCvzv6bT3-4Y" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!nNvHI2X4STR71f7YXq1F-1c_unEgxHqUgS42MtN9-2c" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!zGsvvxM0UnCSMJhfa2omWJNp9d6DK9Z-644oUms2Thg" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!fZgNPjZvO1n6TQUAfoG_tq0HmxiQL0_aCvzv6bT3-4Y" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!nNvHI2X4STR71f7YXq1F-1c_unEgxHqUgS42MtN9-2c" }
-ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!zGsvvxM0UnCSMJhfa2omWJNp9d6DK9Z-644oUms2Thg" }
-WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE"}:decrypt_room_event{room_id="!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!gKNQgcVLt7CnXzP_9wu71c_VEpih6sev-DXABvtM3W8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!gKNQgcVLt7CnXzP_9wu71c_VEpih6sev-DXABvtM3W8" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" }
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-check-marks:localhost" device_id="RPHGCKLOBD" curve25519_key="curve25519:EDh2tr76+olJJgKUnrSZPo18vBAVdRc3jU0mQfImWkU" ed25519_key="ed25519:c7l+J4sT3cpnex0J4wCYeCB7A2yd9+WEW52F1Yr3O3o"
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8"}:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" 
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
-WARN decrypt_room_event{room_id="!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$sc1VrFicY56zrQZpNTdDlR8-1t1wNIBLtfuyG7Ulhkc" event_id="$sc1VrFicY56zrQZpNTdDlR8-1t1wNIBLtfuyG7Ulhkc" origin_server_ts="2
-WARN retry_decryption:decrypt_room_event{room_id="!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhIMgTE" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$sc1VrFicY56zrQZpNTdDlR8-1t1wNIBLtfuyG7Ulhkc" event_id="$sc1VrFicY56zrQZpNTdDlR8-1t1wNIBLtfuyG7Ulhkc" or
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!JYgDbuH2mCpAno4pEaDI8qGbXw2X6xbYZ7tfMhI
+WARN decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" origin_server_ts="2
+WARN retry_decryption:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab7dg8" sender="@bob-chromium-check-marks:localhost" sender="@bob-chromium-check-marks:localhost" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" event_id="$T1z9rW83DPWGhU9cZe36NfUdXx_cRJIC2xkAGIOSBgs" or
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!OmhDwJ6lWzKHjJ3Mie4k7HlqBjWmFnn9uucm4Ab
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
-WARN live_update_handler{room_id="!fZgNPjZvO1n6TQUAfoG_tq0HmxiQL0_aCvzv6bT3-4Y" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !fZgNPjZvO1n6TQUAfoG_tq0HmxiQL0_aCvzv6bT3-4Y, ignoring
-WARN live_update_handler{room_id="!nNvHI2X4STR71f7YXq1F-1c_unEgxHqUgS42MtN9-2c" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !nNvHI2X4STR71f7YXq1F-1c_unEgxHqUgS42MtN9-2c, ignoring
-WARN live_update_handler{room_id="!zGsvvxM0UnCSMJhfa2omWJNp9d6DK9Z-644oUms2Thg" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !zGsvvxM0UnCSMJhfa2omWJNp9d6DK9Z-644oUms2Thg, ignoring
+WARN live_update_handler{room_id="!C1zmaKCJiiUaR9cwu2rd6xQnFp6Fd-1YExRaNjEOj8w" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !C1zmaKCJiiUaR9cwu2rd6xQnFp6Fd-1YExRaNjEOj8w, ignoring
+WARN live_update_handler{room_id="!djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !djfFsGBMSeuJCgjBM3jR3mnA7fnj8aIZa5Ut3Ys2djc, ignoring
+WARN live_update_handler{room_id="!lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM" focus="live"}: matrix_sdk_ui::timeline::tasks: No avatar changes to update for !lKUpiOadsG76sHfPkJvnC4t6NmHk_0_5_6NIikER7QM, ignoring
+No available adapters.
 browser-test: FAIL
