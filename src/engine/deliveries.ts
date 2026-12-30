@@ -83,20 +83,23 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, borro
   /** The last that passed here. Another one means that there's a new login on the device. */
   let seen: string | null = null
   let isNew = new AbortController()
-  const running = new Map<string, AbortController>()
+  const running = new Map<string, {stop: AbortController; ended: Promise<void>}>()
   /** By size. Once one of that size has to be there first, they all do. */
   const mayFollow = new Map<number, boolean>()
 
   const about = ({address, file: {size}, place}: Delivery) => ({address, size, ...place && {place}})
   /** Not by this try, whose own news would have said so: by an earlier one, or by the service worker. */
   const wasThere = (delivery: Delivery) => tell({...about(delivery), sent: delivery.file.size, state: 'sent', sendMs: 0, answerMs: null, status: null})
+  /** Only its owner's, and only for the server that it goes to. */
+  const fits = ({owner, to}: Pick<Delivery, 'owner' | 'to'>, login: {homeserver: string; userId: string}) =>
+    login.userId === owner && new URL(login.homeserver).origin === new URL(to).origin
   /** Waits for one that isn't `refused`. Null if it's somebody else's. */
-  const loginFor = async ({owner, to}: Pick<Delivery, 'owner' | 'to'>, refused: string | undefined, signal: AbortSignal): Promise<string | null> => {
+  const loginFor = async (delivery: Delivery, refused: string | undefined, signal: AbortSignal): Promise<string | null> => {
     while (!signal.aborted) {
       const newer = isNew.signal
       const login = await inTime(borrow()).catch(() => null)
       if (login && login.why === undefined) {
-        if (login.userId !== owner || new URL(login.homeserver).origin !== new URL(to).origin) return null
+        if (!fits(delivery, login)) return null
         if (login.token !== refused) return login.token
       }
       await wait(LOGIN_WAIT_MS, AbortSignal.any([signal, newer]))
@@ -124,8 +127,11 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, borro
       if (!kept) {
         // The service worker has delivered it, or the browser has lost it. The bytes are still here.
         if (signal.aborted) return
-        if (await isThere()) return wasThere(delivery)
+        const has = await isThere()
+        if (signal.aborted) return
+        if (has) return wasThere(delivery)
         await inTime(store.put(delivery)).catch(() => {})
+        if (signal.aborted) return // `drop` removes it again
       }
       const [status, errcode] = await via(new Request(to, {method: 'PUT', body: file, signal, headers: {authorization, 'content-type': ENCRYPTED}}))
         .then(async answer => [answer.status, answer.ok ? undefined : (await answer.json().catch(() => null) as {errcode?: unknown} | null)?.errcode] as const, () => [null, undefined] as const)
@@ -150,12 +156,12 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, borro
     if (running.has(delivery.address)) return // it was stored just when those of an earlier run were read
     const stop = new AbortController()
     if (running.size === 0) busy(new Promise(resolve => { release = resolve }))
-    running.set(delivery.address, stop)
     tell({...about(delivery), sent: 0, state: 'going'})
-    deliver(delivery, stop.signal).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => {
+    const ended = deliver(delivery, stop.signal).catch(error => console.warn('A file couldn’t be delivered', error)).finally(() => {
       running.delete(delivery.address)
       if (running.size === 0) release()
     })
+    running.set(delivery.address, {stop, ended})
   }
 
   /** Null if the server gives none, for whatever reason. */
@@ -230,7 +236,9 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, borro
     resume,
     /** Its message was deleted, or sent again. */
     drop: async (address: string) => {
-      running.get(address)?.abort()
+      const delivering = running.get(address)
+      delivering?.stop.abort()
+      await delivering?.ended // it may be storing something just now
       await store.remove(address)
     },
     /** Says which message it's for. */
@@ -241,7 +249,7 @@ export const createDeliveries = ({send, upload, store, ended, isDelivered, borro
       if (!delivery) throw new Error('The file isn’t on this device any more.')
       const {origin} = new URL(delivery.to)
       const login = await inTime(borrow())
-      if (login.why !== undefined || login.userId !== delivery.owner) throw new Error('This file is somebody else’s.')
+      if (login.why !== undefined || !fits(delivery, login)) throw new Error('This file is somebody else’s.')
       const answer = await upload(() => {})(new Request(`${origin}/_matrix/media/v3/upload`, {method: 'POST', body: delivery.file, headers: {authorization: `Bearer ${login.token}`, 'content-type': ENCRYPTED}}))
         .catch(() => { throw new Error('The connection broke off.') })
       const {content_uri: again} = answer.ok ? await answer.json() as {content_uri?: unknown} : {}

@@ -326,6 +326,38 @@ it('stops when its message is deleted', async () => {
   expect(puts.length).toBe(1)
 })
 
+it('brings nothing back that was deleted while it asked the server', async () => {
+  const {fetch, drop} = start()
+  await fetch(file())
+  ;(await nth(1)).answer(null)
+  kept.clear()
+  const {put} = store
+  let isPut = () => {}
+  const putting = new Promise<void>(resolve => { isPut = resolve })
+  store.put = async one => {
+    isPut()
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await put(one)
+  }
+  await vi.advanceTimersByTimeAsync(2000)
+  await putting
+  await Promise.all([drop('mxc://one.example/abc'), vi.advanceTimersByTimeAsync(1000)])
+  await vi.advanceTimersByTimeAsync(5000)
+  expect([kept.size, puts.length]).toEqual([0, 1])
+})
+
+it('gives the login to no other server', async () => {
+  const other = 'https://evil.example/_matrix/media/v3/upload/evil.example/abc'
+  const about = {to: other, until: NOW + HOUR, file: new Blob(['x']), owner: '@me:x'}
+  kept.set('mxc://evil.example/going', {...about, address: 'mxc://evil.example/going'})
+  kept.set('mxc://evil.example/lost', {...about, address: 'mxc://evil.example/lost', lost: {status: 403}})
+  const {resume, sendAgain} = start()
+  await resume()
+  await vi.advanceTimersByTimeAsync(60_000)
+  await expect(sendAgain('mxc://evil.example/lost')).rejects.toThrow('somebody else’s')
+  expect([puts, posts, asked]).toEqual([[], [], []])
+})
+
 it('sends a lost one again as it always was, under a new address', async () => {
   const {fetch, sendAgain} = start()
   await fetch(file())
