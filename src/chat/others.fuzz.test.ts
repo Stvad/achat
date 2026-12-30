@@ -46,9 +46,8 @@ fuzz('says where each person is: at the last message they’ve read, once, and n
     const there = items.slice(0, reached + 1).findLast(one => shows(one) && one.event_id)
     expect(places.map(({id: place}) => place)).toEqual(reader === ME || !there || isWriting(there) ? [] : [there.id])
     // The same as whoever has read one's own messages goes by, unless they wrote something after the last of them.
-    const upTo = reader === ME ? 0 : readUpTo(items, reader)
     const ownRead = items.slice(0, reached + 1).findLast(one => one.is_own && shows(one) && one.event_id)
-    if (reader !== ME) expect(upTo).toBe(ownRead?.timestamp ?? 0)
+    if (reader !== ME) expect(readUpTo(items, reader)).toBe(ownRead?.timestamp ?? 0)
   }
 }))
 

@@ -44,7 +44,7 @@ describe('who has read how far', () => {
     expect(seenBy(items, ME)).toEqual(new Map())
     expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$2', at: 60}]]))).toEqual(new Map([['$2', [{id: BEA, at: 60}]]]))
     expect(seenBy(items, ME, null, new Map([[BEA, {eventId: '$4', at: 60}]]))).toEqual(new Map([['$3', [{id: BEA, at: 60}]]]))
-    expect(readUpTo(items, BEA, null, new Map([[BEA, {eventId: '$2', at: 60}]]))).toBe(2)
+    expect(readUpTo(items, BEA, null, {eventId: '$2', at: 60})).toBe(2)
   })
 
   it('leaves out whoever wrote that message, also if they’ve written since, and me', () => {

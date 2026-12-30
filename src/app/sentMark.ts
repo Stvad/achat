@@ -8,10 +8,12 @@ const CLOCK = 'M12 4a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zm0 1.9a6.6 6.6 0 1 1 
 
 /** What a check mark says of a message of one's own: ✓ the server has it, ✓✓ the other one has read it. */
 export const sentMark = (isRead: boolean): Mark => (isRead ? {icon: {path: TWO}, label: 'Read', isStrong: true} : {icon: {path: ONE}, label: 'Sent'})
-const SENDING: Mark = {icon: {path: CLOCK}, label: 'Being sent'}
+const SENDING: Mark = {icon: {path: CLOCK}, label: 'Yours, being sent'}
 
 /** What was said last in a room, with how far it got. */
 export const lastWords = ({preview: text, previewRead, unsent}: RoomSummary): RoomWords => {
   if (unsent === 'waits') return {mark: SENDING, text}
-  return previewRead === null ? {text} : {mark: sentMark(previewRead), text}
+  if (previewRead === null) return {text}
+  // In the list, “Read” alone could mean that this person has read the chat.
+  return {mark: {...sentMark(previewRead), label: previewRead ? 'Yours, read' : 'Yours, sent'}, text}
 }
