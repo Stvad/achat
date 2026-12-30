@@ -4,7 +4,7 @@
 .mark[data-strong] { color: var(--accent); }
 .mark svg { display: block; width: 16px; height: 16px; fill: currentColor; }
 /* Its row is no higher than the others. */
-.preview > .mark { margin-block: -4px; vertical-align: -.2em; }
+.preview > .mark { margin-block: -4px; vertical-align: calc(4px - .2em); }
 .meta .mark { max-width: 16px; margin-left: 3px; overflow: hidden; vertical-align: -.25em; }
 .mark-button { position: relative; padding: 0; border: 0; background: none; line-height: 1; }
 /* A finger needs more than what's seen. Not much of it over the text above. */
