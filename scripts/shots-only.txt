@@ -1,1 +1,1 @@
---only check-marks
+--only check-marks --only start-chat --only shared
