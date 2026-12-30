@@ -97,14 +97,26 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   await row('Chess club').getByText('You’re invited').waitFor()
   await mine('POST', `join/${encodeURIComponent(club)}`, {})
   await row('Uma').getByText('from last month').waitFor()
-  const place = async name => (await page.locator('.room-name').allInnerTexts()).findIndex(text => text.includes(name))
+  // Not `allInnerTexts`: a row that hasn't been drawn yet has none (`content-visibility`), so right after a start no name would be found.
+  const place = async name => (await page.locator('.room-name').allTextContents()).findIndex(text => text.includes(name))
   await until('the club above and Uma below', async () => await place('Chess club') === 0 && await place('Uma') > await place('Hiking'))
   assert.equal(await row('Chess club').getByText('from the founders').count(), 0)
+  // Every order of the list since the start, because looking from here is often too late.
+  await page.addInitScript(() => {
+    const orders = window.testOrders = []
+    const watching = new MutationObserver(() => {
+      const rows = [...document.querySelectorAll('.room-name')].map(name => name.closest('a').textContent)
+      if (rows.length) orders.push(rows)
+      if (rows.some(row => row.includes('from last month'))) watching.disconnect()
+    })
+    watching.observe(document, {childList: true, subtree: true, characterData: true})
+  })
   await page.reload()
-  await row('Uma').waitFor()
-  assert.ok(await place('Uma') > await place('Hiking'), 'at once after a start, before anything is looked up')
   await row('Uma').getByText('from last month').waitFor()
-  assert.equal(await place('Chess club'), 0)
+  // The engine can list a room before it knows its newest event.
+  const orders = (await page.evaluate(() => window.testOrders)).map(rows => [rows.findIndex(text => text.includes('who brings the map?')), rows.findIndex(text => text.includes('Uma') && !text.includes('Hiking'))]).filter(places => !places.includes(-1))
+  assert.ok(orders.length > 0 && orders.every(([hiking, uma]) => uma > hiking), `at once after a start, before anything is looked up: ${JSON.stringify(orders)}`)
+  await until('the club to be above again', async () => await place('Chess club') === 0)
   await shot('joined-late')
   step('a chat that was full before she joined goes by its last message, but another room by her joining')
 
