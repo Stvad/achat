@@ -1,4 +1,4 @@
-import {beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {CoreEvent, RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import {remembered, type ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
@@ -14,6 +14,7 @@ const viewOf = (latest: object | null, over: object = {}) => ({
   latest_event: latest && {own: true, kind: 'text', body: 'x', timestamp: 1, event_id: '$last', ...latest}, ...over,
 }) as unknown as RoomListItemView
 
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => localStorage.clear())
 /** `stored` is what the engine has of the room, and `open` what's loaded of it on the screen. */
 const setUp = (view: RoomListItemView, stored: TimelineItemView[] = []) => {
@@ -98,7 +99,6 @@ it('waits until the engine has stored what it told of, but not for ever', async 
   list()
   await wait(5000)
   expect(unsubscribe).toHaveBeenCalledTimes(4)
-  vi.useRealTimers()
 })
 
 it('takes no message for another one that isn’t there', async () => {
