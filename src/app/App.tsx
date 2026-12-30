@@ -220,7 +220,7 @@ const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
 const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
-const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
+const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {
   show({kind: 'failed', message: ERASING_FAILED})

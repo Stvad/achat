@@ -1,12 +1,16 @@
 const CLOSED_MS = 5000
 const LISTED_MS = 5000
 
-class StillOpen extends Error {}
+class StillOpen extends Error {
+  constructor(readonly database: string) {
+    super(`The database ${database} is still open.`)
+  }
+}
 
 const deleteDatabase = (name: string): Promise<void> =>
   new Promise((resolve, reject) => {
     // It waits while something still has the database open, such as an engine that just ended.
-    setTimeout(() => reject(new StillOpen(`The database ${name} is still open.`)), CLOSED_MS)
+    setTimeout(() => reject(new StillOpen(name)), CLOSED_MS)
     const request = indexedDB.deleteDatabase(name)
     request.onsuccess = () => resolve()
     request.onerror = () => reject(request.error)
@@ -21,8 +25,12 @@ const listDatabases = (): Promise<IDBDatabaseInfo[]> => new Promise((resolve, re
 export const deleteDatabases = async (matches: (name: string) => boolean): Promise<void> => {
   const names = (await listDatabases()).flatMap(({name}) => (name && matches(name) ? name : []))
   // Safari's storage fails now and then, and works again a moment later.
-  await Promise.all(names.map(name => deleteDatabase(name).catch(error => {
+  const results = await Promise.allSettled(names.map(name => deleteDatabase(name).catch(error => {
     if (error instanceof StillOpen) throw error
     if (matches(name)) return deleteDatabase(name) // it may have become another login's meanwhile
   })))
+  const failures = results.flatMap(result => (result.status === 'rejected' ? [result.reason as Error] : []))
+  const open = failures.flatMap(error => (error instanceof StillOpen ? [error.database] : []))
+  if (open.length) throw new StillOpen(open.join(', '))
+  if (failures.length) throw failures[0]
 }

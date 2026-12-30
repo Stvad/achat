@@ -8,6 +8,7 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import type {EngineReply, EngineRequest} from './messages'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
+import {watchOpenings} from './openings'
 import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
@@ -22,6 +23,8 @@ import '../../public/sw/deliveries.js'
 import '../../public/sw/login.js'
 
 const STORE_ID = 'achat'
+
+const openings = watchOpenings(indexedDB) // before anything is opened
 
 const send = (reply: EngineReply, transfer: Transferable[] = []) => self.postMessage(reply, {transfer})
 
@@ -127,6 +130,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     case 'shutdown':
       await core.shutdown()
       await (await session).settled()
+      await openings.end() // last, because the page ends this worker once it has the answer
       return {value: null}
   }
 }

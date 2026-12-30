@@ -14,6 +14,22 @@ it('waits for a database that is still open, and doesn’t call it deleted if it
   expect(await result).toContain('open')
 })
 
+it('names all that are still open, and deletes the others', async () => {
+  vi.useFakeTimers()
+  const deleted: string[] = []
+  vi.stubGlobal('indexedDB', {databases: async () => ['a', 'b', 'c'].map(name => ({name})), deleteDatabase: (name: string) => {
+    const request: {onsuccess?: () => void} = {}
+    if (name === 'b') queueMicrotask(() => {
+      deleted.push(name)
+      request.onsuccess?.()
+    })
+    return request
+  }})
+  const result = deleteDatabases(() => true).then(() => 'deleted', (error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(6000)
+  expect([await result, deleted]).toEqual([expect.stringContaining('a, c'), ['b']])
+})
+
 it('tries once more when the browser’s storage fails', async () => {
   let failures = 1
   const deleted: string[] = []
