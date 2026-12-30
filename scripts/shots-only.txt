@@ -1,1 +1,1 @@
---only zz-reactions-probe
+--only check-marks --only new-reactions --only zz-reactions-probe
