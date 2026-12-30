@@ -220,6 +220,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const mayChange = useStill(useMayChange(roomId) ?? false)
   const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
   const settled = useSettled<HTMLDivElement>() // what goes brings the next one under the finger
+  const settledAfter = useSettled<HTMLDivElement>()
   if (unsent) return <Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
   return (
     <div className="extensions" {...settled}>
@@ -228,7 +229,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
       {inOrder.map(extension =>
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange} onReplace={() => setUnsent({source: '', replacing: extension.id, onto: extension.eventId})} />)}
       {mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
-      <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
+      <div className="after" {...settledAfter}>{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
         <Untold />
         <ForEveryone roomId={roomId} />

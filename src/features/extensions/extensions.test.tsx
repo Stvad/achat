@@ -836,6 +836,17 @@ describe('offering for everyone', () => {
     expect(asked).toHaveBeenCalledTimes(2)
     expect(box()!.checked).toBe(false)
   })
+  it('takes no tap right after something above it came', async () => {
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    passTime(SECOND_TAP_MS)
+    await act(async () => page.querySelector('.after')!.prepend(document.createElement('p')))
+    await act(async () => box()!.click())
+    await settle()
+    expect(setForEveryone).not.toHaveBeenCalled()
+    await tap()
+    expect(setForEveryone).toHaveBeenCalledExactlyOnceWith(ROOM, false)
+  })
   it('takes one change at a time', async () => {
     everyone = {isOn: true, mayDecide: true}
     await openAgain()
