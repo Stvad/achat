@@ -1,7 +1,7 @@
 // The message of a large file goes out first, and the file after it: what friends get, and that it gets there whatever comes between.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {alwaysTakePictures, chooseFiles, openRoom, until} from './fixture.mjs'
+import {alwaysTakePictures, chooseFiles, menuOf, openRoom, until} from './fixture.mjs'
 
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
@@ -97,6 +97,19 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await until('it anew, and the first one gone', () => got('lost.webm') && got('lost.webm').getId() !== first && events().find(event => event.getId() === first)?.isRedacted(), 20_000)
   assert.ok((await fetched('lost.webm')).equals(film(3.2e6)))
   step('one that the server refuses is named, also after a restart, and can be sent again')
+
+  const ofDeleted = []
+  const letGoDeleted = holdDeliveries(ofDeleted)
+  await sendFile('regret.webm', 3.4e6)
+  await until('it to begin', () => got('regret.webm') && ofDeleted.length)
+  await bar.waitFor()
+  await (await menuOf(page, 'Still on its way')).getByRole('button', {name: 'Delete for everyone'}).click()
+  await ofDeleted[0].ended
+  await until('it to be gone', () => !got('regret.webm'))
+  await bar.waitFor({state: 'detached'})
+  letGoDeleted()
+  assert.equal(ofDeleted.length, 1)
+  step('deleting the message ends the delivery')
 
   // As a friend: a film of Bob's whose file isn't there yet.
   let isThere = false

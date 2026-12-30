@@ -55,9 +55,9 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
     if (state !== 'going' && state !== 'lost') noteUpload({...news, address: undefined, place: undefined, state}, {readyMs: null, storedMs: null})
     void core.changed()
   }))
-  /** Its message is there with this address, and only its sender's own counts: anybody can name any address. */
+  /** Only for one's own message with this address: anybody can name any. */
   const placeIn = (own: OwnMessage, address: string) => {
-    if (!own.mine || own.status !== 'sent' || !own.eventId) return
+    if (!own.eventId) return // it isn't out yet
     const {content} = own as {content: {edited?: unknown}}
     const place = {roomId: own.roomId, eventId: own.eventId, threadId: own.threadId, name: calledBy(own), caption: content.edited ? own.caption ?? '' : null}
     if (isSame(places.get(address), place)) return
@@ -102,12 +102,12 @@ export const createDeliveries = (core: ChatCore, {itemsIn, read}: {
       const file = fields(original.file)
       if ((file.url ?? original.url) !== address) throw new Error('Its message is gone.')
       const again = await engine.sendAgain(address)
-      const {format: _format, formatted_body: _formatted, ...plain} = original
       // The original doesn't say what its caption was changed to.
       const filename = original.filename ?? original.body
       const outgoing = place.caption === null ? null : toOutgoing({body: place.caption})
       await messages.sendRawEvent({room_id: place.roomId, event_type: 'm.room.message', content: {
-        ...outgoing ? {...plain, body: outgoing.body || filename, filename, ...outgoing.formatted && {format: 'org.matrix.custom.html', formatted_body: outgoing.formatted}} : original,
+        ...original,
+        ...outgoing && {body: outgoing.body || filename, filename, format: outgoing.formatted ? 'org.matrix.custom.html' : undefined, formatted_body: outgoing.formatted ?? undefined},
         ...file.url ? {file: {...file, url: again}} : {url: again},
         'm.mentions': {}, // they were told by the first one
       }})
