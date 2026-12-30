@@ -1,28 +1,12 @@
-// A large file on its way: how far it is, that an upload which keeps breaking off is named, and that the rest goes once it's given up.
+// A large file on its way to a server that has to have it before its message can go out: how far it is, that an upload which keeps breaking off is named, and that the rest goes once it's given up.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, hold, openRoom, openSettings, signOut, until} from './fixture.mjs'
-
-/** A film's picture always comes, and is white. On GitHub's machines WebKit now and then refuses to play any film, and then achat sends it without
- *  one. This is about uploads: whether real films get theirs is for the scenario `media`. */
-const alwaysTakePictures = () => {
-  const create = document.createElement.bind(document)
-  document.createElement = (kind, ...more) => {
-    const element = create(kind, ...more)
-    if (kind === 'video') {
-      Object.defineProperties(element, {
-        src: {set: () => { setTimeout(() => element.dispatchEvent(new Event('loadedmetadata'))) }},
-        duration: {value: 2}, videoWidth: {value: 320}, videoHeight: {value: 240},
-        play: {value: async () => {}}, requestVideoFrameCallback: {value: act => setTimeout(act)},
-      })
-    }
-    return element
-  }
-}
+import {alwaysTakePictures, chooseFiles, hold, openRoom, openSettings, signOut, until} from './fixture.mjs'
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const accept = dialog => dialog.accept()
   page.on('dialog', accept) // giving something up asks first
+  gate.givesNoAddresses = true // how it goes with one is in message-first
   await page.addInitScript(alwaysTakePictures)
   await page.goto(app)
   await signIn()

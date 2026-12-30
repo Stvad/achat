@@ -5,7 +5,7 @@ import {createAnswers} from './answers'
 import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeAround, readingAround, summaryAround, type AroundIn} from './around'
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
-import {createAttachments, fetchFile} from './attachments'
+import {createAttachments, waitForFile} from './attachments'
 import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
@@ -30,6 +30,7 @@ import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createOutbox} from './outbox'
+import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
@@ -39,6 +40,7 @@ import {createPlaces} from './places'
 import {createOwnReactions} from './ownReactions'
 import {createReactionRule} from './reactionRule'
 import {createReactions} from './reactions'
+import {createJoinedLate} from './joinedLate'
 import {createLastSaid} from './lastSaid'
 import {createLive} from './live'
 import {createModerating} from './moderating'
@@ -280,9 +282,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
+<<<<<<< HEAD
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged, learnAgain: roomId => {
     for (const [place, {items}] of open) if (roomOf(place) === roomId && !place.startsWith(placeAround(roomId, ''))) reached.learn(roomId, place === roomId ? null : place.slice(roomId.length + 1), items)
   }})
+=======
+  const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
+  const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
+>>>>>>> claude/marks-in-picker
   const unreadReactions = createUnreadReactions(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
@@ -361,7 +368,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const summaryOf = (room: RoomListItemView) => {
     const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
-    return addTo(room, news.addTo(said, message && !message.own ? message.eventId : null))
+    return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
   const unstarted = createUnstarted(core, roomsChanged)
   const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, server => !!invitations.servers()?.includes(server))
@@ -373,6 +380,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
+  const deliveries = createDeliveries(core, loaded)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,
@@ -389,7 +397,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const {mentions, ...outgoing} = toOutgoing(text)
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
-    media: message => fetchFile(engine, message),
+    media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver),
     places: createPlaces(core),
     drafts,
@@ -400,13 +408,19 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       drop: async message => {
         const settle = uploads.givingUp(message)
         await outbox.drop(message)
-        settle()
+        settle() // its file still goes if it's being delivered: which one that is can't be told surely, and a wrong one would be lost
       },
     },
-    uploads: uploads.api,
+    uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},
     reactions: createReactions(core, ownReactions.toggle),
     reminders: createReminders(core),
-    changes,
+    changes: {
+      ...changes,
+      delete: async message => {
+        await changes.delete(message)
+        deliveries.deleted(message)
+      },
+    },
     marks: createMarks(core),
     pictures: createPictures(core),
     devices: createDevices(core),

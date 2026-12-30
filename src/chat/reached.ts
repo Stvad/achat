@@ -4,9 +4,14 @@ import type {ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {createKeptReached, type KeptReached} from './keptReached'
 import {hasArrived, isInPassing, isMessage, repliesTo} from './message'
+<<<<<<< HEAD
 import {fieldsOf, isId, reactionIn} from './raw'
 import {readUpTo} from './reading'
 import {createReceipts} from './receipts'
+=======
+import {fieldsOf, isId} from './raw'
+import {readUpTo, type ToldRead} from './reading'
+>>>>>>> claude/marks-in-picker
 import {personIn} from './rooms'
 import {openTimeline, placeOf} from './timeline'
 import {until} from './until'
@@ -81,7 +86,11 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   /** By room, for which last thing it was looked at. Again only when there's news. */
   const looked = new Map<string, string>()
   const failed: string[] = []
+<<<<<<< HEAD
   /** By room, when the other one was heard to react since it was looked at. The engine can tell of that before its lists have it. */
+=======
+  /** By room, what the other one was heard to send since it was looked at. The engine can tell of that before its lists have it. */
+>>>>>>> claude/marks-in-picker
   const sentSince = new Map<string, {personId: string; at: number}>()
   const look = (roomId: string, id: string) => {
     if (looked.get(roomId) === id) return
@@ -95,7 +104,11 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
       try {
         await all.opened
         if (sent) await until(() => isOver || all.items.some(item => (item.read_timestamps[sent.personId] ?? 0) >= sent.at), STORED_MS)
+<<<<<<< HEAD
         if (!isOver) learn(roomId, null, all.items, id)
+=======
+        learn(roomId, null, all.items, id)
+>>>>>>> claude/marks-in-picker
       } finally {
         all.close()
       }
@@ -114,12 +127,20 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state === 'live') lookAgain(failed.splice(0))
     if (event.type !== 'widget_room_event') return // turned on by `createNewReactions`
+<<<<<<< HEAD
     // The server sends no receipt for a reaction, and an open chat hears of it by itself.
     const heard = fieldsOf(event.event)
     const {room_id: roomId, origin_server_ts: at} = heard
     if (!isId(roomId) || !looked.has(roomId) || itemsIn(roomId).length || typeof at !== 'number') return
     const [view, sender] = [viewOf(roomId), reactionIn(heard)?.sender]
     if (!view || !sender || sender !== personIn(view)) return
+=======
+    // A reaction, or one that's taken back. The server sends no receipt for these, and an open chat hears of them by itself.
+    const {room_id: roomId, sender, origin_server_ts: at, state_key: state} = fieldsOf(event.event)
+    if (!isId(roomId) || !looked.has(roomId) || itemsIn(roomId).length || state !== undefined || typeof at !== 'number') return
+    const view = viewOf(roomId)
+    if (!view || !isId(sender) || sender !== personIn(view)) return
+>>>>>>> claude/marks-in-picker
     sentSince.set(roomId, {personId: sender, at})
     lookAgain([roomId])
   }))

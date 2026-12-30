@@ -1,6 +1,6 @@
 // How far what you wrote got: check marks in a chat with one person, and the faces of who has read it in a group.
 import assert from 'node:assert/strict'
-import {device, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
+import {device, menuOf, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
 
 export const run = async ({page, context, app, homeserver, me, alice, bob, signIn, unlock, step, shot}) => {
   const [bobId, cleo] = [bob.getUserId(), await device(homeserver, `cleo-of-${me}`, {register: true})]
@@ -43,6 +43,22 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
   assert.ok(words.y >= when.y + when.height - 2, 'and don’t cover it')
   step('a long message has the whole width of the row')
+
+  const looks = () => row('Boat').locator('.mark svg').evaluate(svg => {
+    const {width, height, fill, stroke} = getComputedStyle(svg)
+    return {width, height, fill, stroke}
+  })
+  const inList = await looks()
+  await openRoom(page, /Boat/)
+  await (await menuOf(page, 'I’ll row')).getByRole('button', {name: 'Forward', exact: true}).click()
+  await page.getByRole('region', {name: 'Forward to'}).getByLabel('Find a conversation').waitFor()
+  await mark('Boat', 'read')
+  await shot('picker')
+  assert.deepEqual(await looks(), inList)
+  await page.goBack()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await mark('Boat', 'read')
+  step('where one picks a conversation, the marks look as in the list')
 
   await read(cabin, keys)
   await mark('Cabin', 'read')
@@ -123,6 +139,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await inChat('Found them all', 'Read').waitFor()
   step('it’s all the same after a restart')
 
+<<<<<<< HEAD
   const rope = await say(cabin, 'And the rope')
   await message('And the rope').waitFor()
   const lampHeart = await react(cabin, lamp)
@@ -137,16 +154,30 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await inChat('And the rope', 'Sent').waitFor()
   await back()
   await mark('Cabin', 'sent')
+=======
+  const lampHeart = await react(cabin, lamp)
+  await inChat('And the lamp', 'Read').click()
+  await sheet('Seen by').getByText(/^Today, \d/).waitFor()
+  await page.keyboard.press('Escape')
+  await bob.redactEvent(cabin, lampHeart)
+  await message('And the lamp').getByRole('button', {name: '❤️ 1'}).waitFor({state: 'detached'})
+  await inChat('And the lamp', 'Read').waitFor()
+  await back()
+>>>>>>> claude/marks-in-picker
   await openRoom(page, /Tent/)
   await inChat('the big blue tarp', 'Read').waitFor()
   await inChat('And the pegs?', 'Sent').waitFor()
   await back()
+<<<<<<< HEAD
   await page.reload()
   await mark('Cabin', 'sent')
   await mark('Tent', 'sent')
   await read(cabin, rope)
   await mark('Cabin', 'read')
   step('a reaction counts for its message and not for newer ones, in an open chat too, after a restart, and once it’s taken back')
+=======
+  step('a reaction counts in an open chat too, also once it’s taken back')
+>>>>>>> claude/marks-in-picker
 
   await openRoom(page, /Lake house/)
   await message('Friday at 8').waitFor()
@@ -175,6 +206,14 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await sheet('Seen by').getByText(/^Today, \d/).waitFor()
   await shot('group-who')
   await page.keyboard.press('Escape')
+<<<<<<< HEAD
+=======
+  const settled = await say(group, 'Nine it is')
+  await message('Nine it is').waitFor()
+  await react(group, settled, cleo)
+  await message('Nine it is').getByRole('button', {name: 'Seen by Cleo', exact: true}).waitFor()
+  cleo.stopClient()
+>>>>>>> claude/marks-in-picker
   step('in a group, small faces show how far each one has read, and a tap says who and when')
 
   const settled = await say(group, 'Nine it is')

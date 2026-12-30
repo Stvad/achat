@@ -1135,6 +1135,13 @@ it('marks a last reply that didn’t notify too, in a room that wasn’t opened'
   expect(markRead.mock.calls).toEqual([[{room_id: ROOM, event_id: '$quiet', thread_root: ROOT}]])
 })
 
+it('shows a quiet reply in a room that isn’t open as new, also if the engine never heard that the one before was read', async () => {
+  localStorage.setItem(`achat.mark @me:x ${ROOM} ${ROOT}`, JSON.stringify({eventId: '$loud', at: 7, isPrivate: false, isTold: true}))
+  const roots = [item('0', {event_id: ROOT, thread_summary: {num_replies: 2, latest_event_id: '$quiet', latest_timestamp: 8, latest_sender: '@b:x'}})]
+  const {chat} = await setUp({inbox: [notified('$loud', 7)], receipts: {thread: '$seen', threadAt: 5}, counted: {unread: 2, notifying: 1, highlight: 0}, roots}, false)
+  await vi.waitFor(() => expect(chat.threads.unread(ROOM)).toBe(1))
+})
+
 describe('asking for the threads of rooms that aren’t open', () => {
   const latest = (event_id: string) => ({event_id, own: false, sender_label: null, kind: 'text', body: 'hi', timestamp: 9})
   const settle = () => new Promise(resolve => setImmediate(resolve))

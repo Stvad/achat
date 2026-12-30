@@ -244,9 +244,11 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
       return result.unread > 0 ? [[threadId, result] as const] : []
     }))
     // Only an open room tells of replies that don't notify. The engine counts them, but doesn't say which they are, and then
-    // nothing could be marked as read that comes after what was read.
+    // nothing could be marked as read that comes after what was read. Nor would it show as new, if the engine never hears of what was
+    // read here: it goes on counting that.
     const last = saidLast(roomId)
-    if (result.size && !itemsIn(roomId).length && lookedAt.get(roomId) !== last) {
+    const mayHaveMore = result.size > 0 || threads.some(({root_event_id: threadId, unread}) => unread > 0 && readHere(roomId, threadId))
+    if (mayHaveMore && !itemsIn(roomId).length && lookedAt.get(roomId) !== last) {
       lookedAt.set(roomId, last)
       lookInTurn(roomId)
     }

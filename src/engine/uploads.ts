@@ -2,7 +2,19 @@ import {urlOf} from './syncBrake'
 
 /** How a file on its way to the server is doing. The engine doesn't say which message it's for, so it goes by its size in bytes,
  *  which encrypting doesn't change. */
-export type UploadNews = {size: number; sent: number} & ({state: 'going'} | UploadEnd)
+export type UploadNews = {size: number; sent: number; address?: undefined; place?: undefined; onlyHere?: undefined} & ({state: 'going'} | UploadEnd)
+/** The message of a file, for when it isn't loaded. `caption` is as it was changed to last, null if it was never changed. */
+export interface DeliveryPlace {
+  roomId: string
+  eventId: string
+  threadId: string | null
+  /** For people. Not its file's name if that was hidden. */
+  name: string
+  caption: string | null
+}
+/** The same for one whose message is out already (deliveries.ts), so it's known by its address. `lost`: the server won't take it any more. `onlyHere`: the browser had it to
+ *  deliver in the background, and won't get it again. */
+export type DeliveryNews = {size: number; sent: number; address: string; place?: DeliveryPlace; onlyHere?: true} & ({state: 'going'} | UploadEnd | {state: 'lost'; status: number | null})
 export interface UploadEnd {
   state: 'sent' | 'failed' | 'cancelled'
   /** How long the bytes took to go out, or did until it ended. */
@@ -49,7 +61,7 @@ const inMatrixWords = (status: number, body: ArrayBuffer): BodyInit | null => {
 export const followUploads = (send: typeof fetch, tell: (news: UploadNews) => void): typeof fetch => async (input, init) => {
   const {pathname, href} = urlOf(input)
   const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
-  if (method !== 'POST' || !IS_UPLOAD.test(pathname)) return send(input, init)
+  if ((method !== 'POST' && method !== 'PUT') || !IS_UPLOAD.test(pathname)) return send(input, init)
   // Not wrapped in another without need: WebKit then loses the signal to end it (`held` in syncBrake.ts).
   const request = input instanceof Request && !init ? input : new Request(input, init)
   const {signal, headers} = request

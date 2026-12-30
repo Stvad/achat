@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNo
 import {forgetCalm} from '@/chat/calm'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
+import {forgetJoinedLate} from '@/chat/joinedLate'
 import {forgetLeftRooms} from '@/chat/invitationServers'
 import {forgetMarks} from '@/chat/keptMarks'
 import {forgetReached} from '@/chat/keptReached'
@@ -10,6 +11,7 @@ import {forgetReceipts} from '@/chat/keptReceipts'
 import {forgetBecomingDirect} from '@/chat/staysDirect'
 import {createEngineChat} from '@/chat/engineChat'
 import {forgetUnstarted} from '@/chat/unstarted'
+import {forgetInBackground} from '@/engine/background'
 import {afterSignOut, finishErasing, isErasing, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
@@ -169,6 +171,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       `Sign out and delete this device’s messages and keys?${others}`,
       BECOMES_OF_MESSAGES[messages],
       unsent && 'What you started writing and haven’t sent is deleted too.',
+      engine.hasUndelivered() && 'A file you sent isn’t on the server yet. If you sign out now, it won’t get there, and the others can’t open it.',
     ].filter(Boolean).join('\n\n')
   })
   const {layers} = extensions
@@ -217,7 +220,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
+<<<<<<< HEAD
 const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReceipts, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+=======
+const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+>>>>>>> claude/marks-in-picker
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere else and try again, or delete this site’s data in the browser’s settings.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */
 const sayErasingFailed = async (show: (phase: Phase) => void) => {

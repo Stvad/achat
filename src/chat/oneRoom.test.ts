@@ -203,7 +203,7 @@ describe('what an extension may have of a chat', () => {
     // Written out, because a test that reads this from `ACCESS` itself can't notice when one is opened.
     expect(functionsOf(ACCESS, 'closed').map(path => path.join('.')).sort()).toEqual([
       'answers.send', 'arrivals', 'bridgedChats', 'changes.onDeleteRefused', 'devices', 'drafts', 'identities.acceptChange', 'invitations', 'newReactions.lookingAt', 'newReactions.seen', 'notifications', 'ownExtensions', 'reactionNotifications', 'reminders.dropUnreadable', 'reminders.prepare', 'reminders.version',
-      'roomExtensions', 'uploads.notes', 'verification', 'verifyPerson',
+      'roomExtensions', 'uploads.giveUp', 'uploads.lost', 'uploads.notes', 'uploads.sendAgain', 'verification', 'verifyPerson',
     ])
     expect(functionsOf(ACCESS, 'message').map(path => path.join('.')).sort()).toEqual(['answers.sentBy', 'attachments.preview', 'media', 'replies.load', 'shared.trustIssue'])
   })

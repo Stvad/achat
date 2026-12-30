@@ -2,8 +2,8 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider, composersOf} from '@/app/context'
-import {roomStatusFacet} from '@/app/extensionPoints'
-import type {ChatApi, Message} from '@/chat/api'
+import {noticesFacet, roomStatusFacet} from '@/app/extensionPoints'
+import type {ChatApi, LostUpload, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {createDevice} from '@/chat/drafts.testing'
@@ -96,6 +96,59 @@ it('says that an upload keeps breaking off or failing, and can let it go', async
   expect(other.drop).not.toHaveBeenCalled()
   await show([film], {}, null, stuck({status: 502, holdsUp: false}))
   expect(words()).toBe('“hike.mp4” wasn’t sent yet: The server can’t take it right now (error 502). achat goes on trying while it’s open.')
+})
+
+describe('a file that never got there although its message is out', () => {
+  const place = {roomId: '!r', eventId: '$film', threadId: null, name: 'hike.mp4', caption: null}
+  const lost = (over: Partial<LostUpload> = {}): LostUpload => ({address: 'mxc://x/film', status: 403, place, isBusy: false, ...over})
+
+  it('is named above the text box, and can be sent again', async () => {
+    const sendAgain = vi.fn(async () => { throw new Error('The connection broke off.') })
+    await show([], {}, null, {uploads: {lost: () => [lost(), lost({address: 'mxc://x/other'})], sendAgain}})
+    expect(words()).toBe('“hike.mp4” didn’t get through, so nobody can open it: The server didn’t take it (error 403). Nor did 1 more.')
+    await press('Send again')
+    expect(sendAgain).toHaveBeenCalledWith(lost())
+    expect(page.querySelector('[role=alert]')?.textContent).toBe('The connection broke off.')
+    await show([], {}, null, {uploads: {lost: () => [lost({status: 404, place: {...place, threadId: '$t'}})]}})
+    expect(words()).toBe('“hike.mp4” in a thread didn’t get through, so nobody can open it: It took too long.')
+    await show([], {}, null, {uploads: {lost: () => [lost({isBusy: true})]}})
+    expect([...page.querySelectorAll('button')].map(({textContent, disabled}) => [textContent, disabled]), 'no second one meanwhile').toEqual([['One moment…', true], ['Delete', true]])
+  })
+
+  it('is deleted only after asking', async () => {
+    const giveUp = vi.fn(async () => {})
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    await show([], {}, null, {uploads: {lost: () => [lost()], giveUp}})
+    await press('Delete')
+    expect(giveUp).not.toHaveBeenCalled()
+    ask.mockReturnValue(true)
+    await press('Delete')
+    expect(giveUp).toHaveBeenCalledWith(lost())
+  })
+
+  it('is also named above the list of rooms, where its room may be far down', async () => {
+    const runtime = resolveFacetRuntimeSync(unsentFeature)
+    const [{Component}] = runtime.read(noticesFacet)
+    const giveUp = vi.fn(async () => {})
+    const at = async (upload: LostUpload, over: object = {}) => {
+      const chat = standIn({room: () => ({name: 'Hikes'}), ready: () => true, ...over, uploads: {lost: () => [upload], giveUp}})
+      await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component key={upload.address} /></AppProvider>))
+    }
+    await at(lost())
+    expect(page.querySelector('span')?.textContent).toBe('“hike.mp4” in “Hikes” didn’t get through, so nobody can open it.')
+    expect(page.querySelector('a')?.getAttribute('href')).toContain(encodeURIComponent('$film'))
+    await at(lost({address: 'mxc://x/other', place: null}))
+    expect(page.querySelector('span')?.textContent).toBe('A file you sent didn’t get through, so nobody can open it.')
+    await press('OK')
+    expect(giveUp).toHaveBeenCalledOnce()
+    await at(lost({address: 'mxc://x/third'}), {room: () => null, ready: () => false})
+    expect(page.querySelector('a'), 'the rooms aren’t known yet').not.toBeNull()
+    await at(lost({address: 'mxc://x/fourth'}), {room: () => null})
+    expect(page.querySelector('span')?.textContent, 'in a room that they have left').toBe('“hike.mp4” didn’t get through, so nobody can open it.')
+    await press('OK')
+    expect(giveUp).toHaveBeenCalledTimes(2)
+  })
 })
 
 it('tries again or gives up the one it names, and says when that doesn’t work', async () => {

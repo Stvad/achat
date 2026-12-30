@@ -396,8 +396,18 @@ describe('telling the server how far threads were read', () => {
       expect(markRead).not.toHaveBeenCalled()
       await again()
       expect(markRead.mock.calls).toEqual([0, 1].map(i => [{room_id: '!r:x', event_id: `$last${i}`, thread_root: `$thread${i}`}]))
+      const next = setUp()
+      await next.again()
+      expect(next.markRead, 'once is enough').not.toHaveBeenCalled()
+    })
+
+    it('still knows what the server was told, which may pass on only that the room was read, until it’s heard of', async () => {
+      await setUp().read()
+      const {reading} = setUp()
+      expect(reading.readHere('!r:x', '$thread0')).toMatchObject({eventId: '$last0', told: 'yes'})
+      reading.wasHeard('!r:x', '$thread0')
       expect(left()).toEqual([])
-      expect(setUp().reading.readHere('!r:x', '$thread1')).toBeUndefined()
+      expect(setUp().reading.readHere('!r:x', '$thread0')).toBeUndefined()
     })
 
     it('never shares then what was read in private', async () => {
@@ -475,6 +485,30 @@ describe('telling the server how far threads were read', () => {
       await next.again()
       expect(left()).toEqual([])
       expect([markRead, next.markRead].flatMap(({mock}) => mock.calls)).toEqual([])
+    })
+
+    it('drops what was told, too, once somebody has left the room', async () => {
+      await setUp().read()
+      const {room, again} = setUp()
+      room.state = 'left'
+      await again()
+      expect(left()).toEqual([])
+    })
+
+    it('tells what was read in private before and is shared now, whatever becomes of the first telling', async () => {
+      const first = setUp()
+      await first.share({reading: false})
+      const slow = Promise.withResolvers<null>()
+      first.markRead.mockReturnValueOnce(slow.promise).mockImplementation(refuse('unavailable'))
+      const inPrivate = first.reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1})
+      await settle()
+      await first.share({reading: true})
+      await first.reading.marking()('!r:x', '$thread', {eventId: '$last', at: 1}).catch(() => {})
+      slow.resolve(null)
+      await inPrivate
+      const {markRead, again} = setUp()
+      await again()
+      expect(markRead).toHaveBeenCalledTimes(1)
     })
 
     it('leaves what another tab has kept since', async () => {

@@ -11,7 +11,7 @@ let page: HTMLElement
 let root: Root
 const message = {id: 'film', roomId: '!r', mine: true, status: 'sending', attachment: {}} as unknown as Message
 const show = async (over: Partial<UploadOnItsWay> | null) => {
-  const way = over && {size: 8e6, sent: 8e6, beganAt: performance.now(), allOutAt: performance.now(), isIn: false, usualSpeed: 400_000, ...over}
+  const way = over && {size: 8e6, sent: 8e6, beganAt: performance.now(), allOutAt: performance.now(), isIn: false, usualSpeed: 400_000, goesOn: false, ...over}
   await act(async () => root.render(<AppProvider chat={standIn({uploads: {of: () => way}})} runtime={resolveFacetRuntimeSync([])}><Upload message={message} /></AppProvider>))
 }
 const bar = () => page.querySelector('progress')!

@@ -1,8 +1,8 @@
 import {expect, it, vi} from 'vitest'
-import type {Engine} from '@/engine/engine'
+import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
-import {createAttachments, fetchFile, toAttachment} from './attachments'
+import {createAttachments, fetchFile, toAttachment, waitForFile} from './attachments'
 import type {ChatCore} from './core'
 import {fitInside} from './measure'
 import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
@@ -35,15 +35,39 @@ it('says whether its sender hid it, and why', () => {
 })
 
 const file = (size: number, type = 'application/zip') => Object.defineProperty(new File(['x'], 'big.zip', {type}), 'size', {value: size})
-const setUp = (over: {upload_size?: number | null; setting?: unknown} = {}) => {
+const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: (about: {memberships: string[]}) => Promise<{user_id: string}[]>; encrypted?: boolean} = {}) => {
   const engine = {
     media: vi.fn(async () => new Uint8Array(1)), sendAttachment: vi.fn(async () => {}),
-    rpc: {room_state: {accountData: async () => over.setting ?? null, setAccountData: async () => null}, messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
+    rpc: {members: {list: over.members ?? (async () => [])}, room_state: {accountData: async () => over.setting ?? null, setAccountData: async () => null}, messages: {mediaConfig: async () => ({upload_size: over.upload_size ?? null})}},
   }
-  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}} as unknown as ChatCore
+  const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, rooms: () => [{room_id: '!r', encrypted: over.encrypted ?? true}]} as unknown as ChatCore
   const takeBack = vi.fn()
   return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
 }
+
+it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: string}[]>, boolean, boolean?]>([
+  ['a large one, with everybody on this server', 1e6, async () => [{user_id: '@me:x'}, {user_id: '@bea:x'}], true],
+  ['a small one', 1e6 - 1, async () => [{user_id: '@me:x'}], false],
+  ['somebody on another server, such as a bridge', 1e6, async () => [{user_id: '@me:x'}, {user_id: '@bea:x'}, {user_id: '@fay:bridge.x'}], false],
+  ['somebody on another server who’s only invited yet', 1e6, async ({memberships}) => [{user_id: '@me:x'}, ...memberships.includes('invite') ? [{user_id: '@fay:other.x'}] : []], false],
+  ['a chat that isn’t encrypted', 1e6, async () => [{user_id: '@me:x'}], false, false],
+  ['nobody knows who’s there', 1e6, async () => [], false],
+  ['that can’t be found out', 1e6, async () => { throw new Error('No connection') }, false],
+])('lets the message go out before its file only if nobody has to get that from here: %s', async (_, size, members, may, encrypted = true) => {
+  const {engine, attachments} = setUp({members, encrypted})
+  await attachments.send('!r', {file: file(size)})
+  expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(may)
+})
+
+it('waits only a moment to learn who’s there', async () => {
+  vi.useFakeTimers()
+  const {engine, attachments} = setUp({members: () => new Promise(() => {})})
+  const sending = attachments.send('!r', {file: file(1e6)})
+  await vi.advanceTimersByTimeAsync(3000)
+  await sending
+  vi.useRealTimers()
+  expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(false)
+})
 
 it('refuses a file the server won’t take before reading it', async () => {
   const {attachments, engine} = setUp({upload_size: 5_000_000})
@@ -201,7 +225,7 @@ it('marks a recording as a voice message', async () => {
   await attachments.send('!r:x', {file: file(10, 'audio/ogg'), voice: {durationMs: 1234.5, waveform: [0, 1]}})
   expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({
     mime: 'audio/ogg', info: expect.objectContaining({voice: true, waveform: [0, 1], duration_ms: 1235}),
-  }), expect.anything(), null)
+  }), expect.anything(), null, false)
 })
 
 it('formats what’s written with a file', async () => {
@@ -215,7 +239,7 @@ it('formats what’s written with a file', async () => {
 it('answers a message with a file, but not one that hasn’t been sent', async () => {
   const {attachments, engine} = setUp()
   await attachments.send('!r:x', {file: file(10), replyTo: {eventId: '$asked'} as Message})
-  expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$asked'}), expect.anything(), null)
+  expect(engine.sendAttachment).toHaveBeenCalledWith(expect.objectContaining({in_reply_to: '$asked'}), expect.anything(), null, false)
   await expect(attachments.send('!r:x', {file: file(10), replyTo: {eventId: null} as Message})).rejects.toThrow('hasn’t been sent')
 })
 
@@ -244,4 +268,24 @@ it('never gives a file a type that could run script here, whatever the sender ca
     expect((await fetchFile(engine as unknown as Engine, message)).type).toBe('application/octet-stream')
     expect((await attachments.preview(message))?.type).toBe('application/octet-stream')
   }
+})
+
+it('waits for a file that’s still on its way, and says so, but not for one that’s gone', async () => {
+  vi.useFakeTimers()
+  const notYet = () => new EngineError('media', JSON.stringify({code: 'not_yet_there'}))
+  const media = vi.fn<Engine['media']>().mockRejectedValueOnce(notYet()).mockRejectedValueOnce(notYet()).mockResolvedValueOnce(new Uint8Array([1]))
+  const film = {content: {source: 'mxc://x/film'}, attachment: {mime: 'video/mp4'}} as unknown as Message
+  const onNotYet = vi.fn()
+  const waiting = waitForFile({media} as unknown as Engine, film, onNotYet)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect((await waiting).size).toBe(1)
+  expect(onNotYet).toHaveBeenCalledTimes(2)
+  media.mockImplementation(async () => { throw notYet() })
+  const never = expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('may have to open their app again')
+  await vi.advanceTimersByTimeAsync(60_000)
+  await never
+  media.mockReset().mockRejectedValue(new Error('Gone'))
+  await expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('Gone')
+  expect(media).toHaveBeenCalledTimes(1)
+  vi.useRealTimers()
 })

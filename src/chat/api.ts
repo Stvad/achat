@@ -2,6 +2,7 @@ import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
 import type {Shared} from './shared'
+import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
@@ -565,6 +566,15 @@ export interface Doubt extends Identity {
   person: Person
 }
 
+export interface LostUpload {
+  address: string
+  /** What the server answered. Null if the time for it ran out before it got there. */
+  status: number | null
+  /** Null if its message was never seen here, such as when achat was closed just then. */
+  place: DeliveryPlace | null
+  /** It's just being sent again or given up. */
+  isBusy: boolean
+}
 /** `beganAt` and `allOutAt` are times of `performance.now()`. */
 export interface UploadOnItsWay {
   size: number
@@ -578,6 +588,8 @@ export interface UploadOnItsWay {
   isIn: boolean
   /** Bytes per second until the server had them, from earlier files on this device (src/chat/uploadSpeed.ts). */
   usualSpeed: number | null
+  /** It gets there also if achat leaves the screen meanwhile. */
+  goesOn: boolean
 }
 
 export interface ChatApi {
@@ -598,7 +610,8 @@ export interface ChatApi {
   happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
   sendText(roomId: string, text: OutgoingText): Promise<void>
-  media(message: FileOf): Promise<Blob>
+  /** `onNotYet` is told, once or more, if the file is still on its way. Then it's waited for, some minutes at most. */
+  media(message: FileOf, onNotYet?: () => void): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
   /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
@@ -728,11 +741,18 @@ export interface ChatApi {
   }
   /** Files on their way to the server (src/chat/uploads.ts). */
   uploads: {
-    /** How far a message's file is in this try. Null if none is under way, or not that one. */
+    /** How far a message's file is in this try. Null if none is under way, or not that one. The message itself can be out already. */
     of(message: Message): UploadOnItsWay | null
     /** The message there whose file keeps failing although there's a connection. The engine goes on trying.
      *  `status` is what the server answered last, null if it broke off or hung. `holdsUp`: something else waits for it. */
     stuck(roomId: string): {message: Message; status: number | null; holdsUp: boolean} | null
+    /** Files that the server won't take any more although their message is out (src/chat/deliveries.ts): in this room, or everywhere, also from before
+     *  achat was started. */
+    lost(roomId?: string): readonly LostUpload[]
+    /** Sends its message anew, with the file, and deletes the first. */
+    sendAgain(upload: LostUpload): Promise<void>
+    /** Deletes its message, and forgets the file. */
+    giveUp(upload: LostUpload): Promise<void>
     /** The last larger or failed ones on this device, the newest last (src/chat/uploadNotes.ts). */
     notes(): UploadNote[]
   }

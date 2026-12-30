@@ -67,7 +67,8 @@ export const Video = ({message}: {message: Message}) => {
   const preview = usePreview(message)
   const [wanted, setWanted] = useState(false)
   const [broken, setBroken] = useState(false)
-  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message), {version: addressOf(message)})
+  const [isNotYet, setIsNotYet] = useState(false)
+  const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message, () => setIsNotYet(true)), {version: addressOf(message)})
   if (wanted && preview.isCovered) setWanted(false) // an edit can hide it while it plays
   const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
   const {durationMs} = message.attachment!
@@ -81,7 +82,7 @@ export const Video = ({message}: {message: Message}) => {
     <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : play)}>
       <Frame message={message} preview={preview} size={size}>
         <span className="video-play" data-busy={wanted}><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>
-        {durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
+        {wanted && isNotYet ? <span className="video-length" role="status">Still on its way</span> : durationMs && <span className="video-length">{formatDuration(durationMs / 1000)}</span>}
       </Frame>
     </button>
   )
@@ -98,7 +99,7 @@ let cancelledAt = -Infinity
 
 const LOOK_AGAIN_MS = 250
 
-const UploadBar = ({way}: {way: UploadOnItsWay}) => {
+const UploadBar = ({way, isOut}: {way: UploadOnItsWay; isOut: boolean}) => {
   const [now, setNow] = useState(() => performance.now())
   const isDone = way.isIn
   const wordsId = useId()
@@ -107,23 +108,24 @@ const UploadBar = ({way}: {way: UploadOnItsWay}) => {
     const timer = setInterval(() => setNow(performance.now()), LOOK_AGAIN_MS)
     return () => clearInterval(timer)
   }, [isDone])
-  const {share, words} = barOf(way, now)
+  const {share, words} = barOf(way, now, isOut)
   return <>
     <progress max={1} value={share ?? undefined} aria-label="Uploading" aria-describedby={words ? wordsId : undefined} />
     {words && <small id={wordsId} className="upload-words quiet">{words}</small>}
   </>
 }
 
-/** Under your own file while it's on its way. */
+/** Under your own file while it's on its way, also once its message is out. */
 export const Upload = ({message}: {message: Message}) => {
   const drop = useAction('message', 'drop', usePlaceOf(message))
   const [error, setError] = useState('')
   const way = useChatData(chat => chat.uploads.of(message), [message])
   const {attachment, status} = message
-  if (!attachment || !message.mine || (status !== 'sending' && status !== 'waiting')) return null
+  const isOut = status === 'sent'
+  if (!attachment || !message.mine || (isOut ? !way || way.isIn : status !== 'sending' && status !== 'waiting')) return null
   return (
     <span className="upload">
-      {way ? <UploadBar way={way} /> : <progress max={1} value={0} aria-label="Uploading" />}
+      {way ? <UploadBar way={way} isOut={isOut} /> : <progress max={1} value={0} aria-label="Uploading" />}
       {drop && <button className="chip" onClick={({timeStamp}) => {
         if (timeStamp - cancelledAt < SECOND_TAP_MS) return
         cancelledAt = timeStamp

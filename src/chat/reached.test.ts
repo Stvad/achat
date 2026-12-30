@@ -18,6 +18,7 @@ const viewOf = (latest: object | null, over: object = {}) => ({
   latest_event: latest && {own: true, kind: 'text', body: 'x', timestamp: 1, event_id: '$last', ...latest}, ...over,
 }) as unknown as RoomListItemView
 
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => localStorage.clear())
 afterEach(() => void vi.useRealTimers())
 const RECEIPTS = `achat.receipts ${ME} ${ROOM}`
@@ -64,29 +65,44 @@ it('says in the list whether the other one has read the last message, also of a 
 })
 
 const edited = {...mine('last', 7, BEA), content: {kind: 'message', msgtype: 'text', body: 'x', edited: true}} as TimelineItemView
+<<<<<<< HEAD
 const sentBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {
   room_id: ROOM, event_id: '$r', type: 'm.reaction', sender, origin_server_ts: 60, content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$last', key: '❤️'}}, ...over,
 }}) as unknown as CoreEvent
 /** Where the engine puts its sign when she sends something, whatever that's about. */
 const guessedAt = (at: number) => ({read_by: [BEA], read_timestamps: {[BEA]: at}})
 const hearted = {reactions: [{key: '❤️', senders: [BEA]}]}
+=======
+const sentBy = (sender: string, over: object = {}) => ({type: 'widget_room_event', event: {room_id: ROOM, type: 'm.reaction', sender, origin_server_ts: 60, ...over}}) as unknown as CoreEvent
+const signedAt = (at: number) => ({read_by: [BEA], read_timestamps: {[BEA]: at}})
+>>>>>>> claude/marks-in-picker
 it('looks again once the other one has reacted in a chat that isn’t open, because no receipt tells of that', async () => {
   const {now, settle, emit, subscribe, changed} = setUp(viewOf({}), [mine('last', 7)])
   emit(sentBy(BEA))
   expect(changed, 'where it hasn’t looked yet, it still will').not.toHaveBeenCalled()
   expect(await settle()).toBe(false)
+<<<<<<< HEAD
   now.stored = [{...mine('last', 7), ...hearted, ...guessedAt(60)}]
   for (const nothing of [sentBy(ME), sentBy('@bridge:x'), sentBy(BEA, {type: 'm.room.redaction'}), sentBy(BEA, {origin_server_ts: 'x'}), sentBy(BEA, {room_id: '!other:x'}), sentBy(BEA, {room_id: undefined})]) emit(nothing)
+=======
+  now.stored = [{...mine('last', 7), ...signedAt(60)}]
+  for (const nothing of [sentBy(ME), sentBy('@bridge:x'), sentBy(BEA, {state_key: ''}), sentBy(BEA, {origin_server_ts: 'x'}), sentBy(BEA, {room_id: '!other:x'}), sentBy(BEA, {room_id: undefined})]) emit(nothing)
+>>>>>>> claude/marks-in-picker
   expect(await settle()).toBe(false)
   expect(subscribe).toHaveBeenCalledTimes(1)
   emit(sentBy(BEA))
   expect(await settle()).toBe(true)
   now.stored = [mine('last', 7)]
+<<<<<<< HEAD
   emit(sentBy(BEA))
+=======
+  emit(sentBy(BEA, {type: 'm.room.redaction'}))
+>>>>>>> claude/marks-in-picker
   expect(await settle(), 'also when it’s taken back').toBe(true)
   expect(subscribe, 'and then there’s nothing left to find out').toHaveBeenCalledTimes(2)
 })
 
+<<<<<<< HEAD
 it('takes a reaction to an older message for no sign that what came after that was read', async () => {
   const {now, reached, settle, emit, read} = setUp(viewOf({}), [mine('old', 3), mine('last', 7)])
   expect(await settle()).toBe(false)
@@ -196,18 +212,32 @@ it('waits until the engine has stored what it told of, but not for ever', async 
   vi.useFakeTimers()
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
   const {now, list, emit, unsubscribe} = setUp(viewOf({}), [mine('last', 7)])
+=======
+it('waits until the engine has stored what it told of, but not for ever', async () => {
+  vi.useFakeTimers()
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  const {now, list, emit, unsubscribe} = setUp(viewOf({}), [{...mine('last', 7), read_timestamps: {}}])
+>>>>>>> claude/marks-in-picker
   list()
   await wait(1)
   emit(sentBy(BEA))
   list()
   await wait(500)
   expect(list().previewRead).toBe(false)
+<<<<<<< HEAD
   emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: {...mine('last', 7), ...hearted, ...guessedAt(60)}}]} as unknown as CoreEvent)
+=======
+  emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'set', index: 0, value: {...mine('last', 7), ...signedAt(60)}}]} as unknown as CoreEvent)
+>>>>>>> claude/marks-in-picker
   await wait(500)
   expect(list().previewRead).toBe(true)
 
   now.view = viewOf({event_id: '$next'})
+<<<<<<< HEAD
   now.stored = [mine('next', 9)]
+=======
+  now.stored = [{...mine('last', 7), ...signedAt(60)}, {...mine('next', 9), read_timestamps: {}}]
+>>>>>>> claude/marks-in-picker
   list()
   await wait(1)
   emit(sentBy(BEA, {origin_server_ts: 80}))

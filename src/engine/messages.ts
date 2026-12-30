@@ -2,13 +2,18 @@ import type {EditNews} from './editWatch'
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
-import type {UploadNews} from './uploads'
+import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
 
 export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
-  | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>}
+  /** `size` is the file's alone. */
+  | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>; size: number; mayFollow: boolean}
+  | {kind: 'dropDelivery'; address: string}
+  | {kind: 'placeDelivery'; address: string; place: DeliveryPlace}
+  | {kind: 'sendAgain'; address: string}
+  | {kind: 'inBackground'; address: string; is: boolean}
   | {kind: 'online'}
   | {kind: 'shutdown'}
 
@@ -24,7 +29,9 @@ export type EngineReply =
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
   | {receipts: readonly ReceiptNews[]}
-  | {upload: UploadNews}
+  | {upload: UploadNews | DeliveryNews}
+  /** Only the page can ask the browser. The answer is `inBackground`. */
+  | {askBackground: string; isTooLong: boolean}
   | {deletionRefused: string}
   | {loaded: number}
   | {crashed: string}

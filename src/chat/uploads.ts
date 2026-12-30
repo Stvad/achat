@@ -48,11 +48,12 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
   const uploads = new Map<number, Upload>()
   const handedOver: HandedOver[] = []
   core.onDispose(core.engine.onUpload(news => {
+    if (news.address !== undefined) return // its message is out (deliveries.ts)
     const {size, sent} = news
     const known = uploads.get(size)
     const {failures, status} = known ?? {failures: 0, status: null}
     const now = performance.now()
-    const way = known?.way && !known.way.isIn ? known.way : {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed()}
+    const way = known?.way && !known.way.isIn ? known.way : {size, sent, beganAt: now, allOutAt: null, isIn: false, usualSpeed: usualUploadSpeed(), goesOn: false}
     const file = handedOver.findLast(file => file.size === size)
     const isCover = !file && handedOver.some(({cover}) => cover === size)
     uploads.delete(size)
@@ -94,7 +95,7 @@ export const createUploads = (core: ChatCore, {itemsIn, read}: {
     const found = uploadIn(roomId)
     return transactionId !== null && found?.message.transactionId === transactionId ? found : null
   }
-  const api: ChatApi['uploads'] = {
+  const api: Omit<ChatApi['uploads'], 'lost' | 'sendAgain' | 'giveUp'> = {
     notes: readUploadNotes,
     of: message => {
       const found = uploadOf(message)
