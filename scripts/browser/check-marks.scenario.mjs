@@ -1,6 +1,6 @@
 // How far what you wrote got: check marks in a chat with one person, and the faces of who has read it in a group.
 import assert from 'node:assert/strict'
-import {device, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
+import {device, encryption, openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
 
 export const run = async ({page, context, app, homeserver, me, alice, bob, signIn, unlock, step, shot}) => {
   const [bobId, cleo] = [bob.getUserId(), await device(homeserver, `cleo-of-${me}`, {register: true})]
@@ -17,14 +17,17 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   }
   const react = async (id, eventId, client = bob) => (await client.sendEvent(id, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: eventId, key: '❤️'}})).event_id
   const [boat, cabin, tent, attic] = [await room('Boat', [bob], {is_direct: true}), await room('Cabin', [bob], {is_direct: true}), await room('Tent', [bob], {is_direct: true}), await room('Attic', [bob], {is_direct: true})]
+  const loft = await room('Loft', [bob], {is_direct: true, initial_state: [encryption]})
   const group = await room('Lake house', [bob, cleo])
-  await alice.setAccountData('m.direct', {[bobId]: [boat, cabin, tent, attic]})
+  const {room_id: space} = await alice.createRoom({name: 'Summer', creation_content: {type: 'm.space'}})
+  await alice.setAccountData('m.direct', {[bobId]: [boat, cabin, tent, attic, loft]})
   await read(boat, await say(boat, 'I’ll row'))
   const keys = await say(cabin, 'Where are the keys?')
   const LONG = 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp'
   const tarp = await say(tent, LONG)
   const saw = await say(attic, 'Who has the saw?')
   await say(attic, 'Or a hammer?')
+  await read(loft, await say(loft, 'The window is open'))
   const plan = await say(group, 'Friday at 8')
 
   await page.goto(app)
@@ -43,6 +46,21 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
   assert.ok(words.y >= when.y + when.height - 2, 'and don’t cover it')
   step('a long message has the whole width of the row')
+
+  const looks = where => where.locator('.rooms > li', {hasText: 'Loft'}).getByRole('img', {name: 'Yours, read'}).locator('svg').evaluate(svg => {
+    const {width, height, fill, stroke} = getComputedStyle(svg)
+    return {width, height, fill, stroke}
+  })
+  await mark('Loft', 'read')
+  const inList = await looks(page)
+  await page.evaluate(id => { location.hash = `#/screen/space-add/${encodeURIComponent(id)}` }, space)
+  const picker = page.getByRole('region', {name: 'Add a room'})
+  await picker.getByText('The window is open').waitFor()
+  await shot('picker')
+  assert.deepEqual(await looks(picker), inList)
+  await page.goBack()
+  await picker.waitFor({state: 'detached'})
+  step('where one picks a conversation, the marks look as in the list')
 
   await read(cabin, keys)
   await mark('Cabin', 'read')
