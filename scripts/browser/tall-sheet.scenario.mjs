@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, openRoom, until} from './fixture.mjs'
+import {addExtension, encryption, menuOf, openRoom, plainText, until} from './fixture.mjs'
 
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
@@ -27,7 +27,7 @@ const clickThere = async (page, locator) => {
   await page.mouse.click(...(await boxOf(locator)).middle)
 }
 
-export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
   await page.goto(app)
   await signIn()
@@ -131,7 +131,8 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await mine.getByLabel('Its code').fill(readFileSync('extensions/arrows.js', 'utf8'))
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click() // that it's on shows in the conversation: here the one from above can say so as well
-  await mine.getByRole('link', {name: 'Back to rooms'}).click()
+  await mine.getByRole('button', {name: 'Add an extension'}).waitFor()
+  await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)
   const theirs = page.locator('.happened .theirs').first()
   await theirs.waitFor()
@@ -167,4 +168,30 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await shot('long')
   assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   step('and even that leaves room for the conversation')
+  await message.fill('')
+
+  await bob.setDisplayName('Someone whose name goes on for longer than any line has room for')
+  await plainText(bob, roomId, 'a long story, '.repeat(60))
+  const about = (await menuOf(page, 'a long story')).locator('.quote')
+  const [warning, quote] = await Promise.all([about.getByText('Not encrypted'), about].map(boxOf))
+  assert.ok(warning.bottom <= quote.bottom && quote.bottom - quote.top < 100, `${JSON.stringify([warning, quote])}`)
+  await shot('menu-warning')
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  step('the menu of a message has room for only a little of it, and all of its warning')
+
+  await page.setViewportSize({width: 1280, height: 800})
+  const plus = page.getByRole('button', {name: 'Photos, files and more'})
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  await plus.press('Enter')
+  await menu.getByRole('button', {name: 'Photos and videos'}).waitFor()
+  const [above, below] = await Promise.all([menu, plus].map(each => each.boundingBox()))
+  assert.ok(above.y + above.height <= below.y && Math.abs(above.x - below.x) < 3, `${JSON.stringify([above, below])}`)
+  await menu.getByRole('button', {name: 'Your location'}).press('Enter')
+  const where = page.getByRole('dialog', {name: 'Send your location'})
+  await where.waitFor()
+  await page.keyboard.press('Escape')
+  await where.waitFor({state: 'detached'})
+  await until('the plus to have the focus back', () => plus.evaluate(element => element === document.activeElement))
+  step('on a computer the menu beside the text box opens at its button, which has the focus again after what it led to')
 }
