@@ -250,6 +250,32 @@ describe('message notifications', () => {
     expect([shown, put.mock.calls.length]).toEqual([[], 2])
   })
 
+  it('tries no more to keep a choice once somebody signs out', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const put = vi.fn(async () => {}).mockRejectedValueOnce(new Error('The browser gave up.'))
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
+    const [closing, closed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const {serviceWorker} = navigator
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...serviceWorker, getRegistration: async () => {
+      closing.resolve()
+      await closed.promise
+      return serviceWorker.getRegistration()
+    }}})
+    const choosing = messages.showInNotifications(registrar, 'name')
+    await closing.promise
+    const forgotten = messages.forgetNotifications(() => true)
+    closed.resolve()
+    await Promise.all([choosing, forgotten])
+    expect([put.mock.calls.length, server.size]).toEqual([1, 1])
+  })
+
+  it('leaves what’s there when any text will do again', async () => {
+    await messages.turnOnMessagePush(registrar)
+    shown = ['!a:x']
+    await messages.showOnlyCertain(false)
+    expect(shown).toEqual(['!a:x'])
+  })
+
   it('says so if a choice can’t be kept, and takes down what’s there all the same', async () => {
     await messages.turnOnMessagePush(registrar)
     vi.spyOn(console, 'warn').mockImplementation(() => {})

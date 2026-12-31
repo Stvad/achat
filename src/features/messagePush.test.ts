@@ -55,6 +55,20 @@ it('keeps the notes about notifications for the same person, and not for the nex
   expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
 })
 
+it('goes on with deleting what’s the last one’s if that broke off', async () => {
+  await rememberRooms(openKept(), '@me:x', async () => [])
+  for (const path of ['/pushes', '/picture/!a%3Ax']) kept.set(path, Response.json([]))
+  const {keptForNotifications: storage} = globalThis as unknown as {keptForNotifications: {make: typeof openKept}}
+  vi.stubGlobal('keptForNotifications', {make: async () => ({...await storage.make(), delete: async (path: string) => {
+    if (path.startsWith('/picture/')) throw new Error('The browser gave up.')
+    return kept.delete(path)
+  }})})
+  await expect(rememberRooms(openKept(), '@you:x', async () => [])).rejects.toThrow('gave up')
+  vi.stubGlobal('keptForNotifications', storage)
+  await rememberRooms(openKept(), '@you:x', async () => [])
+  expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
+})
+
 it('keeps the notes if it can’t be read just then whose they are, and still knows the next one', async () => {
   const [storage, me] = [(globalThis as unknown as {keptForNotifications: {make: typeof openKept}}).keptForNotifications, '@me:x']
   await rememberRooms(openKept(), me, async () => [])
