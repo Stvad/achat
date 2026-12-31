@@ -1,7 +1,7 @@
 // A room with more threads that have something new than the server lists at once, and far back, so that the room
 // hasn't loaded what they're about either.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, post, sendInThread, until} from './fixture.mjs'
+import {openRoom, plainText, post, pressThreads, sendInThread, until} from './fixture.mjs'
 
 /** As many as the engine asks for at a time. */
 const A_PAGE = 50
@@ -39,7 +39,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   let isHeld = true
   gate.meddle = ({path}) => isHeld && /\/threads\?.*from=/.test(path) && {status: 500}
   await openRoom(page, /Busy/)
-  await page.getByRole('button', {name: /^Threads, /}).click()
+  await pressThreads(page, /^Threads, /)
   const list = page.getByRole('region', {name: 'Threads'})
   const rows = async () => (await list.locator('li').allInnerTexts()).map(text => /topic \d+\./.exec(text)?.[0] ?? text)
   await list.getByRole('alert').waitFor()
@@ -57,7 +57,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   assert.equal(new Set(await rows()).size, THREADS)
   await shot('all')
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
-  await page.getByRole('button', {name: /^Threads, /}).click()
+  await pressThreads(page, /^Threads, /)
   await until('them to be there by themselves', async () => (await rows()).length === THREADS && !(await list.getByText(/Another thread|Loading/).count()))
   step('and all with something new are there without asking')
 }

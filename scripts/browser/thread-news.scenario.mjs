@@ -1,6 +1,6 @@
 // Finding what's new in threads, and getting to it from everywhere.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, pressThreads, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 // With notifications on, and some on the screen: the page sees those that `showing` set.
 export const prepare = async (context, about) => {
@@ -74,13 +74,13 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   assert.equal(await page.locator('.unread-line').count(), 0, 'nothing in the room itself is new')
   await news.waitFor()
   await shot('room')
-  await news.click()
+  await pressThreads(page, /^Threads, /)
   await rowIn(thread, 'I bring the salad').waitFor()
   await readInThread(firstId, rootId)
   await back(thread)
   await rowIn(room, 'who brings what?').waitFor()
   await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
-  await page.getByRole('button', {name: 'Threads', exact: true}).click()
+  await pressThreads(page, 'Threads')
   await list.getByRole('link', {name: /who brings what\?/}).waitFor()
   await back(list)
   await toList()
@@ -92,7 +92,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(room, 'when do we meet?').waitFor()
   const {event_id: dressingId} = await sendInThread(bob, roomId, rootId, 'and the dressing')
   const {event_id: noonId} = await sendInThread(bob, roomId, otherId, 'at noon')
-  await page.getByRole('button', {name: 'Threads, 2 new', exact: true}).click()
+  await pressThreads(page, 'Threads, 2 new')
   const [salad, meeting] = [list.getByRole('link', {name: /who brings what\?/}), list.getByRole('link', {name: /when do we meet\?/})]
   for (const one of [salad, meeting]) await one.getByText('New', {exact: true}).waitFor()
   await shot('list')
@@ -103,7 +103,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
   await meeting.getByText('New', {exact: true}).waitFor() // the list can take a moment to be there again
   await back(list)
-  await page.getByRole('button', {name: 'Threads, 1 new', exact: true}).click()
+  await pressThreads(page, 'Threads, 1 new')
   await rowIn(thread, 'at noon').waitFor()
   await readInThread(noonId, otherId)
   await back(thread)
@@ -200,7 +200,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const {event_id: lateId} = await sendInThread(bob, longRoom, farId, 'one more thing')
   await badge(/Long read/).waitFor()
   await openRoom(page, /Long read/)
-  await news.click()
+  await pressThreads(page, /^Threads, /)
   await rowIn(thread, 'one more thing').waitFor()
   await rowIn(thread, 'asked long ago').waitFor()
   await until('it to count as read there', async () => (await receiptsIn(alice, longRoom))[lateId]?.['m.read']?.[alice.getUserId()])
@@ -301,7 +301,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(room, 'who brings what?').getByText('Not sent').waitFor()
   await sendInThread(bob, roomId, otherId, 'or at one')
   await rowIn(room, 'when do we meet?').getByText('1 new').waitFor() // the only one with news, and not the one meant
-  await page.getByRole('button', {name: 'Threads, something wasn’t sent'}).click()
+  await pressThreads(page, 'Threads, something wasn’t sent')
   await list.getByRole('link', {name: /who brings what\?/}).getByText('Not sent').waitFor()
   await list.getByRole('link', {name: /who brings what\?/}).click()
   await thread.getByRole('button', {name: 'Not sent'}).click()
