@@ -4,3 +4,4 @@
 .own-servers button { flex: none; }
 .own-server { display: flex; align-items: end; gap: .6rem; width: 100%; }
 .own-server label { display: grid; flex: 1; gap: .25rem; min-width: 0; }
+.own-servers li span .quiet { display: block; }

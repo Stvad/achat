@@ -1,9 +1,9 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {acceptedInvitationsFacet, backgroundFacet, settingsFacet, type Contributed} from '@/app/extensionPoints'
-import type {WaitingInvitation} from '@/chat/api'
+import type {BridgeBot, WaitingInvitation} from '@/chat/api'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {startTapping} from '@/app/settled.testing'
 import {standIn} from '@/chat/chat.testing'
@@ -83,4 +83,37 @@ it('takes a server off the list, and the second half of a double tap isn’t for
   await pass(SECOND_TAP_MS)
   await tap(button('two.example.org'))
   expect(removeServer).toHaveBeenLastCalledWith('two.example.org')
+})
+
+describe('the bots of one’s own bridges', () => {
+  const bot = (over: Partial<BridgeBot> = {}): BridgeBot => ({id: '@bot:bridge.example.org', server: 'bridge.example.org', chats: 3, state: 'new', ...over})
+  const show = async (bots: readonly BridgeBot[] | null, servers = ['bridge.example.org']) => {
+    const [confirm, forget] = [vi.fn<(id: string) => Promise<void>>(async () => {}), vi.fn<(id: string) => Promise<void>>(async () => {})]
+    const [{Component}] = runtime.read(settingsFacet)
+    await act(async () => root.render(<AppProvider chat={standIn({invitations: {servers: () => servers}, bridgeBots: {list: () => bots, confirm, forget}})} runtime={runtime}><Component /></AppProvider>))
+    return {confirm, forget, button: (label: string) => page.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)}
+  }
+
+  it('confirms one only when somebody presses the button, and can take that back', async () => {
+    const {pass, tap} = startTapping()
+    const {confirm, button} = await show([bot()])
+    expect(page.textContent).toContain('come without their text')
+    expect(confirm).not.toHaveBeenCalled()
+    await pass(SECOND_TAP_MS)
+    await tap(button('@bot:bridge.example.org is my bridge’s bot')!)
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('@bot:bridge.example.org')
+    const {forget, button: next} = await show([bot({state: 'confirmed'})])
+    await pass(SECOND_TAP_MS)
+    await tap(next('Don’t trust @bot:bridge.example.org any more')!)
+    expect(forget).toHaveBeenCalledExactlyOnceWith('@bot:bridge.example.org')
+  })
+
+  it('warns of one with another key, and shows nothing without a server or a bot', async () => {
+    await show([bot({state: 'changed'})])
+    expect(page.textContent).toContain('If you haven’t, don’t confirm it.')
+    for (const [bots, servers] of [[[bot()], []], [[], undefined], [null, undefined]] as const) {
+      await show(bots, servers as string[] | undefined)
+      expect(page.querySelector('[aria-label="Bots of your bridges"]')).toBeNull()
+    }
+  })
 })

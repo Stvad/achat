@@ -3,7 +3,7 @@ import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
 import {readRoute} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
-import type {RoomSummary} from '@/chat/api'
+import type {ChatApi, RoomSummary} from '@/chat/api'
 import {
   clearReactions, clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
   subscribeToState, turnOnMessagePush, unreadPlaces, type Shown,
@@ -25,6 +25,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
+  let bridges: ReturnType<ChatApi['bridgeBots']['keys']> = null
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
   const countsOf = createCounts()
@@ -42,8 +43,9 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       done = null
       pictures.forget()
     }
-    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
+    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive && chat.bridgeBots.keys() === bridges)) return
     done = chat.rooms()
+    const keys = bridges = chat.bridgeBots.keys()
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     said = JSON.stringify([...looks])
@@ -51,7 +53,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const isSure = isLive && isLookedAt()
     rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
-      return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
+      return these.map(room => ({...room, counts: counts.get(room.id), bridge: keys ? keys.get(room.id) ?? null : undefined, ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
     }).then(async known => {
       if (isLive) await countAgain(isSure)
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more

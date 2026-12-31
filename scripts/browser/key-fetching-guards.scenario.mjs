@@ -1,8 +1,8 @@
 // Getting a key while achat is closed (public/sw/fetchKey.js): whose keys it goes by, whose text it gives, and that signing out can
 // delete the keys meanwhile.
 import assert from 'node:assert/strict'
-import {hold, until} from './fixture.mjs'
-import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
+import {hold, PASSWORD, post, until} from './fixture.mjs'
+import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** In the page: another login's key store beside achat's, with a position that's `by` later. */
 const leaveAnother = async by => {
@@ -42,7 +42,7 @@ const swapIdentity = async ({user, before}) => {
 }
 
 export const run = async world => {
-  const {page, context, app, alice, bob, answers, step} = world
+  const {page, context, app, homeserver, me, alice, bob, roomId, answers, step} = world
   // It asks the server each time, also for a key that it has just had.
   serveWorker(answers, {changes: [['fetchKey', 'return last ? findKey(', 'return false ? findKey(']]})
   const auth = await signInWithTokens(world)
@@ -51,6 +51,27 @@ export const run = async world => {
   await beside.goto(`${app}/icon-192.png`)
   const read = push => readClosed(beside, push)
   await getToKnow(beside, say)
+
+  // Bob stands in for the bot of a bridge, and Fay is somebody whom it brings: an account that has no keys.
+  const fay = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: `fay-of-${me}`, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
+  await bob.invite(roomId, fay.user_id)
+  assert.ok((await post(`${homeserver}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, fay.access_token, {})).ok)
+  const bridge = {bot: bob.getUserId(), key: await bob.getCrypto().getCrossSigningKeyId('master'), isOfTwo: true}
+  assert.ok(bridge.key)
+  /** What Bob has encrypted, as if Fay had written it. */
+  const fromFay = message => ({...message, sender: fay.user_id, person: fay.user_id, bridge})
+  const here = await say('brought from elsewhere')
+  await untilKnown(beside, 'the engine to know that Fay has no keys', fromFay(here))
+  const readHere = push => beside.evaluate(async given => {
+    const said = []
+    const read = await self.decryptMessage(given, (...why) => said.push(why))
+    return read?.content.body ?? said[0]
+  }, push)
+  assert.equal(await readHere(fromFay(here)), 'brought from elsewhere')
+  assert.deepEqual(await readHere({...fromFay(here), bridge: undefined}), ['not sure', null, 'same server'])
+  assert.deepEqual(await readHere({...fromFay(here), bridge: {...bridge, key: 'another'}}), ['not sure', null, 'bridge changed'])
+  assert.deepEqual(await readHere({...fromFay(here), sender: alice.getUserId(), person: alice.getUserId()}), ['not sure', null, 'has own keys'])
+  step('with the engine’s real keys: what one’s own bridge brings can be read, and only that')
   await page.goto('about:blank')
 
   const one = await say('one')
@@ -59,6 +80,10 @@ export const run = async world => {
   assert.equal(said.text, undefined, 'Bob’s message as if Alice had written it')
   assert.equal((await read(one)).text, 'one')
   step(`with another sender: ${said.why}`)
+  assert.equal((await read(fromFay(one))).text, 'one')
+  assert.equal((await read({...fromFay(one), bridge: undefined})).why, 'not there')
+  assert.equal((await read({...fromFay(one), bridge: {...bridge, key: 'another'}})).why, 'not sure')
+  step('and the key that a bridge’s bot has sent is fetched while achat is closed')
 
   const real = await beside.evaluate(swapIdentity, {user: bob.getUserId()})
   assert.equal((await read(one)).why, 'not sure')

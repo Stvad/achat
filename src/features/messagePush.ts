@@ -178,6 +178,8 @@ export interface KnownCount {
   /** Messages that this number includes, the newest last. A push can come sooner than achat hears of its message, or later. */
   heard: readonly string[]
 }
+/** As in src/chat/api.ts. */
+interface BridgeKey { bot: string; key: string; isOfTwo: boolean }
 /** What a notification needs to know about a room. */
 export interface KnownRoom {
   id: string
@@ -191,6 +193,8 @@ export interface KnownRoom {
   looks: object
   /** Missing while achat hasn't heard from the server. */
   counts?: KnownCounts
+  /** Whose key counts beside the sender's own (public/sw/bridged.js). Null if nobody's, and missing while that isn't known: then what was known stays. */
+  bridge?: BridgeKey | null
 }
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
@@ -213,12 +217,11 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me
     // Somebody else can sign in after the server ended a login, which erases nothing. The notes are the last person's.
     if (await isSomebodyElses(cache, me).catch(() => true)) await Promise.all(NOTES.map(path => cache.delete(path)))
     await cache.put('/me', Response.json({id: me}))
-    const rooms = await make(async () => {
-      const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
-      return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
-    })
-    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks, counts}) =>
-      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks}), counts}]))))
+    const readKept = async () => await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object; bridge?: BridgeKey} | undefined> | undefined ?? {}
+    const rooms = await make(async () => Object.fromEntries(Object.entries(await readKept()).map(([id, room]) => [id, room?.looks])))
+    const kept = rooms.some(({bridge}) => bridge === undefined) ? await readKept() : {}
+    await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks, counts, bridge = kept[id]?.bridge}) =>
+      [id, {name, person: personId, encrypted, ...(look && {look: {show: look.show, silent: look.silent, title: look.title}, looks}), counts, ...(bridge && {bridge})}]))))
     return rooms
   })
   opened.catch(() => {})

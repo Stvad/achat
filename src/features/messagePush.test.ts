@@ -63,3 +63,17 @@ it('has notifications carry their address on iPhones and iPads, also on one that
   expect(await noted('Macintosh', 'MacIntel', 0)).toBe(false)
   expect(await noted('Linux; Android 16', 'Linux armv81', 5)).toBe(false)
 })
+
+it('leaves whose key counts in a room, keeps that while it isn’t known, and takes it away once it’s nobody’s', async () => {
+  const bridge = {bot: '@bot:y', key: 'k', isOfTwo: true}
+  const left = async () => (await rooms())['!a:x'] as {bridge?: object}
+  const tell = (given: Partial<KnownRoom>) => rememberRooms(openKept(), '@me:x', async () => [{...room({}), ...given}])
+  await tell({bridge})
+  expect((await left()).bridge).toEqual(bridge)
+  await tell({})
+  expect((await left()).bridge, 'such as while achat starts').toEqual(bridge)
+  await tell({bridge: null})
+  expect(await left()).not.toHaveProperty('bridge')
+  await tell({})
+  expect(await left()).not.toHaveProperty('bridge')
+})

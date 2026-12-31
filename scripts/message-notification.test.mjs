@@ -1135,3 +1135,17 @@ it('carries the address of its conversation or thread where the system opens tha
   expect((await addresses({opensAddress: true}, {...thread, threadId: '$\ud800'})).all(), 'an id that can’t be in one').toEqual([undefined])
   expect((await addresses({}, room)).all()).toEqual([undefined])
 })
+
+it('tells who reads a message, and who gets its key, what achat has left of the room’s bridge', async () => {
+  vi.useFakeTimers()
+  try {
+    const bridge = {bot: '@bot:x', key: 'k', isOfTwo: true}
+    const [decryptMessage, fetchKey] = [vi.fn(async (_, say) => void say('no key')), vi.fn(async () => ({why: 'not there', ms: 0, isRenewed: false}))]
+    const {push} = device({decryptMessage, fetchKey, rooms: {[CHAT]: {...ROOMS[CHAT], bridge}}})
+    await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {session_id: 's'}}}, 5000)
+    expect(decryptMessage.mock.calls[0][0]).toMatchObject({sender: '@bob:x', person: '@bob:x', bridge})
+    expect(fetchKey.mock.calls[0][0]).toMatchObject({sender: '@bob:x', person: '@bob:x', bridge})
+  } finally {
+    vi.useRealTimers()
+  }
+})

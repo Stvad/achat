@@ -349,6 +349,22 @@ export interface BridgedChat {
   isRequest: boolean
 }
 
+/** An account that brings chats from elsewhere, on a server that this person has named as their own. */
+export interface BridgeBot {
+  id: string
+  server: string
+  /** How many of this person's chats it says are from there. */
+  chats: number
+  /** `changed` if it has another identity than the one that was confirmed. */
+  state: 'new' | 'confirmed' | 'changed'
+}
+/** Whose key counts in a room for what people from elsewhere write there, and the key of that account's identity. */
+export interface BridgeKey {
+  bot: string
+  key: string
+  isOfTwo: boolean
+}
+
 /** What was said when a room was closed for a newer one. */
 export interface Replacement {
   /** Null if that names no room. */
@@ -950,6 +966,16 @@ export interface ChatApi {
      *  from the servers in `from`, for which `accepts` says yes. Each once, on whichever device, and never over what this person has chosen for a room.
      *  It waits until the bridge has filled the room with old messages, so that those make no sound. */
     makeDirect(which: {from(): readonly string[]; accepts(chat: BridgedChat): boolean}): () => void
+  }
+  /** The bots of this person's own bridges, for notifications (src/chat/bridgeBots.ts). */
+  bridgeBots: {
+    /** Null until it's known. */
+    list(): readonly BridgeBot[] | null
+    /** By room, only of confirmed ones. Null until it's known, and the same object until something changes. */
+    keys(): ReadonlyMap<string, BridgeKey> | null
+    /** From then on its keys count, on all devices, for as long as it has the identity that it has now. */
+    confirm(id: string): Promise<void>
+    forget(id: string): Promise<void>
   }
   /** Rooms that were closed for a newer one (src/chat/replaced.ts). */
   replaced: {
