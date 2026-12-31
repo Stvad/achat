@@ -39,6 +39,12 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   let isOver = false
   onDispose(() => { isOver = true })
   const viewOf = (roomId: string) => rooms().find(({room_id}) => room_id === roomId)
+  const withWhom = (roomId: string) => {
+    const view = viewOf(roomId)
+    return view ? personIn(view) : null
+  }
+  /** Whose chat each open room was when its messages were last gone through. */
+  const learnedWith = new Map<string, string | null>()
   const inThread = (personId: string, roomId: string, threadId: string) => `${personId} ${placeOf(roomId, threadId)}`
   /** A chat can become one with somebody else. */
   const knownOf = (roomId: string, personId: string): KeptReached => {
@@ -56,8 +62,8 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
     return itself || isEdited ? {id, at: said.timestamp} : null
   }
   const learn = (roomId: string, threadId: string | null, items: readonly TimelineItemView[], latest?: string) => {
-    const view = viewOf(roomId)
-    const personId = view ? personIn(view) : null
+    const [view, personId] = [viewOf(roomId), withWhom(roomId)]
+    if (threadId === null) learnedWith.set(roomId, personId)
     if (!view || personId === null) return
     if (threadId !== null) {
       const [place, upTo] = [inThread(personId, roomId, threadId), readUpTo(items, personId, threadId)]
@@ -168,6 +174,8 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   return {
     /** Call with what a room or a thread has loaded, whenever that changes. */
     learn: (roomId: string, threadId: string | null, items: readonly TimelineItemView[]) => learn(roomId, threadId, items),
+    /** Whether it's known only since then whose chat it is, or it's somebody else's now. Then `learn` has to go through all of it again. */
+    isOutdated: (roomId: string): boolean => learnedWith.has(roomId) && learnedWith.get(roomId) !== withWhom(roomId),
     /** For `Message.read`. */
     of,
     /** For `seenBy`. */

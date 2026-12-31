@@ -138,6 +138,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isListed = true
     if (isReady()) resolveListed()
     roomsChanged()
+    for (const [roomId, room] of open) {
+      if (!reached.isOutdated(roomId)) continue
+      reached.learn(roomId, null, room.items)
+      const threads = `${roomId} `
+      open.forEach((thread, place) => { if (place.startsWith(`${threads}$`)) reached.learn(roomId, place.slice(threads.length), thread.items) })
+      void changed(roomId) // also if nothing was read: before, nobody could say
+    }
   })
   roomList.started.catch(error => {
     console.error('The room list didn’t load', error)
