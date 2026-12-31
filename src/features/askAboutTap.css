@@ -1,0 +1,2 @@
+/* As in styles.css: from here on, the list stays beside the conversation, and asks. */
+@media (min-width: 701px) { .ask-about-tap { display: none; } }

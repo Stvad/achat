@@ -1,6 +1,5 @@
 // On iPhones and iPads: asks whether somebody has tapped a notification that has gone, and leads there (wayFromTap.ts).
 import {useSyncExternalStore} from 'react'
-import {hasListBeside} from '@/app/beside'
 import {useChat} from '@/app/context'
 import {backgroundFacet, noticesFacet, roomBannersFacet} from '@/app/extensionPoints'
 import {useRoute} from '@/app/route'
@@ -8,6 +7,7 @@ import {messagePushState, openKept} from './messagePush'
 import {NotificationNotes} from './notificationNotes'
 import {isApple} from './pushTrouble'
 import {ask, askedAbout, followWaysFromTaps, goThere, isWorthAsking, subscribeToAsked, type Front} from './wayFromTap'
+import './askAboutTap.css'
 
 const Question = () => {
   const chat = useChat()
@@ -25,8 +25,8 @@ const Question = () => {
     </aside>
   )
 }
-/** Above the list, and in a conversation only where that covers the list. */
-const InRoom = () => (hasListBeside() ? null : <Question />)
+/** Above the list, and in a conversation only where that covers the list (askAboutTap.css). */
+const InRoom = () => <div className="ask-about-tap"><Question /></div>
 
 const DID: Record<Front['did'], string> = {'was there': 'the chat was open already', went: 'achat went to the chat', asked: 'achat asked about the chat', nothing: 'none had gone'}
 const outcomeOf = ({did, gone, there}: Front) => `${DID[did]}${gone ? `, ${gone} gone` : ''}, ${there} still there`
