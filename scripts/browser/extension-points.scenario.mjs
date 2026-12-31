@@ -122,5 +122,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await shot('theme-dark')
   const said = await page.locator('.conversation .trust.warning').first().evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
   assert.deepEqual(said, ['rgb(240, 160, 142)', 'rgb(31, 33, 35)'], 'that it isn’t encrypted stays readable, whatever the colours')
+  const button = await page.getByRole('link', {name: 'Extensions that are on'}).evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(button, ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
   step('one gives the room other colours, for light and dark, and leaves the rest as it was')
 }

@@ -60,7 +60,7 @@ it('gives back achat’s own colours, all of them, where someone decides whom an
   // All that the shell says about people, whatever is added there.
   const aboutPeople = [...new Set([...readFileSync('src/app/trust.css', 'utf8').matchAll(/^(?:\w+)?\.([\w-]+)/gm)].map(([, name]) => name))]
   expect(aboutPeople).toEqual(expect.arrayContaining(['verified-sign', 'doubt']))
-  for (const name of [...aboutPeople, 'trust', 'trust-sign', 'quote-sign', 'encryption', 'extensions', 'undecided-extension', 'active-extensions', 'settings', 'recovery', 'comparing', 'banner', 'sync-notice', 'not-sent', 'by-extension', 'error']) expect(where.split(', '), name).toContain(`.${name}`)
+  for (const name of [...aboutPeople, 'trust', 'trust-sign', 'quote-sign', 'encryption', 'extensions', 'undecided-extension', 'settings', 'recovery', 'comparing', 'banner', 'sync-notice', 'not-sent', 'by-extension', 'error']) expect(where.split(', '), name).toContain(`.${name}`)
   expect([...look.matchAll(/--([\w-]+): var\(--own-([\w-]+)\)/g)].map(([, name, own]) => [name, own])).toEqual(THEME_COLOURS.map(name => [name, name]))
   expect(look).toMatch(/^ {2}background-color: var\(--panel\); color: var\(--ink\);$/m)
 })

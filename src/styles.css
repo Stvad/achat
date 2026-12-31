@@ -283,7 +283,7 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
 
 /* Whether to trust something, and what's decided about keys, devices and extensions, has to be readable whatever colours an
    extension brings. So there all colours are achat's own again. */
-[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .replaced, .extensions, .undecided-extension, .active-extensions, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .by-extension, .error) {
+[data-themed] :is(.trust, .trust-sign, .quote-sign, .encryption, .verified-sign, .doubt, .replaced, .extensions, .undecided-extension, .settings, .recovery, .comparing, .banner, .sync-notice, .not-sent, .by-extension, .error) {
   --bg: var(--own-bg);
   --panel: var(--own-panel);
   --ink: var(--own-ink);
@@ -297,5 +297,5 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
 [data-themed] :is(.trust, .encryption, .by-extension) { padding: .1rem .35rem; border-radius: 6px; }
 [data-themed] .verified-sign { color: var(--accent); }
 [data-themed] :is(.trust.warning, .verified-sign[data-warns], .doubt b, .not-sent, .error) { color: var(--error); }
-[data-themed] :is(.trust-sign, .quote-sign, .verified-sign, .active-extensions, .not-sent) { border-radius: 4px; }
+[data-themed] :is(.trust-sign, .quote-sign, .verified-sign, .not-sent) { border-radius: 4px; }
 [data-themed] :is(.extensions, .settings, .recovery) { background-color: var(--bg); }
