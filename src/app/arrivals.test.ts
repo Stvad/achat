@@ -17,7 +17,7 @@ type Hear = NewMessages['hear']
 type Send = ChatApi['answers']['send']
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve)) }
 
-const MESSAGE = '{"type":"m.room.message"}'
+const MESSAGE = JSON.stringify({type: 'm.room.message', sender: news.sender, content: {msgtype: 'm.text', body: news.body}})
 const verified = JSON.stringify({verification_state_now: 'Verified'})
 const start = (runtime = resolveFacetRuntimeSync([])) => {
   const eventSource = vi.fn(async (_: {event_id: string}) => ({source: MESSAGE, encrypted: true, original: null as string | null, encryption: verified as string | null})) // eslint-disable-line @typescript-eslint/no-unused-vars

@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client'
 import fc from 'fast-check'
 import {describe, expect, it, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {useSteadyScroll} from './steadyScroll'
+import {BeforeDrawing, useSteadyScroll} from './steadyScroll'
 
 // A browser tells of a scroll a moment later. Whatever is drawn in between must leave the view where it would
 // be if the browser had told at once.
@@ -12,7 +12,7 @@ interface Row {
   id: number
   height: number
 }
-type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'comeBackTo'; many: number} | {act: 'line'; above: number | null} | {act: 'resize'; id: number; height: number} | {act: 'tell' | 'newest' | 'startOver' | 'found' | 'leave' | 'comeBack' | 'goOn'}
+type Step = {act: 'scroll' | 'taller' | 'barGoes' | 'pageScrolls'; by: number} | {act: 'arrive' | 'older' | 'grow'; height: number} | {act: 'goTo'; id: number} | {act: 'remove'; ids: readonly number[]} | {act: 'comeBackTo'; many: number} | {act: 'line'; above: number | null} | {act: 'resize'; id: number; height: number} | {act: 'loads'; id: number; height: number; isTold: boolean} | {act: 'tell' | 'redraw' | 'newest' | 'startOver' | 'found' | 'leave' | 'comeBack' | 'goOn'}
 
 const VIEW = 400
 /** How high “New messages” is. */
@@ -67,7 +67,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       scroller.current = found
       if (found && !element) layOut(element = found, rounds)
     }
-    return <div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
+    return <><BeforeDrawing look={steady.look} /><div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div></>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} isAway={isAway} line={line} />))
@@ -83,7 +83,11 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       else if (step.act === 'grow') await draw(rows.map((row, i) => (i === 0 ? {...row, height: row.height + step.height} : row)))
       else if (step.act === 'remove') await draw(rows.filter(({id}) => !step.ids.includes(id)))
       else if (step.act === 'resize') await draw(rows.map(row => (row.id === step.id ? {...row, height: step.height} : row)))
-      else if (step.act === 'startOver') await draw(Array.from({length: 60}, (_, i) => ({id: 1000 + i, height: 100})))
+      else if (step.act === 'redraw') await draw(rows) // with nothing new in the list
+      else if (step.act === 'loads') { // such as an image, which no drawing tells of
+        element!.querySelector<HTMLElement>(`[data-event="$${step.id}"]`)!.dataset.height = String(step.height)
+        if (step.isTold) await act(async () => settle())
+      } else if (step.act === 'startOver') await draw(Array.from({length: 60}, (_, i) => ({id: 1000 + i, height: 100})))
       else if (step.act === 'leave' || step.act === 'comeBack') {
         isAway = step.act === 'leave'
         await draw(rows)
@@ -236,6 +240,25 @@ it('goes by a message that’s still on the screen when the line comes above it 
   const {topOf20} = await after(start, {atOnce: true})
   expect(await after([...start, {act: 'line', above: 20}], {atOnce: false})).toMatchObject({topOf20})
 })
+it.each([
+  ['above a message that left the screen by that', 230, 2, 20], ['between that and what’s on the screen now', 223, 3, 25],
+  ['below, where the screen was', -300, 3, 19], ['between what’s on the screen now and where it was', -300, 3, 17],
+])('keeps the place when somebody scrolls farther than the screen is high, just before the line comes %s', async (_, by, times, above) => {
+  const steps: Step[] = [{act: 'goTo', id: 20}, {act: 'tell'}, ...Array.from({length: times}, () => ({act: 'scroll', by}) as const), {act: 'line', above}]
+  expect(await after(steps, {atOnce: false, follows: false})).toEqual(await after(steps, {atOnce: true, follows: false}))
+})
+describe('just as somebody scrolls, before the browser tells of it,', () => {
+  const start: Step[] = [{act: 'goTo', id: 20}, {act: 'tell'}]
+  const same = async (steps: Step[]) => expect((await after(steps, {atOnce: false, follows: false})).topOf20).toBe((await after(steps, {atOnce: true, follows: false})).topOf20)
+  it.each([-50, -900])('an image above loads and then an older message comes: that keeps the place, too (%d px)', by =>
+    same([...start, {act: 'scroll', by}, {act: 'loads', id: 3, height: 300, isTold: false}, {act: 'older', height: 60}]))
+  it('something above comes after an older message did the last time: the place is the new one', () =>
+    same([...start, {act: 'scroll', by: -9999}, {act: 'older', height: 600}, {act: 'tell'}, {act: 'scroll', by: -9999}, {act: 'barGoes', by: -86}]))
+  it('an image loads in a message that they scrolled past: the place is one that’s still in sight', () =>
+    same([...start, {act: 'scroll', by: 250}, {act: 'loads', id: 19, height: 250, isTold: true}]))
+  it('something else is drawn, and an image loads once they scrolled on: the place is the last one', () =>
+    same([...start, {act: 'scroll', by: -300}, {act: 'redraw'}, {act: 'scroll', by: -200}, {act: 'loads', id: 3, height: 300, isTold: true}]))
+})
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]
   const {below} = await after(start, {atOnce: true})
@@ -341,7 +364,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({act: fc.constant('scroll' as const), by: fc.integer({min: -300, max: 300})}),
   fc.record({act: fc.constantFrom('arrive' as const, 'older' as const, 'grow' as const), height}),
   fc.record({act: fc.constant('barGoes' as const), by: fc.constantFrom(-86, 86)}),
-  fc.record({act: fc.constantFrom('tell' as const, 'newest' as const)}),
+  fc.record({act: fc.constantFrom('tell' as const, 'newest' as const, 'redraw' as const)}),
   fc.record({act: fc.constant('line' as const), above: fc.option(fc.integer({min: 0, max: 39}))}),
 )
 fuzz('ends up in the same place, however late the browser tells of a scroll', 100, fc.asyncProperty(fc.array(step, {maxLength: 10}), fc.boolean(), async (more, follows) => {

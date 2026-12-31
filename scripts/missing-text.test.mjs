@@ -148,6 +148,12 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(last(phone)).toMatchObject({why: 'no key', isFilled: true, fetched: {ms: 900, isRenewed: true}})
   })
 
+  it('gets it also beside an achat that only seems to be on the screen', async () => {
+    const phone = closed({windows: [{...background, id: 'page', visibilityState: 'visible', pretends: true}], fetchKey: fetchKey(opened, 1)})
+    await phone.push(encrypted, 10_000)
+    expect(phone.history.at(-1).body).toBe(SAID)
+  })
+
   it('goes on looking for what the open achat gets, when it has found nothing itself', async () => {
     const phone = asleep({decryptMessage: after(20), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)})
     await phone.push(encrypted, 1000)
@@ -209,6 +215,72 @@ describe('a key that achat gets itself while it’s closed', () => {
     act(phone)
     await vi.advanceTimersByTimeAsync(2000)
     expect(phone.history.some(({body}) => body.includes('Dinner'))).toBe(false)
+  })
+
+  const failOnce = ({self}) => void vi.spyOn(self.keptForNotifications, 'known').mockRejectedValueOnce(new Error('The browser gave up.'))
+
+  it('puts the text in also if the storage fails for a moment just then', async () => {
+    const phone = closed({fetchKey: fetchKey(opened, 1)})
+    await phone.push(encrypted, 200)
+    expect(phone.now(SECRET)[1]).toBe(NEW)
+    failOnce(phone)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('puts in the text that an open achat gets, and notes it all, also if the storage was slow to wake up', async () => {
+    const phone = asleep({wakesAfter: 700, decryptMessage: after(20), fetchKey: () => new Promise(() => {})})
+    await phone.push({...encrypted, sentAt: 1}, 15_000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+    expect([last(phone), phone.kept['/pushes'].length]).toEqual([expect.objectContaining({why: 'no key', isFilled: true}), 1])
+  })
+
+  it('goes on looking for what an open achat gets if the storage fails for a moment', async () => {
+    const phone = asleep({decryptMessage: after(20), fetchKey: () => new Promise(() => {})})
+    await phone.push(encrypted, 1400)
+    expect(phone.now(SECRET)[1]).toBe(NEW)
+    failOnce(phone)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('gets the text from an open achat also if the browser is slow to say that it’s open', async () => {
+    const phone = asleep({decryptMessage: after(6), fetchKey: () => new Promise(() => {})})
+    phone.self.clients.matchAll = async () => {
+      await new Promise(resolve => setTimeout(resolve, 900))
+      return [background]
+    }
+    await phone.push(encrypted, 15_000)
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+  })
+
+  it('waits anew where a notification can’t change once the clock was set back', async () => {
+    const phone = closed({isQuiet: false, fetchKey: fetchKey(opened, 60_000)})
+    await phone.push(encrypted, 5000)
+    expect(phone.now(SECRET)[1]).toBe(NEW)
+    vi.setSystemTime(Date.now() - 3_600_000)
+    phone.self.fetchKey = fetchKey(opened, 500)
+    await phone.push(encrypted, 5000)
+    expect(phone.now(SECRET)[1]).toContain('Dinner at 7?')
+  })
+
+  it.each([['refuses', () => Promise.reject(new TypeError('Not a number'))], ['never answers about', () => new Promise(() => {})]])('puts the text in also if the browser %s the number on the icon', async (_, badge) => {
+    const phone = closed()
+    phone.self.navigator.setAppBadge = badge
+    await phone.push(encrypted, 5000)
+    expect(phone.now(SECRET)[1]).toBe(SAID)
+  })
+
+  it('waits no longer where a notification can’t change if the clock is set back meanwhile', async () => {
+    const phone = closed({isQuiet: false, fetchKey: () => new Promise(() => {})})
+    const first = phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.setSystemTime(Date.now() - 60_000)
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    expect(phone.history).toHaveLength(1)
+    await phone.push(encrypted, 3000)
+    expect(phone.history).toHaveLength(2)
   })
 
   it('leaves the text there if it can’t be read afterwards whether it still may be', async () => {

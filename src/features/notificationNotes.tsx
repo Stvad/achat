@@ -13,6 +13,8 @@ export interface Note {
 export const windowsText = (windows: Note['windows']): string =>
   !windows ? 'unknown' : windows.map(({visible, focused, frozen}) => [visible ? 'visible' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')).join('; ') || 'none'
 
+export const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)}\u00A0s`
+
 /** To the minute: in what's copied, the second would say more about which message it was. */
 export const timeOf = ({at}: Pick<Note, 'at'>) => new Date(at).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})
 
