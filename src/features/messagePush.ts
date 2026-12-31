@@ -217,9 +217,8 @@ export const openKept = (): Promise<Kept> => shared().make()
 export const lookAtKept = (): Promise<Pick<Kept, 'match'>> => shared().open()
 export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
-/** What the service worker noted about notifications (public/sw/notes.js). */
-const NOTES = ['/taps', '/texts', '/pushes']
-const OF_ONE_PERSON = [...NOTES, '/rooms']
+/** What the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms. */
+const OF_ONE_PERSON = ['/taps', '/texts', '/pushes', '/rooms']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
 const readKept = async (cache: Kept, path: string): Promise<unknown> => {

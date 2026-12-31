@@ -44,11 +44,14 @@ it('loses nothing that’s wanted when it’s told twice at once, nor after one 
 
 it('keeps the notes about notifications for the same person, and not for the next one', async () => {
   const notes = ['/taps', '/texts', '/pushes']
-  await rememberRooms(openKept(), '@me:x', async () => [])
+  await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
   notes.forEach(path => kept.set(path, Response.json([])))
   await rememberRooms(openKept(), '@me:x', async () => [])
   expect([...kept.keys()]).toEqual(expect.arrayContaining(notes))
-  await rememberRooms(openKept(), '@you:x', async () => [])
+  await rememberRooms(openKept(), '@you:x', async before => {
+    expect(await before(), 'what the last one’s extensions wanted').toEqual({})
+    return []
+  })
   expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
 })
 
@@ -79,14 +82,6 @@ it('keeps what an extension wants of a room if that can’t be read just then', 
   const failing = Promise.resolve({...place, match: async (path: string) => { if (path === '/rooms') throw new Error('The browser gave up.'); return place.match(path) }})
   await expect(rememberRooms(failing, '@me:x', async before => [room((await before())['!a:x'] as Record<string, KnownLook> ?? {})])).rejects.toThrow('gave up')
   expect((await rooms())['!a:x'].looks).toEqual(hidden)
-})
-
-it('leaves the next person nothing of what the last one’s extensions wanted', async () => {
-  await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
-  await rememberRooms(openKept(), '@you:x', async before => {
-    expect(await before()).toEqual({})
-    return []
-  })
 })
 
 it('has notifications carry their address on iPhones and iPads, also on one that says it’s a Mac', async () => {
