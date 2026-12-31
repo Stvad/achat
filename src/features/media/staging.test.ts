@@ -954,23 +954,33 @@ describe('a video that can be smaller', () => {
 describe('a photo that can be smaller', () => {
   const photo = (name: string, size = 4_000_000) => Object.defineProperty(new File([name], name, {type: 'image/jpeg'}), 'size', {value: size})
   const setUp = ({device = createDevice(), place = 'none' as PlaceIn, most = Infinity} = {}) => {
-    const works: {file: File; signal: AbortSignal; begin: () => void; make: () => Promise<void>; leave: () => Promise<void>}[] = []
+    const works: {file: File; signal: AbortSignal; begin: () => void; end: () => void; make: () => Promise<void>; leave: () => Promise<void>}[] = []
+    /** `place` is that of the originals. */
+    const looks = {placeOf: async ({name}: File): Promise<PlaceIn> => (name.includes(' ') ? 'none' : place)}
+    const whileSending = {act: () => {}}
     const looked: string[] = []
     const sent: [string, boolean | undefined][] = []
     const staging = createStaging({drafts: device.reopen(), attachments: {
-      smallerPhotos: (file: File, signal: AbortSignal, begin: () => void) => new Promise((resolve, reject) => {
+      smallerPhotos: (file: File, signal: AbortSignal, onWork: (isAtWork: boolean) => void) => new Promise((resolve, reject) => {
         signal.addEventListener('abort', () => reject(new Error('stopped')))
         const answer = (made: object | null) => async () => {
+          onWork(false)
           resolve(made)
           await turn()
         }
-        works.push({file, signal, begin, make: answer({high: photo(`${file.name} high`, 1_000_000), small: photo(`${file.name} small`, 300_000)}), leave: answer(null)})
+        works.push({file, signal, begin: () => onWork(true), end: () => onWork(false), make: answer({high: photo(`${file.name} high`, 1_000_000), small: photo(`${file.name} small`, 300_000)}), leave: async () => {
+          resolve(null)
+          await turn()
+        }})
       }),
       refusal: async ({name, size}: File) => (size > most ? `${name} is too large.` : null),
-      location: {look: async ({name}: File) => { looked.push(name); return name.includes(' ') ? 'none' : place }, isKept: async () => false},
-      send: async (_: string, {file: {name}, spoiler}: OutgoingAttachment) => { sent.push([name, spoiler]) },
+      location: {look: (file: File) => { looked.push(file.name); return looks.placeOf(file) }, isKept: async () => false},
+      send: async (_: string, {file: {name}, spoiler}: OutgoingAttachment) => {
+        sent.push([name, spoiler])
+        whileSending.act()
+      },
     } as never})
-    return {staging, works, looked, sent, device, items: () => staging.of('!a').items}
+    return {staging, works, looks, looked, sent, whileSending, items: () => staging.of('!a').items}
   }
   const turn = () => new Promise(resolve => setImmediate(resolve))
   beforeEach(() => localStorage.clear())
@@ -994,22 +1004,80 @@ describe('a photo that can be smaller', () => {
     expect(sent.at(-1)![0]).toBe('three small')
   })
 
+  it('waits for nothing where the original is chosen, and is made for another size chosen meanwhile', async () => {
+    savePhotoSize('original')
+    const {staging, works, sent, items} = setUp()
+    void staging.add('!a', [photo('one')])
+    await staging.send('!a')
+    expect(sent).toEqual([['one', false]])
+    void staging.add('!a', [photo('two')])
+    await turn()
+    staging.setPhotoSize('!a', 'small')
+    const sending = staging.send('!a')
+    await turn()
+    expect([works[1].signal.aborted, sent.length]).toEqual([true, 1])
+    await works[2].make()
+    await sending
+    expect(sent.at(-1)![0]).toBe('two small')
+    void staging.add('!a', [photo('three')])
+    await works[3].make()
+    expect(items()[0].photo, 'for the list').not.toBeNull()
+  })
+
   it('changes to another size at once, also after Send, and what’s asked about places is about what goes out', async () => {
     const {staging, works, sent, items} = setUp({place: 'unclear'})
     void staging.add('!a', [photo('one'), photo('two')])
     await works[0].make()
+    await works[1].make()
     expect(items().map(({place}) => place)).toEqual(['none', 'none'])
     const sending = staging.send('!a')
-    await turn()
     staging.setPhotoSize('!a', 'original')
     expect(items()[0].isChecked).toBe(false)
-    await works[1].make()
     await sending
     expect(staging.of('!a').error).toBe('Nothing was sent. First decide about one, two below.')
-    expect(works).toHaveLength(2)
+    expect(works, 'nothing is made anew').toHaveLength(2)
     staging.setPhotoSize('!a', 'small')
     await staging.send('!a')
     expect(sent.map(([name]) => name)).toEqual(['one small', 'two small'])
+  })
+
+  it('keeps its size once it’s on its way', async () => {
+    const {staging, works, sent, whileSending} = setUp()
+    void staging.add('!a', [photo('one'), photo('two')])
+    await works[0].make()
+    await works[1].make()
+    whileSending.act = () => staging.setPhotoSize('!a', 'small')
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['one high', 'two high'])
+  })
+
+  it('has the place of what goes out, however late it’s known of another size', async () => {
+    const {staging, works, looks, sent, items} = setUp()
+    const answers: Record<string, (place: PlaceIn) => void> = {}
+    looks.placeOf = ({name}) => new Promise(resolve => { answers[name] = resolve })
+    void staging.add('!a', [photo('one')])
+    await works[0].make()
+    staging.setPhotoSize('!a', 'original')
+    await turn()
+    answers.one('unclear')
+    await turn()
+    answers['one high']('none')
+    await turn()
+    expect(items()[0]).toMatchObject({place: 'unclear', isChecked: true})
+    await staging.send('!a')
+    expect([sent, staging.of('!a').error]).toEqual([[], 'Nothing was sent. First decide about one below.'])
+  })
+
+  it('is looked at again if that failed or was ended, before anything goes out', async () => {
+    const {staging, works, looks, looked, sent} = setUp()
+    const {placeOf} = looks
+    looks.placeOf = async () => { throw new Error('stopped') }
+    void staging.add('!a', [photo('one')])
+    await works[0].make()
+    looks.placeOf = async file => (file.name === 'one high' ? 'unclear' : placeOf(file))
+    await staging.send('!a')
+    expect(looked).toEqual(['one high', 'one high'])
+    expect([sent, staging.of('!a').error]).toEqual([[], 'Nothing was sent. First decide about one below.'])
   })
 
   it('that the server won’t take is only refused as it is', async () => {
@@ -1043,6 +1111,7 @@ describe('a photo that can be smaller', () => {
     first.staging.remove('!a', first.items()[1].id)
     expect(first.works.map(({signal}) => signal.aborted)).toEqual([false, true])
     first.works[0].begin()
+    await first.works[0].leave() // given up, but the browser is still at it
     const second = setUp({device})
     await second.staging.loaded
     second.works[0].begin()
@@ -1051,5 +1120,17 @@ describe('a photo that can be smaller', () => {
     expect(third.works).toEqual([])
     await third.staging.send('!a')
     expect(third.sent).toEqual([['one', false]])
+  })
+
+  it('counts only what never ended', async () => {
+    const device = createDevice()
+    for (let times = 0; times < 3; times++) {
+      const {staging, works} = setUp({device})
+      if (times) await staging.loaded
+      else await staging.add('!a', [photo('one')])
+      expect(works).toHaveLength(1)
+      works[0].begin()
+      await works[0].make()
+    }
   })
 })

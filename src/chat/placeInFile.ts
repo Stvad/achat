@@ -352,15 +352,20 @@ export const takeOutLocation = (file: File, signal?: AbortSignal): Promise<Witho
 
 const JPEG = /^\xff\xd8/
 const JFIF = /^\xff\xd8\xff\xe0/
-/** Writes where and when `photo` was taken into `jpeg`, which was drawn from it. The same `jpeg` if neither can be read. */
-export const withPlaceAndDateOf = async (photo: File, jpeg: File): Promise<File> => {
-  const [from, picture] = (await Promise.all([photo, jpeg].map(file => file.arrayBuffer()))).map(bytes => new Uint8Array(bytes))
+/** EXIF that says nothing but where and when `photo` was taken. Null if neither can be read. */
+export const placeAndDateOf = async (photo: File): Promise<Uint8Array<ArrayBuffer> | null> => {
+  const from = new Uint8Array(await photo.arrayBuffer())
   const text = asText(from)
-  const [said] = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
+  const all = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
     const start = index + length
     return onlyPlaceAndDate(from.subarray(start, exifEnd(from, text, start))) ?? []
   })
-  if (!said || !JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
+  return (all.find(({hasPlace}) => hasPlace) ?? all[0])?.said ?? null
+}
+/** Writes that into `jpeg`, which was drawn from the photo. */
+export const sayPlaceAndDate = async (jpeg: File, said: Uint8Array<ArrayBuffer>): Promise<File> => {
+  const picture = new Uint8Array(await jpeg.arrayBuffer())
+  if (!JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
   const mark = new TextEncoder().encode('Exif\0\0')
   const size = 2 + mark.length + said.length
   // Some programs want what a drawn JPEG begins with to stay first.

@@ -9,7 +9,7 @@ import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
-import {hasSizes, PhotoSizes} from './PhotoSize'
+import {PhotoSizes} from './PhotoSize'
 import {StuckNote, VideoSizes} from './VideoSize'
 import {inDialog, isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
@@ -235,7 +235,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {error && <p className="error" role="alert">{error}</p>}
         <div className="staged-options">
           <PhotoSizes roomId={roomId} items={items} size={photoSize} disabled={underway || isNext} />
-          <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} besidesPhotos={items.some(hasSizes)} />
+          <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} />
           <StuckNote items={items} />
           {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
         </div>

@@ -8,12 +8,12 @@ import {serverOf} from './address'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
-import {isHeic, measure, showable, THUMBNAIL_PX, UNMEASURED} from './measure'
+import {measure, THUMBNAIL_PX, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {takeOutLocation} from './placeInFile'
 import {inTime} from './people'
 import {answerTo} from './replies'
-import {smallerPhotos, type SmallerPhotos} from './smallerPhotos'
+import {isHeic, showable, smallerPhotos, type SmallerPhotos} from './smallerPhotos'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
 export interface Attachment {
