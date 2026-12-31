@@ -63,7 +63,7 @@ On 2026-12-31, six English voices said 57 sentences without a greeting, each cal
 
 **Whatever begins with the name is a call, unless it's surely something else** (since 2026-12-31). Before that, it had to be surely a call. That fitted while people said “hey” first. But the owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. A request that isn't heard annoys each time, and `stop` ends a session that nobody wanted. So these are no calls:
 
-- What says something about Claude: a verb in the third person or the past, directly or after a few words between commas (“Claude said …”, “Claude, by the way, has …”).
+- What says something about Claude: a verb in the third person or the past, directly or after a few words between commas (“Claude said …”, “Claude, by the way, has …”), or “Claude and Ann …”. Right after a pause, such a verb doesn't count: nobody says “Claude”, waits, and goes on with “fixed the search”. So “Claude, does it work offline?” is heard.
 - Only thanks or praise.
 - Other things of that name, such as Claude Code. And “Cloud”, unless a request follows.
 
@@ -78,6 +78,8 @@ Tried on 460 ordinary sentences by a model that hadn't seen the rule, read as te
 | About Claude (of 200) | 3 | 2 | 18 |
 | Remarks that ask for nothing, with a pause (of 60) | 18 | 23 | 35 |
 | The same without a pause (of 60) | 0 | 10 | 35 |
+
+A review then made it a little more open. On the same sentences, which it has seen by now, that's 200, 200, 17, 36 and 34.
 
 **The known cost** is a session now and then that nobody wanted, mostly after a friendly remark (“Claude, I owe you a beer”). It also uses up one of that person's requests for the day. We took that on purpose, to see first whether it annoys anybody: such remarks are rare, and `stop` ends the session. No person's voice was tried.
 

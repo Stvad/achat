@@ -14,6 +14,7 @@ describe('is a call', () => {
     'Hey Claude, the send button is too small.', 'Hey Claude? Make the dates bold.', 'Hey clot, make the dates bold.', 'Hey, Claude, make the dates bold.',
     'Hi Claude, please add a dark mode for tables.', 'OK. Claude, make the dates bold.', 'Ok Claude add a dark mode.', 'Okay Claude, show the weekday beside each date.',
     'Okay Claude, stop.', 'Okay cloud please fix the scrolling.', 'hey claude let’s make it blue',
+    'Good morning Claude, the search is slow.', 'So Claude, the search is slow.',
   ])('“%s”, with a greeting', heard => expect(afterName(heard)).not.toBeNull())
 
   it.each([
@@ -37,7 +38,8 @@ describe('is a call', () => {
     'Claude, when somebody replies to me I want to see it straight away, even if the room is muted.',
     "Claude, whenever I open a link it takes me out of the app, and I don't want that.", 'Claude, why is the text so small?', 'Claude, you forgot the dates.',
     "Claude, you said you'd fix the badge, so please do that now.", 'Claude. I still want bigger text.',
-    'Claude, no, left.', 'Claude, the send button is hidden behind the keyboard, thanks.', 'Claude, the photos are blurry on my phone, thanks.',
+    'Claude, does it work offline?', 'Claude, looks wrong.', 'Claude, crashed again.', 'Claude, can Ann see my messages?', "Claude, looks good, let's merge it.",
+    'Claude, in dark mode, is there a way to make links lighter?', 'Claude, thanks. Now do the same for the tablet.', 'Claude, no, left.', 'Claude, the send button is hidden behind the keyboard, thanks.', 'Claude, the photos are blurry on my phone, thanks.',
   ])('“%s”, after a pause', heard => expect(afterName(heard)).not.toBeNull())
 
   it.each([
@@ -60,6 +62,7 @@ describe('is a call', () => {
     'Claude the list of photos is slow when I open it.', 'Claude the search is slow.', 'Claude there is a bug in the search.', 'Claude this looks wrong.',
     'Claude try again, but this time without touching the header.', 'Claude we need a way to pin messages.', "Claude when I open a photo, it's blurry.",
     'Claude when I tap a photo nothing happens.', 'Claude why is this so slow?', 'Claude would it be possible to get bigger emoji?',
+    'Claude tables are too wide.', 'Claude can people see when I delete something?', 'Claude can Ann see my messages?',
   ])('“%s”, without a pause', heard => expect(afterName(heard)).not.toBeNull())
 
   it.each([
@@ -85,6 +88,8 @@ describe('is a call', () => {
     'Claude, the bot made this for us.', "Claude, well, let's just say it tried.", 'Claude, what a name, who picks that for a computer?',
     'Claude. That is the one who built it for all of us.', 'Claude. That’s who built it.', 'Claude? No idea.', 'Hey Claude Evans says send button talk bigger.',
     'Okay Claude I think is done with it.', 'Okay Claude fix is live.',
+    // With a pause that nobody makes there.
+    'Claude, does it even see the pictures we send?', 'Claude, finished the change.', 'Claude, said the build failed.', "Claude, thinks it's a bug.", 'Hey Claude, and Ann.',
   ])('“%s”, though it isn’t meant as one', heard => expect(afterName(heard)).not.toBeNull())
 })
 
@@ -102,13 +107,13 @@ describe('isn’t a call', () => {
     'Claude suggested we remove the sidebar, what do you guys think?', "Claude thinks that it's a bug.", 'Claude totally forgot about the dark mode.',
     'Claude understood half of it.', 'Claude wants to know which colour.', 'Claude was right.', "Claude won't answer today.", "Claude's answer was wrong.",
     "Claude's change is live.", 'Claude, I think, can do that for us.', 'Claude, actually, broke the search again last night.', 'Claude, actually, has finished.',
-    'Claude, by the way, has finished the change.', 'Claude, by the way, has finished.', 'Claude, does it even see the pictures we send?', 'Claude, finished the change.',
+    'Claude, by the way, has finished the change.', 'Claude, by the way, has finished.',
     'Claude, if I remember that right, said the build failed.', 'Claude, if I understood that right, only listens when you say its name first.',
-    'Claude, my friend, has finished.', 'Claude, our bot, can do that for you.', 'Claude, said the build failed.',
+    'Claude, my friend, has finished.', 'Claude, our bot, can do that for you.',
     'Claude, the AI, finished the change that we were all waiting for.', 'Claude, the AI, finished the change.', 'Claude, the one who made this, is asleep.',
-    "Claude, thinks it's a bug.", 'Claude, this is so much better than before.', 'Claude, um, never answered me yesterday.', 'Claude, well, did it.',
+    'Claude, this is so much better than before.', 'Claude, um, never answered me yesterday.', 'Claude, well, did it.',
     'Claude, when I asked it to make it green, made everything green, like everything.', 'Claude, who made this for all of us last week, is asleep.',
-    'Claude, who made this, is asleep.', 'Claude’s answer was wrong.', 'Hey Ann, Claude, make it blue.', "Hey Claude's answer was wrong.", 'Hey Claude, and Ann.',
+    'Claude, who made this, is asleep.', 'Claude’s answer was wrong.', 'Hey Ann, Claude, make it blue.', "Hey Claude's answer was wrong.",
     'Hey Claude.', 'Hey Claudette, make it blue.', 'Hey Claudé, make it blue.', 'Hey cloudy, make it stop.', 'Hey, Claude said that the build failed.',
     'Hey, cloud storage is full again.', 'Okay Claude fixed it.', 'Okay cloud build is broken.', 'Okay cloud, now I see.',
     'Okay cloud, we really need more storage for all of the photos.', 'Okay, Claude is done with the buttons.', 'Okay, cloud backups are working now.',

@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {beginningOf} from '../../shared/extension'
 import {MOST_READ} from '../../shared/workshop'
-import {afterName} from './called'
+import {afterName, saysStop} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import {fields, Refusal, type MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
@@ -289,7 +289,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return void await answer(desk, known, note && `\n${note}`)
   }
   if (await runs.hasFollowUp(event.id)) return
-  if (text !== null && isStop(spoken ?? text, addressed || isVoice(event))) {
+  if (text !== null && (isVoice(event) ? saysStop(spoken ?? text) || isStop(text, true) : isStop(text, addressed))) {
     const stopping = await stop(desk, earlier)
     if (stopping) return refuse(stopping, 'stopping')
     const asking = question ?? await runs.openQuestion(thread, event.sentAt)
