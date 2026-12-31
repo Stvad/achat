@@ -7,7 +7,6 @@ const PINS = 'm.room.pinned_events'
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: hut} = await alice.createRoom({name: 'The hut', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(hut)
-  await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(hut))
   const say = async (body, more = {}) => (await bob.sendEvent(hut, 'm.room.message', {msgtype: 'm.text', body, ...more})).event_id
   const key = await say('the key is under the blue pot')
   await bob.getCrypto().forceDiscardSession(hut)

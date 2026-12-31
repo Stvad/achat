@@ -159,9 +159,14 @@ export const startGate = async homeserver => {
      *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
     meddle: null,
-    /** Lets one page of history through, then keeps the next ones until the returned function is called. */
-    holdSecondPage: () => {
+    /** Only those of these rooms, if there are any here. */
+    heldRooms: [],
+    /** Lets one page of history through, then keeps the next ones until the returned function is called. A browser has only six connections
+     *  to a server without HTTP/2, as here, and two of them wait for news. The engine asks for the history of all rooms, some twice, so
+     *  where there's more than one room, name those that matter. Otherwise nothing else gets through until there's news. */
+    holdSecondPage: (...rooms) => {
       gate.pagesAsked = 0
+      gate.heldRooms = rooms
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
@@ -196,8 +201,12 @@ export const startGate = async homeserver => {
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
-    if (/\/messages\?/.test(incoming.url)) {
-      if (++gate.pagesAsked > 1) await gate.held
+    const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
+    if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
+      if (++gate.pagesAsked > 1 && gate.held) {
+        note(who, `${incoming.method} of a page of ${decodeURIComponent(historyOf).slice(0, 9)}… is held, and keeps a connection`)
+        await gate.held
+      }
     }
     const isMedia = /\/media\//.test(incoming.url)
     const gone = Symbol('the page closed meanwhile')
@@ -269,6 +278,24 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
+/** Nobody writes in a room that their app doesn't have yet. The SDK would, and not encrypted, if it has the room without all of its state: the server can
+ *  tell of a new room while it's still being made. */
+const waitForNewRooms = client => {
+  for (const name of ['createRoom', 'joinRoom']) {
+    const ask = client[name].bind(client)
+    client[name] = async (...given) => {
+      const answer = await ask(...given)
+      const id = answer.room_id ?? answer.roomId
+      const isEncrypted = await client.getStateEvent(id, 'm.room.encryption', '').then(() => true, error => {
+        if (error.errcode === 'M_NOT_FOUND') return false
+        throw error
+      })
+      await until(`${client.getUserId()} to have the new room`, async () => client.getRoom(id)?.getMyMembership() === 'join' && (!isEncrypted || await client.getCrypto().isEncryptionEnabledInRoom(id)))
+      return answer
+    }
+  }
+}
+
 /** `named` is what other devices call it. `fetchFn` sends its requests. */
 export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
@@ -291,6 +318,13 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   filter.setTimelineLimit(100)
   await client.startClient({filter})
   await until('first sync', () => client.isInitialSyncComplete())
+  // The SDK doesn't wait for that. A server that doesn't have them yet drops the signature that a person puts on them next, and says so
+  // only in its answer, which the SDK ignores. Then everything from this device has a warning for ever.
+  await until('the server to have its keys', async () => {
+    const answer = await post(`${homeserver}/_matrix/client/v3/keys/query`, login.access_token, {device_keys: {[login.user_id]: []}})
+    return login.device_id in (await answer.json()).device_keys[login.user_id]
+  })
+  waitForNewRooms(client)
   return client
 }
 
