@@ -147,6 +147,15 @@ describe('a new recovery key for a new account', () => {
       expect(changes(calls)).toEqual([])
     })
 
+    it('doesn’t wait to start over, because who has left the screen by then doesn’t want that any more', async () => {
+      const {me, calls} = newDevice(newAccount(), 1)
+      const refused = expect(startOver(me)).rejects.toThrow('didn’t say what your account has')
+      await vi.advanceTimersByTimeAsync(0)
+      await refused
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(changes(calls)).toEqual([])
+    })
+
     it('makes nothing if they never come', async () => {
       const {me, calls} = newDevice(newAccount(), Infinity)
       const refused = expect(createRecoveryKey(me)).rejects.toThrow('didn’t say what your account has')

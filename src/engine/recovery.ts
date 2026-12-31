@@ -191,11 +191,11 @@ const lookAtAccount = async (me: Me) => {
 
 /** What the account has, as the server says now. Rejects unless all of it is known: not knowing
  *  must never pass for "there is none". Each look is at everything, so nothing in it is older than the wait. */
-const readAccount = async (me: Me) => {
+const readAccount = async (me: Me, {waitsMs = OWN_KEYS_MS} = {}) => {
   for (const started = Date.now(); ;) {
     const account = await lookAtAccount(me)
     if (account) return account
-    if (Date.now() - started > OWN_KEYS_MS) throw new Error(UNCLEAR)
+    if (Date.now() - started >= waitsMs) throw new Error(UNCLEAR)
     await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))
   }
 }
@@ -256,7 +256,7 @@ export const confirmKeySaved = async (me: Me, key: string): Promise<void> => {
  *  outcome is `done`, nothing happened yet, and `finishStartingOver` goes on. */
 export const startOver = async (me: Me): Promise<IdentityResetStep> => {
   const {encryption} = me.engine.rpc
-  const account = await readAccount(me)
+  const account = await readAccount(me, {waitsMs: 0}) // or keys could be replaced when they have left the screen again
   if (account.isAllHere) return {step: 'done', recovery_key: await makeKeyForWhatIsHere(me)}
   const wasUnsaved = isKeyUnsaved(me.session.user_id)
   noteUnsavedKey(me.session.user_id)
