@@ -480,6 +480,12 @@ describe('in Safari, which keeps several with the same tag', () => {
     expect(says(phone)).toEqual([expect.stringContaining('four')])
   })
 
+  it.each([['oldest', all => all], ['newest', all => all.toReversed()]])('carries on from the last one, also if the %s is listed first', async (_, listed) => {
+    const phone = device({isSafari: true, listed})
+    for (const id of ['one', 'two', 'three', 'four', 'four']) await phone.push({eventId: `$${id}`, ...text(id)}, 100) // the homeserver can send one again
+    for (const {title, body} of phone.history.slice(-2)) expect([title, body]).toEqual(['Dinner (4)', expect.stringMatching(/one[^]*two[^]*three[^]*four/)])
+  })
+
   it('takes down each that was shown while achat is on the screen', async () => {
     const phone = device({isSafari: true, windows: [{visibilityState: 'visible'}]})
     for (const id of ['one', 'two']) await phone.push({eventId: `$${id}`, ...text(id)})

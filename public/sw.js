@@ -523,8 +523,8 @@ const toldOf = async (type, content) => {
 }
 /** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
  *  text, there's also `why` (public/sw/texts.js), and perhaps `soon`, for what turns out about that: the text may come after all, `later`
- *  by so many milliseconds, because an open achat gets the key, or because this does while achat is closed (`isFetching`). `kept` is where the choice is. */
-const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encrypted, onlyCertain}, kept) => {
+ *  by so many milliseconds, because an open achat gets the key, or because this does while achat is closed (`isFetching`). */
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encrypted, onlyCertain}) => {
   if (!type) return {why: sender ? 'left out' : 'only ids'}
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
@@ -561,15 +561,15 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encry
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
   const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, onlyCertain, content, besideEngine})
-  if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
+  if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, roomId}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
 /** While achat is open: its engine gets the key. If it doesn't soon, it may be asleep, and then this tries, too, if it may use the login. */
-const openText = async ({fetching, look, from, kept}) => {
-  if (!canChangeQuietly()) return untilReadable(look, from, from + FOLLOW_MS, kept) // or the text couldn't be put in
-  const soon = await untilReadable(look, from, from + PATIENT_MS, kept)
+const openText = async ({fetching, look, from, roomId}) => {
+  if (!canChangeQuietly()) return untilReadable(look, from, from + FOLLOW_MS, roomId) // or the text couldn't be put in
+  const soon = await untilReadable(look, from, from + PATIENT_MS, roomId)
   if (soon.later !== null) return soon
-  const looking = untilReadable(look, from, from + FOLLOW_MS, kept)
+  const looking = untilReadable(look, from, from + FOLLOW_MS, roomId)
   if ((await openWindows()).some(self.notes.isVisible)) return looking // it isn't asleep, and takes the notification down
   let fetched
   const asking = fetching(true).then(more => {
@@ -606,10 +606,11 @@ const PATIENT_MS = 3000
 const GIVE_UP_MS = 30_000
 /** What a message says once an open achat has its key, and after how many milliseconds since `from`. Null if that's not until `end`,
  *  and nothing if nobody may look any more. */
-const untilReadable = async (look, from, end, kept) => {
+const untilReadable = async (look, from, end, roomId) => {
   while (Date.now() < end) {
     await pause(AGAIN_MS)
-    if ((await self.notes.read(kept, '/show').catch(() => null))?.show !== 'message') return {} // signed out, or chose to see less
+    const {show, isUnsure} = await knownOf(roomId)
+    if (show !== 'message' && !isUnsure) return {} // signed out, or chose to see less
     // Also after an error, or while nobody knows yet whose key it is: that can come a moment after the key.
     const told = await look().catch(() => null)
     if (told?.text) return {told, later: Date.now() - from}
@@ -659,6 +660,12 @@ const knownOf = async (roomId, until = NaN) => {
     room: (all.find(({room}) => room.name !== undefined) ?? all[0])?.room ?? {}, show: others.reduce(leastOf, show), isUnsure: !known,
     opensAddress: all[0]?.opensAddress, onlyCertain: all.some(({onlyCertain}) => onlyCertain === true),
   }
+}
+
+/** The same, looked at twice: the storage may only just be waking up. */
+const surelyKnownOf = async (roomId, until) => {
+  const known = await knownOf(roomId, until)
+  return known.isUnsure ? knownOf(roomId, until) : known
 }
 
 /** What a notification says, by its data: as many of its messages as aren't read yet, and how many there are, unless all can be seen. */
@@ -719,7 +726,7 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
   const {roomId, eventId} = push
   const threadId = isOpen(show) ? push.threadId : undefined
   const {who, where, titleSaysWho} = placeOf(push, {room, show})
-  const {lines: earlier = [], arrived, ids = [arrived], had = earlier.reduce((sum, {count = 1}) => sum + count, 0), count = had, mentionedAt} = last?.show === show && (last.onlyCertain ?? false) === onlyCertain ? last : {}
+  const {lines: earlier = [], arrived, ids = [arrived], had = earlier.reduce((sum, {count = 1}) => sum + count, 0), count = had, mentionedAt} = last?.show === show && (!onlyCertain || last.onlyCertain) ? last : {} // not with texts by the looser choice
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
   const {text, isForMe} = show === 'message' && who && told ? told : {}
@@ -745,6 +752,8 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
 const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
+/** The last one with this tag. Safari keeps several, and lists them in any order. */
+const lastWith = (tag, there) => there.filter(one => one.tag === tag).sort((one, other) => (one.data?.nth ?? 0) - (other.data?.nth ?? 0)).at(-1)
 /** Takes down the notifications with this tag, or only those of the message that `arrived`. Safari keeps several with the same tag. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
@@ -878,10 +887,10 @@ const [PATIENCE_MS, RESTS_MS] = [2000, 60_000]
 let patience = {from: -Infinity, left: 0}
 const waitPatiently = async work => {
   const from = Date.now()
-  if (from - patience.from > RESTS_MS) patience = {from, left: PATIENCE_MS}
+  if (Math.abs(from - patience.from) > RESTS_MS) patience = {from, left: PATIENCE_MS}
   const mine = patience
   const done = await Promise.race([work, pause(mine.left)])
-  mine.left = Math.max(0, mine.left - (Date.now() - from))
+  mine.left = Math.max(0, mine.left - Math.max(0, Date.now() - from)) // the clock can be set back
   return done
 }
 
@@ -918,7 +927,7 @@ const fillIn = async (push, {text, isForMe}, wasOnlyCertain) => {
 const fillAll = async (tag, {roomId}, texts) => {
   for (;;) {
     const before = given
-    const [known, look] = await Promise.all([knownOf(roomId), lookIn(roomId)])
+    const [known, look] = await Promise.all([surelyKnownOf(roomId), lookIn(roomId)])
     const {room, show, onlyCertain} = known
     if (show !== 'message') return new Set()
     const coming = onItsWay.get(tag)
@@ -926,12 +935,12 @@ const fillAll = async (tag, {roomId}, texts) => {
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
     let data = coming ?? newestOf(there) // none once it was read, dismissed or taken down
     const done = new Set()
-    for (const [id, {text, isForMe, wasOnlyCertain}] of data?.show === show ? texts : []) {
+    for (const [id, {text, isForMe, wasOnlyCertain}] of data?.show === show && (!onlyCertain || data.onlyCertain) ? texts : []) {
       if (onlyCertain && !wasOnlyCertain) continue
       const filled = self.words.withText(data.lines ?? [], id, text)
       if (!filled) continue
       done.add(id)
-      data = {...data, lines: filled.lines, mentionedAt: isForMe && isForMe !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt}
+      data = {...data, ...(!wasOnlyCertain && {onlyCertain: undefined}), lines: filled.lines, mentionedAt: isForMe && isForMe !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt}
     }
     if (!done.size) return done
     await give(tag, data, {...look, ...addressFor(data, known), renotify: false, silent: true, actions: [REPLY]})
@@ -945,16 +954,16 @@ const fillAll = async (tag, {roomId}, texts) => {
 
 const handleMessage = async push => {
   const {roomId, unread} = push
-  const kept = openKept()
-  kept.catch(() => {}) // whoever needs it finds out
-  const noteShown = self.notePush(kept, push.sentAt)
   const isAboutReaction = isReaction(push)
-  const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
   /** What was chosen when the message was to be read. */
   const until = Date.now() + STORAGE_MS
-  const asked = knownOf(roomId, until).then(known => (known.isUnsure ? knownOf(roomId, until) : known)) // the storage may only just be waking up
-  const looked = asked.then(() => lookIn(roomId)) // and then it's awake
-  const reading = asked.then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain}, kept)))
+  const asked = surelyKnownOf(roomId, until)
+  const kept = asked.then(openKept) // by then the storage is awake
+  kept.catch(() => {}) // whoever needs it finds out
+  const noteShown = self.notePush(kept, push.sentAt)
+  const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
+  const looked = asked.then(() => lookIn(roomId)).catch(() => LOOK) // an id can be one that can't be in an address
+  const reading = asked.then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain})))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
       return {why: 'error', error: error?.name}
@@ -985,7 +994,7 @@ const handleMessage = async push => {
       const tag = tagIf(isOpen(show))
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
-      const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
+      const last = coming.get(tag) ?? newestOf(lastWith(tag, there))
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const mayTell = !onlyCertain || (await asked).onlyCertain // or it was read by the looser choice
       const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told: mayTell ? told : undefined, show, onlyCertain, last})
@@ -1001,6 +1010,7 @@ const handleMessage = async push => {
       // A message in the room takes the invitation's place, and then this one still has to be known.
       if (isInvitation(push)) data.invited = isSilent ? invited : now
       else if (last?.invited) data.invited = last.invited
+      data.nth = (last?.nth ?? 0) + 1 // not the time: a clock can be set back
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
@@ -1010,7 +1020,7 @@ const handleMessage = async push => {
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (after.isUnsure) lookAgain(tag, data)
       if (isOutdated || inUse) await takeDown(tag, data.arrived)
-      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
       if (!isOutdated) return
     }
   })
