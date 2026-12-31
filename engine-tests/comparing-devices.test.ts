@@ -2,6 +2,7 @@
 // is left without a way to get them. What it says meanwhile is in src/features/devices.
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
+import {deafen} from './accounts.ts'
 import {type Achat, people, soon} from './achat.ts'
 import {bothSayTheyMatch, type Device, DONE, emojiIn, FOREIGN_BACKUP, nowOf, pause, requestsTo, seesAsVerified, seesEmojiOf, stepIn, untilIt, untilTheySeeTheSame} from './comparing.ts'
 import {post, untilHeard} from './shared.ts'
@@ -70,18 +71,23 @@ const phoneAndNewcomer = async () => {
 }
 
 /** Waits until the engine there has heard a request of someone else's. */
-const hears = ({engine}: Achat, from: string) => new Promise<void>(resolve => {
-  engine.onEvent(event => { if (event.type === 'verification' && event.user_id === from) resolve() })
-})
+/** Until it hears a request of somebody's. Begin it before that. */
+const hears = ({engine}: Achat, from: string) => {
+  let isHeard = false
+  engine.onEvent(event => { if (event.type === 'verification' && event.user_id === from) isHeard = true })
+  return () => soon(() => expect(isHeard, 'a request of theirs').toBe(true))
+}
 
 it('doesn’t answer another account, also not while a request is expected', async () => {
   const {bob, alice, old, fresh} = await phoneAndNewcomer()
   const [id, crypto] = [alice.getUserId()!, bob.getCrypto()!]
   await crypto.getUserDeviceInfo([id], true)
   const ask = async ({achat, id: device}: typeof old) => {
+    // The engine drops what comes from a device that it hasn't heard of yet.
+    await soon(async () => expect((await achat.engine.rpc.encryption.userSecurity({user_id: bob.getUserId()!})).devices.map(({device_id}) => device_id)).toContain(bob.getDeviceId()))
     const heard = hears(achat, bob.getUserId()!)
     const request = await crypto.requestDeviceVerification(id, device)
-    await heard
+    await heard()
     await pause(300)
     return request
   }
@@ -232,18 +238,18 @@ it('verifies the other device all the same if it’s called off once both said t
 
 it('still gets to compare when both ask at the same moment', async () => {
   const {phone, device, old, fresh} = await phoneAndNewcomer()
-  const hearAgain = Promise.withResolvers<void>()
   let asked = 0
-  const between: Device['network']['between'] = async (request, send) => {
+  const count: NonNullable<Device['network']['between']> = async (request, send) => {
     if (stepIn(request) === 'request') asked++
-    const answer = await send(request)
-    if (/\/sync\b/.test(request.url)) await hearAgain.promise
-    return answer
+    return send(request)
   }
-  for (const {network} of [phone, device]) network.between = between
+  const both = [phone, device].map(one => ({one, hearAgain: deafen(one, count)}))
   await Promise.all([fresh.verification.join(), old.verification.start(fresh.id)])
   expect(asked).toBe(2)
-  hearAgain.resolve()
+  for (const {one, hearAgain} of both) {
+    hearAgain()
+    one.network.between = count
+  }
   await untilTheySeeTheSame(old.verification, fresh.verification)
   expect(asked, 'only one of them asks again').toBe(3)
   await bothSayTheyMatch(old.verification, fresh.verification)

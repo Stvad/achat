@@ -3,6 +3,7 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
+import {deafen} from './accounts.ts'
 import {type Achat, deviceOf, people, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, emojiIn, nowOf, pause, requestsTo, seesEmojiOf, untilIt, untilTheySeeTheSame, verify} from './comparing.ts'
 import {device, encryption, PASSWORD, until} from './shared.ts'
@@ -174,17 +175,10 @@ it('tells two who ask each other at the same moment, and lets them compare when 
   const {alice, bob, phone, his, aliceId, bobId, here, there} = await bothWithAchat()
   // Their other apps hear the requests too, and call off the next one while they take one of these for open.
   const others = [requestsTo(alice), requestsTo(bob)]
-  const hearAgain = Promise.withResolvers<void>()
-  for (const {network} of [phone, his]) {
-    network.between = async (request, send) => {
-      const answer = await send(request)
-      if (/\/sync\b/.test(request.url)) await hearAgain.promise
-      return answer
-    }
-  }
+  const both = [phone, his].map(device => deafen(device))
   await Promise.all([here.start(bobId), there.start(aliceId)])
   await Promise.all(others.map(({nth}) => nth(0))) // or one that's called off meanwhile stays open there for good
-  hearAgain.resolve()
+  both.forEach(hearAgain => hearAgain())
   await Promise.all([here, there].map(side => untilIt(side, {step: 'ended', why: 'declined'})))
   await soon(() => expect(others.flatMap(({all}) => all.map(({phase}) => phase))).toEqual([VerificationPhase.Cancelled, VerificationPhase.Cancelled]))
   await here.start(bobId)

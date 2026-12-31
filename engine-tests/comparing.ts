@@ -1,6 +1,6 @@
 // Comparing emoji: achat on several devices, and the other app that the browser scenarios have too.
 import type {MatrixClient} from 'matrix-js-sdk'
-import {CryptoEvent, type ShowSasCallbacks, type VerificationRequest, VerifierEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
+import {CryptoEvent, type ShowSasCallbacks, type VerificationRequest, type Verifier} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect} from 'vitest'
 // @ts-expect-error A script without types.
 import * as fixture from '../scripts/browser/fixture.mjs'
@@ -53,11 +53,16 @@ export const requestsTo = (client: MatrixClient) => {
   return {all, nth: (n: number) => untilHeard(client, 'the request', () => all[n])}
 }
 /** The other app's half, up to where its person has to say whether the emoji are the same. */
-export const emojiIn = async (request: VerificationRequest): Promise<ShowSasCallbacks> => {
-  const verifier = await soon(() => request.verifier ?? Promise.reject(new Error('There’s no comparison yet')))
-  const shown = new Promise<ShowSasCallbacks>(resolve => { verifier.on(VerifierEvent.ShowSas, resolve) })
-  void verifier.verify().catch(() => {})
-  return verifier.getShowSasCallbacks() ?? shown
+export const emojiIn = (request: VerificationRequest): Promise<ShowSasCallbacks> => {
+  const begun = new Set<Verifier>()
+  return soon(() => {
+    const {verifier} = request // asked each time, because the library can put another one in its place
+    if (verifier && !begun.has(verifier)) {
+      begun.add(verifier)
+      void verifier.verify().catch(() => {})
+    }
+    return verifier?.getShowSasCallbacks() ?? Promise.reject(new Error('It shows no emoji yet'))
+  })
 }
 /** Whether another app counts someone's device as verified by its owner. */
 export const seesAsVerified = async (client: MatrixClient, userId: string, deviceId: string) => {
