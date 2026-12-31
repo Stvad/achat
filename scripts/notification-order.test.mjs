@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Chrome on Android: what's on the screen has its data, or a tap on it does nothing. In any order: notification-order.fuzz.test.mjs.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {forgetNotifications} from '../src/features/messagePush.ts'
 import {closeNotifications} from '../src/features/pushSubscription.ts'
 import {device, GROUP} from './notificationDevice.mjs'
 
@@ -407,6 +408,34 @@ describe('in Safari, which keeps several with the same tag', () => {
     await wait(10_000)
     await Promise.all([second, closed])
     expect(says(phone)).toEqual(['New message'])
+  })
+
+  it.each(['answers', 'says nothing', 'hears it and is ended', 'can’t be asked'])('leaves nothing after signing out, and ends the subscription, when the service worker %s', async how => {
+    const phone = device({isSafari: true})
+    for (const id of ['one', 'two', 'three']) await phone.push({eventId: `$${id}`, ...text(id)})
+    const {registration} = phone.self
+    const unsubscribe = vi.fn()
+    const manager = {getSubscription: async () => ({unsubscribe})}
+    registration.pushManager = manager
+    if (how !== 'answers') registration.active = {postMessage: (_, [port]) => {
+      if (how === 'can’t be asked') throw new DOMException('It has ended', 'InvalidStateError')
+      if (how !== 'says nothing') port.postMessage('heard')
+    }}
+    let signedOut
+    await phone.act(async () => {
+      Object.assign(navigator, {userAgent: '', setAppBadge: async () => {}})
+      Object.assign(navigator.serviceWorker, {ready: Promise.resolve(registration)})
+      vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
+      vi.stubGlobal('matchMedia', () => ({matches: true}))
+      vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => {}, removeItem: () => {}})
+      vi.stubGlobal('caches', {delete: async () => { for (const path of Object.keys(phone.kept)) delete phone.kept[path] }})
+      signedOut = forgetNotifications(() => true)
+    })
+    await wait(100)
+    expect(unsubscribe, 'without waiting').toHaveBeenCalled()
+    await wait(9000) // and signing out waits for ten seconds
+    await signedOut
+    expect(says(phone)).toEqual([])
   })
 })
 
