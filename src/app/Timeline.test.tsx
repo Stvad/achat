@@ -166,10 +166,10 @@ it('counts as read what was there when they sent something, also when the word t
   expect(markRead).toHaveBeenCalled()
 })
 
-it.each<[string, object, boolean]>([
-  ['was on its way before they came', {sentAt: 500}, true],
-  ['is an extension’s answer', {kind: 'm.notice'}, false],
-])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere) => {
+it.each<[string, object, boolean, string[]]>([
+  ['was on its way before they came', {sentAt: 500}, true, ['$207']],
+  ['is an extension’s answer, which leads past them', {kind: 'm.notice'}, false, []],
+])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere, read) => {
   layOut()
   missed = Promise.withResolvers()
   const theirs = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'sending', eventId: null, ...how} as Message
@@ -178,7 +178,7 @@ it.each<[string, object, boolean]>([
   if (!isThere) await load([...messages, theirs])
   await act(async () => missed!.resolve(true))
   expect(firstUnread()).toBe('$200')
-  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(read)
 })
 
 it('goes to what they sent before the conversation had loaded', async () => {
