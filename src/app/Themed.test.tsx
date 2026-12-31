@@ -41,3 +41,30 @@ it('gives all of achat the colours of the person’s own extension, and takes th
   expect(now()).toEqual(['', '', false])
   extensions.dispose()
 })
+
+it('goes from one version of the person’s own to the next, and back, with no other colours in between', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  const runtime = resolveFacetRuntimeSync([])
+  const load = async (address: string) => ({default: () => themesFacet.of({id: 'warm', colours: {bg: {light: kept.get(address)!.trim(), dark: '#200'}}})})
+  const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load})
+  await act(async () => root.render(<AppProvider chat={standIn()} runtime={runtime} extensions={extensions}><Themed /></AppProvider>))
+  const now = () => /#\w+/.exec(document.documentElement.style.getPropertyValue('--bg'))?.[0]
+  const seen: (string | undefined)[] = []
+  const watching = new MutationObserver(() => { if (now() !== seen.at(-1)) seen.push(now()) })
+  watching.observe(document.documentElement, {attributes: true})
+  const until = (colour: string) => vi.waitFor(async () => {
+    await act(async () => {})
+    expect(now()).toBe(colour)
+  })
+  const {own} = extensions
+  await act(() => own.put({name: 'Warm', source: '#fee', rooms: null}, 'one'))
+  await until('#fee')
+  await act(() => own.put({name: 'Warm', source: '#eef', rooms: null}, 'one'))
+  await until('#eef')
+  await act(() => own.goBack('one'))
+  await until('#fee')
+  watching.disconnect()
+  extensions.dispose()
+  expect(seen).toEqual(['#fee', '#eef', '#fee'])
+})

@@ -2,7 +2,7 @@
 // Runs the random tests (`*.fuzz.test.ts`), or the files you name, for a while with new cases:
 //   pnpm fuzz [files or vitest options…]
 // FUZZ_TIME_MS is the time for each property. docs/fuzzing.md says how to repeat a failure.
-// With FUZZ_REPORT it also writes what failed to that file, for the nightly issues (scripts/fuzz-issues.mjs).
+// With FUZZ_REPORT it also writes what failed to that file, for the nightly issues (scripts/test-issues.mjs).
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
