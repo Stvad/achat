@@ -79,6 +79,8 @@ export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
   }).catch(error => { throw new Error(`${error.message}: ${last ? last.why.join(', ') : 'the page didn’t answer'}`) })
 }
 
+/** What a client knows of someone's devices. */
+export const devicesKnownTo = async (client, id) => [...(await client.getCrypto().getUserDeviceInfo([id])).get(id)?.keys() ?? []]
 /** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
  *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
 export const untilHeard = (client, what, check, ms) => {
@@ -148,13 +150,18 @@ const asCloudflare = (response, status) => response.writeHead(status, {'content-
 export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', /** Of each device, in the order in which they came. */ tokens: [], pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  const keysTold = new Map()
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
     renamed: [],
+    /** Of each login that came by here, the first one first. */
+    tokens: [],
+    /** The ids of all devices that the server has told a login the keys of. */
+    toldOf: token => keysTold.get(token) ?? new Set(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
@@ -237,6 +244,14 @@ export const startGate = async homeserver => {
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
+      if (/\/keys\/query$/.test(incoming.url) && answer.statusCode === 200) {
+        const parts = []
+        answer.on('data', part => parts.push(part))
+        response.once('finish', () => {
+          const ids = Object.values(JSON.parse(Buffer.concat(parts)).device_keys ?? {}).flatMap(Object.keys)
+          keysTold.set(token, new Set([...gate.toldOf(token), ...ids]))
+        })
+      }
       answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
@@ -296,6 +311,18 @@ const waitForNewRooms = client => {
   }
 }
 
+/** Element's library can send the end of a comparison of emoji before its confirmation, which the other side then waits for in vain. That's
+ *  what `verify-lost-element` is about, and it does it by itself. Everywhere else they go out one after the other, as from achat. */
+const inOrder = send => {
+  let last = Promise.resolve()
+  return (url, options) => {
+    if (!/\/(send|sendToDevice)\/m\.key\.verification\.(mac|done)\//.test(url)) return send(url, options)
+    const answer = last.then(() => send(url, options))
+    last = answer.catch(() => {})
+    return answer
+  }
+}
+
 /** `named` is what other devices call it. `fetchFn` sends its requests. */
 export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
@@ -305,7 +332,7 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn: lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`, fetchFn)), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: inOrder(lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`, fetchFn))), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -511,13 +538,15 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
     // What he sends before that isn't encrypted for this device, so it could never read it.
     const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
+    const known = () => devicesKnownTo(bob, aliceId)
     await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
       const inTime = AbortSignal.timeout(5000)
       const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
         .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
       throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}.`)
     })
+    // It drops what this device asks it before that, as another achat does. Then a person can ask again.
+    await untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await devicesKnownTo(alice, aliceId)).includes(deviceId))
   }
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()

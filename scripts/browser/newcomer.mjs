@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {fillSignIn, inConversation, openRoom, openSettings, PASSWORD, PATIENCE, post} from './fixture.mjs'
+import {devicesKnownTo, fillSignIn, inConversation, openRoom, openSettings, PASSWORD, PATIENCE, post, untilHeard} from './fixture.mjs'
 import {notePageErrors} from './problems.mjs'
 
 export const register = async (homeserver, user) => {
@@ -31,6 +31,20 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
   await fillSignIn(page, gate.url, user)
   await page.locator('.shell').waitFor()
   return {page, kept, token: gate.token, close: () => own.close()}
+}
+
+/** Another achat of the person in the browser. Ends once everyone else has heard of it: an app drops what a device asks that it doesn't know yet. */
+export const anotherOwnDevice = async world => {
+  const {homeserver, gate, alice, bob, me} = world
+  const ids = async () => (await (await fetch(`${homeserver}/_matrix/client/v3/devices`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()).devices.map(({device_id: id}) => id)
+  const before = await ids()
+  const opened = await newDevice(world, me)
+  const id = (await ids()).find(one => !before.includes(one))
+  for (const [client, whose] of [[alice, 'Alice’s other app'], [bob, 'Bob’s app']]) {
+    await untilHeard(client, `${whose} to hear of the new device`, async () => (await devicesKnownTo(client, alice.getUserId())).includes(id))
+  }
+  await untilHeard(alice, 'the first achat to hear of the new device', () => gate.toldOf(gate.tokens[0]).has(id))
+  return {...opened, id}
 }
 
 const KEY = /^(\w{4} ){11}\w{4}$/
