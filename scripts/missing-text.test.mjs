@@ -211,6 +211,80 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.history.some(({body}) => body.includes('Dinner'))).toBe(false)
   })
 
+  it('puts the text in also if the storage fails for a moment just then', async () => {
+    let fails = 0
+    const phone = device({decryptMessage: saying(undefined, 'no key'), fetchKey: async () => ({session: 'the key', why: 'found', ms: 1}), openMessage: async () => message, match: async path => {
+      if (path === '/show' && fails-- > 0) throw new Error('The browser gave up.')
+    }})
+    void phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(phone.history).toHaveLength(1)
+    fails = 1
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+  })
+
+  it('puts in the text that an open achat gets, and notes it all, also if the storage was slow to wake up', async () => {
+    const phone = device({wakesAfter: 700, windows: [background], decryptMessage: after(20), fetchKey: () => new Promise(() => {})})
+    void phone.push({...encrypted, sentAt: 1})
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+    expect([last(phone), phone.kept['/pushes'].length]).toEqual([expect.objectContaining({why: 'no key', isFilled: true}), 1])
+  })
+
+  it('goes on looking for what an open achat gets if the storage fails for a moment', async () => {
+    let fails = false
+    const phone = device({windows: [background], decryptMessage: after(20), fetchKey: () => new Promise(() => {}), match: async path => {
+      if (path === '/show' && fails) throw new Error('The browser gave up.')
+    }})
+    void phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(1400)
+    expect(phone.history).toHaveLength(1)
+    fails = true
+    await vi.advanceTimersByTimeAsync(700)
+    fails = false
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+  })
+
+  it('waits anew where a notification can’t change once the clock was set back', async () => {
+    let ms = 60_000
+    const phone = device({isQuiet: false, decryptMessage: saying(undefined, 'no key'), openMessage: async () => message, fetchKey: async () => {
+      await new Promise(resolve => setTimeout(resolve, ms))
+      return {session: 'the key', why: 'found', ms}
+    }})
+    void phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.history.at(-1).body).toBe('New message from Bob')
+    vi.setSystemTime(Date.now() - 3_600_000)
+    ms = 500
+    void phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+  })
+
+  it.each([['refuses', () => Promise.reject(new TypeError('Not a number'))], ['never answers about', () => new Promise(() => {})], ['throws at', () => { throw new TypeError('Not a number') }]])('puts the text in also if the browser %s the number on the icon', async (_, badge) => {
+    const phone = device({decryptMessage: saying(undefined, 'no key'), fetchKey: async () => ({session: 'the key', why: 'found', ms: 1}), openMessage: async () => message})
+    phone.setAppBadge.mockImplementation(badge)
+    const pushed = phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(5000)
+    await pushed
+    expect(phone.history.at(-1).body).toContain('Dinner at 7?')
+  })
+
+  it('waits no longer where a notification can’t change if the clock is set back meanwhile', async () => {
+    const phone = device({isQuiet: false, decryptMessage: saying(undefined, 'no key'), fetchKey: () => new Promise(() => {})})
+    const [first] = [phone.push(encrypted)]
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.setSystemTime(Date.now() - 60_000)
+    await vi.advanceTimersByTimeAsync(3000)
+    await first
+    expect(phone.history).toHaveLength(1)
+    void phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(phone.history).toHaveLength(2)
+  })
+
   it('leaves the text there if it can’t be read afterwards whether it still may be', async () => {
     let shown = 0
     const phone = closed({before: async () => { if (++shown === 2) phone.breakAt('/show') }})

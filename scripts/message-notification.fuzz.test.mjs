@@ -127,3 +127,26 @@ fuzz('notifications say what’s unread in the end, bring nothing back, and make
       vi.useRealTimers()
     }
   }))
+
+// Safari leaves the ones before on the screen, with the same tag, and nobody promises in which order it lists them.
+fuzz('in Safari each new one says what’s in the ones before', 150, fc.asyncProperty(
+  fc.array(fc.record({place, isAgain: fc.nat(4).map(one => !one), ms: fc.constantFrom(0, 5, 100, 5000)}), {minLength: 2, maxLength: 12}), fc.infiniteStream(fc.nat()), async (messages, numbers) => {
+    vi.useFakeTimers()
+    try {
+      const listed = all => all.map(one => [numbers.next().value, one]).toSorted(([a], [b]) => a - b).map(([, one]) => one)
+      const phone = device({isSafari: true, listed})
+      const sent = PLACES.map(() => [])
+      for (const {place: at, isAgain, ms} of messages) {
+        const mine = sent[at]
+        if (!isAgain || !mine.length) mine.push(`$${at}-${mine.length}`)
+        await phone.push({threadId: PLACES[at].threadId, eventId: mine.at(-1), event: {type: 'm.room.message', content: {msgtype: 'm.text', body: `<${mine.at(-1)}>`}}}, 5)
+        const {title, body} = phone.history.at(-1)
+        const name = at ? 'Thread in Dinner' : 'Dinner'
+        expect(title).toBe(mine.length > 1 ? `${name} (${mine.length})` : name)
+        expect(body.match(/<.*?>/g)).toEqual(mine.slice(-6).map(id => `<${id}>`))
+        await vi.advanceTimersByTimeAsync(ms)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  }))
