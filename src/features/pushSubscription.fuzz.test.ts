@@ -50,7 +50,7 @@ fuzz('leads messages to the subscription thatâ€™s there, and to none once theyâ€
   vi.stubGlobal('navigator', {userAgent: '', platform: '', maxTouchPoints: 0, onLine: true, serviceWorker: {getRegistration: async () => registration, ready: Promise.resolve(registration)}})
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {permission: 'granted', requestPermission: async () => 'granted'})
-  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}}), forget: async () => {}})
   vi.stubGlobal('fetch', async (path: string, init?: {body: string}) => {
     if (path !== '/push/test/subscribe') return Response.json({publicKey: 'public'})
     const {subscription} = JSON.parse(init!.body) as {subscription: {keys: {p256dh: string}}}

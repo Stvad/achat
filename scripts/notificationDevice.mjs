@@ -30,7 +30,7 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     }
     listeners = {}
     const heard = listeners
-    const caches = {open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
+    const caches = {has: async () => true, open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},

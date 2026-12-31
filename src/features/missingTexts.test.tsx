@@ -10,7 +10,7 @@ const FAILED: MissingText = {at: 3, agent: 'Browser/1', windows: [], why: 'error
 afterEach(() => vi.unstubAllGlobals())
 const open = async (kept: unknown) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('caches', {open: async () => ({match: async () => kept && Response.json(kept)})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => kept && Response.json(kept)})})
   const page = document.createElement('div')
   await act(async () => createRoot(page).render(<MissingTexts />))
   const details = page.querySelector('details')!
@@ -64,4 +64,11 @@ it('copies both', async () => {
 
 it('says so when there are none', async () => {
   expect((await open(undefined)).textContent).toMatch(/None yet/)
+})
+
+it('says why it wasn’t certain whose key it was, and goes on without a reason', async () => {
+  const text = async (doubt?: string) => (await open({since: 1, shown: 0, notes: [{...CLOSED, why: 'not sure', doubt}]})).querySelector('li')!.textContent
+  expect(await text('not theirs')).toContain('A bridge does that')
+  expect(await text()).toContain('it isn’t sure whose it is')
+  expect(await text('something new')).toContain('it isn’t sure whose it is')
 })

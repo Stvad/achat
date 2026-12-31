@@ -1,4 +1,5 @@
 // Notifications about new messages, on this device. No UI framework, so it works under any interface.
+import '../../public/sw/kept.js'
 import {
   askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
 } from './pushSubscription'
@@ -27,6 +28,8 @@ interface Saved {
   wanted: boolean
   /** Missing means the whole message. */
   show?: Shown
+  /** Texts only if the message surely is from whom it says. */
+  onlyCertain?: boolean
   registered?: {key: string; session: string}
 }
 
@@ -54,11 +57,12 @@ const setState = (next: MessagePushState) => {
   listeners.forEach(listener => listener())
 }
 const save = (change: Saved) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, ...change} satisfies Saved))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, onlyCertain: load()?.onlyCertain, ...change} satisfies Saved))
   setState(readState())
 }
 
 export const shownInNotifications = (): Shown => load()?.show ?? 'message'
+export const showsOnlyCertain = (): boolean => load()?.onlyCertain === true
 
 /** This device's push key, once the homeserver has it from this sign-in. */
 export const registeredKey = (session: string): string | undefined => {
@@ -117,6 +121,13 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
   })
 }
 
+/** Only this device goes by it, so the homeserver needn't know. */
+export const showOnlyCertain = async (onlyCertain: boolean): Promise<void> => {
+  save({...load(), wanted: load()?.wanted ?? false, onlyCertain})
+  await rememberShown()
+  if (onlyCertain) await closeNotifications(isAboutMessages) // they may show what isn't
+}
+
 export const declineMessagePush = (): void => save({wanted: false})
 
 /** Keeps it working from app start on: registers again each time, since subscriptions vanish,
@@ -152,10 +163,16 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   }
 }
 
-/** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out
- *  would miss the old one. */
-const KEPT = 'achat-room-names-v1'
-const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications(), ...(isApple() && {opensAddress: true})}))
+/** What the service worker (public/sw.js) goes by, and its notes, by path. */
+export interface Kept {
+  match(path: string): Promise<Response | undefined>
+  put(path: string, value: Response): Promise<unknown>
+  delete(path: string): Promise<unknown>
+  keys(): Promise<readonly {url: string}[]>
+}
+/** From public/sw/kept.js, which the service worker runs, too. */
+const shared = () => (globalThis as unknown as {keptForNotifications: {make(): Promise<Kept>; open(): Promise<Kept>; forget(): Promise<void>}}).keptForNotifications
+const rememberShown = async (kept?: Kept) => (kept ?? await openKept()).put('/show', Response.json({show: shownInNotifications(), ...(showsOnlyCertain() && {onlyCertain: true}), ...(isApple() && {opensAddress: true})}))
 
 /** Of `NotificationLook`, what the service worker goes by. */
 export interface KnownLook {
@@ -195,18 +212,20 @@ export interface KnownRoom {
 
 /** Where that's kept. Opened before anything takes time: if signing out deletes it meanwhile, nothing written
  *  to this one comes back. */
-export const openKept = (): Promise<Cache> => caches.open(KEPT)
+export const openKept = (): Promise<Kept> => shared().make()
+/** The same, but makes nothing where nobody has signed in. */
+export const lookAtKept = (): Promise<Kept> => shared().open()
 
 /** What the service worker noted about notifications (public/sw/notes.js). */
 const NOTES = ['/taps', '/texts', '/pushes']
-const isSomebodyElses = async (cache: Cache, me: string): Promise<boolean> => {
+const isSomebodyElses = async (cache: Kept, me: string): Promise<boolean> => {
   const before = await (await cache.match('/me'))?.json() as {id?: string} | undefined
   return before !== undefined && before.id !== me
 }
 
 let turn: Promise<unknown> = Promise.resolve()
 /** `make` can go on from the `looks` that were kept last, by room, so one is written after the other. `opened` is from before that. */
-export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Cache>, me: string, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
+export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me: string, make: (before: () => Promise<Record<string, object | undefined>>) => Promise<readonly Room[]>): Promise<readonly Room[]> => {
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
@@ -278,7 +297,7 @@ export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promi
  *  it may show once more after showing something. */
 const wipe = async (wanted = () => true): Promise<void> => {
   try {
-    await caches.delete(KEPT)
+    await shared().forget()
   } finally {
     if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
   }

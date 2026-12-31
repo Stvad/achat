@@ -22,7 +22,7 @@ import {forgetUploadSpeed} from '@/chat/uploadSpeed'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {wayToInstall} from '@/features/installOffer'
-import {forgetNotifications} from '@/features/messagePush'
+import {forgetNotifications, lookAtKept} from '@/features/messagePush'
 import {forgetWorkshop} from '@/features/changeThis/workshop'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
@@ -326,7 +326,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
-      if (!wanted && round === 0 && !(await isTabFree()) && !(await isOpenedByTap())) return show({kind: 'elsewhere'})
+      if (!wanted && round === 0 && !(await isTabFree()) && !(await isOpenedByTap(lookAtKept))) return show({kind: 'elsewhere'})
       mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
         return stop(tooLate)

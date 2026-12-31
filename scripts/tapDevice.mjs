@@ -123,7 +123,7 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
     },
   }
   const cache = {match: async path => kept.has(path) ? new Response(kept.get(path)) : undefined, put: async (path, answer) => (hangs ? never() : void kept.set(path, await answer.text()))}
-  const load = path => new Function('self', 'caches', 'importScripts', 'MessageChannel', readFileSync(`public${path}`, 'utf8'))(self, {open: async () => { if (!opensCache) throw new Error('no storage'); return cache }}, (...paths) => paths.forEach(load), Channel)
+  const load = path => new Function('self', 'caches', 'importScripts', 'MessageChannel', readFileSync(`public${path}`, 'utf8'))(self, {has: async () => true, open: async () => { if (!opensCache) throw new Error('no storage'); return cache }}, (...paths) => paths.forEach(load), Channel)
   load('/sw.js')
   /** Resolves with whether the notification is gone, once all that the tap started is over. */
   const tap = async ({data = {roomId: '!a:x'}, action = '', wait = 20_000} = {}) => {

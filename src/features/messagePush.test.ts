@@ -1,10 +1,10 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {openKept, rememberRooms, type KnownLook, type KnownRoom} from './messagePush'
+import {declineMessagePush, openKept, rememberRooms, showOnlyCertain, showsOnlyCertain, type KnownLook, type KnownRoom} from './messagePush'
 
 const kept = new Map<string, Response>()
 beforeEach(() => {
   kept.clear()
-  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
 })
 afterEach(() => void vi.unstubAllGlobals())
 const room = (looks: Record<string, KnownLook>, id = '!a:x'): KnownRoom => ({id, name: 'Dinner', personId: null, encrypted: true, look: Object.values(looks).at(0) ?? null, looks})
@@ -62,4 +62,18 @@ it('has notifications carry their address on iPhones and iPads, also on one that
   expect(await noted('Macintosh', 'MacIntel', 5)).toBe(true)
   expect(await noted('Macintosh', 'MacIntel', 0)).toBe(false)
   expect(await noted('Linux; Android 16', 'Linux armv81', 5)).toBe(false)
+})
+
+it('tells the service worker once only certain texts are wanted, and keeps that when notifications go off and on', async () => {
+  const closed: string[] = []
+  vi.stubGlobal('navigator', {userAgent: '', serviceWorker: {getRegistration: async () => ({getNotifications: async () => ['!a:x', 'reminder:1'].map(tag => ({tag, close: () => closed.push(tag)}))})}})
+  const told = async () => await kept.get('/show')!.clone().json() as object
+  await rememberRooms(openKept(), '@me:x', async () => [])
+  expect([showsOnlyCertain(), await told()]).toEqual([false, {show: 'message'}])
+  await showOnlyCertain(true)
+  expect([showsOnlyCertain(), await told(), closed]).toEqual([true, {show: 'message', onlyCertain: true}, ['!a:x']])
+  declineMessagePush()
+  expect(showsOnlyCertain()).toBe(true)
+  await showOnlyCertain(false)
+  expect([showsOnlyCertain(), await told(), closed]).toEqual([false, {show: 'message'}, ['!a:x']])
 })

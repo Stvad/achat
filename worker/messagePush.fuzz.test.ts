@@ -26,7 +26,7 @@ fuzz('what achat says about notifications is true', 60, fc.asyncProperty(fc.arra
   /** Keys that the homeserver pushes to, by sign-in, and whether with who wrote what. */
   const server = new Map<string, {of: number; contents: boolean}>()
   /** What the service worker reads. */
-  const caches = new Map<string, Map<string, Response>>()
+  let kept = null as Map<string, Response> | null
   let chosen: MessagePush.Shown = 'message'
   const ask = async <T>(act: () => T): Promise<T> => {
     await new Promise(resolve => setImmediate(resolve))
@@ -49,13 +49,12 @@ fuzz('what achat says about notifications is true', 60, fc.asyncProperty(fc.arra
   vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page))
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
-  vi.stubGlobal('caches', {
-    open: async (name: string) => {
-      const cache = caches.get(name) ?? new Map<string, Response>()
-      caches.set(name, cache)
-      return {put: async (path: string, response: Response) => void cache.set(path, response)}
+  vi.stubGlobal('keptForNotifications', {
+    make: async () => {
+      const mine = kept ??= new Map()
+      return {put: async (path: string, response: Response) => void mine.set(path, response)}
     },
-    delete: async (name: string) => caches.delete(name),
+    forget: async () => { kept = null },
   })
   vi.stubGlobal('Notification', {permission: 'granted', requestPermission: async () => 'granted'})
   vi.stubGlobal('navigator', {
@@ -130,7 +129,7 @@ fuzz('what achat says about notifications is true', 60, fc.asyncProperty(fc.arra
     if (kind === 'off') return
     expect(app!.registeredKey(`DEVICE${session}`)).toBe(subscription)
     expect(server.get(subscription!)!.contents).toBe(chosen !== 'nothing')
-    expect(await caches.get('achat-room-names-v1')?.get('/show')?.json()).toEqual({show: chosen})
+    expect(await kept?.get('/show')?.json()).toEqual({show: chosen})
   } finally {
     stop()
     vi.restoreAllMocks()

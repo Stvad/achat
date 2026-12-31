@@ -183,12 +183,12 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await page.getByText('Notifications are on.').waitFor()
     await page.evaluate(async () => {
       const tap = {agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: 8}
-      await (await caches.open('achat-room-names-v1')).put('/taps', Response.json([
+      await (await self.keptForNotifications.open()).put('/taps', Response.json([
         {...tap, at: 1, tried: [{did: 'focus', ended: 'done', ms: 31}, {did: 'open', ended: 'InvalidAccessError', ms: 1}], up: false, ms: 11_300},
         {...tap, at: 2, tried: [{did: 'open'}], up: true, ms: 640},
       ]))
       const text = {agent: 'Browser/1', windows: [], why: 'no key', looked: 21, ms: 48}
-      await (await caches.open('achat-room-names-v1')).put('/texts', Response.json({since: 1, shown: 41, notes: [
+      await (await self.keptForNotifications.open()).put('/texts', Response.json({since: 1, shown: 41, notes: [
         {...text, at: 1}, {...text, at: 2, windows: [{visible: false, focused: false, frozen: true}], ms: 1012, later: null},
       ]}))
     })
@@ -204,6 +204,15 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await shot('last-taps')
     assert.deepEqual(await pushers(), expected)
     await shot('notifications')
+    const certain = page.getByRole('checkbox', {name: 'Show the text only if it’s certain who wrote it'})
+    const shows = async () => (await (await (await self.keptForNotifications.open()).match('/show'))?.json())?.onlyCertain ?? false
+    assert.equal(await certain.isChecked(), false)
+    await certain.check()
+    await until('the service worker’s part to know', () => page.evaluate(shows))
+    await certain.scrollIntoViewIfNeeded()
+    await shot('only-certain')
+    await certain.uncheck()
+    await until('it to know that, too', async () => !await page.evaluate(shows))
     await page.getByRole('radio', {name: 'Only that something came'}).check()
     await until('the server to hear of it', async () => (await pushers())[0]?.data.format === 'event_id_only')
     await page.getByRole('radio', {name: 'Name and message'}).check()
@@ -299,7 +308,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await page.evaluate(async () => (await caches.open('achat-room-names-v1')).put('/rooms', new Response('{}')))
+  await page.evaluate(async () => (await self.keptForNotifications.make()).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
   await signOut(page)
@@ -311,7 +320,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
       db.transaction('session').objectStore('session').count().onsuccess = event => { db.close(); resolve(event.target.result) }
     }
   })), 0)
-  assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
+  assert.deepEqual(await page.evaluate(async () => [await caches.has('achat-room-names-v1'), (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')]), [false, false])
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.quick-reactions')), null)
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.skin-tone')), null)
   step('signing out leaves no keys or messages behind')

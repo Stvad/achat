@@ -25,7 +25,7 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const [worker] = context.serviceWorkers()
-  const kept = path => worker.evaluate(async path => (await (await (await caches.open('achat-room-names-v1')).match(path))?.json()) ?? null, path)
+  const kept = path => worker.evaluate(async path => (await (await (await self.keptForNotifications.open()).match(path))?.json()) ?? null, path)
 
   /** Bob writes, and it arrives as the homeserver and our gateway would send it on. */
   const said = async body => {
@@ -66,6 +66,6 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await shot('settings')
   await page.goBack()
   await signOut(page)
-  assert.equal(await worker.evaluate(() => caches.has('achat-room-names-v1')), false)
+  assert.equal(await worker.evaluate(async () => (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')), false)
   step('Settings shows it, and signing out deletes it')
 }

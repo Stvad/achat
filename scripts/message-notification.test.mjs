@@ -285,7 +285,7 @@ it('reads an encrypted message with the key on the device', async () => {
   const {push, now} = device({decryptMessage})
   const {event: {content}} = encrypted({'m.relates_to': {'m.in_reply_to': {}}})
   await push({roomId: SECRET, ...event(content, 'm.room.encrypted')})
-  expect(decryptMessage).toHaveBeenCalledWith({roomId: SECRET, sender: '@bob:x', content}, expect.any(Function))
+  expect(decryptMessage).toHaveBeenCalledWith({roomId: SECRET, sender: '@bob:x', onlyCertain: false, content}, expect.any(Function))
   expect(now(SECRET)).toEqual(['Plans', 'Bob: At 7'])
 })
 
@@ -1134,4 +1134,29 @@ it('carries the address of its conversation or thread where the system opens tha
   expect((await addresses({opensAddress: true, show: 'name'}, {eventId: '$e'})).all()).toEqual([`${base}/arrived/%24e`])
   expect((await addresses({opensAddress: true}, {...thread, threadId: '$\ud800'})).all(), 'an id that can’t be in one').toEqual([undefined])
   expect((await addresses({}, room)).all()).toEqual([undefined])
+})
+
+it.each([[true, true], [undefined, false]])('tells who reads a message, and who gets its key, whether only certain texts are wanted (%s)', async (onlyCertain, told) => {
+  const [decryptMessage, fetchKey] = [vi.fn(async (_, say) => void say('no key')), vi.fn(async () => ({why: 'not there', ms: 0, isRenewed: false}))]
+  const {push, kept} = device({decryptMessage, fetchKey})
+  kept['/show'] = {show: 'message', onlyCertain}
+  await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {session_id: 's'}}}, 5000)
+  expect([decryptMessage, fetchKey].map(({mock: {calls: [[{onlyCertain}]]}}) => onlyCertain)).toEqual([told, told])
+})
+
+it('shows no text that was read by the looser choice, nor one from before, once the person has chosen only what’s certain', async () => {
+  const text = body => ({type: 'm.room.message', content: {msgtype: 'm.text', body}})
+  const {push, now, kept} = device({decryptMessage: async ({content}) => { await new Promise(resolve => setTimeout(resolve, content.ms)); return text(content.body) }})
+  const encrypted = (body, ms = 0) => ({roomId: SECRET, event: {type: 'm.room.encrypted', content: {body, ms}}})
+  await push(encrypted('one'), 100)
+  expect(now(SECRET)[1]).toBe('Bob: one')
+  const second = push(encrypted('two', 500))
+  await vi.advanceTimersByTimeAsync(100)
+  kept['/show'] = {show: 'message', onlyCertain: true}
+  await vi.advanceTimersByTimeAsync(2000)
+  await second
+  expect(now(SECRET)[1]).toBe('New message from Bob')
+  await push(encrypted('three'), 100)
+  expect(now(SECRET)[1]).not.toMatch(/one|two/)
+  expect(now(SECRET)[1]).toContain('three')
 })
