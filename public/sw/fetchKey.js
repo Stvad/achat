@@ -10,6 +10,8 @@
   const [MAC, SKIP_AT_MOST] = [8, 2000]
   /** For all messages of the sender in one search, and for those of each other device. Anybody could have sent any number that take long, and others wait. */
   const STEPS_AT_MOST = 10_000
+  /** For all that others than the sender have sent, in one search. */
+  const OTHERS_MS = 5000
   /** What it costs to try one session, whatever comes of it. */
   const SESSION_STEPS = 5
   const PAGE = 100 // Synapse gives no more
@@ -183,9 +185,10 @@
       if (found) return found
     }
     // Anybody can send any number that take long, also under the name of another's device. So who sent it, which the homeserver says, is part of whose
-    // share it uses up, and nobody can hide what others have sent.
-    const shares = new Map()
+    // share it uses up, and nobody can hide what others have sent. They can also name any number of devices, so there's a limit for all together.
+    const [shares, ends] = [new Map(), Date.now() + OTHERS_MS]
     for (const event of onlyCertain ? [] : all.filter(({sender: from}) => from !== sender)) {
+      if (Date.now() >= ends) break
       const whose = JSON.stringify([event.sender, event.content.sender_key])
       if (!shares.has(whose)) shares.set(whose, {steps: STEPS_AT_MOST})
       const found = await lookIn(event, shares.get(whose))
