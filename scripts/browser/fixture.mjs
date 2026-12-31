@@ -169,8 +169,12 @@ export const startGate = async homeserver => {
   const port = await freePort()
   const keysTold = new Map()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
+    /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
+    hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
+    lookupsHeld: null,
     /** The requests that have no answer yet. */
     unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -188,7 +192,7 @@ export const startGate = async homeserver => {
     /** Only those of these rooms, if there are any here. */
     heldRooms: [],
     /** Lets one page of history through, then keeps the next ones until the returned function is called. A browser has only six connections
-     *  to a server without HTTP/2, as here, and two of them wait for news. The engine asks for the history of all rooms, some twice, so
+     *  to a server without HTTP/2, as here, and two of them wait for news, unless `hasShortSyncs`. The engine asks for the history of all rooms, some twice, so
      *  where there's more than one room, name those that matter. Otherwise nothing else gets through until there's news. */
     holdSecondPage: (...rooms) => {
       gate.pagesAsked = 0
@@ -226,6 +230,7 @@ export const startGate = async homeserver => {
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
       if (++gate.pagesAsked > 1 && gate.held) {
@@ -247,7 +252,9 @@ export const startGate = async homeserver => {
       await passRenamed(gate, homeserver, incoming, body, response)
       return
     }
-    const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
+    const to = new URL(incoming.url, homeserver)
+    if (gate.hasShortSyncs && to.pathname.endsWith('/sync') && to.searchParams.get('timeout') > 1000) to.searchParams.set('timeout', '1000')
+    const outgoing = forward(to, {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       await late(who, 'answer', incoming.method, incoming.url)
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
