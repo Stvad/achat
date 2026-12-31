@@ -6,6 +6,7 @@ import type {Engine} from './engine'
 import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
+import {signingKeys} from './status.testing'
 
 vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn(), ownersOfOldVersion: vi.fn(async () => [])}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
@@ -311,7 +312,7 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
     if (answer instanceof Error) throw answer
     return answer
   }}}}) as unknown as Engine
-  const encryption = {recovery: 'enabled', verification: 'verified', cross_signing_ready: true, backup_unlocked: true}
+  const encryption = {recovery: 'enabled', verification: 'verified', signing_keys: signingKeys(true), backup_unlocked: true}
   const locked = {...encryption, verification: 'unverified', backup_unlocked: false}
   const safe = {encryption, backup_uploaded: true, has_encrypted_rooms: true}
   const after = (answer: object) => afterSignOut(engine(answer), '@me:x')

@@ -76,6 +76,10 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
       type: 'message', roomId: id, eventId, unread: 1, sender: BOB, event: {type: 'm.reaction', content: {'m.relates_to': {event_id: about, key}, 'dev.achat.reacts_to': to}}})})
     return eventId
   }
+  // On the screen isn't on the device yet.
+  for (const [roomId, eventId, words] of [[lake, mine, 'the boat'], [secret, sealed, 'nobody knows']]) {
+    await until(`“${words}” to be kept`, () => worker.evaluate(async given => JSON.stringify(await self.keptMessage(given)), {roomId, eventId, sender: me, mayBePlain: roomId === lake}).then(kept => kept?.includes(words)))
+  }
   await page.goto('about:blank')
   await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
   await react(lake, mine, '👍')

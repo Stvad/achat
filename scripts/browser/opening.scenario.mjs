@@ -81,8 +81,9 @@ export const run = async ({page, app, gate, browserName, context, homeserver, al
   await countsAsRead(latest) // or the ones that come next would belong to what was missed before the room opened
   step('while messages arrive')
 
-  // More than one sync brings, so the room starts over with its newest messages.
+  // More than one sync brings, so the room starts over with its newest messages. Only once achat has noticed, or it's as if they came while she looks on.
   await context.setOffline(true)
+  await page.getByText('No connection.').waitFor()
   for (let i = 0; i < 40; i++) await plainText(bob, roomId, `missed ${i}.`)
   await plainText(bob, roomId, 'welcome back')
   await sendPicture(PICTURES)

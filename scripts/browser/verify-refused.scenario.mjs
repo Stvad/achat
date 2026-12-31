@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {CryptoEvent, VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {openSettings, until, untilHeard} from './fixture.mjs'
-import {newDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
+import {anotherOwnDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
 
 export const run = async world => {
   const {page, app, gate, alice, bob, homeserver, me, signIn, unlock, step, shot} = world
@@ -13,8 +13,7 @@ export const run = async world => {
   await signIn()
   await unlock()
   const holder = await ownDevice(homeserver, me, alice, [])
-  const {page: other, close, kept} = await newDevice(world, me)
-  const newcomer = await ownDevice(homeserver, me, alice, [holder])
+  const {page: other, close, kept, id: newcomer} = await anotherOwnDevice(world)
   /** Secrets travel encrypted from device to device, and nobody writes a message meanwhile. */
   const encrypted = []
   gate.meddle = ({path, body}) => void (/\/sendToDevice\/m\.room\.encrypted/.test(path) && body.includes(newcomer) && encrypted.push(path))

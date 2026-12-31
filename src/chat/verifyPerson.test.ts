@@ -2,9 +2,10 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createVerifyPerson} from './verifyPerson'
+import {signingKeys} from '@/engine/status.testing'
 
-const HOLDS = {verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}
-const NEEDS = {verification: 'unverified', cross_signing_ready: false, recovery: 'incomplete'}
+const HOLDS = {verification: 'verified', signing_keys: signingKeys(true), recovery: 'enabled'}
+const NEEDS = {verification: 'unverified', signing_keys: signingKeys(false), recovery: 'incomplete'}
 const EMOJI = {phase: 'compare', emojis: [{symbol: '🐶', description: 'Dog'}], decimals: [1, 2, 3]}
 const CROSSED = new Error('cancelled on creation by another ongoing request')
 const [ANN, BEA, ME] = ['@ann:x', '@bea:x', '@me:x']

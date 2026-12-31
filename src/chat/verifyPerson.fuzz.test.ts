@@ -5,6 +5,7 @@ import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createIdentities} from './identities'
 import {createVerifyPerson} from './verifyPerson'
+import {signingKeys} from '@/engine/status.testing'
 
 // Whatever the server and other people send, in any order, and however slowly the engine answers: nobody looks
 // verified unless the engine says so, and nothing is asked, accepted or confirmed that the person here didn't choose.
@@ -46,7 +47,7 @@ fuzz('nobody comes to look verified by what they send', 500, fc.asyncProperty(fc
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
   let hasKeys = true
   let asked = 0
-  const status = () => (hasKeys ? {verification: 'verified', cross_signing_ready: true, recovery: 'enabled'} : {verification: 'unverified', cross_signing_ready: false, recovery: 'incomplete'})
+  const status = () => (hasKeys ? {verification: 'verified', signing_keys: signingKeys(true), recovery: 'enabled'} : {verification: 'unverified', signing_keys: signingKeys(false), recovery: 'incomplete'})
   const engineSays = new Map<string, {verification: string; broken: boolean}>()
   /** Everything the engine ever answered about someone since they last were not verified. */
   const wasVerified = new Set<string>()
