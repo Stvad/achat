@@ -30,7 +30,7 @@ it.each([
   'Claude and I talked about the dates.', 'Claude’s answer was wrong.', 'Claude\'s answer was wrong.', 'I asked Claude to make the dates bold.',
   'Hey, Claude said that the build failed.', 'Okay, Claude is done with the buttons.', 'At Claude\'s suggestion, I changed the dates.', 'Hey Claude\'s answer was wrong.',
   'Hey, cloud storage is full again.', 'Okay, cloud backups are working now.', 'At cloud level we need more storage.', 'Cloud storage is expensive.',
-  'Hey Claude Evans says send button talk bigger.', 'Clot, make the button blue.',
+  'Hey Claude Evans says send button talk bigger.',
 ])('leaves “%s” alone', heard => expect(afterName(heard)).toBeNull())
 
 // Not from the model, but what else people say.
@@ -62,14 +62,51 @@ it.each([
 it.each([
   '', 'Claude', 'Hey Claude.', // nothing is asked
   'Claude, who made this, is asleep.', 'Claude can do that.', 'Claude, by the way, has finished.', 'Claude, the AI, finished the change.', 'Claude, I think, did that already.', 'Claude, I really like it.', 'Claude, the AI, finished the change that we were all waiting for.', 'Claude, I think, can do that for us.', 'Claude, our bot, can do that for you.', 'Claude, as always, it was great to use.', 'Claude, the bot made this for us.', 'Claude, Ann, my sister and Bob are coming tomorrow.', 'Claude, if I remember that right, said the build failed.', 'Claude, who made this for all of us last week, is asleep.',
-  'Okay cloud, we really need more storage for all of the photos.', 'Add Claude, we also need Ann.', 'Claude. That is the one who built it for all of us.', 'Claude I still want to try.', 'Claude, Ann and Bob are here.',
+  'Okay cloud, we really need more storage for all of the photos.', 'Add Claude, we also need Ann.', 'Claude. That is the one who built it for all of us.', 'Claude, Ann and Bob are here.',
   'Okay Claude I think is done with it.', 'But Claude, I think, did that already.', 'Okay cloud, now I see.', 'Okay. Cloud, rain, and wind tomorrow.', 'Add Claude, please.', 'Add Claude please.',
   'Claude? No idea.', 'Claude. That’s who built it.', 'Claude I think is right.', 'Claude build is broken.', 'Okay Claude fix is live.', 'Claude help was great.',
   'Claude put the button back.', 'Claude let us down.', 'Okay Claude fixed it.', 'Hey Claude, and Ann.',
-  'Okay cloud build is broken.', 'Cloud, make the dates bold.', 'Cloud can you hear me?', 'Hey cloudy, make it stop.',
+  'Okay cloud build is broken.', 'Hey cloudy, make it stop.',
   'Add Claude to the room.', 'Add Claude, Bob and Ann to the room.', 'Claude.ai is down.', 'Claude-based apps are slow.', 'Hey Claudette, make it blue.', 'Hey Claudé, make it blue.',
   'So, hey Claude, make it blue.', 'Hey Ann, Claude, make it blue.', '@Claude, make it blue.',
 ])('leaves “%s” alone, too', heard => expect(afterName(heard)).toBeNull())
+
+// What the model wrote when six computer voices said it without a greeting, with a pause after the name and without one (2026-12-31).
+it.each([
+  'Claude make the dates bold.', 'Claude Make the Dates Bold.', 'Claude add a dark mode for tables.', 'Claude stop.', 'Claude look at this picture.',
+  'Claude change the color of the header.', 'Claude fix the scrolling.', 'Claude move the search to the top.',
+  'Claude I want the dates in bold.', 'Claude I would like bigger text.', 'Claude we need a way to pin messages.',
+  'Claude the list of photos is slow when I open it.', 'Claude the search is slow.', 'Claude this looks wrong.', 'Claude that doesn\'t work.', 'Claude it\'s broken again.',
+  'Claude my messages are gone.', 'Claude nothing happens here.', 'Claude there is a bug in the search.', 'Claude when I open a photo, it\'s blurry.',
+  'Claude how does the search work?', 'Claude why is this so slow?',
+  'Claude, this looks wrong.', 'Claude, that doesn\'t work.', 'Claude, it\'s broken again.', 'Claude, the search is slow.', 'Claude, the send button is too small.', 'Claude, my messages are gone.', 'Claude, nothing happens here.',
+  'Clod, make the dates bold.', 'Clod, put the button back.', 'Clod, we need a way to pin messages.', 'Clod, it\'s broken again.',
+])('takes “%s” for a request, though nobody greets it', heard => expect(afterName(heard)).not.toBeNull())
+
+it.each([
+  'Claude makes the dates bold.', 'Claude made the dates bold.', 'Claude, by the way, has finished the change.', 'Claude has finished.', 'Claude fixed the scrolling.', 'Claude wants to know which colour.',
+  'Claude needs more time.', 'Claude thinks that it\'s a bug.', 'Claude did it again.', 'Claude added a dark mode.', 'Claude found the bug.', 'Claude never answered me.', 'Claude just finished the change.',
+  'Claude looks at every message.', 'Claude\'s change is live.', 'Claude built this for us.', 'Claude is great.', 'Claude changed the color.', 'Claude shows the weekday now.', 'Claude tells me that it works.',
+  'Claude stopped after five minutes.', 'Claude was right.', 'Claude won\'t answer today.', 'Cloud backups are slow.', 'Clouds are coming.', 'Cloud, rain and wind tomorrow.',
+])('leaves “%s” alone, which the voices said about it', heard => expect(afterName(heard)).toBeNull())
+
+// Not from the model, but what else people say without a greeting.
+it.each([
+  'Claude don’t show the weekday.', 'Claude, um, make it blue.', 'Claude maybe we could sort them by date.', 'Claude, just make it blue.', 'Claude help me with the search.', 'Claude, let people mute a thread.', 'Claude, set the text to large.',
+  'Claude, is there a way to pin messages?', 'Claude, does the search work offline?', 'Claude did you see the last message?', 'Claude is it possible to pin messages?',
+  'Claude I get no notifications on my phone.', 'Claude, I can’t find the search.', 'Claude, you forgot the dates.', 'Claude, the search is slow, isn’t it?', 'Claude, it would be nice if photos were larger.', 'Claude, this is good, but the text is too small.',
+  'Cloud, make the dates bold.', 'Cloud can you make the dates bold?',
+])('takes “%s” for a request, too', heard => expect(afterName(heard)).not.toBeNull())
+
+it.each([
+  // Nothing is asked.
+  'Claude, thanks.', 'Claude, thank you so much.', 'Claude, this is great.', 'Claude that was quick.', 'Claude, it works now.', 'Claude, well done.', 'Claude, you’re the best.', 'Claude, I love it.', 'Claude, that looks really good.',
+  // About it, or it could be.
+  'Claude the bot made this for us.', 'Claude, my friend, has finished.', 'Claude did the dates.', 'Claude does the dates every morning.', 'Claude is there already.', 'Claude I know was right.', 'Claude if you ask me is too slow.',
+  'Claude, Ann and Bob are coming over to see the new photos.', 'Claude let me see it.', 'Claude set it to large.', 'Claude change was merged.', 'Claude, actually, has finished.', 'Claude, well, did it.', 'Claude put it there.', 'Claude, the one who made this, is asleep.',
+  // It means the weather.
+  'Cloud the size of a house.', 'Cloud, there is a big one over the lake.',
+])('leaves “%s” alone, as nothing that’s surely asked', heard => expect(afterName(heard)).toBeNull())
 
 it('gives what follows the name, without the greeting', () => expect(afterName('Hey, Claude, make it blue.')).toBe(', make it blue.'))
 
