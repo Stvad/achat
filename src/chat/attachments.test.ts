@@ -42,7 +42,8 @@ const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: 
   }
   const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, rooms: () => [{room_id: '!r', encrypted: over.encrypted ?? true}]} as unknown as ChatCore
   const takeBack = vi.fn()
-  return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
+  const loaded = {note: vi.fn(), forReminder: async () => null}
+  return {engine, takeBack, loaded, attachments: createAttachments(core, () => takeBack, loaded)}
 }
 
 it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: string}[]>, boolean, boolean?]>([
@@ -266,6 +267,14 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
+})
+
+it('notes what it has loaded for a message, for a reminder about it', async () => {
+  const {attachments, loaded} = setUp()
+  const photo = {kind: 'm.image', content: {source: 'mxc://x/full'}, attachment: null} as unknown as Message
+  const shown = [await attachments.preview(photo), await attachments.tiny(photo)]
+  expect(shown.every(Boolean)).toBe(true)
+  expect(loaded.note.mock.calls).toEqual(shown.map(picture => [photo, picture]))
 })
 
 it('fetches something small for a tiny picture, or nothing', async () => {
