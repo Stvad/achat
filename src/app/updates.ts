@@ -39,6 +39,25 @@ export const useUpdate = (): 'ready' | 'no-room' | null => {
   return update
 }
 
+/** After the start, once the browser has looked by itself. Until then a slow connection has enough to do. */
+const FIRST_LOOK_MS = 20_000
+const LOOK_AGAIN_MS = 60 * 60_000
+/** Has the browser look for a newer service worker. By itself it does so once, right after a page has loaded, and not again if that fails:
+ *  `register` leaves the one that's there. So a page that a phone keeps in memory could have an old one for days, which gets every push. */
+export const keepNewestWorker = (registration: Pick<ServiceWorkerRegistration, 'update'>) => {
+  let lookedAt = -Infinity
+  const look = async () => {
+    if (document.visibilityState !== 'visible' || Date.now() - lookedAt < LOOK_AGAIN_MS) return
+    const before = lookedAt
+    lookedAt = Date.now()
+    await registration.update().catch(() => { lookedAt = before }) // no connection: the next time that somebody comes back
+  }
+  setTimeout(() => {
+    void look()
+    document.addEventListener('visibilitychange', () => void look())
+  }, FIRST_LOOK_MS)
+}
+
 /** Has the service worker keep this version for the time without a connection. */
 export const noteStarted = () => {
   if (import.meta.env.PROD) void navigator.serviceWorker?.ready.then(({active}) => active?.postMessage({started: currentEntry(), engine: document.querySelector<HTMLMetaElement>('meta[name=engine]')?.content}))

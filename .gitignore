@@ -10,3 +10,4 @@ out/
 .vapid-private-key
 src/engine/generated*/
 .claude-secrets.json
+*.tsbuildinfo

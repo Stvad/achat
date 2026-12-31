@@ -212,6 +212,16 @@ it('says so if signing out leaves something, and holds up nobody with a deletion
   expect(await json(start().open(), '/show')).toBe('the next login')
 })
 
+it('lets nothing of what a version before has left count after signing out, also if it’s still there', async () => {
+  await before({'/show': {show: 'message'}, '/rooms': {a: {name: 'Lake'}}})
+  await (await start().make()).put('/show', Response.json({show: 'message'}))
+  await start({caches: {delete: async () => FAILS()}}).forget().catch(() => {})
+  expect([await left(), device.stored.size]).toEqual([[], 1])
+  expect([await start().known(), await json(start().open(), '/rooms')]).toEqual([[], undefined])
+  const place = await start().make()
+  expect([await place.keys(), device.stored.size]).toEqual([[], 0])
+})
+
 it('takes nothing from the next login if it was held up', async () => {
   await (await start().make()).put('/show', Response.json('the next login'))
   await before({'/show': 'the next login'})
@@ -271,6 +281,13 @@ it('waits no longer for the browser’s cache either, at whichever step it stops
     const [known, place] = await wait(4500, start({caches}).known(), json(start({caches}).open(), '/show').catch(() => null))
     expect([known.status, place.value ?? null]).toEqual(['rejected', null])
   }
+})
+
+it('has time for the database also if the browser’s cache never answers', async () => {
+  useFakeTimers()
+  await (await start().make()).put('/show', Response.json({show: 'name'}))
+  const [{value}] = await wait(1000, start({caches: {has: never}}).known())
+  expect(value).toEqual([{chosen: {show: 'name'}, rooms: {}}])
 })
 
 it('has written the rooms also if what was before them can’t be dropped', async () => {

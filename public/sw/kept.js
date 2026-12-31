@@ -8,14 +8,17 @@
 {
   /** Not named like the engine's (PREFIX in src/engine/device.ts): signing out has to wait for those. */
   const [DATABASE, STORE] = ['kept-for-notifications', 'kept']
-  /** Beside the paths, another one after each signing out. Whoever still has a place from before that neither reads nor writes in the next one. */
+  /** Beside the paths, another one after each signing out. Whoever still has a place from before that neither reads nor writes in the next one. A
+   *  database without it means that somebody has signed out, and then nothing from before this counts any more. */
   const MADE = 'made'
   /** Where it was in versions before this. One of those can be open in another tab, or be back, and then goes on writing there. */
   const OLD = 'achat-room-names-v1'
   /** Safari's storage now and then never answers, and a notification has to be shown all the same. A page has time. */
   const ANSWER_MS = 'document' in globalThis ? 10_000 : 1500
+  /** For each of the three steps to what's in the cache, or one that hangs would leave no time for the database. */
+  const OLD_MS = ANSWER_MS / 3
   /** Signing out waits 10 seconds for all of this (src/engine/device.ts), which takes two steps. */
-  const FORGET_MS = 3000
+  const FORGET_MS = 2000
 
   const inTime = async (work, ms = ANSWER_MS) => {
     let timer
@@ -25,16 +28,16 @@
 
   /** Once it was found. It's never deleted, unless it can't be emptied. */
   let isThere = false
-  /** Null if there's none, and it mustn't be made. Then it's listed first, because opening one that's missing makes a file and removes it again.
-   *  In WebKit, that can hit the one that the page is making in another set of processes. */
-  const connect = async mayCreate => {
-    if (!mayCreate && !isThere && !(await indexedDB.databases()).some(({name}) => name === DATABASE)) return null
+  /** Null if there's none, unless it's to be `made`, with that in it. Otherwise it's listed first, because opening one that's missing makes a file
+   *  and removes it again. In WebKit, that can hit the one that the page is making in another set of processes. */
+  const connect = async made => {
+    if (!made && !isThere && !(await indexedDB.databases()).some(({name}) => name === DATABASE)) return null
     return new Promise((resolve, reject) => {
       const opening = indexedDB.open(DATABASE, 1)
       let isMissing = false
       opening.onupgradeneeded = () => {
-        isMissing = !mayCreate // it was deleted since
-        if (mayCreate) opening.result.createObjectStore(STORE)
+        isMissing = !made // it was deleted since
+        if (made) opening.result.createObjectStore(STORE).put(made, MADE)
         else opening.transaction.abort()
       }
       opening.onerror = () => (isMissing ? resolve(null) : reject(opening.error))
@@ -48,11 +51,12 @@
   /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. The next one works. */
   const [TRIES, AGAIN_MS] = [4, 50]
   /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
-   *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. */
-  const act = (mode, work, {mayCreate = false, ms, made} = {}) => {
+   *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. `toMake` is
+   *  for one that isn't there. */
+  const act = (mode, work, {toMake, ms, made} = {}) => {
     let [isLate, transaction] = [false, null]
     const once = async () => {
-      const database = await connect(mayCreate)
+      const database = await connect(toMake)
       if (!database) return null
       try {
         if (isLate) return null
@@ -112,7 +116,7 @@
         const text = await response.text()
         await here('readwrite', store => void store.put(text, path))
         // Written last (`rememberRooms` in src/features/messagePush.ts), so from now on all of it is newer than that.
-        if (path === '/rooms') await dropOld().catch(error => console.warn('What notifications knew before is still there', error))
+        if (path === '/rooms') await dropOld().catch(stillThere)
       },
       delete: async path => here('readwrite', store => void store.delete(path)),
       keys: async () => (await here('readonly', store => {
@@ -124,12 +128,13 @@
   const NOWHERE = {match: async () => undefined, put: async () => {}}
 
   /** Null if there's none. */
-  const openOld = async (isInOld = inTime(caches.has(OLD))) => {
+  const openOld = async (isInOld = inTime(caches.has(OLD), OLD_MS)) => {
     if (!await isInOld) return null
-    const old = await inTime(caches.open(OLD))
-    return {match: path => inTime(old.match(path)), put: (path, response) => inTime(old.put(path, response)), keys: () => inTime(old.keys())}
+    const old = await inTime(caches.open(OLD), OLD_MS)
+    return {match: path => inTime(old.match(path), OLD_MS), put: (path, response) => inTime(old.put(path, response), OLD_MS), keys: () => inTime(old.keys(), OLD_MS)}
   }
   const dropOld = async ms => inTime(caches.delete(OLD), ms)
+  const stillThere = error => console.warn('What notifications knew before is still there', error)
   /** All or nothing, and only to where there's no choice yet. */
   const takeOver = async made => {
     const old = await openOld()
@@ -150,36 +155,38 @@
       const {made, isNew} = await act('readwrite', store => {
         const [made, show] = [store.get(MADE), store.get('/show')]
         made.onsuccess = () => { if (made.result === undefined) store.put(mine, MADE) }
-        return () => ({made: made.result ?? mine, isNew: show.result === undefined})
-      }, {mayCreate: true})
-      if (isNew) await takeOver(made)
-      return placeOf(made)
+        return () => ({made: made.result, isNew: show.result === undefined})
+      }, {toMake: mine})
+      if (!made) await dropOld().catch(stillThere) // what's there still is the last person's
+      else if (isNew) await takeOver(made)
+      return placeOf(made ?? mine)
     },
     /** For the service worker. After signing out there's nothing, and nothing is made. */
-    open: async () => {
+    open: () => inTime((async () => {
       const made = await act('readonly', store => {
         const asked = store.get(MADE)
         return () => asked.result
-      }).catch(() => undefined)
-      return made ? placeOf(made) : await openOld().catch(() => null) ?? NOWHERE
-    },
+      })
+      return made ? placeOf(made) : made === null ? await openOld() : null
+    })()).catch(() => null).then(place => place ?? NOWHERE),
     /** What the person `chosen` has, and what's known of the `rooms`. Nothing after signing out. Two if a version before this has written since:
      *  nobody can say which is newer, so the lesser counts. Rejects if it can't be read, which mustn't pass for that nothing is known. */
-    known: async () => {
+    known: () => inTime((async () => {
       const PATHS = ['/show', '/rooms']
-      const isInOld = inTime(caches.has(OLD))
+      const isInOld = inTime(caches.has(OLD), OLD_MS)
       const before = async () => {
         const old = await openOld(isInOld)
         return old && Promise.all(PATHS.map(async path => (await old.match(path))?.text()))
       }
       const [here, old, wasInOld] = await Promise.allSettled([act('readonly', store => {
-        const asked = PATHS.map(path => store.get(path))
+        const asked = [...PATHS, MADE].map(path => store.get(path))
         return () => asked.map(({result}) => result)
       }), before(), isInOld])
       if (here.status === 'rejected') throw here.reason
+      if (here.value && !here.value[2]) return []
       if (old.status === 'rejected' && (wasInOld.value || !here.value?.[0])) throw old.reason
       return [here.value, old.value].flatMap(one => (one?.[0] ? {chosen: JSON.parse(one[0]) ?? {}, rooms: JSON.parse(one[1] ?? '{}') ?? {}} : []))
-    },
+    })()),
     /** For signing out, from the page. It's emptied, and deleted only if that fails: a deletion can hold up the next login until every other tab has
      *  let go of it, and in WebKit two sets of processes get in each other's way when it's made anew. Each step is tried whatever comes of the
      *  others, and only while it's still `wanted`: after waiting, what's there can be the next login's. */

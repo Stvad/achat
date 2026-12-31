@@ -410,6 +410,54 @@ it('leaves a notification there if it can’t be read afterwards whether it stil
   expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: two'])
 })
 
+it('takes one down later if nobody could tell right after it was shown that it says too much by then', async () => {
+  for (const [choice, expected] of [['name', undefined], [undefined, undefined], ['message', ['Dinner', 'Bob: Are you coming?']]]) {
+    let isShown = false
+    const made = device({before: async () => { isShown = true }})
+    const {known} = made.self.keptForNotifications
+    const awake = Date.now() + 3000
+    made.self.keptForNotifications.known = async () => {
+      if (isShown && Date.now() < awake) throw new Error('The browser gave up.')
+      return known()
+    }
+    await made.push(text('Are you coming?'))
+    if (choice) made.kept['/show'] = {show: choice}
+    else delete made.kept['/show']
+    await vi.advanceTimersByTimeAsync(500)
+    expect(made.now(GROUP), 'what was read right before counts until then').toEqual(['Dinner', 'Bob: Are you coming?'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(made.now(GROUP), choice).toEqual(expected)
+  }
+})
+
+it('comes in time for Safari, however slow each look at the storage is', async () => {
+  vi.setSystemTime(1_000_000)
+  const {self, push, history} = device({isQuiet: false, decryptMessage: async () => new Promise(() => {}), fetchKey: () => new Promise(() => {}), before: async () => { shownAt = Date.now() }})
+  let shownAt
+  const {known} = self.keptForNotifications
+  self.keptForNotifications.known = async () => {
+    await new Promise(resolve => setTimeout(resolve, 1450))
+    return known()
+  }
+  let over
+  void push({roomId: SECRET, ...encrypted()}, 0).then(() => { over = Date.now() })
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(history.length).toBeGreaterThan(0)
+  expect(shownAt - 1_000_000).toBeLessThan(6500)
+  expect(over - 1_000_000).toBeLessThan(8500)
+})
+
+it('waits a second at most for who one is', async () => {
+  const {self, push, now} = device()
+  const {open} = self.keptForNotifications
+  self.keptForNotifications.open = async () => {
+    const place = await open()
+    return {...place, match: path => (path === '/me' ? new Promise(() => {}) : place.match(path))}
+  }
+  await push(text('Hi'), 1000)
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
 it('goes by the lesser of what this version and one before it have kept', async () => {
   const [all, some] = [{chosen: {show: 'message'}, rooms: ROOMS}, {chosen: {show: 'name'}, rooms: {}}]
   const hidden = {chosen: {show: 'message'}, rooms: {[GROUP]: {name: 'Dinner', look: {show: 'nothing'}}}}
@@ -440,7 +488,7 @@ it('leaves a newer one alone that came while it was being shown', async () => {
     let calls = 0
     const windows = [{visibilityState: change === 'screen' ? 'visible' : 'hidden'}]
     // It's on the screen at once, but says so only much later.
-    const made = device({windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
+    const made = device({isChromium: false, windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
     const first = made.push(text('one'))
     await vi.advanceTimersByTimeAsync(100)
     if (change === 'choice') made.choose('name')
