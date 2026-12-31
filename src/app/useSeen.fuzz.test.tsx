@@ -6,6 +6,7 @@ import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
+import {timelineButtonsFacet} from './extensionPoints'
 import {createAnswers, createCatcher, fuzz, mostly, share} from '@/fuzz.testing'
 import {AppProvider, RoomProvider} from './context'
 import {Timeline} from './Timeline'
@@ -26,6 +27,9 @@ const step = fc.oneof(
   {weight: 3, arbitrary: fc.record({act: fc.constant('arriveBetween' as const), answers: fc.integer({min: 1, max: 3}), kinds: fc.array(kind, {minLength: 1, maxLength: 12})})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('draw' as const)})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('scroll' as const), to: fc.oneof(share, fc.constant(1))})},
+  /** Somebody goes to a message, as by a link, @ or a pin, or with ↓ to the newest. */
+  {weight: 4, arbitrary: fc.record({act: fc.constant('jump' as const), to: share})},
+  {weight: 1, arbitrary: fc.record({act: fc.constant('newest' as const)})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('readElsewhere' as const), upTo: share, isDrawn: fc.boolean()})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('startOver' as const), keeps: fc.integer({min: 1, max: 10})})},
   /** What was missed comes into the list, and achat hears later that it's complete. */
@@ -119,6 +123,8 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       said.push(...kinds.slice(0, MOST - from))
       if (visible !== 'visible' || !isLive) owed.push(...said.slice(from).flatMap(({mine}, i) => (mine ? [] : [from + i])))
     }
+    /** What a jump has led past, and that nobody has scrolled through since. */
+    const jumpedOver = new Set<number>()
     const unseen = () => owed.filter(n => isNew(n) && !seen.has(n))
     const missed = (upTo: number) => said.flatMap(({highlighted}, n) => (highlighted && n <= upTo && isNew(n) && !seen.has(n) ? [n] : []))
     /** What's loaded is drawn at once. */
@@ -134,7 +140,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         return () => listeners.delete(listener)
       },
       version: () => version, live: () => isLive, messages: () => list, room: () => ({unreadInRoom: count, markedUnread: drawnMark}),
-      history: {hasOlder: () => loadedFrom > 0, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return `${anew} ${id.slice(1)}` }, find: async (_: string, id: string) => ({id: `${anew} ${id.slice(1)}`, around: null})},
+      history: {hasOlder: () => loadedFrom > 0, isBehind: () => drawnBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return `${anew} ${id.slice(1)}` }, find: async (_: string, id: string) => { load(Math.min(loadedFrom, Number(id.slice(1)))); return {id: `${anew} ${id.slice(1)}`, around: null} }},
       reading: {
         missed: () => {
           if (isBehind) return news.promise
@@ -165,6 +171,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
           const drawn = Math.max(-1, ...rows().map(numberOf))
           expecting(() => {
             expect(last, 'nothing is read before it’s drawn').toBeLessThanOrEqual(drawn)
+            expect([...jumpedOver].filter(n => n <= last && isNew(n) && !seen.has(n) && !hidden.has(n)), 'nor what they jumped over').toEqual([])
             expect(missed(last).filter(n => isBehind || !hidden.has(n)), 'no mention is read that nobody has seen').toEqual([])
             const isNearEnd = heightOfAll() - VIEW - timeline().scrollTop < 80 // which counts as the end
             if (!isNearEnd) expect(unseen().filter(n => n <= last && !hidden.has(n)), 'nor what came while nobody could look').toEqual([])
@@ -193,6 +200,25 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       await act(async () => { ['wheel', 'scroll'].forEach(type => timeline().dispatchEvent(new Event(type, {bubbles: true}))) })
     }
     const atEnd = () => heightOfAll() - VIEW
+    /** The numbers of the rows from `top` on, down to `bottom`. */
+    const between = (top: number, bottom: number) => rows().filter(row => topOf(row) + HEIGHT > top && topOf(row) < bottom).map(numberOf)
+    const scrollBy = async (top: number) => {
+      const [before, after] = [timeline().scrollTop, Math.max(0, Math.min(top, atEnd()))]
+      between(Math.min(before, after), Math.max(before, after) + VIEW).forEach(n => jumpedOver.delete(n))
+      await scrollTo(top)
+    }
+    /** While a finger is down, and for no longer than a tap can take. */
+    let still: {shown: string; until: number} | null = null
+    let pressedAt = 0
+    let goal = ''
+    const press = async (label: RegExp) => {
+      still = null // a click ends it
+      const button = [...page.querySelectorAll('.timeline-buttons button')].find(one => label.test(one.getAttribute('aria-label')!))
+      const click = new MouseEvent('click', {bubbles: true})
+      Object.defineProperty(click, 'timeStamp', {value: pressedAt += 10_000})
+      await act(async () => void button?.dispatchEvent(click))
+      return !!button
+    }
     const answerNext = async () => {
       answer(0, true)
       await settle()
@@ -211,13 +237,11 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
 
     count = said.filter((_, n) => isNew(n)).length
-    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([timelineButtonsFeature])}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([timelineButtonsFeature, timelineButtonsFacet.of({id: 'link', show: () => ({text: 'link', label: 'link'}), run: ({goToId}) => void goToId(goal)})])}><RoomProvider value="!r"><Timeline roomId="!r" covered={false} /></RoomProvider></AppProvider>))
     const shown = () => rows().map(row => row.dataset.id).join()
-    /** While a finger is down, and for no longer than a tap can take. */
-    let still: {shown: string; until: number} | null = null
     for (const now of steps) {
-      if (visible !== 'visible' && ['scroll', 'touch', 'letGo'].includes(now.act)) continue // nobody can do that then
-      if (['scroll', 'leaveUpThere', 'touch', 'letGo', 'mark', 'readElsewhere', 'startOver'].includes(now.act) || (now.act === 'answer' && !now.ok)) isUntouched = false
+      if (visible !== 'visible' && ['scroll', 'touch', 'letGo', 'jump', 'newest'].includes(now.act)) continue // nobody can do that then
+      if (['scroll', 'jump', 'newest', 'leaveUpThere', 'touch', 'letGo', 'mark', 'readElsewhere', 'startOver'].includes(now.act) || (now.act === 'answer' && !now.ok)) isUntouched = false
       if (now.act === 'arrive') {
         say(now.kinds)
         change()
@@ -261,7 +285,27 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       } else if (now.act === 'draw') await draw()
       else if (now.act === 'scroll') {
         owed = []
-        await scrollTo(now.to * atEnd())
+        await scrollBy(now.to * atEnd())
+      } else if (now.act === 'jump') {
+        const to = Math.floor(now.to * said.length)
+        if (hidden.has(to) || !rows().some(row => numberOf(row) === to)) continue
+        const last = Math.max(...between(timeline().scrollTop, timeline().scrollTop + VIEW))
+        goal = `$${to}`
+        const readBefore = read
+        await press(/^link$/)
+        await settle()
+        look()
+        const [first] = between(timeline().scrollTop, timeline().scrollTop + VIEW)
+        for (let n = last + 1; n < first; n++) {
+          if (seen.has(n) || said[n].mine || n <= readBefore) continue
+          expect(read, 'what they jump over isn’t read by getting there').toBeLessThan(n)
+          jumpedOver.add(n)
+        }
+        owed = []
+      } else if (now.act === 'newest') {
+        if (!await press(/newest|jumped over/)) continue
+        owed = []
+        jumpedOver.clear()
       } else if (now.act === 'leaveUpThere') {
         if (visible !== 'visible' || !isLive || isBehind || hidden.size) continue
         await draw()
@@ -269,7 +313,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         await wait(2000) // also for a finger
         await answerAll(settle)
         owed = []
-        await scrollTo(now.to * atEnd())
+        await scrollBy(now.to * atEnd())
         if (now.waits) await wait(2000)
         const look = async (isVisible: boolean) => {
           visible = isVisible ? 'visible' : 'hidden'
@@ -359,7 +403,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     expect(mentions(), 'the way leads to each that nobody has seen').toBeGreaterThanOrEqual(missed(Infinity).length)
     // Somebody looks at all of it.
     for (let top = 0; ; top += VIEW / 2) {
-      await scrollTo(top)
+      await scrollBy(top)
       if (top >= atEnd()) break
     }
     await calm()
@@ -427,6 +471,10 @@ it.each<[string, Story]>([
   ['one that mentions nobody comes between them', {
     before: [own, own, other, own, mention], readAtFirst: 0.2, gap: [0.4, 1], isKnown: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [own]}, {act: 'look', isVisible: false}, {act: 'arrive', kinds: [mention, own], isDrawn: false}],
+  }],
+  ['somebody goes to one near the end, and reads on there', {
+    before: Array.from({length: 15}, () => other), readAtFirst: 0, gap: [0, 0],
+    steps: [...Array.from({length: 6}, () => ({act: 'answer', pick: 0, ok: true} as const)), {act: 'jump', to: .8}, {act: 'wait', ms: 600}, {act: 'scroll', to: 1}, {act: 'wait', ms: 600}],
   }],
 ])('nothing is lost when %s', (_, story) => play(story))
 

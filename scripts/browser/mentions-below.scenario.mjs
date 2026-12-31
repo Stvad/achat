@@ -39,13 +39,26 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   assert.match(await toMention.innerText(), /^@\s*2$/)
   await shot('unread')
 
+  const longEnough = () => new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
+  await toMention.click()
+  await onScreen(mention(MENTIONS[0]))
+  await longEnough()
+  const stoppedAt = await readTo()
+  assert.ok(stoppedAt < MENTIONS[0] - 1, `nobody has seen what’s before the mention, but ${stoppedAt} was read`)
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Trip/)
+  await until('the conversation to open where they had stopped', async () => await page.locator('.unread-line + .message .text').textContent() === `news ${stoppedAt + 1}.`)
+  await onScreen(page.locator('.unread-line'))
+  assert.equal(await readTo(), stoppedAt)
+  step('what @ leads past stays new, on other devices too, and the conversation opens there the next time')
+
   await newest.click()
   await onScreen(row(`news ${NEWS - 1}.`))
   await newest.waitFor({state: 'detached'})
   assert.match(await toMention.innerText(), /^@\s*2$/, 'jumping past a mention isn’t seeing it')
   await shot('jumped-past')
   await until('the server to hear of what’s before the mention', async () => await readTo() === MENTIONS[0] - 1)
-  await new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
+  await longEnough()
   assert.equal(await readTo(), MENTIONS[0] - 1, 'and of nothing after it')
   step('↓ says how much is new, and jumping past a mention doesn’t have it count as read, here or on another device')
 
