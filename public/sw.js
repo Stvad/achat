@@ -120,7 +120,13 @@ const settle = async (entry, engine) => {
   const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
   let own = newest.includes(entry) ? await keptPage(NEWEST) : null
+  const isAnother = kept && metaIn(kept, 'engine') !== engine
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
+  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
+  const isNewer = async () => !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   if (!own && !kept.includes(entry)) {
+    // Before the server is asked: the browser can stop this while it waits for that.
+    if (isAnother && !await isNewer()) await cache.delete('/')
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
     const page = await download('/', {cache: 'no-cache'}).catch(() => null)
     if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
@@ -129,9 +135,6 @@ const settle = async (entry, engine) => {
   }
   // From now on, the version before this one starts only if it came back, and then this one isn't newer any more.
   if (own || kept.includes(entry)) await cache.delete(BEFORE)
-  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
-  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
-  const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
   const makesWay = async () => {
     const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
@@ -139,7 +142,7 @@ const settle = async (entry, engine) => {
     return lacking.some(Boolean) && !beingKept
   }
   // Looks no further for an older one: the browser can stop this at any time, and then that would open.
-  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
+  if (isAnother && (!await isNewer() || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
     const next = own ?? await download('/', {cache: 'no-cache'})
     const text = await next.clone().text()
@@ -185,7 +188,7 @@ const page = event => {
     const before = await kept
     return before && await canStart(await before.clone().text()) ? before : works
   })
-  return answerWhileItComes(Promise.race([works, slow]))
+  return answerWhileItComes(Promise.race([works, slow]), () => keptPage())
 }
 
 /** For the page (src/app/updates.ts): `{here}` with the script of a version that's all here now, that there's no room for
@@ -273,12 +276,14 @@ const untilQuiet = async () => {
   // Whoever asks for one of these from now on asks the server, also in the same visit: a page that didn't get a file tries again.
   for (const [path, {heardAt}] of coming) if (Date.now() - heardAt > LOOK_MS * (QUIET_LOOKS - 1)) coming.delete(path)
 }
-/** For whatever waits for downloads: a newer service worker takes over only once this one has nothing left to wait for, and one download that never
- *  ends would keep it away for as long as achat stays open. This stops none, so a slow one goes on. But once nothing is waited for, the browser may end
- *  this service worker, and with it a download that would have gone on after all. That one begins anew the next time. */
+/** For all that waits for downloads, or one that never ends would keep a newer service worker away (rule 11). This stops none of them. */
 const whileItComes = work => Promise.race([work, untilQuiet()])
-/** The same for an answer that a page waits for, which has to be one. */
-const answerWhileItComes = work => whileItComes(work).then(answer => answer ?? Promise.reject(new TypeError('Nothing has come for a minute')))
+/** The same for an answer that a page waits for, which has to be one: else what `instead` finds by then. */
+const answerWhileItComes = async (work, instead) => {
+  const answer = await whileItComes(work) ?? await instead?.()
+  if (!answer) throw new TypeError('Nothing has come for a minute')
+  return answer
+}
 
 const sizeOf = async answer => {
   let size = 0
@@ -421,7 +426,7 @@ const sendReports = async () => {
     const report = await (await cache.match(key))?.json()
     if (!report) return
     const response = await fetch('/push/test/received', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}),
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}), signal: AbortSignal.timeout(15_000),
     })
     if (response.status < 500) await cache.delete(key)
   }))
@@ -951,11 +956,14 @@ const handlePush = async (data, receivedAt) => {
 
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
 
+/** Nobody can see whether a file that's being delivered still moves. So long Chromium lets it go on, too, and the page takes over after that
+ *  (`TURN_WITHIN_MS`, src/engine/deliveries.ts). */
+const DELIVERS_MS = 5 * 60_000
 self.addEventListener('message', event => {
   if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
-  if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
+  if (event.data === 'deliver') event.waitUntil(Promise.race([self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)), new Promise(resolve => setTimeout(resolve, DELIVERS_MS))]))
   if (event.data === 'keep-newest') event.waitUntil(whileItComes(keepNewest().catch(() => {}))) // no connection
   if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
 })

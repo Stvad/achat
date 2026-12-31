@@ -20,14 +20,14 @@ const start = answers => {
     match: async request => stored.get(pathOf(request))?.clone(), keys: async () => [...stored.keys()].map(path => ({url: `https://achat.example${path}`})),
     put: async (request, response) => void stored.set(pathOf(request), new Response(await response.arrayBuffer(), {headers: response.headers})), delete: async request => stored.delete(pathOf(request)),
   }
-  const fetch = async request => {
+  const fetch = async (request, {signal} = {}) => {
     const path = pathOf(request)
     asked.push(path)
-    if (!answers[path]) return new Promise(() => {})
+    if (!answers[path]) return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))
     await new Promise(resolve => setTimeout(resolve, answers[path].afterMs ?? 0))
     return new Response(new ReadableStream({start: body => answers[path](text => body.enqueue(new TextEncoder().encode(text)), () => body.close())}), {headers: {'content-type': path === '/' ? 'text/html' : 'text/javascript'}})
   }
-  const self = {addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'}, clients: {matchAll: async () => []}}
+  const self = {addEventListener: (type, listener) => (listeners[type] = listener), deliverHere: () => new Promise(() => {}), location: {origin: 'https://achat.example'}, clients: {matchAll: async () => []}}
   new Function('self', 'caches', 'fetch', 'importScripts', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => cache}, fetch, () => {})
   /** When each thing that the browser waits for was over, in milliseconds. */
   const ask = (path, mode = 'cors') => {
@@ -40,7 +40,7 @@ const start = answers => {
   const tell = data => {
     const from = Date.now()
     const over = {}
-    listeners.message({data, waitUntil: promise => void promise.then(() => { over.at = Date.now() - from })})
+    listeners.message({data, waitUntil: promise => void promise.catch(() => {}).then(() => { over.at = Date.now() - from })})
     return over
   }
   return {ask, tell, stored, asked}
@@ -154,4 +154,47 @@ it('waits no longer either to mend a file, or to get the newest version for a pa
   expect([file['wait 0'], newest.at, started.at]).toEqual([undefined, undefined, undefined])
   await vi.advanceTimersByTimeAsync(0.3 * MINUTE)
   expect([file['wait 0'], newest.at, started.at].map(at => at >= MINUTE)).toEqual([true, true, true])
+})
+
+it('gives the page that’s kept if the server never answers and a part of that is gone, because that can say what’s wrong', async () => {
+  const {ask, stored} = start({})
+  stored.set('/', new Response(PAGE))
+  const page = ask('/', 'navigate')
+  await vi.advanceTimersByTimeAsync(0.9 * MINUTE)
+  expect(page.answer).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(0.3 * MINUTE)
+  expect([page.answer >= MINUTE, page.failed]).toEqual([true, undefined])
+})
+
+it('doesn’t give one that was taken away meanwhile, because a newer engine has started in another tab', async () => {
+  const {ask, stored} = start({})
+  stored.set('/', new Response(PAGE))
+  const page = ask('/', 'navigate')
+  await vi.advanceTimersByTimeAsync(0.5 * MINUTE)
+  stored.delete('/')
+  await vi.advanceTimersByTimeAsync(0.7 * MINUTE)
+  expect(page.failed).toBe(true)
+})
+
+it('waits five minutes at most for a file that it delivers, which nobody can see moving', async () => {
+  const over = start({}).tell('deliver')
+  await vi.advanceTimersByTimeAsync(4.9 * MINUTE)
+  expect(over.at).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(0.2 * MINUTE)
+  expect(over.at).toBe(5 * MINUTE)
+})
+
+it('gives up on sending the reports of the notification test, and keeps them for the next time', async () => {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+    const limit = new AbortController()
+    setTimeout(() => limit.abort(new DOMException('It took too long', 'TimeoutError')), ms)
+    return limit.signal
+  })
+  const {tell, stored} = start({})
+  const path = '/push/test/received/1'
+  stored.set(path, new Response('{"pingId":"1"}'))
+  const over = tell('send-push-reports')
+  await vi.advanceTimersByTimeAsync(MINUTE)
+  expect(over.at).toBeLessThan(MINUTE)
+  expect(stored.has(path)).toBe(true)
 })
