@@ -113,7 +113,7 @@ export const createJoinedLate = ({engine, userId, onDispose}: ChatCore, {ownBrid
       else again()
       if (!result.said) return
       mine.said = result.said
-      kept.keep(roomId, joining, result.said.at)
+      if (ownBridges()?.includes(result.said.server)) kept.keep(roomId, joining, result.said.at)
       changed()
     }).catch(error => {
       console.warn('What was said before this person joined isn’t known', error)
