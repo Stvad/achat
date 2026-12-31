@@ -117,7 +117,7 @@
     return !!signature && crypto.subtle.verify('Ed25519', await crypto.subtle.importKey('raw', bytes(key), 'Ed25519', false, ['verify']), bytes(signature), text.encode(canonical(signed)))
   }
 
-  /** Whether achat would show text with a key from this device without a warning. That's the engine's own rule for a new key, by what it has
+  /** Whether a key from this device is surely `sender`'s. That's the engine's own rule for a new key, by what it has
    *  stored (`from_cross_signed_device` in matrix-sdk-crypto's sender_data.rs): the sender's identity has signed the device. If the person
    *  here verified the sender once, that must still hold, too. */
   const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
@@ -154,29 +154,38 @@
   })
 
   const refuse = why => ({why})
-  /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. */
-  const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender}) => withKeys(store, async keysIn => {
-    const budget = {steps: STEPS_AT_MOST}
-    /** Something from this sender that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
-    let isClosed = false
-    for (const {type, sender: from, content} of events) {
-      if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
-      const {sender_key: device, ciphertext} = content
-      const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
-      if (typeof device !== 'string' || !message) continue
-      signal.throwIfAborted()
-      const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
-      const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
-      if (!(budget.steps >= 0)) return refuse('too slow')
-      isClosed ||= !told
-      if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
-      if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== ed25519) return refuse('not sure')
-      if (!await isTheirs(keysIn, sender, userId, told, device)) return refuse('not sure')
-      const session = await megolmSession(told.content.session_key).catch(() => undefined)
-      return session?.id === sessionId ? {session} : refuse('not sure')
+  /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. With `onlyCertain` only one that's
+   *  surely the sender's. Otherwise anybody's: a session's id is the key that signs it, so nobody can give out another one under it. */
+  const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender, onlyCertain = false}) => withKeys(store, async keysIn => {
+    const lookIn = async some => {
+      const budget = {steps: STEPS_AT_MOST}
+      /** Something that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
+      let isClosed = false
+      for (const {sender: from, content} of some) {
+        const {sender_key: device, ciphertext} = content
+        const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
+        if (typeof device !== 'string' || !message) continue
+        signal.throwIfAborted()
+        const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
+        const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
+        if (!(budget.steps >= 0)) return refuse('too slow')
+        isClosed ||= !told
+        if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
+        const isMeant = told.sender === from && told.recipient === userId && told.recipient_keys?.ed25519 === ed25519
+        const session = isMeant && (!onlyCertain || await isTheirs(keysIn, sender, userId, told, device)) ? await megolmSession(told.content.session_key).catch(() => undefined) : undefined
+        if (session?.id === sessionId) return {session}
+        if (onlyCertain) return refuse('not sure')
+      }
+      return refuse(isClosed ? 'only achat' : 'not there')
     }
+    const all = events.filter(({type, content}) => type === 'm.room.encrypted' && content?.algorithm === 'm.olm.v1.curve25519-aes-sha2')
+    // Theirs first, and by themselves: others could send any number that take long.
+    const theirs = await lookIn(all.filter(({sender: from}) => from === sender))
+    const found = theirs.session || onlyCertain ? theirs : await lookIn(all.filter(({sender: from}) => from !== sender))
+    if (found.session) return found
+    const why = theirs.why === 'not there' ? found.why : theirs.why
     // The next ones could only be asked for from a later position, which would delete these.
-    return refuse(events.length >= PAGE ? 'too many' : isClosed ? 'only achat' : 'not there')
+    return refuse(events.length >= PAGE && ['not there', 'only achat'].includes(why) ? 'too many' : why)
   })
 
   const ask = async (signal, {homeserver, token}, since) => {

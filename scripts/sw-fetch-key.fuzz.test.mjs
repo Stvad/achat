@@ -133,7 +133,7 @@ it('tells a key that isn’t there from one that only achat itself could open', 
   const {read: readClosed, asked: askedClosed} = await phone({isNewChain: true, before: [forged(3)]})
   expect((await readClosed({sessionId: 'another key'})).why).toBe('only achat')
   expect((await readClosed()).why, 'what else is there doesn’t matter').toBeUndefined()
-  expect((await readClosed({sender: '@carol:x'})).why, 'nor what others sent').toBe('not there')
+  expect((await readClosed({sender: '@carol:x', onlyCertain: true})).why, 'nor what others sent').toBe('not there')
   // The last answer can't say what has come since, whatever was in it.
   const answered = Date.now()
   while (Date.now() === answered) await new Promise(setImmediate)
@@ -166,28 +166,54 @@ fuzz('finds the key wherever the sender is in their chain, whatever else waits',
 }))
 
 it.each([
-  ['it was made out to somebody else', {plain: {recipient: '@else:x'}}, 'not sure'],
-  ['it was made out to another device', {plain: {recipient_keys: {ed25519: 'other'}}}, 'not sure'],
-  ['somebody else says inside that they sent it', {plain: {sender: '@else:x'}}, 'not sure'],
-  ['it names another key for signing', {plain: {keys: {ed25519: 'other'}}}, 'not sure'],
-  ['its sender’s identity hasn’t signed the device', {identity: {signer: base64(random(32))}}, 'not sure'],
-  ['nobody knows its sender’s identity', {identity: {none: true}}, 'not sure'],
-  ['the engine doesn’t know the device any more', {device: {device_id: 'OTHER'}}, 'not sure'],
-  ['its sender was verified here, and that doesn’t hold any more', {verified: {me: 'Verified', by: 'nobody'}}, 'not sure'],
-  ['its sender was verified here with an identity that this person has given up', {verified: {me: 'VerificationViolation'}}, 'not sure'],
+  ['it was made out to somebody else', {plain: {recipient: '@else:x'}}, 'not there'],
+  ['it was made out to another device', {plain: {recipient_keys: {ed25519: 'other'}}}, 'not there'],
+  ['somebody else says inside that they sent it', {plain: {sender: '@else:x'}}, 'not there'],
   ['nobody can read it', {index: 3000}, 'only achat'],
 ])('gives no key if %s', async (_, how, why) => {
-  expect(await (await phone(how)).read()).toMatchObject({session: undefined, why})
+  const {read} = await phone(how)
+  expect(await read()).toMatchObject({session: undefined, why})
+  expect(await read({onlyCertain: true})).toMatchObject({session: undefined, why: why === 'not there' ? 'not sure' : why})
+})
+
+it.each([
+  ['it names another key for signing', {plain: {keys: {ed25519: 'other'}}}],
+  ['its sender’s identity hasn’t signed the device', {identity: {signer: base64(random(32))}}],
+  ['nobody knows its sender’s identity', {identity: {none: true}}],
+  ['the engine doesn’t know the device any more', {device: {device_id: 'OTHER'}}],
+  ['its sender was verified here, and that doesn’t hold any more', {verified: {me: 'Verified', by: 'nobody'}}],
+  ['its sender was verified here with an identity that this person has given up', {verified: {me: 'VerificationViolation'}}],
+])('gives the key if %s, unless the person wants only what’s certain', async (_, how) => {
+  const {read} = await phone(how)
+  expect((await read()).session).toBeDefined()
+  expect(await read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
+})
+
+it('gives a key that somebody else has sent, such as a bridge’s bot, unless the person wants only what’s certain', async () => {
+  const {read, wanted} = await phone({isNewChain: true})
+  expect([...(await read({sender: '@fay:x'})).session.pickle.initial_ratchet.inner]).toEqual([...wanted.ratchet])
+  expect(await read({sender: '@fay:x', onlyCertain: true})).toMatchObject({session: undefined, why: 'not there'})
+  expect((await read({sender: '@fay:x', roomId: '!other:x'})).why, 'not for another room').toBe('not there')
+})
+
+it('gives the sender’s own key however much that takes long others have sent', async () => {
+  const fromOthers = one => ({...forged(1999)(one), sender: '@else:x'})
+  const {read} = await phone({before: Array.from({length: 99}, () => fromOthers)})
+  expect((await read()).session).toBeDefined()
+  expect((await read({sender: '@fay:x'})).why).toBe('too slow')
 })
 
 it('gives no key whose name or signature is wrong', async () => {
   const other = await roomKey()
   const {read, wanted} = await phone()
   expect((await read()).why).toBeUndefined()
-  const renamed = await phone({plain: {content: {room_id: ROOM, session_id: wanted.id, session_key: other.sessionKey}}})
-  expect((await renamed.read({sessionId: wanted.id})).why).toBe('not sure')
-  const forged = await phone({key: {signer: await pair('Ed25519', ['sign', 'verify'])}})
-  expect((await forged.read()).why).toBe('not sure')
+  for (const onlyCertain of [true, false]) {
+    const why = onlyCertain ? 'not sure' : 'not there'
+    const renamed = await phone({plain: {content: {room_id: ROOM, session_id: wanted.id, session_key: other.sessionKey}}})
+    expect((await renamed.read({sessionId: wanted.id, onlyCertain})).why).toBe(why)
+    const forged = await phone({key: {signer: await pair('Ed25519', ['sign', 'verify'])}})
+    expect((await forged.read({onlyCertain})).why).toBe(why)
+  }
 })
 
 it('doesn’t ask with a position that isn’t surely this login’s, because the server deletes what’s before it', async () => {

@@ -63,24 +63,45 @@ fuzz('reads any message from the first it has the key for', 12, fc.asyncProperty
     expect(await reader(session(seed, counter))(wrapped(message))).toEqual({type: event.type, content: event.content})
   }))
 
-const read = async ({over, counter = 0, sent = event, change = message => message, as = {}} = {}) =>
-  reader(session(seed, counter, over))({...wrapped(change(await encrypt(seed, 0, sent))), ...as})
+const read = async ({over, counter = 0, sent = event, change = message => message, as = {}, say} = {}) =>
+  reader(session(seed, counter, over))({...wrapped(change(await encrypt(seed, 0, sent))), ...as}, say)
 
 it('has nothing to say without the key', async () => {
   expect(await reader(null)(wrapped(await encrypt(seed, 0, event)))).toBeUndefined()
 })
 
+const DOUBTS = [
+  ['its key is another person’s, such as a bridge’s', 'not theirs', {as: {sender: '@mallory:x'}}],
+  ['nobody says who sent it', 'nobody knows', {as: {sender: undefined}, over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
+  ['its key came from the backup', 'nobody knows', {over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
+  ['its sender’s device isn’t confirmed', 'not signed', {over: {sender_data: {DeviceInfo: {device_keys: {user_id: BOB}}}}}],
+  ['its sender’s identity changed', 'changed', {over: {sender_data: {VerificationViolation: {user_id: BOB}}}}],
+]
+it.each(DOUBTS)('shows the text if %s, unless the person wants only what’s certain', async (_, doubt, how) => {
+  expect(await read(how)).toEqual({type: event.type, content: event.content})
+  const say = vi.fn()
+  expect(await read({...how, as: {...how.as, onlyCertain: true}, say})).toBeNull()
+  expect(say.mock.calls).toEqual([['not sure', undefined, doubt]])
+})
+
+it('shows the text of what’s certain either way', async () => {
+  expect(await read({as: {onlyCertain: true}})).toEqual({type: event.type, content: event.content})
+})
+
 it.each([
-  ['its key is another person’s', {as: {sender: '@mallory:x'}}],
-  ['nobody says who sent it', {as: {sender: undefined}, over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
-  ['its key came from the backup', {over: {sender_data: {UnknownDevice: {legacy_session: false}}}}],
-  ['its sender’s device isn’t confirmed', {over: {sender_data: {DeviceInfo: {device_keys: {user_id: BOB}}}}}],
-  ['its sender’s identity changed', {over: {sender_data: {VerificationViolation: {user_id: BOB}}}}],
   ['its key belongs to another room', {over: {room_id: '!other:x'}}],
   ['it was written for another room', {sent: {...event, room_id: '!other:x'}}],
-])('keeps the text back if %s', async (_, how) => {
-  expect(await read()).toEqual({type: event.type, content: event.content})
-  expect(await read(how)).toBeNull()
+])('keeps the text back if %s, whatever the person wants', async (_, how) => {
+  for (const onlyCertain of [true, false, undefined]) {
+    const say = vi.fn()
+    expect(await read({...how, as: {onlyCertain}, say})).toBeNull()
+    expect(say.mock.calls).toEqual([['error', 'AnotherRoom']])
+  }
+})
+
+it('refuses a key whose ratchet isn’t the message’s, as anybody could put it into the backup', async () => {
+  const wrong = session([9, 9, 9, 9].map(byte => new Uint8Array(32).fill(byte)), 0)
+  await expect(reader(wrong)(wrapped(await encrypt(seed, 0, event)))).rejects.toThrow('Wrong key')
 })
 
 it('says why there’s no text, and nothing from the message', async () => {
@@ -92,7 +113,6 @@ it('says why there’s no text, and nothing from the message', async () => {
   }
   expect(await why({})).toEqual([])
   expect(await why({}, null)).toEqual([['no key']])
-  expect(await why({as: {sender: '@mallory:x'}})).toEqual([['not sure']])
   expect(await why({sent: {...event, room_id: '!other:x'}})).toEqual([['error', 'AnotherRoom']])
   expect(await why({as: {content: {algorithm: 'm.olm'}}})).toEqual([['error', 'AnotherEncryption']])
   expect(await why({counter: 1})).toEqual([['error', 'KeyFromLaterOn']])

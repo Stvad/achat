@@ -6,6 +6,8 @@ export interface MissingText extends Note {
   why: 'no key' | 'not sure' | 'slow' | 'left out' | 'only ids' | 'not encrypted' | 'no words' | 'error'
   /** The name of the error. */
   error?: string
+  /** Why it isn't certain whose key it is (`doubtAbout` in public/sw/decrypt.js). */
+  doubt?: string
   /** After how long the key was looked for the first time, and after how long the notification was there, in milliseconds. */
   looked?: number
   ms: number
@@ -20,9 +22,16 @@ export interface MissingText extends Note {
 }
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
+/** Only with the choice to show none that isn't certain. */
+const DOUBTS: Record<string, string> = {
+  'nobody knows': 'not from whom it came. That’s normal for a while after signing in, when keys come from the backup',
+  'not signed': 'the sender hasn’t confirmed the device that it’s from',
+  changed: 'the sender has another identity than the one that was verified',
+  'not theirs': 'it’s somebody else’s, not the sender’s. A bridge does that',
+}
 const WHY: Record<MissingText['why'], (text: MissingText) => string> = {
   'no key': ({windows}) => (windows?.length ? 'achat was open, but didn’t have the key in time' : 'the key wasn’t on this device yet'),
-  'not sure': () => 'the key was here, but it isn’t sure whose it is. That’s normal for a while after signing in',
+  'not sure': ({doubt = ''}) => `the key was here, but ${DOUBTS[doubt] ?? 'it isn’t sure whose it is'}`,
   slow: () => 'reading it took more than a second',
   'left out': () => 'the message was too long to send along',
   'only ids': () => 'the server sent only that something came',

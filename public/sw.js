@@ -489,7 +489,7 @@ const toldOf = async (type, content) => {
 /** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
  *  text, there's also `why` (public/sw/texts.js), and perhaps `soon`, for what turns out about that: the text may come after all, `later`
  *  by so many milliseconds, because an open achat gets the key, or because this does while achat is closed (`isFetching`). `kept` is where the choice is. */
-const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted, kept) => {
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encrypted, onlyCertain}, kept) => {
   if (!type) return {why: sender ? 'left out' : 'only ids'}
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
@@ -500,7 +500,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const from = Date.now()
   let [found, looked, isRunning, tooLate] = [{}, undefined, false, false]
   const look = async (say = () => {}) => {
-    const message = await self.decryptMessage({roomId, sender: sender?.id, content}, say)
+    const message = await self.decryptMessage({roomId, sender: sender?.id, onlyCertain, content}, say)
     if (!message) return message
     say()
     const told = await toldOfEncrypted(message, content)
@@ -510,7 +510,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const read = async () => {
     isRunning = (await openWindows()).length > 0
     for (;;) {
-      const told = await look((why, error) => { found = {...(why && {why}), ...(error && {error})} })
+      const told = await look((why, error, doubt) => { found = {...(why && {why}), ...(error && {error}), ...(doubt && {doubt})} })
       looked ??= Date.now() - from
       if (told || told === null || !isRunning || tooLate) return told ?? undefined
       await pause(100) // an open achat may be getting the key just now
@@ -525,7 +525,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, encryp
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
-  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content, besideEngine})
+  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, onlyCertain, content, besideEngine})
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
@@ -549,12 +549,12 @@ const openText = async ({fetching, look, from, kept}) => {
   return Promise.any(withText).catch(async () => ({...await looking, fetched}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
-const lateText = async ({read, why, look, from, roomId, sender, content, besideEngine}) => {
+const lateText = async ({read, why, look, from, roomId, sender, onlyCertain, content, besideEngine}) => {
   const {told, ...failure} = await read
   if (told?.text) return {told, later: Date.now() - from}
   // Only for a key that isn't here. Of one whose sender isn't sure, the server has nothing better.
   if (failure.why || why() !== 'no key') return failure
-  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly(), besideEngine})
+  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, onlyCertain, canWait: canChangeQuietly(), besideEngine})
   const message = session && await self.openMessage(session, {roomId, ciphertext: content.ciphertext}).catch(() => undefined)
   // Without a key: achat may have opened meanwhile, and has it.
   const late = message ? await toldOfEncrypted(message, content) : session ? {} : await look().catch(() => undefined)
@@ -614,9 +614,9 @@ const leastOf = (show, most) =>
 /** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [show, opensAddress, known] = await Promise.all([chosen(), stored(KEPT, '/show', 'opensAddress'), stored(KEPT, '/rooms', roomId)])
+  const [show, opensAddress, onlyCertain, known] = await Promise.all([chosen(), stored(KEPT, '/show', 'opensAddress'), stored(KEPT, '/show', 'onlyCertain'), stored(KEPT, '/rooms', roomId)])
   const room = known ?? {}
-  return {room, show: leastOf(show, room.look?.show), opensAddress}
+  return {room, show: leastOf(show, room.look?.show), opensAddress, onlyCertain: onlyCertain === true}
 }
 
 /** What a notification says, by its data: as many of its messages as aren't read yet. */
@@ -847,7 +847,7 @@ const handleMessage = async push => {
   const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
   const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
-  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted, kept)))
+  const reading = knownOf(roomId).then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain}, kept)))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
       return {why: 'error', error: error?.name}
