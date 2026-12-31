@@ -18,6 +18,10 @@ it('tells of each new message in a conversation once, open or not, also where it
   await alice.joinRoom(elsewhere)
   let achat = await open()
   await Promise.all([achat.untilItHas(room), achat.untilItHas(elsewhere), achat.untilBobKnowsIt(), achat.unlock()])
+  // The first one's key can come too late for the engine, which then tells of it without its words.
+  const early = hearIn(achat, room)
+  await say('from before')
+  await soon(() => expect([lastIn(achat, room), early.length]).toEqual(['from before', 1]))
   let heard = hearIn(achat, room)
   await say('one')
   await soon(() => expect(heard).toEqual(['one']))
@@ -26,12 +30,13 @@ it('tells of each new message in a conversation once, open or not, also where it
   await soon(() => expect(heard).toEqual(['one', 'two']))
 
   // The engine asks the server about each. By the time that's answered, someone who is looking has read it.
-  const letGo = hold(phone, ({url}) => url.includes('/context/'))
+  const held: string[] = []
+  const letGo = hold(phone, ({url}) => url.includes('/context/') && held.push(decodeURIComponent(url)) > 0)
   const slowly = await say('slowly')
   await soon(() => expect(lastIn(achat, room)).toBe('slowly'))
   await achat.chat.reading.markRead(room)
   await soon(async () => expect(await achat.chat.reading.position(room)).toContain(slowly))
-  await letGo.asked
+  await soon(() => expect(held.some(url => url.includes(slowly)), `it to be asked for: ${held}`).toBe(true))
   expect(heard, 'or this says nothing').not.toContain('slowly')
   letGo()
   await soon(() => expect(heard).toEqual(['one', 'two', 'slowly']))

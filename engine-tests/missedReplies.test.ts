@@ -4,7 +4,7 @@ import {expect, it} from 'vitest'
 import type {ChatApi} from '../src/chat/api.ts'
 import {type Achat, people, soon} from './achat.ts'
 import {hold} from './network.ts'
-import {plainText, sendInThread} from './shared.ts'
+import {inTens, plainText, sendInThread} from './shared.ts'
 
 const MORE_THAN_A_SYNC = 40
 const MORE_THAN_AN_ANSWER = 130
@@ -35,8 +35,9 @@ const start = async () => {
   /** Not encrypted, which goes faster. */
   const elsewhere = async (what: string) => {
     const [last, ...others] = many(MORE_THAN_A_SYNC, what).toReversed()
-    await Promise.all(others.map(body => plainText(bob, room, body)))
-    await plainText(bob, room, last!)
+    const write = async (body: string) => expect((await plainText(bob, room, body)).status).toBe(200)
+    await inTens(others.length, i => write(others[i]!))
+    await write(last!)
   }
   /** Starts achat again, and waits until its first sync has brought the newest message. */
   const openAgain = async (newest: string) => {
@@ -71,9 +72,8 @@ it('has a reply that no sync brought once its thread opens, also if something on
   phone.network.between = null
   await soon(() => {
     again.skip(10_000)
-    expect(thread.history.isBehind(room)).toBe(false)
+    expect([thread.history.isBehind(room), wordsIn(thread, room)]).toEqual([false, [...saved, 'soup it is']])
   })
-  expect(wordsIn(thread, room)).toEqual([...saved, 'soup it is'])
   expect(await thread.reading.firstUnread(room)).toBe(missed)
 })
 
@@ -95,8 +95,7 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   const missing = thread.reading.missed(room)
   letGo()
   expect(await missing).toBe(true)
-  await soon(() => expect(wordsIn(thread, room)).toEqual(['where to?', 'the lake', 'or the hills', ...missed]))
-  expect(thread.history.isBehind(room)).toBe(false)
+  await soon(() => expect([thread.history.isBehind(room), wordsIn(thread, room)]).toEqual([false, ['where to?', 'the lake', 'or the hills', ...missed]]))
   expect(await thread.reading.firstUnread(room)).toBe(ids[0])
 })
 
@@ -110,6 +109,7 @@ it('begins a thread with what it’s about when only its newest reply has come',
   await answer(news, rumours.at(-1)!)
   const again = await openAgain(rumours.at(-1)!)
   const thread = threadIn(again, news)
+  expect(wordsIn(again.chat, room), 'or a sync has brought the beginning, too').not.toContain('have you heard?')
   // As the screen does while its upper end is in sight.
   await soon(async () => {
     if (thread.history.hasOlder(room)) await thread.history.loadOlder(room)

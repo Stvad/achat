@@ -3,17 +3,13 @@ import {expect, it} from 'vitest'
 import type {Message, ThreadPage} from '../src/chat/api.ts'
 import {people, soon} from './achat.ts'
 import {deafen, refusal} from './network.ts'
-import {plainText, sendInThread} from './shared.ts'
+import {inTens, plainText, sendInThread} from './shared.ts'
 
 /** As many as the engine asks for at a time. */
 const A_PAGE = 50
 const FURTHER = 10
 const THREADS = A_PAGE + FURTHER
 const MORE_THAN_THE_ROOM_LOADS = 60
-
-const inTens = async (count: number, send: (i: number) => Promise<unknown>) => {
-  for (let sent = 0; sent < count; sent += 10) await Promise.all(Array.from({length: Math.min(10, count - sent)}, (_, i) => send(sent + i)))
-}
 
 it('finds what each thread with something new is about, however many there are and however far back, also after the server refused', async () => {
   const {alice, bob, phone, open} = await people()
@@ -73,7 +69,8 @@ it('keeps a thread read when the server passes on only that the room was, and co
   achat.chat.messages(room)
   await sendInThread(bob, room, root, 'like this')
   const {event_id: last} = await sendInThread(bob, room, root, 'and here is the long story')
-  await soon(() => expect(unread()).toBe(2))
+  // Not only counted: the server's list of threads can tell of one that the room doesn't have yet.
+  await soon(() => expect(achat.chat.messages(room).find(({eventId}) => eventId === root)?.thread).toMatchObject({replies: 2, unread: 2}))
 
   const read: string[] = []
   const hearAgain = deafen(phone, async (request, send) => {
@@ -108,6 +105,6 @@ it('keeps a thread read when the server passes on only that the room was, and co
   await thread().reading.markRead(room, thread().messages(room).at(-1))
   await soon(() => expect(unread()).toBe(0))
   const {event_id: another} = await sendInThread(bob, room, root, 'and another')
-  await soon(() => expect(unread()).toBe(1))
+  await soon(() => expect([unread(), words().at(-1)]).toEqual([1, 'and another']))
   expect(await thread().reading.firstUnread(room)).toBe(another)
 })
