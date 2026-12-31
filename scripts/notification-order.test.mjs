@@ -379,8 +379,8 @@ describe('in Safari, which keeps several with the same tag', () => {
 
   it('takes them all down once the chat is read, and what comes just then stays', async () => {
     const phone = device({isSafari: true})
-    for (const id of ['one', 'two', 'three']) await phone.push({eventId: `$${id}`, ...text(id)})
-    expect(phone.shown.size).toBe(3)
+    for (const id of ['one', 'two', 'two', 'three']) await phone.push({eventId: `$${id}`, ...text(id)}) // the homeserver can send one again
+    expect(phone.shown.size).toBe(4)
     const read = phone.read([room(0)])
     const last = phone.push({eventId: '$four', ...text('four')})
     await wait(1000)
