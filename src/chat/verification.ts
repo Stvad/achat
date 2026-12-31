@@ -7,7 +7,7 @@ import type {ChatCore} from './core'
 interface WithDevice extends Flow {
   /** The device that was picked, on one with the keys. */
   to?: string
-  /** It's the second try, after both devices asked at the same moment. */
+  /** Not the first try: both devices had asked at the same moment. */
   again?: boolean
   /** The first one may have reached the other device only after the news that it's called off, and is open there then. The engine there calls
    *  off both. */
@@ -86,7 +86,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     if (!hasKeys || !flows.current?.to || flows.current.again) return
     const {now} = flows.current
     if (now.step !== 'waiting' && !(now.step === 'ended' && now.why === 'declined')) return
-    askAgain(flows.current.to, !flows.current.id)
+    askAgain(flows.current.to, !!flows.current.sending && !flows.current.id)
   }
   /** Accepting is for a device without the keys only: whoever is verified gets them. */
   const accept = (id: string) => {

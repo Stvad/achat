@@ -426,6 +426,37 @@ it.each(LATE)('never asks a fourth time, after %s', async how => {
   expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
 })
 
+it('still warns that someone may be in between when the engine finds that before any emoji are up', async () => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'cancelled', reason: 'The hash commitment did not match.'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it('doesn’t ask again by itself once emoji are up', async () => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  await hear('mine1', EMOJI)
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'stopped'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it('asks only twice if its own request wasn’t out yet when others were called off', async () => {
+  const {verification, encryption, hear, hearRequest} = await device(HOLDS)
+  const calledOff = Promise.withResolvers<null>()
+  encryption.cancelVerification.mockImplementationOnce(() => calledOff.promise)
+  await hearRequest('theirs')
+  void verification.start('PHONE')
+  await settle()
+  await hear('unheard', CALLED_OFF)
+  calledOff.resolve(null)
+  await settle()
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(1)
+})
+
 it.each([['it timed out', false, TIMED_OUT], ['the other device had taken it up', true, CALLED_OFF]])('doesn’t ask a third time when %s', async (_, isTaken, end) => {
   const {verification, encryption, hear} = await crossLate('the engine refuses')
   if (isTaken) await hear('mine1', {phase: 'choose', can_compare: true})
