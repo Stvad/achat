@@ -28,7 +28,8 @@ const clickThere = async (page, locator) => {
 }
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
+  const [{room_id: another}] = await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
+  await alice.sendTextMessage(another, 'a message that is much too long for one line of the list, whatever the phone')
   await page.goto(app)
   await signIn()
   await unlock()
@@ -179,6 +180,26 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({state: 'detached'})
   step('the menu of a message has room for only a little of it, and all of its warning')
+
+  await bob.sendTextMessage(roomId, 'the ferry goes at nine\nand nobody waits')
+  const ferry = page.locator('.message', {hasText: 'the ferry goes at nine'})
+  await ferry.waitFor()
+  await (await menuOf(page, 'the ferry goes at nine')).getByRole('button', {name: 'Forward', exact: true}).click()
+  const pick = page.getByRole('region', {name: 'Forward to'}).getByRole('button', {name: /Room 1\b.*much too long/s})
+  assert.ok(await pick.locator('.room-name').evaluate(({clientWidth, scrollWidth}) => clientWidth >= scrollWidth), 'the name stays readable beside a long message')
+  await pick.click()
+  await until('the text box', async () => await message.inputValue() === '> the ferry goes at nine\n> and nobody waits\n')
+  await message.click({position: {x: 14, y: 12}})
+  assert.ok(await message.evaluate(({selectionStart}) => selectionStart) < 25, 'a tap puts the cursor where it is')
+  await page.goBack()
+  await ferry.waitFor()
+  await page.goForward()
+  await ferry.waitFor({state: 'detached'})
+  await message.waitFor()
+  assert.ok(await message.evaluate(box => box !== document.activeElement), 'opening a chat leaves the focus where it was')
+  await page.goBack()
+  await ferry.waitFor()
+  step('what’s forwarded as a text waits in the text box, where a tap puts the cursor, and going back leads to where it was')
 
   await page.setViewportSize({width: 1280, height: 800})
   const plus = page.getByRole('button', {name: 'Photos, files and more'})
