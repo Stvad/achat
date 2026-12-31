@@ -1324,6 +1324,26 @@ it('goes by what was read here when nothing is known of the message read last', 
   expect(await chat.reading.firstUnread(ROOM)).toBeNull()
 })
 
+it('goes by what was read here also while nobody says when the message was sent that the server has for the last one', async () => {
+  const [start, reply, last] = [root, one, two].map((each, i) => ({...each, timestamp: 5 + i}))
+  const {only, emit} = await setUp({room: [start, reply, last], thread: [last], receipts: {thread: ROOT}, source: new Promise(() => {}), page: async () => {
+    emit({type: 'timeline_diff', subscription: 2, diffs: [{op: 'push_front', value: reply}, {op: 'push_front', value: start}]})
+    return {reached_end: true, added: true}
+  }})
+  await only.reading.markRead(ROOM)
+  expect(await only.reading.firstUnread(ROOM)).toBeNull()
+})
+
+it('goes by what was read elsewhere as soon as its message is here, though nobody could say when that was sent', async () => {
+  const [n1, n2, n3] = [1, 2, 3].map(i => item(`${i}`, {event_id: `$n${i}`, timestamp: 10 + i}))
+  const {chat, emit} = await setUp({room: [n1, n3], receipts: {main: '$n2'}, source: {toJSON: () => { throw new Error('too many requests') }}, page: async () => {
+    emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'reset', values: [n1, n2, n3]}]})
+    return {reached_end: false, added: true}
+  }})
+  await chat.reading.markRead(ROOM, chat.messages(ROOM)[0])
+  expect(await chat.reading.firstUnread(ROOM)).toBe('$n3')
+})
+
 it('opens a thread that is all new at its first reply, without waiting for more', async () => {
   const [start, reply] = [item('0', {...root, timestamp: 5}), item('1', {...one, timestamp: 6})]
   const {only} = await setUp({room: [start, reply], thread: [start, reply]})
@@ -1521,6 +1541,16 @@ describe('a message that can’t be decrypted', () => {
     answer(inIt)
     await new Promise(resolve => setTimeout(resolve))
     emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'push_front', value: aside}]})
+    expect(await first).toBe('$after')
+  })
+
+  it('doesn’t keep from saying where reading begins when the list starts over without the message read last', async () => {
+    const {promise: source, resolve: answer} = Promise.withResolvers<object>()
+    const {chat, emit} = await setUp({room: [root, aside, locked], source, receipts: {main: '$aside'}})
+    const first = chat.reading.firstUnread(ROOM)
+    await new Promise(resolve => setTimeout(resolve))
+    emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'reset', values: [item('10', {event_id: '$after', timestamp: 6})]}]})
+    answer(inIt)
     expect(await first).toBe('$after')
   })
 
