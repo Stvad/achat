@@ -492,10 +492,10 @@ describe('without Settings open', () => {
     expect([counts(), told]).toEqual([undefined, []])
     chat.live = true
     await now(5)
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}]))
     expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
     await look('visible')
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false}, {isSure: true}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}, {isSure: true, reading: null}]))
     // Elsewhere that would show each of them on the screen again.
     vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
     await now(1)
@@ -554,8 +554,7 @@ describe('without Settings open', () => {
     await open()
     expect(banners()).toEqual([expect.stringContaining('Notifications are blocked')])
     await press('Turn off')
-    await settle()
-    expect(banners()).toEqual([])
+    await vi.waitFor(() => expect(banners()).toEqual([]))
     await open()
     expect(banners()).toEqual([])
   })

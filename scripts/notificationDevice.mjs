@@ -11,14 +11,45 @@ export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
 /** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
- *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. */
-export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
+ *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. `android` is for Chrome there, as read in
+ *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
+ *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
+ *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
+ *  `isSafari` keeps several with the same tag, the newest last, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). */
+export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
   const history = []
+  const screen = android ? new Map() : shown
+  /** Those that Chrome can take off the screen: the ones that it has shown or that were tapped since it was started. */
+  const known = new Set()
+  let [run, arriving, showing] = [0, Promise.resolve(), Promise.resolve()]
+  /** All are on their way at once, but none overtakes another. */
+  const arrive = one => {
+    const [mine, before] = [run, arriving]
+    const checked = android.check()
+    const passed = checked.then(android.pass)
+    arriving = (async () => {
+      await Promise.all([before, checked])
+      if (mine === run) known.add(one.tag)
+      await passed
+      if (mine === run) screen.set(one.tag, one)
+    })()
+  }
+  /** By its tag, also if another one has taken its place. */
+  const closeOnAndroid = tag => {
+    shown.delete(tag)
+    if (known.delete(tag)) screen.delete(tag)
+  }
   const setAppBadge = vi.fn()
   let listeners, self, end
+  /** What the service worker told the browser to wait for. Without any of that, the browser can end it. */
+  const awaited = new Set()
+  const keepAwake = work => {
+    awaited.add(work)
+    void Promise.allSettled([work]).then(() => awaited.delete(work))
+  }
   /** Runs the service worker anew, as the browser does once it has ended it. The one before does and hears nothing any more. */
   const start = () => {
     end?.()
@@ -34,20 +65,25 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform: android ? 'Android' : 'macOS'}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
       registration: {
-        active: {postMessage: data => heard.message({data, waitUntil: () => {}})},
+        active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
           if ([icon, badge].some(picture => picture && !picture.startsWith('data:'))) await network()
-          await before(tag)
+          const [earlier, mine] = [showing, before(tag)]
+          showing = Promise.allSettled([earlier, mine])
+          await (keepsOrder ? showing : mine)
           if (isOver) return
           history.push({title, body, icon, silent, renotify, actions, data, navigate})
-          const one = {tag, title, body, data, actions, close: () => shown.get(tag) === one && shown.delete(tag)}
-          shown.set(tag, one)
+          const key = isSafari ? `${tag} ${history.length}` : tag
+          const close = () => shown.get(key) === one && shown.delete(key)
+          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : isSafari ? void setTimeout(close, 20) : close())}
+          shown.set(key, one)
+          if (android) arrive(one)
           await after()
         }),
         getNotifications: whileRunning(async ({tag} = {}) => {
-          const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
+          const found = [...shown.values()].filter(one => tag === undefined || one.tag === tag)
           await slowly(tag)
           return found
         }),
@@ -86,9 +122,16 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
     return found && [found.title, found.body]
   }
+  const asPage = () => {
+    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
+    vi.stubGlobal('MessageChannel', class {
+      port1 = {close() {}}
+      port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
+    })
+  }
   /** What the app does once it knows what is unread. */
   const read = async (rooms, before) => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
+    asPage()
     await clearReadNotifications(rooms, before)
   }
   /** Which also takes down what's there (`showInNotifications` in src/features/messagePush.ts). */
@@ -102,19 +145,46 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
   }
   /** Something that the app does. */
   const act = async does => {
-    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
+    asPage()
     await does()
   }
+  /** Android ends Chrome, and it starts anew for the next push. */
+  const restartBrowser = () => {
+    run++
+    arriving = Promise.resolve()
+    known.clear()
+    start()
+  }
+  /** Somebody taps on it, and achat comes up at once. */
+  const tap = async (tag, notification = shown.get(tag), comesUp = async () => {}) => {
+    self.bringUp = async (to, cache, onUp) => {
+      await comesUp()
+      onUp()
+    }
+    known.add(tag)
+    listeners.notificationclick({notification, action: '', waitUntil: keepAwake})
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const remind = async id => {
+    listeners.push({data: {json: () => ({type: 'reminder', id})}, waitUntil: keepAwake})
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  /** Somebody swipes it away. */
+  const dismiss = tag => {
+    shown.delete(tag)
+    known.delete(tag)
+    screen.delete(tag)
+  }
   /** What the app does once it has heard of messages, or of what was read: how many are unread in the room itself and in threads. */
-  const tell = async (roomId, heard, room, {threads = {}, isSure = false} = {}) => {
+  const tell = async (roomId, heard, room, {threads = {}, isSure = false, reading} = {}) => {
     rooms[roomId].counts = {
       all: {left: Object.values(threads).reduce((sum, {left}) => sum + left, room), heard: [...Object.values(threads).flatMap(({heard}) => heard), ...heard]},
       room: {left: room, heard}, threads,
     }
     let done
-    listeners.message({data: {countAgain: {isSure}}, waitUntil: promise => (done = promise)})
+    listeners.message({data: {countAgain: {isSure, reading}}, waitUntil: promise => (done = promise)})
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, push, pushInSeries, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
 }

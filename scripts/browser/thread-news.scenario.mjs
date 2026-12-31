@@ -10,6 +10,13 @@ export const prepare = async (context, about) => {
     const tags = () => JSON.parse(localStorage.getItem('test.shown') ?? '[]')
     const close = tag => localStorage.setItem('test.shown', JSON.stringify(tags().filter(other => other !== tag)))
     ServiceWorkerRegistration.prototype.getNotifications = async () => tags().map(tag => ({tag, close: () => close(tag)}))
+    // The service worker, which takes them down, knows only real ones.
+    const postMessage = ServiceWorker.prototype.postMessage
+    ServiceWorker.prototype.postMessage = function (data, ports) {
+      if (!data?.takeDown) return postMessage.call(this, data, ports)
+      data.takeDown.forEach(({tag}) => close(tag))
+      ports[0].postMessage('done')
+    }
   })
 }
 

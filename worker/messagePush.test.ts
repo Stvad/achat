@@ -61,7 +61,12 @@ beforeEach(async () => {
   withContents = undefined
   shown = []
   badge = undefined
-  const registration = {pushManager, active: {postMessage: () => {}}}
+  /** The service worker, as far as it takes them down. */
+  const postMessage = ({takeDown = []}: {takeDown?: {tag: string}[]}, [port]: MessagePort[] = []) => {
+    shown = shown.filter(tag => !takeDown.some(one => one.tag === tag))
+    port?.postMessage('done')
+  }
+  const registration = {pushManager, active: {postMessage}}
   vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
