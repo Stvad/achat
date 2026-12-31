@@ -7,6 +7,8 @@ import {fuzz} from '../src/fuzz.testing.ts'
 import {device, GROUP} from './notificationDevice.mjs'
 
 const MINUTE = 60_000
+/** Until a message is surely there, however slow the browser is. One that's read before that can stay until achat looks again. */
+const APPEARS_MS = 20_000
 /** The room itself and one of its threads. */
 const PLACES = [{tag: `${GROUP} room`, threadId: null}, {tag: `${GROUP} $t`, threadId: '$t'}]
 const place = fc.nat(PLACES.length - 1)
@@ -52,7 +54,7 @@ const phoneWith = (delays, shows, keepsOrder) => {
   }
   /** Somebody has achat on the screen, in the background or closed. */
   const look = to => {
-    if ((to === 'visible') !== isVisible()) truth.filter(({cameAt}) => Date.now() - cameAt < 5000).forEach(one => { one.isDue = null })
+    if ((to === 'visible') !== isVisible()) truth.filter(({cameAt}) => Date.now() - cameAt < APPEARS_MS).forEach(one => { one.isDue = null })
     if (to === 'closed') windows.length = 0
     else if (windows.length) windows[0].visibilityState = to
     else windows.push({id: `page ${++pages}`, visibilityState: to})
@@ -78,7 +80,7 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
         if (act === 'message') message(at)
         else if (act === 'read') {
           truth[at].read = Math.max(truth[at].read, truth[at].ids.length - but)
-          if (!left(truth[at])) Object.assign(truth[at], {isDue: false, isOver: truth[at].isOver || Date.now() - truth[at].cameAt > 5000})
+          if (!left(truth[at])) Object.assign(truth[at], {isDue: false, isOver: truth[at].isOver || Date.now() - truth[at].cameAt > APPEARS_MS})
           follow()
         } else if (act === 'look') {
           look(to)

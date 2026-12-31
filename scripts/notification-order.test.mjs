@@ -190,6 +190,20 @@ describe('when the browser takes long', () => {
     expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
   })
 
+  it.each([['the only one', 1, [6000], [5000]], ['the newer one', 2, [4000, 12_000], [0, 9000]]])('takes none down too early that the browser has noted, but hasn’t answered yet: %s', async (_, count, answering, arriving) => {
+    const phone = device({android: {check: () => after(arriving.shift() ?? 0)(), pass: async () => {}}, after: () => after(answering.shift() ?? 0)()})
+    const pushes = [phone.push({eventId: '$one', ...text('one')})]
+    if (count === 2) {
+      await wait(100)
+      pushes.push(phone.push({eventId: '$two', ...text('two')}))
+      await wait(7900)
+    } else await wait(1000)
+    const read = phone.read([room(0)])
+    await wait(40_000)
+    await Promise.all([...pushes, read])
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  })
+
   it.each([7400, 7550, 12_000])('takes down two empty ones of which the first takes %d ms', async ms => {
     const phone = slowPhone()
     await phone.push({eventId: '$one', ...text('one')}, 10)

@@ -37,9 +37,12 @@
     }
   }
   const closeOnceArrived = async tag => {
-    await pause(ARRIVES_MS + 100) // a timer can be a little early
-    // Unless a message has taken its place. If another one is still on its way, that one's turn comes later.
-    for (const one of await self.registration.getNotifications({tag})) if (hasArrived(shown.get(tag)) && isLeaving(one)) one.close()
+    for (;;) {
+      await pause(ARRIVES_MS + 100) // a timer can be a little early
+      const leaving = (await self.registration.getNotifications({tag})).filter(isLeaving)
+      if (!leaving.length) return // it's gone, or a message has taken its place
+      if (hasArrived(shown.get(tag))) return leaving.forEach(one => one.close())
+    }
   }
 
   self.onScreen = {
