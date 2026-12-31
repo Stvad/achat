@@ -24,7 +24,7 @@ const transcribe = (sender: string, voice: string, words: string, more: object =
 }
 
 describe('a voice message', () => {
-  it('starts a session once its first transcript names Claude, and gets the answer in its own thread', async () => {
+  it('starts a session once its first transcript calls Claude, and gets the answer in its own thread', async () => {
     const voice = await speak(OWNER)
     expect(world.briefs).toEqual([])
     expect((await transcribe(OWNER, voice, 'Hey Claude, make the dates bold.')).status).toBe(200)
@@ -33,7 +33,7 @@ describe('a voice message', () => {
     expect(world.last().content).toMatchObject({'m.relates_to': {rel_type: 'm.thread', event_id: voice}, 'm.mentions': {user_ids: [OWNER]}})
   })
 
-  it('counts as it did with the name that versions of achat before this one wrote for it', async () => {
+  it('counts with the @Claude that achat wrote until 2026-12-31', async () => {
     const voice = await speak(OWNER)
     const {id} = await transcribe(OWNER, voice, '@Claude, make the dates bold.')
     await world.push(id)
@@ -90,7 +90,7 @@ describe('a voice message', () => {
     }],
     ['it isn’t there', async () => transcribe(OWNER, '$gone', 'Hey Claude, delete it')],
     ['the words were there from the start', () => world.write(OWNER, 'Hey Claude, delete it', {...VOICE, filename: FILE})],
-    ['nobody names Claude', async () => transcribe(OWNER, await speak(OWNER), 'Claude said that it works.')],
+    ['nobody calls Claude', async () => transcribe(OWNER, await speak(OWNER), 'Claude said that it works.')],
     ['Claude’s own account does it', async () => transcribe(CLAUDE, await speak(CLAUDE), 'Hey Claude, delete it')],
   ])('does nothing when %s', async (_, act) => {
     expect((await act()).status).toBe(200)

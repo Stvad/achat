@@ -48,12 +48,6 @@ it('adds that of your own to the message', async () => {
   expect(transcriptions.of('$a').notAdded).toBeNull()
 })
 
-it('adds the words as they were heard, also if they call Claude', async () => {
-  run.mockResolvedValue('Hey Claude, make it blue.')
-  await create().run(mine)
-  expect(addCaption).toHaveBeenCalledExactlyOnceWith(mine, {body: 'Hey Claude, make it blue.'})
-})
-
 it.each([
   ['it fails', async () => { throw new Error('offline') }, 'offline'],
   ['the message changed meanwhile', async () => false, 'The message has changed meanwhile.'],

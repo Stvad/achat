@@ -1,4 +1,4 @@
-// Whether somebody calls Claude in a voice message, by what a program heard. Where that rests on: docs/decisions/0005-voice-transcription.md.
+// Whether somebody calls Claude in a voice message, by what a program heard. What that rests on: docs/decisions/0005-voice-transcription.md.
 
 const NAME = 'claude'
 /** What the model writes for it now and then. Most are words of their own, so they count only after a greeting. */
@@ -47,10 +47,10 @@ const isCalled = (greeting: string, name: string, rest: string): boolean => {
   return !!greeting && LIKE_IT.has(name) && isPolite.test(rest)
 }
 
-/** The words with “@Claude” where somebody called it at the very start, or null if they didn't. */
-export const withName = (heard: string): string | null => {
+/** What follows the name where somebody called Claude at the very start, or null if they didn't. */
+export const afterName = (heard: string): string | null => {
   const [start, greeting = '', name] = START.exec(heard) ?? []
   if (!start) return null
   const rest = heard.slice(start.length)
-  return isCalled(greeting.toLowerCase(), name.toLowerCase(), rest) ? `@Claude${rest}` : null
+  return isCalled(greeting.toLowerCase(), name.toLowerCase(), rest) ? rest : null
 }

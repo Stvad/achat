@@ -1,6 +1,6 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
-import {withName} from './called'
+import {afterName} from './called'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
 export const MAX_TEXT = 8000
@@ -130,7 +130,7 @@ export interface Request {
   text: string | null
   /** The first message of the thread it was written in, or itself: answers go to that thread. */
   thread: string
-  /** Whether Claude is mentioned. Without that, it's only for a session that is at work in that thread. */
+  /** Whether Claude is called, by a mention or by name in a voice message. Without that, it's only for a session that is at work in that thread. */
   addressed: boolean
   /** The message it answers, if it was written as an answer. */
   answers: string | null
@@ -156,8 +156,8 @@ export const parseRequest = (event: MatrixEvent, claude: string): Request | null
   // to another in any way but a thread can't have a thread to answer in.
   if (relation !== undefined && relation !== 'm.thread') return null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
-  // Nobody says the @. Versions of achat from 2026 write it for them.
-  const addressed = addresses(content, claude) || (isVoice(event) && withName(textOf(content)) !== null)
+  // Nobody says the @. Until 2026-12-31, achat wrote it for them.
+  const addressed = addresses(content, claude) || (isVoice(event) && afterName(textOf(content)) !== null)
   if (!addressed && !root) return null
   const reply = answeredBy(content)
   return {

@@ -5,7 +5,7 @@ import {fuzz} from '@/fuzz.testing'
 import {createWorld, FRIEND, OWNER} from './world.testing'
 
 // A voice message of the owner's gets edits by several people, in any order, some much later, and each can
-// be pushed again at any time. It starts a session if the owner's first one names Claude and comes soon.
+// be pushed again at any time. It starts a session if the owner's first one calls Claude and comes soon.
 
 const VOICE = {msgtype: 'm.audio', url: 'mxc://x/voice', 'org.matrix.msc3245.voice': {}}
 const step = fc.record({who: fc.constantFrom(OWNER, OWNER, FRIEND), words: fc.constantFrom('Hey Claude, make it blue', '@Claude, make it blue', 'make it blue', 'Claude said that it’s blue'), minutes: fc.constantFrom(0, 1, 5, 10), again: fc.option(fc.nat(9))})
