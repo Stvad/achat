@@ -104,39 +104,80 @@ export const blankGps = (exif: Uint8Array): boolean => {
 }
 
 export const TIFF_HEAD = 8
-const LONG = 4
+const [TEXT, LONG] = [2, 4]
 const LATITUDE = 2
 /** North or south and so on, the numbers, and the height. The others say when it was, or anything at all. */
 const PLACE_TAGS = [0, 1, LATITUDE, 3, 4, 5, 6]
-/** EXIF that says nothing but the place in `exif`. Null if there's none. */
-export const onlyPlace = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
-  const from = viewOf(exif)
+const CAMERA_TAG = 0x8769
+/** When it was taken, and in which time zone. Written as anything else, it isn't taken along. */
+const DATE_TAGS = [{tag: 0x9003, size: 20, is: /^\d{4}(?::\d\d){2} \d\d(?::\d\d){2}\0$/}, {tag: 0x9011, size: 7, is: /^[+-]\d\d:\d\d\0$/}]
+
+/** Some entries of a list. `value` is set for what doesn't stand in the entry itself. */
+interface Part {
+  /** Which entry leads to the list. */
+  tag: number
+  entries: {at: number; value: Pick<Span, 'from' | 'to'> | undefined}[]
+}
+const placeIn = (exif: Uint8Array): Part | null => {
+  const view = viewOf(exif)
   const little = exif[0] === 0x49
   for (const {from: list, values} of findGps(exif)) {
-    const entries = PLACE_TAGS.flatMap(tag => entriesOf(from, list, little).find(entry => from.getUint16(entry, little) === tag) ?? [])
-    if (!entries.some(entry => from.getUint16(entry, little) === LATITUDE)) continue
-    const listAt = TIFF_HEAD + 2 + ENTRY + 4
-    let end = listAt + 2 + entries.length * ENTRY + 4
-    const outside = entries.map(entry => values.find(value => value.entry === entry))
-    const made = new Uint8Array(end + outside.reduce((sum, value) => sum + (value ? value.to - value.from : 0), 0))
-    const view = new DataView(made.buffer)
-    made.set(exif.subarray(0, TIFF_MARK))
-    view.setUint32(TIFF_MARK, TIFF_HEAD, little)
-    view.setUint16(TIFF_HEAD, 1, little)
-    view.setUint16(TIFF_HEAD + 2, GPS_TAG, little)
-    view.setUint16(TIFF_HEAD + 4, LONG, little)
-    view.setUint32(TIFF_HEAD + 6, 1, little)
-    view.setUint32(TIFF_HEAD + 10, listAt, little)
-    view.setUint16(listAt, entries.length, little)
-    entries.forEach((entry, i) => {
-      const [at, value] = [listAt + 2 + i * ENTRY, outside[i]]
+    const entries = PLACE_TAGS.flatMap(tag => entriesOf(view, list, little).find(entry => view.getUint16(entry, little) === tag) ?? [])
+    if (entries.some(entry => view.getUint16(entry, little) === LATITUDE)) return {tag: GPS_TAG, entries: entries.map(at => ({at, value: values.find(({entry}) => entry === at)}))}
+  }
+  return null
+}
+const dateIn = (exif: Uint8Array): Part | null => {
+  const view = viewOf(exif)
+  const little = exif[0] === 0x49
+  const camera = allEntries(view, little).find(entry => view.getUint16(entry, little) === CAMERA_TAG)
+  if (camera === undefined) return null
+  const all = entriesOf(view, view.getUint32(camera + 8, little), little)
+  const entries = DATE_TAGS.flatMap(({tag, size, is}) => {
+    const at = all.find(entry => view.getUint16(entry, little) === tag)
+    if (at === undefined || view.getUint16(at + 2, little) !== TEXT || view.getUint32(at + 4, little) !== size) return []
+    const from = view.getUint32(at + 8, little)
+    return is.test(String.fromCharCode(...exif.subarray(from, from + size))) ? [{at, value: {from, to: from + size}}] : []
+  })
+  return entries.length ? {tag: CAMERA_TAG, entries} : null
+}
+const orNull = <Found>(find: () => Found): Found | null => {
+  try {
+    return find()
+  } catch {
+    return null // it makes no sense
+  }
+}
+
+/** EXIF that says nothing but where and when, as `exif` does. Null if that says neither. */
+export const onlyPlaceAndDate = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
+  const parts = [orNull(() => dateIn(exif)), orNull(() => placeIn(exif))].filter(part => part !== null) // in the order of their tags
+  if (!parts.length) return null
+  const little = exif[0] === 0x49
+  const listSize = (count: number) => 2 + count * ENTRY + 4
+  const even = ({from, to}: Pick<Span, 'from' | 'to'>) => to - from + (to - from) % 2 // where a value begins has to be
+  const lists = parts.reduce<number[]>((at, {entries}) => [...at, at.at(-1)! + listSize(entries.length)], [TIFF_HEAD + listSize(parts.length)])
+  let end = lists.at(-1)!
+  const made = new Uint8Array(end + parts.flatMap(({entries}) => entries).reduce((sum, {value}) => sum + (value ? even(value) : 0), 0))
+  const view = new DataView(made.buffer)
+  made.set(exif.subarray(0, TIFF_MARK))
+  view.setUint32(TIFF_MARK, TIFF_HEAD, little)
+  view.setUint16(TIFF_HEAD, parts.length, little)
+  parts.forEach(({tag, entries}, i) => {
+    const [pointer, list] = [TIFF_HEAD + 2 + i * ENTRY, lists[i]]
+    view.setUint16(pointer, tag, little)
+    view.setUint16(pointer + 2, LONG, little)
+    view.setUint32(pointer + 4, 1, little)
+    view.setUint32(pointer + 8, list, little)
+    view.setUint16(list, entries.length, little)
+    entries.forEach(({at: entry, value}, j) => {
+      const at = list + 2 + j * ENTRY
       made.set(exif.subarray(entry, entry + ENTRY), at)
       if (!value) return
       view.setUint32(at + 8, end, little)
       made.set(exif.subarray(value.from, value.to), end)
-      end += value.to - value.from
+      end += even(value)
     })
-    return made
-  }
-  return null
+  })
+  return made
 }

@@ -5,6 +5,7 @@ import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {createThreads} from '@/chat/threads'
 import {hide, isHidden} from '../keptFile'
+import {savePhotoSize} from './photoSetting'
 import {saveVideoSize} from './smaller/setting'
 import {Stuck} from './smaller/safari'
 import type {Smaller} from './smaller/smaller'
@@ -947,5 +948,108 @@ describe('a video that can be smaller', () => {
     await third.works[0].make(1000)
     expect(third.only().video).toMatchObject({failed: false, smaller: {name: '720.mp4'}})
     expect(third.device.reopen().saved('video-tries').size).toBe(0)
+  })
+})
+
+describe('a photo that can be smaller', () => {
+  const photo = (name: string, size = 4_000_000) => Object.defineProperty(new File([name], name, {type: 'image/jpeg'}), 'size', {value: size})
+  const setUp = ({device = createDevice(), place = 'none' as PlaceIn, most = Infinity} = {}) => {
+    const works: {file: File; signal: AbortSignal; begin: () => void; make: () => Promise<void>; leave: () => Promise<void>}[] = []
+    const looked: string[] = []
+    const sent: [string, boolean | undefined][] = []
+    const staging = createStaging({drafts: device.reopen(), attachments: {
+      smallerPhotos: (file: File, signal: AbortSignal, begin: () => void) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('stopped')))
+        const answer = (made: object | null) => async () => {
+          resolve(made)
+          await turn()
+        }
+        works.push({file, signal, begin, make: answer({high: photo(`${file.name} high`, 1_000_000), small: photo(`${file.name} small`, 300_000)}), leave: answer(null)})
+      }),
+      refusal: async ({name, size}: File) => (size > most ? `${name} is too large.` : null),
+      location: {look: async ({name}: File) => { looked.push(name); return name.includes(' ') ? 'none' : place }, isKept: async () => false},
+      send: async (_: string, {file: {name}, spoiler}: OutgoingAttachment) => { sent.push([name, spoiler]) },
+    } as never})
+    return {staging, works, looked, sent, device, items: () => staging.of('!a').items}
+  }
+  const turn = () => new Promise(resolve => setImmediate(resolve))
+  beforeEach(() => localStorage.clear())
+
+  it('goes out in high quality, unless somebody chose another size', async () => {
+    const {staging, works, looked, sent} = setUp()
+    void staging.add('!a', [photo('one'), photo('two')])
+    const sending = staging.send('!a')
+    await turn()
+    expect(sent, 'they’re still being made').toEqual([])
+    expect(staging.of('!a')).toMatchObject({checking: true, behind: null})
+    await works[0].make()
+    await works[1].make()
+    await sending
+    expect(sent.map(([name]) => name)).toEqual(['one high', 'two high'])
+    expect(looked, 'the originals go nowhere').toEqual(['one high', 'two high'])
+    savePhotoSize('small')
+    void staging.add('!a', [photo('three')])
+    await works[2].make()
+    await staging.send('!a')
+    expect(sent.at(-1)![0]).toBe('three small')
+  })
+
+  it('changes to another size at once, also after Send, and what’s asked about places is about what goes out', async () => {
+    const {staging, works, sent, items} = setUp({place: 'unclear'})
+    void staging.add('!a', [photo('one'), photo('two')])
+    await works[0].make()
+    expect(items().map(({place}) => place)).toEqual(['none', 'none'])
+    const sending = staging.send('!a')
+    await turn()
+    staging.setPhotoSize('!a', 'original')
+    expect(items()[0].isChecked).toBe(false)
+    await works[1].make()
+    await sending
+    expect(staging.of('!a').error).toBe('Nothing was sent. First decide about one, two below.')
+    expect(works).toHaveLength(2)
+    staging.setPhotoSize('!a', 'small')
+    await staging.send('!a')
+    expect(sent.map(([name]) => name)).toEqual(['one small', 'two small'])
+  })
+
+  it('that the server won’t take is only refused as it is', async () => {
+    const {staging, works, items} = setUp({most: 2_000_000})
+    void staging.add('!a', [photo('one')])
+    await works[0].make()
+    expect(items()[0].refused).toBeNull()
+    staging.setPhotoSize('!a', 'original')
+    await turn()
+    expect(items()[0].refused).toBe('one is too large.')
+    staging.setPhotoSize('!a', 'high')
+    await turn()
+    expect(items()[0].refused).toBeNull()
+  })
+
+  it('goes as it is where that’s best, and stays hidden', async () => {
+    const {staging, works, sent} = setUp()
+    void staging.add('!a', [hide(photo('one')), hide(photo('two')), file('notes')])
+    await works[0].leave()
+    await works[1].make()
+    expect(works).toHaveLength(2)
+    await staging.send('!a')
+    expect(sent).toEqual([['one', true], ['two high', true], ['notes', false]])
+  })
+
+  it('isn’t made any more once it’s taken out, nor a third time by itself when achat closed twice meanwhile', async () => {
+    const device = createDevice()
+    const first = setUp({device})
+    void first.staging.add('!a', [photo('one'), photo('two')])
+    await turn()
+    first.staging.remove('!a', first.items()[1].id)
+    expect(first.works.map(({signal}) => signal.aborted)).toEqual([false, true])
+    first.works[0].begin()
+    const second = setUp({device})
+    await second.staging.loaded
+    second.works[0].begin()
+    const third = setUp({device})
+    await third.staging.loaded
+    expect(third.works).toEqual([])
+    await third.staging.send('!a')
+    expect(third.sent).toEqual([['one', false]])
   })
 })

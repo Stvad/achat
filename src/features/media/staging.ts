@@ -1,6 +1,7 @@
 import {stayOpen} from '@/app/stayOpen'
-import type {ChatApi, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
+import type {ChatApi, MadePhotos, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
 import {hide, isHidden, keepFile, shownName, toFile} from '../keptFile'
+import {DEFAULT_PHOTO_SIZE, readPhotoSize, type SentPhotoSize} from './photoSetting'
 import {DEFAULT_SIZE, fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
 import {readVideoSize} from './smaller/setting'
 import {Stuck} from './smaller/safari'
@@ -23,6 +24,8 @@ export interface Staged {
   isStuck: boolean
   /** For a video that this device can make smaller. */
   video: StagedVideo | null
+  /** For a photo that this device made smaller, in all sizes at once. */
+  photo: MadePhotos | null
 }
 
 export interface StagedVideo {
@@ -57,6 +60,8 @@ export interface Stage {
   behind: 'away' | 'going' | 'added' | null
   /** For the videos in here. */
   size: VideoSize
+  /** For the photos in here. */
+  photoSize: SentPhotoSize
   error: string
 }
 
@@ -80,6 +85,8 @@ export interface Staging {
   setEvenWithPlace(roomId: string, send: boolean): void
   /** Makes the videos anew, also after Send was pressed, as long as nothing goes out. */
   setSize(roomId: string, size: VideoSize): void
+  /** The same for the photos, which are all made already. */
+  setPhotoSize(roomId: string, size: SentPhotoSize): void
   /** For what's `behind`. */
   putAway(roomId: string): void
   bringBack(roomId: string): void
@@ -94,18 +101,21 @@ export interface Staging {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, going: [], behind: null, size: DEFAULT_SIZE, error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, going: [], behind: null, size: DEFAULT_SIZE, photoSize: DEFAULT_PHOTO_SIZE, error: ''}
 export const CAPTION = 'caption'
 const [FILES, MENTIONS, TRIES, ANSWER] = ['files', 'caption-mentions', 'video-tries', 'files-answer']
 /** Reading a larger one into memory could end achat on a phone, and few servers would take it. */
 const MOST_KEPT = 100_000_000
-/** How often achat may close while it makes a video smaller. After that, it may be what ends achat. */
+/** How often achat may close while it makes a video or photo smaller. After that, it may be what ends achat. */
 const MOST_TRIES = 2
 
 /** The whole chat has the files of threads too, and nobody sends them from there. */
 const isOfThread = (place: string) => place.includes(' ')
 /** What goes out for it. */
-const outgoing = ({file, video}: Staged): File => video?.smaller ?? file
+export const outgoing = ({file, video, photo}: Pick<Staged, 'file' | 'video' | 'photo'>, photoSize: SentPhotoSize): File =>
+  video?.smaller ?? (photo && photoSize !== 'original' ? photo[photoSize] : file)
+/** Which of them become smaller is for `smallerPhotos` to say. */
+const mayBePhoto = ({type}: File) => /^image\/(?:jpe?g|png|hei[cf])$/.test(type)
 export const inDialog = ({items, behind, going}: Stage): readonly Staged[] =>
   behind === null ? items : behind === 'away' ? [] : items.filter(({id}) => going.includes(id) === (behind === 'going'))
 export const isBeingMade = ({video}: Staged): boolean => video !== null && video.done !== null
@@ -214,10 +224,21 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     signal.throwIfAborted()
     return makeSmaller(roomId, {...item, video}, signal, onPlan)
   }
-  /** Finds out all there is to know before it's sent. */
-  const prepare = (roomId: string, item: Pick<Staged, 'id' | 'file' | 'video'>) => {
+  /** Resolves with what goes out for it. Rejects when `signal` aborts. */
+  const makePhoto = async (roomId: string, item: Pick<Staged, 'id' | 'file' | 'video' | 'photo'>, signal: AbortSignal): Promise<File> => {
     const {id, file} = item
-    if (!smaller.takes(file)) {
+    const tries = Number(triesIn(roomId)[id] ?? 0)
+    const photo = item.photo ?? (tries >= MOST_TRIES ? null : await attachments.smallerPhotos(file, signal, () => setTries(roomId, id, tries + 1)).finally(() => setTries(roomId, id, 0)))
+    signal.throwIfAborted()
+    if (photo && isHidden(file)) Object.values(photo).forEach(hide)
+    update(roomId, id, {photo})
+    return outgoing({...item, photo}, of(roomId).photoSize)
+  }
+  /** Finds out all there is to know before it's sent. */
+  const prepare = (roomId: string, item: Pick<Staged, 'id' | 'file' | 'video' | 'photo'>) => {
+    const {id, file} = item
+    const isPhoto = mayBePhoto(file)
+    if (!isPhoto && !smaller.takes(file)) {
       limits.set(id, askLimit(roomId, id, file))
       return void look(roomId, id, file)
     }
@@ -225,7 +246,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     const stop = new AbortController()
     const {signal} = stop
     let out!: Promise<File>
-    plans.set(id, new Promise(resolve => { out = makeToFit(roomId, item, signal, resolve).finally(resolve) }))
+    if (isPhoto) out = makePhoto(roomId, item, signal)
+    else plans.set(id, new Promise(resolve => { out = makeToFit(roomId, item, signal, resolve).finally(resolve) }))
     limits.set(id, out.then(file => askLimit(roomId, id, file, signal), () => {}))
     void look(roomId, id, out, stop)
   }
@@ -272,9 +294,9 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     dropAnswering(roomId)
   }
   const stage = (roomId: string, files: readonly Pick<Staged, 'id' | 'file'>[], place: 'first' | 'last') => {
-    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, isStuck: false, video: null}))
+    const added = files.map(({id, file}) => ({id, file, url: /^(image|video)\//.test(file.type) ? URL.createObjectURL(file) : null, place: 'none' as const, isChecked: false, refused: null, evenWithPlace: false, unkept: null, isStuck: false, video: null, photo: null}))
     const {items, behind, sending} = of(roomId)
-    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: behind && sending ? 'added' : null, ...!items.length && {size: readVideoSize()}})
+    show(roomId, {items: place === 'first' ? [...added, ...items] : [...items, ...added], behind: behind && sending ? 'added' : null, ...!items.length && {size: readVideoSize(), photoSize: readPhotoSize()}})
     if (!isOfThread(roomId)) added.forEach(one => prepare(roomId, one))
   }
 
@@ -300,7 +322,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const known = looks.get(item.id)
       if (known) return known.done
       update(roomId, item.id, {isChecked: false})
-      return look(roomId, item.id, outgoing(item))
+      return look(roomId, item.id, outgoing(item, of(roomId).photoSize))
     }))
     if (await attachments.location.isKept(roomId)) return [] // since then
     return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
@@ -369,6 +391,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
       videos.forEach(item => prepare(roomId, item))
     },
+    setPhotoSize: (roomId, photoSize) => {
+      const {sending, checking, items, photoSize: before} = of(roomId)
+      const photos = items.filter(({photo}) => photo)
+      if (photoSize === before || (sending && !checking)) return
+      show(roomId, {photoSize, error: '', items: items.map(item => (item.photo ? {...item, isChecked: false, refused: null} : item))})
+      photos.forEach(item => prepare(roomId, item))
+    },
     putAway: roomId => show(roomId, {behind: 'away'}),
     bringBack: roomId => show(roomId, {behind: of(roomId).sending ? 'going' : null}),
     stop: roomId => {
@@ -417,7 +446,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         const captioned = replyTo ? 0 : items.findLastIndex(({id}) => own.includes(id))
         for (const [i, item] of items.entries()) {
           const {id, evenWithPlace} = item
-          const file = outgoing(item)
+          const file = outgoing(item, of(roomId).photoSize)
           await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) {
             if (answering.has(roomId)) setAnswering(roomId, {ids: own, to: undefined})

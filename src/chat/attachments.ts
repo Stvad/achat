@@ -10,9 +10,10 @@ import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
 import {isHeic, measure, showable, THUMBNAIL_PX, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
-import {takeOutLocation, withPlaceOf} from './placeInFile'
+import {takeOutLocation} from './placeInFile'
 import {inTime} from './people'
 import {answerTo} from './replies'
+import {smallerPhotos, type SmallerPhotos} from './smallerPhotos'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
 export interface Attachment {
@@ -56,6 +57,8 @@ export interface Attachments {
   refusal(file: File): Promise<string | null>
   /** The most bytes that the server takes in a file. Null if nobody knows. Never rejects. */
   limit(): Promise<number | null>
+  /** src/chat/smallerPhotos.ts */
+  smallerPhotos: SmallerPhotos
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
    *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
@@ -146,6 +149,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     limit: uploadLimit,
+    smallerPhotos,
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
       const began = performance.now()
       const redrawn = await showable(chosen)
@@ -157,11 +161,9 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       }
       refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
       const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
-      const {file, unclear} = redrawn !== chosen // then it says nothing any more
-        ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
-        : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
+      const {file, unclear} = keepsPlace ? {file: redrawn, unclear: false} : await takeOutLocation(redrawn)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
-      refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
+      refuseTooLarge(file) // a PNG can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
       const itMayFollow = await mayFollow(roomId, file)

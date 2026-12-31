@@ -6,6 +6,7 @@ import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
+export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'

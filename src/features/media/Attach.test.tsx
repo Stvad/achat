@@ -35,7 +35,7 @@ const open = async ({refused = null, keeps = false, more = []}: {refused?: strin
   let found: (place: PlaceIn) => void = () => {}
   const look = () => new Promise<PlaceIn>(resolve => { found = resolve })
   const chat = standIn({
-    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, send, location: {look, isKept: async () => keeps}},
+    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, smallerPhotos: async () => null, send, location: {look, isKept: async () => keeps}},
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(more)}><Attach roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'a.mp4')]))

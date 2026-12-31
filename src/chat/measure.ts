@@ -1,5 +1,6 @@
 import {encode} from 'blurhash'
 import type {AttachmentThumbnail} from '@/engine/engine'
+import {withPlaceAndDateOf} from './placeInFile'
 
 /** What other apps want to know about a picture, video or sound before downloading it. */
 export interface Measured {
@@ -27,7 +28,7 @@ const draw = (source: CanvasImageSource, width: number, height: number) => {
   return {canvas, context}
 }
 
-const toJpeg = (canvas: HTMLCanvasElement, quality: number) => new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
+export const toJpeg = (canvas: HTMLCanvasElement, quality: number) => new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality))
 
 export const fitInside = (width: number, height: number, side: number) => {
   const scale = Math.min(1, side / Math.max(width, height))
@@ -104,11 +105,16 @@ const played = async (file: Blob, kind: 'video' | 'audio', signal: AbortSignal):
   }
 }
 
+/** Safari has little memory for them all, and lets go of it late by itself. After that they stay empty. */
+export const letGoOf = (canvas: HTMLCanvasElement) => { canvas.width = canvas.height = 0 }
+
 export const isHeic = ({type}: Blob) => /^image\/hei[cf]$/.test(type)
 const HEIC_PX = 4096
 
+export const asJpeg = (file: File, jpeg: Blob) => new File([jpeg], `${file.name.replace(/\.(?:hei[cf]|png|jpe?g)$/i, '')}.jpg`, {type: 'image/jpeg', lastModified: file.lastModified})
+
 /** iPhones store photos as HEIC, which Android and most browsers can't show. A device that can read
- *  one sends a JPEG instead. */
+ *  one sends a JPEG instead, which says where and when it was taken if `file` does. */
 export const showable = async (file: File): Promise<File> => {
   if (!isHeic(file)) return file
   try {
@@ -117,7 +123,8 @@ export const showable = async (file: File): Promise<File> => {
     const {canvas} = draw(bitmap, size.width, size.height)
     bitmap.close()
     const jpeg = await toJpeg(canvas, 0.9)
-    return jpeg ? new File([jpeg], file.name.replace(/\.hei[cf]$/i, '') + '.jpg', {type: 'image/jpeg'}) : file
+    letGoOf(canvas)
+    return jpeg ? await withPlaceAndDateOf(file, asJpeg(file, jpeg)) : file
   } catch (error) {
     console.warn('Sending a photo as it is, because it can’t be read here', error)
     return file

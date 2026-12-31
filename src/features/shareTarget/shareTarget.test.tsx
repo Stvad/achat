@@ -12,7 +12,7 @@ const send = vi.fn()
 const chat = standIn({
   sendText,
   rooms: () => [room('a'), room('b', {encrypted: false}), room('c', {invited: true}), room('d', {lowPriority: true})],
-  attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send},
+  attachments: {refusal: async () => null, smallerPhotos: async () => null, location: {look: async () => 'none', isKept: async () => false}, send},
 })
 
 /** What was shared, by its key. */

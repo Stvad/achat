@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {exif, fragmentedMov, fragmentedMp4, heic, hex, joined, jpeg, latin1, png, pngChunk, pngText, uint32} from './photos.testing'
-import {hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceOf} from './placeInFile'
+import {hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceAndDateOf} from './placeInFile'
 
 const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
 const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
@@ -799,9 +799,9 @@ it('goes by how a sound begins too', async () => {
   for (const type of ['audio/webm', 'audio/x-matroska']) expect(await mayStillTell(new File([matroska('webm'), 'LOCATION'], 'a', {type})), type).toBe(true)
 })
 
-it('gives a redrawn photo the place of the one it was made from, and nothing else', async () => {
+it('gives a redrawn photo the place and the date of the one it was made from, and nothing else', async () => {
   const redrawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
-  const after = await withPlaceOf(photo(heic, 'image/heic'), redrawn)
+  const after = await withPlaceAndDateOf(photo(heic, 'image/heic'), redrawn)
   expect([after.name, after.type, after.lastModified]).toEqual([redrawn.name, redrawn.type, redrawn.lastModified])
   const [whole, drawn] = [await text(after), await text(redrawn)]
   const [from, length] = [whole.indexOf('\xff\xe1'), whole.length - drawn.length]
@@ -811,17 +811,31 @@ it('gives a redrawn photo the place of the one it was made from, and nothing els
   // N 48/1 51/1 2960/100, as in the photo.
   expect(added).toMatch(/^\xff\xe1..Exif\0\0MM\0\*/s)
   expect(added).toContain('\0\0\0\x30\0\0\0\x01\0\0\0\x33\0\0\0\x01\0\0\x0b\x90\0\0\0\x64')
+  expect(added).toContain('2026:12:25 10:11:12\0')
+  expect(added, 'not how it was turned').not.toContain('\x01\x12\0\x03')
   expect(await hasLocation(after)).toBe(true)
-  await expectClean(await withoutLocation(after))
+  const without = await withoutLocation(after)
+  await expectClean(without)
+  expect(await text(without)).toContain('2026:12:25 10:11:12\0')
 })
 
-it('leaves a redrawn photo as it is when there’s no place to give it', async () => {
+it('gives a redrawn photo no date that isn’t one', async () => {
+  const redrawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
+  const said = async (date: string) => {
+    const other = Uint8Array.from(heic)
+    other.set(new TextEncoder().encode(date), Buffer.from(heic).indexOf('2026:12:25'))
+    return (await text(await withPlaceAndDateOf(await withoutLocation(photo(other, 'image/heic')), redrawn))).includes(date)
+  }
+  expect([await said('2025:01:02'), await said('By Bob, 25')]).toEqual([true, false])
+})
+
+it('leaves a redrawn photo as it is when there’s no place or date to give it', async () => {
   const redrawn = photo(jpeg, 'image/jpeg')
   const broken = heic.slice()
   new DataView(broken.buffer).setUint32(Buffer.from(heic).indexOf('MM\0*') + 4, 0xffffff)
-  for (const from of [await withoutLocation(photo(heic, 'image/heic')), photo(broken, 'image/heic'), new File(['x'], 'a.heic')]) expect(await withPlaceOf(from, redrawn)).toBe(redrawn)
+  for (const from of [png(), photo(broken, 'image/heic'), new File(['x'], 'a.heic')]) expect(await withPlaceAndDateOf(from, redrawn)).toBe(redrawn)
   const none = new File(['no JPEG'], 'a.jpg')
-  expect(await withPlaceOf(photo(heic, 'image/heic'), none)).toBe(none)
+  expect(await withPlaceAndDateOf(photo(heic, 'image/heic'), none)).toBe(none)
 })
 
 it('leaves the kind of a video’s box alone when what follows could be part of the same name', async () => {
