@@ -112,7 +112,7 @@ it('corrects the number of the newest one, also while an older one that came lat
       before: () => (++shows, isSecond() ? pause(3000) : undefined), after: () => (phone.shown.get(`${SECRET} room`).data.arrived === '$m2' ? pause(1000) : undefined)})
     for (const id of ['m1', 'm2', 'm3']) void phone.push(encrypted(id))
     await vi.advanceTimersByTimeAsync(2500)
-    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: <m1>\n\u2002\u2002<m2>\n\u2002\u2002<m3>'])
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: <m1>\n\u200E \u200E \u200E \u200E <m2>\n\u200E \u200E \u200E \u200E <m3>'])
     await vi.advanceTimersByTimeAsync(700)
     expect(phone.now(SECRET)[0], 'the late one').toBe('Plans (2)')
     void phone.tell(SECRET, ['$m1', '$m2', '$m3'], 1)

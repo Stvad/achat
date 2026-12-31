@@ -55,7 +55,7 @@ const LOOK = 16
 /** A few pixels of it all. */
 const glance = (source: CanvasImageSource): Uint8ClampedArray => {
   const drawn = canvasOf(LOOK, LOOK, {willReadFrequently: true})
-  drawn.context.imageSmoothingQuality = 'high'
+  drawn.context.imageSmoothingQuality = 'medium' // 'high' takes half a second in WebKit
   drawn.context.drawImage(source, 0, 0, LOOK, LOOK)
   const {data} = drawn.context.getImageData(0, 0, LOOK, LOOK)
   letGoOf(drawn)

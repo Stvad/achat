@@ -5,6 +5,7 @@
 // - introspection.rs: an access token counts as used from the first time that the homeserver asks about it.
 // - Synapse (api/auth/mas.py) remembers the answer for two minutes. So a revoked token can work for a little longer, an expired one can't.
 import {randomUUID} from 'node:crypto'
+import {noteHere} from './timeline.mjs'
 
 /** As `signInWithTokens` in keyWorker.mjs has it. */
 export const CLIENT = 'client'
@@ -13,11 +14,11 @@ const refusal = {status: 401, json: {errcode: 'M_UNKNOWN_TOKEN', error: 'Token i
 export const startAuthServer = ({gate, token: real}) => {
   const access = new Map()
   const refresh = new Map()
-  /** Each step, for a scenario that fails. Tokens by number, in the order in which they were given out. */
-  const log = []
+  /** Tokens by number, in the order in which they were given out. */
   const names = new Map()
-  const note = (what, ...tokens) => log.push(`${new Date().toISOString().slice(17, 23)} ${what} ${tokens.map(token => names.get(token) ?? '?').join(' → ')}`)
-  const server = {lastsMs: 300_000, log, nameOf: token => names.get(token) ?? 'none', hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
+  const noteTo = noteHere()
+  const note = (what, ...tokens) => noteTo('login server', `${what} ${tokens.map(token => names.get(token) ?? '?').join(' → ')}`)
+  const server = {lastsMs: 300_000, nameOf: token => names.get(token) ?? 'none', hold: null, holdOld: null, renewHeld: null, renewAsked: 0, waitingRenewals: 0, anyHeld: null, busyFor: null, busy: 0, askedHeld: null, asked: 0, reading: null, reads: 0, oldAsked: 0, renewals: 0, refusals: 0, loseNext: false,
     /** Which logins somebody tried that weren't good any more, by number. */
     triedInVain: new Set(),
     /** As after five minutes. */

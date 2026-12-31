@@ -27,7 +27,7 @@ it('leaves none behind when one is shown again with another number just before i
   await phone.push({eventId: '$one', ...text('one')})
   await phone.push({eventId: '$two', ...text('two')})
   await wait(15_000)
-  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
   const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
   await wait(50)
   const read = phone.read([room(0)])
@@ -102,7 +102,7 @@ it.each([true, false])('leaves a message that is being shown for long while the 
   const read = phone.read([room(0)])
   await wait(10_000)
   await Promise.all([second, read])
-  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
   expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
 })
 
@@ -122,6 +122,21 @@ describe('when the browser takes long', () => {
     await wait(500)
     const second = phone.push({eventId: '$two', ...text('two')})
     await wait(10_000)
+    await second
+    expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
+    expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+  })
+
+  it('leaves a message alone that has arrived before the browser says what was there', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    const read = phone.read([room(0)])
+    await wait(2900)
+    await read
+    looking = [5000] // of what takes the empty one down, after 3 seconds
+    await wait(500)
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(20_000)
     await second
     expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
     expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
@@ -173,6 +188,47 @@ describe('when the browser takes long', () => {
     // Every push has one, so there's one that says nothing.
     expect(onScreen(phone)).toEqual([['achat', 'New message']])
     expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
+  })
+
+  it('shows no text, and none without its data, after signing out while an older one takes long', async () => {
+    const phone = slowPhone()
+    showing = [8000]
+    const pushes = [phone.push({eventId: '$one', ...text('one')})]
+    await wait(100)
+    pushes.push(phone.push({eventId: '$two', ...text('two')}))
+    await wait(6500)
+    for (const path of Object.keys(phone.kept)) delete phone.kept[path]
+    const closed = phone.act(() => closeNotifications(tag => tag.startsWith('!')))
+    await wait(40_000)
+    await Promise.all([...pushes, closed])
+    expect(onScreen(phone)).toEqual([['achat', 'New message']]) // every push has one
+    expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
+  })
+
+  it.each([['the only one', 1, [6000], [5000]], ['the newer one', 2, [4000, 12_000], [0, 9000]]])('takes none down too early that the browser has noted, but hasn’t answered yet: %s', async (_, count, answering, arriving) => {
+    const phone = device({android: {check: () => after(arriving.shift() ?? 0)(), pass: async () => {}}, after: () => after(answering.shift() ?? 0)()})
+    const pushes = [phone.push({eventId: '$one', ...text('one')})]
+    if (count === 2) {
+      await wait(100)
+      pushes.push(phone.push({eventId: '$two', ...text('two')}))
+      await wait(7900)
+    } else await wait(1000)
+    const read = phone.read([room(0)])
+    await wait(40_000)
+    await Promise.all([...pushes, read])
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  })
+
+  it.each([7400, 7550, 12_000])('takes down two empty ones of which the first takes %d ms', async ms => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    showing = [ms]
+    const reads = [phone.read([room(0)])]
+    await wait(2500)
+    reads.push(phone.read([room(0)]))
+    await wait(40_000)
+    await Promise.all(reads)
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
   })
 
   it('doesn’t take one that’s leaving for the message that it replaced', async () => {
@@ -345,7 +401,7 @@ it('takes down only what was tapped, not a message that came before achat was up
   void phone.tap(TAG, undefined, after(1000))
   await phone.push({eventId: '$two', ...text('two')})
   await wait(10_000)
-  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
   const close = vi.fn()
   await phone.tap('', {tag: '', data: null, close})
   expect(close).toHaveBeenCalledOnce()
