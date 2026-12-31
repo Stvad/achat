@@ -88,9 +88,9 @@ it('shows nothing again while a chat that was read is taken down, and leaves wha
   expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
 })
 
-it('leaves a message that is being shown for long while the one before is taken down', async () => {
+it.each([true, false])('leaves a message that is being shown for long while the one before is taken down (one after the other: %s)', async keepsOrder => {
   let ms = 0
-  const phone = phoneOn({before: () => after(ms)()})
+  const phone = phoneOn({keepsOrder, before: () => after(ms)()})
   await phone.push({eventId: '$one', ...text('one')})
   await wait(5000)
   ms = 2500 // longer than anything waits for it
@@ -459,4 +459,21 @@ it('has the page close them itself if the service worker can’t be asked', asyn
   vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => ({active: {postMessage}, getNotifications: async () => [{tag: '!a:x', data: null, close}]})}})
   await closeNotifications(() => true)
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('takes down many after Chrome was started anew, however long that takes, without the page closing any itself', async () => {
+  const phone = phoneOn({keepsOrder: true, before: () => after(ms)()})
+  let ms = 0
+  const ids = Array.from({length: 20}, (_, i) => `!room${i}:x`)
+  for (const roomId of ids) {
+    phone.kept['/rooms'][roomId] = {name: 'Dinner', encrypted: false}
+    await phone.push({roomId, eventId: `$${roomId}`, ...text('one')}, 10)
+  }
+  await wait(5000)
+  phone.restartBrowser()
+  ms = 400
+  const read = phone.read(ids.map(id => room(0, id)))
+  await wait(30_000)
+  await read
+  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
 })

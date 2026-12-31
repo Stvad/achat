@@ -710,6 +710,8 @@ const takeDown = async (tag, arrived) => {
   const before = given
   const these = (await self.registration.getNotifications({tag})).filter(({data}) => !arrived || data?.arrived === arrived)
   const canClose = await Promise.all(these.map(self.onScreen.canClose))
+  // A newer one is about to take its place, unless the browser keeps both, as Safari does.
+  if (arrived && canChangeQuietly() && onItsWay.has(tag) && onItsWay.get(tag).arrived !== arrived) return
   if (given !== before) return takeDown(tag, arrived) // One that came later didn't wait for this any more, and mustn't go in its place.
   await Promise.all(these.map((one, at) => inOrder(tag, async () => {
     const {gone} = await self.onScreen.takeDown(one, canClose[at]) ?? {}
@@ -717,8 +719,11 @@ const takeDown = async (tag, arrived) => {
   })))
 }
 /** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
-const takeDownAll = which => inTurn(async () => {
-  for (const {tag, arrived} of which) await takeDown(tag, arrived)
+const takeDownAll = (which, onEach) => inTurn(async () => {
+  for (const {tag, arrived} of which) {
+    await takeDown(tag, arrived)
+    onEach()
+  }
 })
 /** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own. */
 const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
@@ -761,6 +766,7 @@ const give = async (tag, data, options) => {
   try {
     await inOrder(tag, async () => {
       await self.onScreen.show(title, {...options, body, tag, data})
+      given++ // whoever looked while it was being shown may not have seen it
       return {data, options}
     })
   } finally {
@@ -967,8 +973,9 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.takeDown) {
     const [port] = event.ports
-    port.postMessage('heard')
-    event.waitUntil(takeDownAll(event.data.takeDown).then(() => port.postMessage('done'), error => console.warn('A notification may still be there', error)))
+    const isAtIt = () => port.postMessage('heard') // or the page closes them itself
+    isAtIt()
+    event.waitUntil(takeDownAll(event.data.takeDown, isAtIt).then(() => port.postMessage('done'), error => console.warn('A notification may still be there', error)))
   }
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))

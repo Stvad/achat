@@ -111,7 +111,7 @@ export const releaseSubscription = async (user: User, wanted = () => true): Prom
 
 /** For the service worker to hear of it, which may have to start first. An older version never answers. */
 const HEARD_MS = 3000
-/** It may be busy with a message, for a few seconds at most. Signing out waits for both, and gives up on what takes ten seconds (src/engine/device.ts). */
+/** For each of them. It may be busy with a message, for a few seconds at most. Signing out waits for both, and gives up on what takes ten seconds (src/engine/device.ts). */
 const DONE_MS = 5000
 /** Has the service worker take them down (`takeDownAll` in public/sw.js). False if it doesn't say that it did. */
 const takeDown = (worker: ServiceWorker, which: readonly {tag: string; arrived: unknown}[]) => new Promise<boolean>(resolve => {
