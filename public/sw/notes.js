@@ -41,7 +41,7 @@
       const {at} = await read(kept, '/tried') ?? {}
       if (!(at >= from)) return 'not kept' // later if another list has asked, too
     }).catch(({name, message}) => (name === 'Error' ? message : name)), 'no answer')
-    port.postMessage({since: await within(KEEP_MS, since), ms: Date.now() - from, ...(failure && {failure})})
+    port.postMessage({since: await since, ms: Date.now() - from, ...(failure && {failure})})
   }
 
   self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}

@@ -14,7 +14,7 @@ export const windowsText = (windows: Note['windows']): string =>
   !windows ? 'unknown' : windows.map(({visible, focused, frozen}) => [visible ? 'visible' : 'in the background', focused && 'focused', frozen && 'frozen'].filter(Boolean).join(', ')).join('; ') || 'none'
 
 /** To the minute: in what's copied, the second would say more about which message it was. */
-const timeOf = ({at}: Note) => new Date(at).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})
+export const timeOf = ({at}: Pick<Note, 'at'>) => new Date(at).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})
 
 interface Kept<N> {
   /** The newest last. */
@@ -36,12 +36,12 @@ export const NotificationNotes = <N extends Note>({title, about, none = 'None ye
   const opened = useRef(0)
   const look = async () => {
     const mine = ++opened.current
-    const ifStill = <T,>(set: (value: T) => void) => (value: T) => { if (mine === opened.current) set(value) }
     setCopied(false)
     setKeeper(undefined)
     // Each by itself: if the notes can't be read, whoever keeps them may say why.
-    void aboutKeeper?.().then(ifStill(setKeeper), error => console.warn('Nobody says who keeps these notes', error))
-    await read().then(ifStill(setKept))
+    void aboutKeeper?.().then(text => { if (mine === opened.current) setKeeper(text) }, error => console.warn('Nobody says who keeps these notes', error))
+    const found = await read()
+    if (mine === opened.current) setKept(found)
   }
   const notes = kept?.notes.toReversed()
   /** For pasting somewhere. */

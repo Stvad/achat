@@ -1,5 +1,7 @@
 // What Settings says about whoever notes things about notifications here: the service worker (public/sw/notes.js). An empty list alone doesn't
 // tell whether nothing happened, an older one was at work that noted nothing, or nothing can be kept.
+import {timeOf} from './notificationNotes'
+
 interface Answer { since?: number; ms: number; failure?: string }
 
 const ANSWERS_WITHIN_MS = 12_000
@@ -26,7 +28,7 @@ export const aboutNotesKeeper = async (): Promise<string | undefined> => {
   if (!answer) return [waits, 'What shows notifications here didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.'].filter(Boolean).join(' ')
   const {since, ms, failure} = answer
   return [
-    since !== undefined && `What shows notifications here is from ${new Date(since).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}. An earlier one may have noted less.`,
+    since !== undefined && `What shows notifications here is from ${timeOf({at: since})}. An earlier one may have noted less.`,
     failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now (${ms} ms): ${failure.replace(/\.$/, '')}.`,
     waits,
   ].filter(Boolean).join(' ')

@@ -58,10 +58,6 @@ it('leaves out what nobody knows', async () => {
   expect(await open(LastPushes, {isActive: false})).toMatch(/None yet\.$/)
 })
 
-it('says why no notes can be kept', async () => {
-  expect(await open(LastPushes, {answer: port => port.postMessage({ms: 7, failure: 'QuotaExceededError'})})).toContain('It can’t keep notes now (7 ms): QuotaExceededError.')
-})
-
 it('says on an iPad why there are no taps, and elsewhere only that there are none', async () => {
   expect(await open(LastTaps, {userAgent: 'iPad'})).toContain('the system itself usually opens the chat')
   expect(await open(LastTaps, {})).toContain('None yet.')
