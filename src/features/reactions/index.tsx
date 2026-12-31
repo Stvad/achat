@@ -10,7 +10,7 @@ import {useKnownNames, useNames} from '../names'
 import {REACT_ICON} from '../messageIcons'
 import {useSeenOnScreen, useUnseen} from '../newReactions/seen'
 import {DefaultReactionSetting, Popped, reactAtOnce} from './atOnce'
-import {defaultReaction} from './defaultReaction'
+import {hasDefaultReaction} from './defaultReaction'
 import {loadPicker, EmojiPicker} from './picker'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
@@ -126,8 +126,8 @@ export const reactionsFeature = [
     }),
   }),
   actionsFacet.of({
-    about: 'message', notIn: ['menu'], id: 'default-reaction', after: 'react', label: 'React with your default emoji, or take that back', keys: 'Shift+R', byDoubleTap: true,
-    applies: ({message, chat}) => defaultReaction() !== null && chat.reactions.canReact(message), run: reactAtOnce,
+    about: 'message', notIn: ['menu', 'jump'], id: 'default-reaction', label: 'React with your default emoji, or take that back', byDoubleTap: true,
+    applies: ({message, chat}) => hasDefaultReaction() && chat.reactions.canReact(message), run: reactAtOnce,
   }),
   settingsFacet.of({id: 'default-reaction', Component: DefaultReactionSetting}),
   backgroundFacet.of({id: 'load-emoji', start: loadEarly(loadPicker)}),

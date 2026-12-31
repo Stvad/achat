@@ -9,7 +9,7 @@ const start = (accountData: () => Promise<unknown>, toggle = async () => {}) => 
   const {engine, emit, listeners} = fakeEngine({account: {data: accountData}, messages: {}})
   const endings: (() => void)[] = []
   const changed = vi.fn(async () => {})
-  return {reactions: createReactions({engine, changed, rooms: () => [], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, toggle), emit, listeners, changed, end: () => endings.forEach(act => act())}
+  return {reactions: createReactions({engine, changed, rooms: () => [], onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {toggle, isMine: () => false}), emit, listeners, changed, end: () => endings.forEach(act => act())}
 }
 
 it('reads what was used last, and again when it changes', async () => {

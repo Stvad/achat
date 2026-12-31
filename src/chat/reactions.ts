@@ -14,7 +14,7 @@ const toRecent = (content: unknown): string[] => {
   return Array.isArray(list) ? list.map(entry => (entry as {emoji?: unknown} | null)?.emoji).filter(emoji => typeof emoji === 'string') : []
 }
 
-export const createReactions = (core: ChatCore, toggle: ChatApi['reactions']['toggle']): ChatApi['reactions'] => {
+export const createReactions = (core: ChatCore, {toggle, isMine}: Pick<ChatApi['reactions'], 'toggle' | 'isMine'>): ChatApi['reactions'] => {
   const {engine, changed, onDispose} = core
   const {messages, account} = engine.rpc
   let recent: readonly string[] | null = null
@@ -39,6 +39,7 @@ export const createReactions = (core: ChatCore, toggle: ChatApi['reactions']['to
       if (isClosed(core, message.roomId)) throw new Error('This chat is closed, so nothing was sent.')
       await toggle(message, key)
     },
+    isMine,
     recent: () => recent,
     frequent: () => messages.frequentReactions({}),
   }

@@ -404,7 +404,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       },
     },
     uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},
-    reactions: createReactions(core, ownReactions.toggle),
+    reactions: createReactions(core, ownReactions),
     reminders: createReminders(core),
     changes: {
       ...changes,

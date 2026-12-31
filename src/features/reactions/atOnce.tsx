@@ -3,16 +3,20 @@ import {useChat} from '@/app/context'
 import type {Subjects} from '@/app/extensionPoints'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
-import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import type {Message} from '@/chat/api'
 import {defaultReaction, saveDefaultReaction} from './defaultReaction'
 import {EmojiPicker} from './picker'
 import {asSent, pickToned, yours} from './quick'
 
-/** The last reaction given at once, for as long as it shows. */
-let popped: {messageId: string; emoji: string; nth: number} | null = null
+/** A little longer than `reactions.css` takes. */
+const SHOWN_MS = 1000
+/** The last reaction given at once, while it shows. By the server's id of the message: the others are used again in each conversation. */
+let popped: {eventId: string | null; emoji: string; nth: number} | null = null
+let timer: ReturnType<typeof setTimeout> | undefined
 const listeners = new Set<() => void>()
 const show = (next: typeof popped) => {
+  clearTimeout(timer)
+  if (next) timer = setTimeout(() => show(null), SHOWN_MS)
   popped = next
   listeners.forEach(tell => tell())
 }
@@ -21,50 +25,60 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener)
 }
 
+const lieOverBubble = (over: HTMLElement | null) => {
+  const bubble = over?.closest('.message')?.querySelector<HTMLElement>('.bubble')
+  if (bubble) Object.assign(over!.style, {left: `${bubble.offsetLeft}px`, top: `${bubble.offsetTop}px`, width: `${bubble.offsetWidth}px`, height: `${bubble.offsetHeight}px`})
+}
 /** Others hear of it, so it has to be seen also by somebody who tapped twice by mistake: the reaction itself can be under the finger, or
  *  below the screen. */
-export const Popped = ({message: {id}}: {message: Message}) => {
-  const now = useSyncExternalStore(subscribe, () => (popped?.messageId === id ? popped : null))
-  return now && <span key={now.nth} className="popped" aria-hidden onAnimationEnd={() => { if (popped === now) show(null) }}><span>{now.emoji}</span></span>
+export const Popped = ({message: {eventId}}: {message: Message}) => {
+  const now = useSyncExternalStore(subscribe, () => (popped?.eventId === eventId ? popped : null))
+  return now && <span key={now.nth} ref={lieOverBubble} className="popped" aria-hidden><span>{now.emoji}</span></span>
 }
 
 /** Reacts with the default emoji, or takes that back. */
 export const reactAtOnce = async ({message, chat}: Subjects['message']): Promise<void> => {
   const emoji = defaultReaction()
   if (emoji === null) return
-  const sent = asSent(yours(message), emoji)
-  const key = sent ?? emoji
-  const mine = sent === undefined ? {messageId: message.id, emoji: key, nth: (popped?.nth ?? 0) + 1} : null
+  const key = asSent(yours(message), emoji) ?? emoji
+  const isGiven = !chat.reactions.isMine(message, key)
+  const mine = isGiven ? {eventId: message.eventId, emoji: key, nth: (popped?.nth ?? 0) + 1} : null
   show(mine)
   try {
     await pickToned(chat, message, key)
   } catch (error) {
+    console.warn('The reaction wasn’t sent', error)
+    // Without a connection, it can be on its way all the same.
+    if (chat.reactions.isMine(message, key) === isGiven) return
     if (mine && popped === mine) show(null)
-    throw error
+    throw new Error(isGiven ? `Your ${key} wasn’t sent.` : `Your ${key} wasn’t taken back.`, {cause: error})
   }
 }
 
-export const DefaultReactionSetting = () => {
+/** Only where there's a finger to tap with. */
+export const DefaultReactionSetting = () => (navigator.maxTouchPoints > 0 ? <Setting /> : null)
+const Setting = () => {
   const {reactions} = useChat()
   const [emoji, setEmoji] = useState(defaultReaction)
   const [isChoosing, setChoosing] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
-  const keys = useKeysOf()('message', 'default-reaction')
   const choose = (chosen: string | null) => {
-    setEmoji(chosen)
     setUnsaved(!saveDefaultReaction(chosen))
+    setEmoji(defaultReaction())
   }
   return (
     <SettingsSection title="Default reaction">
-      {emoji === null ? <p>Off. Tapping a message twice does nothing.</p>
-        : <p>With a finger, tap a message twice to react with {emoji}. Twice again takes it back.{keyboards.matches && keys && ` With a keyboard, ${showCombination(keys)} does it to the message you’ve selected.`}</p>}
+      <p>{emoji === null ? 'Off. Tapping a message twice does nothing.' : `Tap a message twice to react with ${emoji}. Twice again takes it back.`}</p>
       <div className="choices">
         <button className="secondary" aria-haspopup="dialog" onClick={() => setChoosing(true)}>{emoji === null ? 'Choose an emoji' : 'Change'}</button>
         {emoji !== null && <button className="secondary" onClick={() => choose(null)}>Turn off</button>}
       </div>
       {unsaved && <p className="error" role="alert">That couldn’t be saved on this device.</p>}
       <p className="quiet">Only for this device.</p>
-      {isChoosing && <Sheet label="Default reaction" onClose={() => setChoosing(false)}>{close => <EmojiPicker frequent={reactions.frequent} onPick={chosen => {
+      {isChoosing && <Sheet label="Default reaction" onClose={() => {
+        setChoosing(false)
+        setEmoji(defaultReaction()) // a skin tone can be chosen in there, too
+      }}>{close => <EmojiPicker frequent={reactions.frequent} onPick={chosen => {
         choose(chosen)
         close()
       }} />}</Sheet>}

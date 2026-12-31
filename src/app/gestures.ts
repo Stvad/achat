@@ -1,11 +1,12 @@
-import {useEffect, useEffectEvent, useRef, useState, type PointerEvent} from 'react'
-import {SECOND_TAP_MS} from './settled'
+import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent} from 'react'
+import {dropFurtherTaps, SECOND_TAP_MS} from './settled'
 
 const HOLD_MS = 450
 const MOVED_PX = 10
 
+const PRESSED = 'a, button, input, audio, video'
 /** Things that have a use of their own for being pressed, unless they give it up with `data-hold`. */
-const CONTROLS = ':is(a, button, input, audio, video):not([data-hold])'
+const CONTROLS = `:is(${PRESSED}):not([data-hold])`
 const isForControl = ({target, currentTarget}: {target: EventTarget; currentTarget: EventTarget}) => {
   const control = (target as Element).closest(CONTROLS)
   return !!control && control !== currentTarget
@@ -58,18 +59,18 @@ export const useHold = (onHold: (() => void) | null) => {
   }
 }
 
-/** What can be pressed or picked has that tap for itself, however fast. So does what lies over a message. */
-const TAKES_TAPS = ':is(a, button, input, textarea, select, summary, label, audio, video, dialog, [role=button])'
-interface Tap { x: number; y: number; time: number }
-const isNear = (one: Tap, other: Tap, px: number) => Math.hypot(one.x - other.x, one.y - other.y) <= px
+/** These have a use of their own for a tap, however fast the next one comes. What isn't a control says so with `data-own-taps`. */
+const TAKES_TAPS = `:is(${PRESSED}, textarea, select, summary, label, dialog, [role=button], [data-own-taps])`
 const TAPS_APART_PX = 40
+interface Tap { x: number; y: number; time: number }
+const apart = (one: Tap, other: Tap) => Math.hypot(one.x - other.x, one.y - other.y)
+const tapOf = ({clientX: x, clientY: y, timeStamp: time}: PointerEvent): Tap => ({x, y, time})
 
-/** Adds to the props of an element (those of `useHold`) that a finger or a pen can tap it twice. Not a mouse: two clicks select a word.
+/** Adds to the props of an element (those of `useHold`) that a finger can tap it twice. Not a mouse: two clicks select a word.
  *  Nothing waits for the second tap, so whatever the first one does, it does at once. */
 export const useDoubleTap = (onDoubleTap: () => void, props: ReturnType<typeof useHold>) => {
   const touch = useRef<Tap & {pointerId: number} | null>(null)
-  /** `nth` of several in a row. Only the second does something, or fast tapping would take it back and do it again. */
-  const last = useRef<Tap & {nth: number} | null>(null)
+  const last = useRef<Tap | null>(null)
   const forget = () => {
     touch.current = null
     last.current = null
@@ -78,25 +79,33 @@ export const useDoubleTap = (onDoubleTap: () => void, props: ReturnType<typeof u
     ...props,
     onPointerDown: (event: PointerEvent) => {
       props.onPointerDown?.(event)
-      const {pointerId, pointerType, isPrimary, clientX: x, clientY: y, timeStamp: time, target} = event
-      if (pointerType === 'mouse' || !isPrimary || (target as Element).closest(TAKES_TAPS)) return forget()
-      touch.current = {pointerId, x, y, time}
+      const {pointerId, pointerType, isPrimary, target} = event
+      if (pointerType !== 'touch' || !isPrimary || (target as Element).closest(TAKES_TAPS)) return forget()
+      touch.current = {...tapOf(event), pointerId}
+    },
+    onPointerMove: (event: PointerEvent) => {
+      props.onPointerMove?.(event)
+      if (touch.current?.pointerId === event.pointerId && apart(touch.current, tapOf(event)) > MOVED_PX) forget()
     },
     onPointerUp: (event: PointerEvent) => {
       props.onPointerUp?.()
-      const [began, before] = [touch.current, last.current]
+      const [began, before, now] = [touch.current, last.current, tapOf(event)]
       if (began?.pointerId !== event.pointerId) return
       forget()
-      const end = {x: event.clientX, y: event.clientY, time: event.timeStamp}
-      if (end.time - began.time >= HOLD_MS || !isNear(began, end, MOVED_PX)) return
-      const isNext = before && began.time - before.time < SECOND_TAP_MS && isNear(before, end, TAPS_APART_PX)
-      const nth = isNext ? before.nth + 1 : 1
-      last.current = {...end, nth}
-      if (nth === 2) onDoubleTap()
+      if (now.time - began.time >= HOLD_MS) return
+      const isSecond = before && began.time - before.time < SECOND_TAP_MS && apart(before, now) <= TAPS_APART_PX
+      if (!isSecond) return void (last.current = now)
+      dropFurtherTaps(event) // or a third would hit what has just come there, and a fourth undo it all
+      onDoubleTap()
     },
     onPointerCancel: () => {
       props.onPointerCancel?.()
       forget()
+    },
+    // On Android that's how holding begins, before our own timer.
+    onContextMenu: (event: MouseEvent) => {
+      forget()
+      props.onContextMenu?.(event)
     },
   }
 }

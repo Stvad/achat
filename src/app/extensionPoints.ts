@@ -253,8 +253,8 @@ export interface MessageAction extends Named<'message'>, WithKeys {
   /** Makes swiping the message to the right do this too, showing this character or icon meanwhile. With
    *  several, the last one that applies wins. */
   swipeIcon?: string | IconOutline
-  /** Tapping the message twice does this too, with a finger or a pen. With several, the last one that applies wins. A mouse selects a
-   *  word that way, so give it `keys` or `inBar` as well. */
+  /** Tapping the message twice does this too, with a finger. With several, the last one that applies wins. A mouse selects a word
+   *  that way, so give it `keys` or `inBar` as well if it matters there. */
   byDoubleTap?: boolean
   /** Puts it into the bar at a message under a mouse, too, as this character or icon. Only for what people do all the time: the bar lies
    *  over what's around the message. The order is that of the menu. */
