@@ -145,7 +145,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return carriedIn(roomId).list
   }
   type Levels = Awaited<ReturnType<typeof members.powerLevels>>
-  const levelNeeded = (levels: Pick<Levels, 'events' | 'state_default'>): number => levelFor(POINTER, levels)
+  const levelNeeded = (levels: Levels): number => levelFor(POINTER, levels)
   const isForEveryone = (levels: Levels) => levelNeeded(levels) <= levels.users_default
   /** What it takes while not everyone may: the same as for other settings, unless everyone may change those. Undefined where everyone is an admin. */
   const levelWithRole = ({state_default, users_default}: Pick<Levels, 'state_default' | 'users_default'>) => [state_default, LEVEL.moderator, LEVEL.admin].find(level => level > users_default)

@@ -1,5 +1,5 @@
 import {EngineError, type Engine} from './engine'
-import type {EncryptionStatusView, IdentityResetStep, SessionInfo} from './generated/protocol'
+import type {EncryptionStatusView, IdentityResetStep, SessionInfo, SigningKeysView} from './generated/protocol'
 import {fitsDescription} from './recoveryKey'
 import {forgetUnsavedKey, isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
 
@@ -38,18 +38,16 @@ export const toEncryptionStatus = (status: EncryptionStatusView): EncryptionStat
 }
 
 /** With all three of the account's signing keys, a device can sign others. */
-const canSign = ({signing_keys: {master, self_signing, user_signing}}: EncryptionStatusView): boolean => master && self_signing && user_signing
+const canSign = ({master, self_signing, user_signing}: SigningKeysView): boolean => master && self_signing && user_signing
 
 /** Whether this device can verify others, which then get the account's keys from it. */
-export const holdsKeys = (status: EncryptionStatusView): boolean => status.verification === 'verified' && canSign(status)
+export const holdsKeys = ({verification, signing_keys}: EncryptionStatusView): boolean => verification === 'verified' && canSign(signing_keys)
 
 /** Whether this device needs the account's keys from another one. A verified one does only if the engine's status names none, because a
  *  comparison ended before they came. The status leaves some out: the key of a backup that was deleted or replaced, those of rooms, and
  *  that of a dehydrated device. Whoever would get them has to show the same emoji first. */
-export const lacksKeys = (status: EncryptionStatusView): boolean => {
-  const {verification, backup_unlocked, signing_keys, account_data_key} = status
-  return !canSign(status) && (verification === 'unverified' || (verification === 'verified' && !backup_unlocked && !account_data_key && !Object.values(signing_keys).some(Boolean)))
-}
+export const lacksKeys = ({verification, backup_unlocked, signing_keys, account_data_key}: EncryptionStatusView): boolean =>
+  !canSign(signing_keys) && (verification === 'unverified' || (verification === 'verified' && !backup_unlocked && !account_data_key && !Object.values(signing_keys).some(Boolean)))
 
 /** What the engine says about this device's keys, now and whenever it changes. */
 export const watchEncryption = (engine: Engine, report: (status: EncryptionStatusView) => void): (() => void) => {

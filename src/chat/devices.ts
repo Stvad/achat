@@ -4,7 +4,7 @@ import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 
 /** The server's page for an account, opened where it does one thing, if it says that it can. */
-const accountPage = (address: string | null | undefined, actions: readonly unknown[], action: string, more: Record<string, string> = {}): string | null => {
+const accountPage = ({address, actions}: {address?: string | null; actions: readonly unknown[]}, action: string, more: Record<string, string> = {}): string | null => {
   if (!address || !URL.canParse(address) || new URL(address).protocol !== 'https:') return null
   if (!actions.includes(action)) return address
   const page = new URL(address)
@@ -19,24 +19,24 @@ const clean = (name: string | null) => name?.replace(/[\p{Cc}\p{Cf}]/gu, '').tri
 export const createDevices = ({engine, userId, deviceId}: ChatCore): ChatApi['devices'] => ({
   list: async () => {
     const {encryption, session} = engine.rpc
-    // The engine knows the page, but not what it can be opened for.
+    // The engine knows the page, but not what it can be opened for. `homeserverInfo` has the server's address too, but asks the server first.
     const findPage = async () => {
       const address = (await session.oauthMetadata())?.account_management_uri
       const login = address && (await session.listAccounts()).find(({user_id, device_id}) => user_id === userId && device_id === deviceId)
       return {address, actions: login ? await readAccountActions(login.homeserver) : []}
     }
-    const [{devices}, {address, actions}, status] = await Promise.all([encryption.devices(), findPage(), encryption.status()])
+    const [{devices}, page, status] = await Promise.all([encryption.devices(), findPage(), encryption.status()])
     const state = toEncryptionStatus(status)
     const hasKeys = state === null ? null : state === 'ready'
     const verifiedHere = devices.some(device => device.is_own && device.is_verified)
     return {
       hasKeys,
-      page: accountPage(address, actions, 'org.matrix.devices_list'),
+      page: accountPage(page, 'org.matrix.devices_list'),
       devices: devices.map(({device_id: id, display_name, last_seen_ts: lastSeen, is_own: current, is_verified, has_keys}) => ({
         id, name: clean(display_name), lastSeen, current,
         verified: current || verifiedHere ? is_verified : null,
         canVerify: !current && has_keys && holdsKeys(status),
-        signOutPage: current || !hasKeys ? null : accountPage(address, actions, 'org.matrix.device_delete', {device_id: id}),
+        signOutPage: current || !hasKeys ? null : accountPage(page, 'org.matrix.device_delete', {device_id: id}),
       })),
     }
   },
