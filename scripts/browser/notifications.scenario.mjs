@@ -1,7 +1,7 @@
 // What a notification can say about an encrypted message: the reader in public/sw/decrypt.js against
 // the engine's real key store. What the notification then looks like is for scripts/message-notification.test.mjs.
 import assert from 'node:assert/strict'
-import {openSettings, signOut, until} from './fixture.mjs'
+import {leaveAchat, openSettings, signOut, until} from './fixture.mjs'
 
 /** Everything in the engine's key store, as text. */
 const keyStore = async () => {
@@ -18,7 +18,7 @@ const keyStore = async () => {
   return JSON.stringify([database.version, contents])
 }
 
-export const run = async ({page, context, browserName, app, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, context, browserName, app, homeserver, alice, bob, roomId, gate, signIn, unlock, step, shot}) => {
   /** As the homeserver would push it. */
   const pushed = async eventId => {
     const response = await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/event/${encodeURIComponent(eventId)}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})
@@ -51,7 +51,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   assert.equal(await text(restored), 'written before achat existed')
   assert.equal(await read({...restored, onlyCertain: true}), null, 'its key came from the backup, so nobody can say who made it')
 
-  await page.goto('about:blank')
+  await leaveAchat(page, gate)
   const later = await said('read while achat is closed')
   const before = await beside.evaluate(keyStore)
   assert.equal(await text(later), 'read while achat is closed')

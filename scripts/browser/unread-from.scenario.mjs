@@ -69,7 +69,7 @@ export const run = async ({page, app, gate, alice, bob, me, homeserver, browserN
     await readAll(other)
     // It's open on the phone all the while.
     await markFrom(other, 'line 40.')
-    assert.equal(new URL(other.url()).hash, '#/', 'or the next message would mark it as read')
+    await until('it to lead back to the list, or the next message would mark it as read', () => new URL(other.url()).hash === '#/')
     await isAtLine(page, 'line 40.')
     await plainText(bob, id, 'one more')
     await text(page, 'one more').waitFor({state: 'attached'})

@@ -1,19 +1,18 @@
 // Cancelling a comparison of emoji on the device with the keys, after both have said that they match. Its signature is on the way by then.
 import assert from 'node:assert/strict'
 import {hold, openSettings, shotInBothColours, untilHeard} from './fixture.mjs'
-import {askOtherDevices, emojiOn, newDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
+import {anotherOwnDevice, askOtherDevices, emojiOn, seesAsVerified} from './newcomer.mjs'
 
 const MATCH = {name: 'They match', exact: true}
 
 export const run = async world => {
-  const {page, app, gate, alice, homeserver, me, signIn, unlock, step, shot} = world
+  const {page, app, gate, alice, signIn, unlock, step, shot} = world
   const id = alice.getUserId()
   await page.goto(app)
   await signIn()
   await unlock()
-  const [oldToken, old] = [gate.token, await ownDevice(homeserver, me, alice, [])]
-  const {page: fresh, close} = await newDevice(world, me)
-  const other = await ownDevice(homeserver, me, alice, [old])
+  const oldToken = gate.token
+  const {page: fresh, close, id: other} = await anotherOwnDevice(world)
   await askOtherDevices(fresh)
   await page.getByRole('link', {name: 'Yes, show my devices'}).click()
   await page.getByRole('button', {name: 'Verify achat'}).click()

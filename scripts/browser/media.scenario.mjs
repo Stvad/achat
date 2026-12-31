@@ -162,7 +162,8 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await staging.getByRole('img', {name: 'drop.jpg'}).waitFor()
   await page.keyboard.press('Escape')
   await staging.waitFor({state: 'hidden'})
-  assert.equal(received('m.image').length, 4)
+  assert.equal(await pictures.count(), 4, 'what goes out shows at once')
+  await until('Bob to get the one in the clear, too', () => received('m.image').length === 4)
   step('pictures can be pasted and dropped, and nothing goes out without asking')
 
   await page.addInitScript(() => {

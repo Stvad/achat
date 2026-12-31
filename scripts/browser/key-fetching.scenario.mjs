@@ -1,7 +1,7 @@
 // A message whose key comes while achat is closed: the service worker gets the key itself (public/sw/fetchKey.js), changes nothing in the
 // key store, and the notification that says “New message” then says the text. In Chromium with real pushes and notifications.
 import assert from 'node:assert/strict'
-import {inConversation, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
+import {inConversation, leaveAchat, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
 import {getToKnow, keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 /** The usual one shows no notifications. */
@@ -13,7 +13,7 @@ export const prepare = async (context, about) => {
 }
 
 export const run = async world => {
-  const {page, context, browserName, app, bob, roomId, answers, step, shot} = world
+  const {page, context, browserName, app, bob, roomId, answers, gate, step, shot} = world
   if (browserName === 'chromium') await context.grantPermissions(['notifications'])
   serveWorker(answers)
   const auth = await signInWithTokens(world)
@@ -24,7 +24,7 @@ export const run = async world => {
   const text = async message => (await read(message)).text
   await getToKnow(beside, say)
 
-  await page.goto('about:blank')
+  await leaveAchat(page, gate)
   let before = await beside.evaluate(keyStore)
   assert.equal(await text(await say('one, with a new key')), 'one, with a new key')
   assert.equal(await text(await say('two, with the same', {isNew: false})), 'two, with the same')
@@ -60,7 +60,7 @@ export const run = async world => {
   await inConversation(page, 'an answer').waitFor()
   await untilAllSent(page)
   await until('Bob to have it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === 'an answer'))
-  await page.goto('about:blank')
+  await leaveAchat(page, gate)
   before = await beside.evaluate(keyStore)
   assert.equal(await text(await say('six, in a new chain')), 'six, in a new chain')
   assert.equal(await beside.evaluate(keyStore), before)
