@@ -14,6 +14,8 @@
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request, and can hold it back, change it or refuse it.
+- `another()` is one more device of hers. `phone.putClockOn(ms)` is as if so much time had passed, for achat's page: timers don't go off sooner, and the engine keeps its own time.
+- `network.ts` holds back what a test names, or everything that comes by itself. `fromElsewhere.ts` has people and invitations look as if they came from another server: there's only one, so nothing between servers is real.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.

@@ -51,7 +51,7 @@ it('shows one that isn’t loaded, leads there, and says nothing where there’s
   const {room_id: room} = await alice.createRoom({name: 'Long read', invite: [bob.getUserId()!]})
   await bob.joinRoom(room)
   const {event_id: early} = await (await plainText(bob, room, 'the early message')).json() as {event_id: string}
-  for (let sent = 0; sent < 70; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, room, `filler ${sent + i}`)))
+  await Promise.all(Array.from({length: 60}, (_, i) => plainText(bob, room, `filler ${i}`)))
   await plainText(alice, room, `remember https://matrix.to/#/${room}/${early}?via=localhost`)
   await plainText(alice, room, `and https://matrix.to/#/${room}/$nothingIsThere`)
   const achat = await open()

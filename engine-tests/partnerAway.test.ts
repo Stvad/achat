@@ -1,6 +1,7 @@
 // A chat with somebody who hasn't accepted it yet, or who has gone. The line that says so is in src/features/partnerAway.test.tsx.
 import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
+import {eventsIn} from './shared.ts'
 
 it('knows whether the other one has accepted, left or declined, and lets them read what was written before they came', async () => {
   const {bob, open} = await people()
@@ -11,10 +12,12 @@ it('knows whether the other one has accepted, left or declined, and lets them re
   await soon(() => expect(chat.room(room)!.personId).toBe(him))
 
   /** As the line has it: looked up again only when it's told to. */
-  let is: string | undefined
+  let [is, looks]: [string | undefined, number] = [undefined, 0]
   const look = async () => {
+    const mine = ++looks
     const there = (await chat.people.inRoom(room)).find(({id}) => id === him)
-    is = there ? (there.invited ? 'invited' : 'there') : (await chat.people.former(room, him)) ? 'gone' : 'unknown'
+    const now = there ? (there.invited ? 'invited' : 'there') : (await chat.people.former(room, him)) ? 'gone' : 'unknown'
+    if (mine === looks) is = now
   }
   onTestFinished(chat.people.watch(room, () => void look()))
   await look()
@@ -25,7 +28,7 @@ it('knows whether the other one has accepted, left or declined, and lets them re
   await soon(() => expect(is).toBe('there'))
   await soon(async () => {
     await bob.scrollback(bob.getRoom(room)!)
-    expect(bob.getRoom(room)!.getLiveTimeline().getEvents().map(event => event.getContent().body)).toContain('Hello')
+    expect(eventsIn(bob, room).map(event => event.getContent().body)).toContain('Hello')
   })
 
   await bob.leave(room)

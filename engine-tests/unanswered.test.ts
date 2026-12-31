@@ -2,7 +2,8 @@
 // when they left an old chat for a new one. What the screens say is in src/features/startChat.test.tsx.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {untilHeard} from './shared.ts'
+import {deafen} from './network.ts'
+import {directChats, invitedTo, untilHeard} from './shared.ts'
 
 /** The only other server that the test server looks for (scripts/homeserver.mjs), and there's none. It tries for some seconds. */
 const NOBODY = '@nobody:nowhere.invalid'
@@ -16,9 +17,8 @@ const setUp = async () => {
   const known = new Set(await joined())
   /** That she's in since. */
   const newRooms = async () => (await joined()).filter(id => !known.has(id))
-  const invitedTo = () => bob.getRooms().filter(room => room.getMyMembership() === 'invite').map(({roomId}) => roomId)
-  const isDirect = (roomId: string) => soon(() => expect(alice.getAccountData('m.direct' as never)?.getContent<Record<string, string[]>>()[bob.getUserId()!]).toContain(roomId))
-  return {...all, him: bob.getUserId()!, newRooms, invitedTo, isDirect}
+  const isDirect = (roomId: string) => soon(async () => expect((await directChats(alice))[bob.getUserId()!]).toContain(roomId))
+  return {...all, him: bob.getUserId()!, newRooms, isDirect}
 }
 
 it('leads to the invitation of somebody who has invited her, also when she asks to verify them', async () => {
@@ -36,9 +36,9 @@ it('leads to the invitation of somebody who has invited her, also when she asks 
 })
 
 it('makes one room for somebody whose server doesn’t answer, however often she tries, and leaves it after a while, but none that’s in use', async () => {
-  const {alice, open, phone, newRooms} = await setUp()
+  const {alice, roomId, open, phone, newRooms} = await setUp()
   let achat = await open()
-  await achat.untilItHas((await alice.getJoinedRooms()).joined_rooms[0]!)
+  await achat.untilItHas(roomId)
   const names = () => achat.chat.rooms().map(({name}) => name).toSorted()
   const refused = async (work: Promise<unknown>) => expect(work).rejects.toThrow(SILENT)
   await refused(achat.chat.joining.direct(NOBODY))
@@ -60,6 +60,7 @@ it('makes one room for somebody whose server doesn’t answer, however often she
 
   await refused(achat.chat.joining.direct('@somebody:nowhere.invalid'))
   const openedId = (await newRooms()).find(id => id !== chatId && id !== groupId)!
+  await achat.untilItHas(openedId)
   achat.chat.messages(openedId) // as its screen does
   await soon(() => expect(names(), 'she has opened it').toEqual(['Empty Room', 'Film night', 'Secret plans']))
 
@@ -74,7 +75,7 @@ it('makes one room for somebody whose server doesn’t answer, however often she
 })
 
 it('goes on with the chat that’s there once they can be invited, and to the new one if they left that', async () => {
-  const {alice, bob, him, open, phone, newRooms, invitedTo, isDirect} = await setUp()
+  const {alice, bob, him, open, phone, newRooms, isDirect} = await setUp()
   const {chat, untilItHas, untilBobKnowsIt} = await open()
   await untilBobKnowsIt()
   // The room gets made, but he can't be invited just then.
@@ -90,7 +91,7 @@ it('goes on with the chat that’s there once they can be invited, and to the ne
   const [old] = await newRooms()
   await untilItHas(old!) // or it would make another
   expect(await chat.joining.direct(him)).toBe(old)
-  await soon(() => expect(invitedTo()).toEqual([old]))
+  await soon(() => expect(invitedTo(bob)).toEqual([old]))
   await bob.joinRoom(old!)
   await isDirect(old!)
   expect(await newRooms()).toEqual([old])
@@ -99,19 +100,14 @@ it('goes on with the chat that’s there once they can be invited, and to the ne
   await bob.leave(old!)
   await soon(() => expect(chat.room(newer)).toMatchObject({invited: true, direct: true}))
   // The engine's list says only after the next sync that it's a direct chat.
-  const heard = Promise.withResolvers<void>()
-  phone.network.between = async (request, send) => {
-    const answer = await send(request)
-    if (request.url.includes('/sync?')) await heard.promise
-    return answer
-  }
+  const hearAgain = deafen(phone)
   await chat.joining.join({address: newer, via: []})
+  await soon(() => expect(chat.room(newer)!.invited).toBe(false)) // only then can she write there
   await isDirect(newer)
   expect(await chat.joining.direct(him)).toBe(newer)
-  heard.resolve()
-  phone.network.between = null
+  hearAgain()
   await untilHeard(alice, 'the new one', () => alice.getRoom(newer)?.getMyMembership() === 'join')
   await soon(() => expect(chat.room(newer)).toMatchObject({invited: false, direct: true}))
   expect(await chat.joining.direct(him)).toBe(newer)
-  expect(bob.getRoom(old!)!.getMyMembership(), 'nobody asks him back').toBe('leave')
+  expect(await alice.getStateEvent(old!, 'm.room.member', him), 'nobody asks him back').toMatchObject({membership: 'leave'})
 })

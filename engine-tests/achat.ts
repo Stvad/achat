@@ -68,4 +68,5 @@ export const people = async () => {
   }
   return {...all, homeserver, phone, open, another, newRoom}
 }
+export type Phone = ReturnType<typeof createDevice>
 export type Achat = Awaited<ReturnType<Awaited<ReturnType<typeof people>>['open']>>

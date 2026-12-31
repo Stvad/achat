@@ -58,7 +58,7 @@ beforeEach(() => {
   messages = lines(0, 500)
   happenings = []
   missed = null
-  ;[markedUnread, isLive] = [false, true]
+  ;[markedUnread, isLive, isCutOff] = [false, true, false]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -309,5 +309,4 @@ it('says that the beginning of a thread can’t be seen, where the server doesn�
   isCutOff = true
   await load(lines(0, 3))
   expect(page.textContent).toContain('You can’t see how this thread began')
-  isCutOff = false
 })

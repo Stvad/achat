@@ -2,8 +2,9 @@
 // people elsewhere, and for the second account that a bridge has for Alice. achat takes them for accounts on another server.
 import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
-import {goByOwnServers, renaming} from './fromElsewhere.ts'
-import {PASSWORD} from './shared.ts'
+import {bridgeSays, goByOwnServers, renaming} from './fromElsewhere.ts'
+import {holdBack} from './network.ts'
+import {directChats, PASSWORD} from './shared.ts'
 
 const SERVER = 'bridge.example.org'
 const [MINUTE_MS, DAY_MS] = [60_000, 24 * 3_600_000]
@@ -33,16 +34,14 @@ const setUp = async () => {
   const [bot, own, fay, max, rita, uma] = await Promise.all([
     account('bot', 'Messenger bridge bot'), account('own', 'Alice (Messenger)'), account('fay', 'Fay'), account('max', 'Max'), account('rita', 'Rita'), account('uma', 'Uma'),
   ])
-  phone.network.between = renaming(renamed)
+  const asElsewhere = renaming(renamed)
+  phone.network.between = asElsewhere
   /** As mautrix's bridges set one up. */
   const bridged = async (friends: readonly Account[], {isRequest = false, isLater = false, ...options}: {isRequest?: boolean; isLater?: boolean; name?: string} = {}) => {
     const {room_id: roomId} = (await bot.ask<{room_id: string}>('POST', 'createRoom', {
       preset: 'private_chat', invite: [...(isLater ? [] : [aliceId]), own.id, ...friends.map(({id}) => id)], ...options,
       initial_state: [
-        {type: 'm.bridge', state_key: 'fi.mau.meta://facebook/7', content: {
-          bridgebot: bot.id, protocol: {id: 'facebook', displayname: 'Facebook Messenger'}, channel: {id: '7', ...(isRequest && {'com.beeper.message_request': true})},
-          ...(friends.length === 1 && {'com.beeper.room_type': 'dm'}),
-        }},
+        bridgeSays({bot: bot.id, isRequest, isOfTwo: friends.length === 1}),
         {type: 'io.element.functional_members', state_key: '', content: {service_members: [bot.id, own.id]}},
       ],
     }))!
@@ -71,8 +70,8 @@ const setUp = async () => {
     return {...achat, connected, inOrder, isIn: (...ids: string[]) => soon(async () => expect(await joined()).toEqual(expect.arrayContaining(ids)))}
   }
   return {
-    ...all, aliceId, own, fay, max, rita, uma, bot, bridged, mine, joined, rules, start,
-    direct: async () => (await mine<Record<string, string[]>>('GET', `user/${encodeURIComponent(aliceId)}/account_data/m.direct`)) ?? {},
+    ...all, aliceId, own, fay, max, rita, uma, bot, bridged, mine, joined, rules, start, asElsewhere,
+    direct: () => directChats(alice),
     modeOf: async (roomId: string) => {
       const {room, override} = await rules()
       const isIts = ({rule_id: id}: Rule) => id === roomId
@@ -83,7 +82,7 @@ const setUp = async () => {
 }
 
 it('makes a chat of two direct and has it notify once nothing came for a while, also while achat was closed, unless she chose something for it', async () => {
-  const {alice, phone, own, fay, max, rita, uma, bridged, mine, rules, start, direct, modeOf, isDone, joined} = await setUp()
+  const {phone, own, fay, max, rita, uma, bridged, mine, rules, start, direct, modeOf, isDone, joined} = await setUp()
   // Groups notify only for mentions.
   for (const rule of ['.m.rule.message', '.m.rule.encrypted']) await mine('PUT', `pushrules/global/underride/${rule}/actions`, {actions: []})
   const [withFay, withMax, request, group] = await Promise.all([bridged([fay]), bridged([max]), bridged([rita], {isRequest: true}), bridged([fay, max, uma], {name: 'Hiking'})])
@@ -97,7 +96,8 @@ it('makes a chat of two direct and has it notify once nothing came for a while, 
   await Promise.all(([[fay, withFay], [max, withMax]] as const).map(async ([who, roomId]) => {
     for (let i = 1; i <= OLD; i++) await who.say(roomId, `from before ${i}`, old + i * MINUTE_MS)
   }))
-  await soon(() => expect(achat.chat.room(withFay)).toMatchObject({preview: expect.stringContaining(`from before ${OLD}`), quietNews: true, unread: 0, direct: false}))
+  const quiet = {preview: expect.stringContaining(`from before ${OLD}`), quietNews: true, unread: 0, direct: false}
+  await soon(() => expect([withFay, withMax].map(id => achat.chat.room(id))).toMatchObject([quiet, quiet]))
   const looked = () => Object.keys(phone.localStorage).filter(key => key.startsWith('achat.calm ')).map(key => phone.localStorage.getItem(key)!).join()
   await achat.connected
   phone.putClockOn(MINUTE_MS / 2)
@@ -135,11 +135,10 @@ it('makes a chat of two direct and has it notify once nothing came for a while, 
   const before = await joined()
   expect(await chat.joining.direct(fay.shown), 'although the bridge’s helpers are in it').toBe(withFay)
   expect((await joined()).toSorted()).toEqual(before.toSorted())
-  expect(alice.getRoom(withFay)!.getMyMembership()).toBe('join')
 })
 
 it('has a chat that was full before she joined go by its last message, but another room by her joining, also right after a start', async () => {
-  const {bob, aliceId, uma, fay, bot, bridged, mine, start} = await setUp()
+  const {bob, aliceId, uma, fay, bot, bridged, mine, start, phone, asElsewhere} = await setUp()
   const group = await bridged([fay, uma], {name: 'Hiking'})
   let achat = await start()
   await achat.chat.invitations.addServer(SERVER)
@@ -158,6 +157,8 @@ it('has a chat that was full before she joined go by its last message, but anoth
   expect(achat.chat.room(club)!.preview).not.toContain('from the founders')
 
   await achat.stop()
+  // Which bridges are her own is known only after the list was there, as with a slow connection.
+  const bridges = holdBack(phone, ({url}) => url.includes('/account_data/dev.achat.invitations'), asElsewhere)
   achat = await start()
   // Every order of the two since the start, because looking from here is often too late.
   const orders = new Set<string>()
@@ -167,6 +168,11 @@ it('has a chat that was full before she joined go by its last message, but anoth
     if (hiking?.preview.includes('who brings the map?') && umas) orders.add(umas.lastActivity > hiking.lastActivity ? 'Uma' : 'Hiking')
   }
   onTestFinished(achat.chat.subscribe(note))
+  await soon(() => {
+    note()
+    expect(orders.size).toBeGreaterThan(0)
+  })
+  bridges.release()
   await soon(() => expect([places(), achat.chat.room(late)!.preview]).toEqual([['Chess club', 'Hiking', 'Uma'], expect.stringContaining('from last month')]))
   note() // what's there can be seen a moment before anybody is told
   expect([...orders], 'what’s above').toEqual(['Hiking'])

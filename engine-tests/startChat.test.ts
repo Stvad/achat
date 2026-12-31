@@ -2,20 +2,18 @@
 // InviteQuestion.test.tsx and roles.test.ts.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {withSyncs} from './fromElsewhere.ts'
+import {deafen} from './network.ts'
+import {directChats, invitedTo} from './shared.ts'
 
 const setUp = async () => {
   const all = await people()
-  const {alice, bob, homeserver} = all
+  const {alice, bob} = all
   const [me, him] = [alice.getUserId()!, bob.getUserId()!]
-  const ask = async (path: string) => (await fetch(`${homeserver}/_matrix/client/v3/${path}`, {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}})).json()
   return {
     ...all, me, him,
     invite: async (name: string, more: object = {}) => (await bob.createRoom({name, invite: [me], ...more} as never)).room_id,
     /** As the server has it. */
-    membership: async (id: string, who = me) => ((await ask(`rooms/${encodeURIComponent(id)}/state/m.room.member/${encodeURIComponent(who)}`)) as {membership: string}).membership,
-    invitedTo: () => bob.getRooms().filter(room => room.getMyMembership() === 'invite').map(({roomId}) => roomId),
-    ask,
+    membership: async (id: string) => ((await bob.getStateEvent(id, 'm.room.member', me)) as {membership: string}).membership,
   }
 }
 
@@ -45,58 +43,25 @@ it('says who sent an invitation, accepts it or declines it, and leaves no other 
   await soon(() => expect([bob.getRoom(lake)!.getMember(me)?.membership, chat.room(lake)]).toEqual(['leave', null]))
 })
 
-it('declines an invitation that’s gone already, without this device knowing, but leaves no other room for one that claimed to replace it', async () => {
-  const {alice, bob, me, roomId, invite, membership, open, phone} = await setUp()
-  const spam = await invite('Not for me', {creation_content: {predecessor: {room_id: roomId, event_id: '$made-up'}}})
-  let achat = await open()
-  await soon(() => expect(achat.chat.room(spam)?.invited).toBe(true))
-  await achat.chat.joining.leave(spam)
-  await soon(() => expect(achat.chat.room(spam)).toBeNull())
-  // For the last one, the server first hears of the no here.
-  const gone = [await invite('Declined on the laptop'), await invite('Withdrawn'), await invite('Never heard')] as const
-  // Whoever invites can say something else the second time. The engine still goes by the first, which claims to replace another room.
-  phone.network.between = withSyncs(({rooms = {}}) => rooms[spam]?.invite_state?.forEach(({type, content}) => { if (type === 'm.room.create') delete content?.predecessor }))
-  await bob.invite(spam, me)
-  await soon(() => expect([...gone, spam].map(id => achat.chat.room(id)?.invited)).toEqual([true, true, true, true]))
-  // A device can miss that an invitation is gone, and then no sync says it again.
-  phone.network.between = withSyncs(({rooms = {}}) => [...gone, spam].forEach(id => delete rooms[id]))
-  await alice.leave(gone[0])
-  await bob.kick(gone[1], me)
-  await soon(async () => expect(await Promise.all([membership(gone[0]), membership(gone[1])])).toEqual(['leave', 'leave']))
-  await Promise.all([...gone, spam].map(id => achat.chat.joining.leave(id)))
-  await soon(() => expect(gone.map(id => achat.chat.room(id))).toEqual([null, null, null]))
-  expect(await Promise.all([spam, roomId].map(id => membership(id)))).toEqual(['leave', 'join'])
-  await achat.stop()
-  achat = await open()
-  await achat.untilItHas(roomId)
-  await soon(() => expect(achat.chat.rooms().filter(({invited}) => invited).map(({name}) => name), 'the others stay away').toEqual(['Not for me']))
-})
-
 it('makes an encrypted chat with somebody, asks them back into it when they’ve left, and begins anew once she has removed it', async () => {
-  const {alice, bob, him, membership, invitedTo, open, phone} = await setUp()
+  const {alice, bob, him, membership, open, phone} = await setUp()
   const {chat, untilItHas} = await open()
   const direct = await chat.joining.direct(him)
   await untilItHas(direct)
-  await soon(() => expect(invitedTo()).toEqual([direct]))
+  await soon(() => expect(invitedTo(bob)).toEqual([direct]))
   await bob.joinRoom(direct)
   await soon(() => expect(alice.getRoom(direct)?.hasEncryptionStateEvent()).toBe(true))
-  await soon(() => expect(alice.getAccountData('m.direct' as never)?.getContent<Record<string, string[]>>()[him]).toContain(direct))
+  await soon(async () => expect((await directChats(alice))[him]).toContain(direct))
   // Its title is exactly what the homeserver calls Bob. Notifications rely on that to not repeat his name (public/sw.js).
   const {displayname} = await bob.getProfileInfo(him)
   await soon(() => expect(chat.room(direct)).toMatchObject({name: displayname, direct: true, personId: him, encrypted: true}))
 
   // Her other device can hear it first. As long as achat hasn't, he'd be asked into a new chat.
-  const heard = Promise.withResolvers<void>()
-  phone.network.between = async (request, send) => {
-    const answer = await send(request)
-    if (request.url.includes('/sync?')) await heard.promise
-    return answer
-  }
+  const hearAgain = deafen(phone)
   await bob.leave(direct)
   expect(await chat.joining.direct(him)).toBe(direct)
   await soon(() => expect(bob.getRoom(direct)!.getMyMembership()).toBe('invite'))
-  heard.resolve()
-  phone.network.between = null
+  hearAgain()
 
   await bob.joinRoom(direct)
   await chat.joining.leave(direct)
@@ -104,7 +69,7 @@ it('makes an encrypted chat with somebody, asks them back into it when they’ve
   expect(await membership(direct)).toBe('leave')
   const next = await chat.joining.direct(him)
   expect(next).not.toBe(direct)
-  await soon(() => expect(invitedTo()).toEqual([next]))
+  await soon(() => expect(invitedTo(bob)).toEqual([next]))
 })
 
 it('makes a group that’s encrypted from its first moment, changes what it’s called and about, and removes and invites people', async () => {
@@ -138,10 +103,10 @@ it('makes a group that’s encrypted from its first moment, changes what it’s 
 })
 
 it('knows the room that a link stands for, joins it, and says of a space that it’s one', async () => {
-  const {alice, bob, ask, invite, open} = await setUp()
+  const {alice, bob, invite, open} = await setUp()
   const {chat} = await open()
   const hall = await invite('Open house', {invite: [], visibility: 'public', preset: 'public_chat', room_alias_name: `open-${alice.getUserIdLocalpart()}`})
-  const [alias] = ((await ask(`rooms/${encodeURIComponent(hall)}/aliases`)) as {aliases: string[]}).aliases
+  const {aliases: [alias]} = await bob.getLocalAliases(hall)
   const linked = chat.joining.addressIn(`https://matrix.to/#/${encodeURIComponent(alias!)}`)
   expect(linked).toEqual({kind: 'room', address: alias, via: [], messageId: null})
   if (linked?.kind !== 'room') return

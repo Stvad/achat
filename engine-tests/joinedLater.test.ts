@@ -1,5 +1,5 @@
 // A thread that began before somebody joined, in a room that shows its history only from then on. The server says nothing about such a thread: neither what it's
-// about nor its replies. Those that arrive by themselves show. The words for it are in src/features/threads.
+// about nor its replies. Those that arrive by themselves show. The words for it are in src/app/Timeline.test.tsx.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 import {encryption, receiptsIn, sendInThread, until} from './shared.ts'

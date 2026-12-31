@@ -3,7 +3,8 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {encryption} from './shared.ts'
+import {holdBack} from './network.ts'
+import {encryption, eventsIn} from './shared.ts'
 
 const setUp = async () => {
   const all = await people()
@@ -14,12 +15,12 @@ const setUp = async () => {
     await who.sendStateEvent(id, 'm.room.tombstone' as never, {body: 'This room has been replaced', replacement_room: next} as never, '')
     return next
   }
-  const bobReads = (id: string) => bob.getRoom(id)!.getLiveTimeline().getEvents()
+  const bobReads = (id: string) => eventsIn(bob, id).map(event => event.getContent().body)
   return {...all, close, bobReads}
 }
 
 it('tells of what waited for a connection and got into a closed room, until that’s settled', async () => {
-  const {alice, roomId, open, phone, close, bobReads} = await setUp()
+  const {alice, bob, roomId, open, phone, close, bobReads} = await setUp()
   const {chat, untilItHas, stop} = await open()
   await untilItHas(roomId)
   await soon(() => expect(chat.messages(roomId).length).toBeGreaterThan(0))
@@ -30,7 +31,7 @@ it('tells of what waited for a connection and got into a closed room, until that
   const next = await close(alice, roomId, 'Secret plans') // on another device. She made the room, so the server takes whatever she writes there.
   await alice.joinRoom(next)
   phone.network.setOnline(true)
-  await soon(() => expect(bobReads(roomId).map(event => event.getContent().body)).toContain('bring the cake'))
+  await soon(() => expect(bobReads(roomId)).toContain('bring the cake'))
 
   const tooLate = () => chat.replaced.tooLate(roomId)
   await soon(() => expect([chat.room(roomId)!.sentTooLate, tooLate().map(({body}) => body)]).toEqual([true, words]))
@@ -40,7 +41,7 @@ it('tells of what waited for a connection and got into a closed room, until that
   await soon(() => expect([chat.room(roomId)!.sentTooLate, tooLate()]).toEqual([false, []]))
 
   // To the engine, a change is the latest message, and it's from after the closing.
-  const cake = bobReads(roomId).find(event => event.getContent().body === 'bring the cake')!.getId()!
+  const cake = eventsIn(bob, roomId).find(event => event.getContent().body === 'bring the cake')!.getId()!
   const now = {msgtype: 'm.text', body: 'bring the big cake'}
   await alice.sendEvent(roomId, 'm.room.message' as never, {...now, body: `* ${now.body}`, 'm.new_content': now, 'm.relates_to': {rel_type: 'm.replace', event_id: cake}} as never)
   await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain('bring the big cake'))
@@ -48,7 +49,7 @@ it('tells of what waited for a connection and got into a closed room, until that
   await soon(() => expect(chat.room(roomId)).toMatchObject({replaced: true, leftBehind: true, sentTooLate: false}))
   await expect(chat.sendText(roomId, {body: 'anybody here?'})).rejects.toThrow('This chat is closed')
   await chat.sendText(next, {body: 'see you at eight'})
-  await soon(() => expect(bobReads(next).map(event => event.getContent().body)).toContain('see you at eight'))
+  await soon(() => expect(bobReads(next)).toContain('see you at eight'))
 
   await stop()
   const again = await open()
@@ -67,18 +68,15 @@ it('keeps what a closed room refused, also after a restart, until somebody lets 
   await untilItHas(lake)
   await soon(() => expect(chat.room(lake)!.encrypted).toBe(true))
   chat.messages(lake)
-  const held = Promise.withResolvers<void>()
-  phone.network.between = async (request, send) => {
-    if (request.url.includes('/send/m.room.')) await held.promise
-    return send(request)
-  }
+  const {asked, release} = holdBack(phone, ({url}) => url.includes('/send/m.room.'))
   await chat.sendText(lake, {body: 'look at this'})
+  await asked
   // Closing alone keeps nobody from writing there. Element also asks for more rights.
   const rights = await bob.getStateEvent(lake, 'm.room.power_levels', '')
   await bob.sendStateEvent(lake, 'm.room.power_levels' as never, {...rights, events_default: 50} as never, '')
   await close(bob, lake, 'Lake house')
   await soon(() => expect(chat.room(lake)!.replaced).toBe(true))
-  held.resolve()
+  release()
   const refused = (of: typeof chat) => of.outbox.failed(lake).map(({body}) => body)
   await soon(() => expect(refused(chat)).toEqual(['look at this']))
   phone.network.between = null
@@ -92,5 +90,5 @@ it('keeps what a closed room refused, also after a restart, until somebody lets 
   expect([again.chat.outbox.canRetry(message!), again.chat.outbox.canDrop(message!)]).toEqual([false, true])
   await again.chat.outbox.drop(message!)
   await soon(() => expect(refused(again.chat)).toEqual([]))
-  expect(bobReads(lake).map(event => event.getContent().body)).not.toContain('look at this')
+  expect(bobReads(lake)).not.toContain('look at this')
 })

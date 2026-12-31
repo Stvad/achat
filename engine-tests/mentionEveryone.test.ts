@@ -1,7 +1,7 @@
 // @room: who may use it, what it sends, and for whom it's loud. What's offered and shown is in src/features/mentions.test.ts and tellsEveryone.test.tsx.
 import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
-import {device} from './shared.ts'
+import {device, eventsIn} from './shared.ts'
 
 const trip = async () => {
   const all = await people()
@@ -20,7 +20,7 @@ const trip = async () => {
 it('tells everyone, but nobody twice when it’s edited, and everyone when an edit adds it', async () => {
   const {bob, chat, room, sent} = await trip()
   type Content = Record<string, unknown> & {body?: string; 'm.mentions'?: object; 'm.new_content'?: {body: string; 'm.mentions'?: object}}
-  const contents = () => bob.getRoom(room)!.getLiveTimeline().getEvents().flatMap(event => [event, event.replacingEvent()]).flatMap(event => (event ? [event.getContent<Content>()] : []))
+  const contents = () => eventsIn(bob, room).flatMap(event => [event, event.replacingEvent()]).flatMap(event => (event ? [event.getContent<Content>()] : []))
   /** What goes out when she changes one to that: whom it tells, and what the message then says. */
   const change = async (from: string, to: string) => {
     await chat.changes.edit(await sent(from), {body: to})
