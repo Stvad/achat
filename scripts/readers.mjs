@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process'
 const READERS = [
   [/^public\//, ['manifest', 'service-worker', 'login-orders.fuzz', 'message-notification', 'reaction-notification', 'start', 'missing-text', 'sw-decrypt.fuzz', 'sw-fetch-key.fuzz', 'sw-quiet', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
   [/^public\/_headers$/, ['src/engine/servers.test.ts']],
+  [/^public\/sw\/decrypt\.js$/, ['engine-tests/deletedMessage.test.ts']],
   [/^public\/sw\/kept\.js$/, ['scripts/kept.test.mjs', 'scripts/kept.fuzz.test.mjs', 'scripts/notification-order.test.mjs']],
   [/^src\/engine\/(renewals|savedSession|soleTab)\.ts$/, ['scripts/login-orders.fuzz.test.mjs']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
@@ -12,7 +13,7 @@ const READERS = [
   [/^\.github\/workflows\/(fuzz-nightly|browser-round)\.yml$/, ['scripts/test-issues.test.mjs']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^(scripts\/cloud-|worker\/claude\/task-prompt\.md$|docs\/asking-claude\.md$)/, ['scripts/cloud-hook.test.mjs', 'scripts/cloud-hook.fuzz.test.mjs']],
-  [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],
+  [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts', 'src/features/extensions/together.test.tsx']],
   [/^scripts\/browser\/walk\.mov$/, ['src/features/media/smaller/convert.test.ts']],
   [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts', 'worker/claude/early.test.ts', 'worker/claude/owed.test.ts']],
   [/^merge\/page\//, ['scripts/merge-device.test.mjs']],

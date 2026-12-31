@@ -12,6 +12,10 @@ const CODE = `/** @name Quiet colours */
 export default ({themesFacet}) => themesFacet.of({id: 'quiet/colours', colours: {bg: {light: '${BACKGROUND}', dark: '#1a1512'}}})
 ${Array.from({length: 100}, (_, i) => `// ${i + 1}: something to read`).join('\n')}
 ${LAST_LINE}`
+const LONG = `/** @name Long one */\nexport default () => [\n${Array.from({length: 100}, (_, i) => `  // line ${i + 1}`).join('\n')}\n]\n// End`
+// Without a grey: Evening's can't be read on this, so in that room this one is left out.
+const NIGHT = `/** @name Night */
+export default ({themesFacet}) => themesFacet.of({id: 'night', colours: {bg: '#101010', panel: '#141414', mine: '#1a1a1a', ink: '#eeeeee', accent: '#f4e6d8', 'on-accent': '#111111'}})`
 /** So near to each other that it's just let through. achat's own red and green couldn't be read on any of it. */
 const FAINT = `/** @name Faint */
 export default ({themesFacet}) => themesFacet.of({id: 'faint/colours', colours: {
@@ -174,8 +178,77 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await shot('long')
   assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   step('and even that leaves room for the conversation')
-
   await message.fill('')
+
+  await bob.sendTextMessage(roomId, `\`\`\`\n${LONG}\n\`\`\``)
+  const look = page.getByRole('button', {name: 'Look at this extension'})
+  await look.waitFor()
+  const turnOn = mine.getByRole('button', {name: 'Turn on'})
+  const lies = where => where.evaluate(element => {
+    const {top, bottom, left, right} = element.getBoundingClientRect()
+    return top >= 0 && bottom <= innerHeight && element.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+  })
+  for (const [width, height] of SIZES) {
+    const size = `${width} × ${height}`
+    await page.setViewportSize({width, height})
+    await look.press('Enter')
+    await mine.getByRole('heading', {name: 'Long one'}).waitFor()
+    await mine.locator('[data-settling]').waitFor({state: 'detached'})
+    const toTheEnd = mine.getByRole('button', {name: 'To the end'})
+    assert.deepEqual([await lies(toTheEnd), await lies(turnOn.first())], [true, false], `what says that there’s something to decide is in sight, ${size}`)
+    const pre = mine.locator('pre').first()
+    assert.equal((await pre.innerText()).trim(), LONG, 'and nothing of the code is hidden')
+    if (width >= 1200) assert.ok((await pre.boundingBox()).width > 700, `its lines have room, ${size}`)
+    await shot(`long-${width}-${height}`)
+    await clickThere(page, toTheEnd)
+    await until(`the warnings to be in sight, the one about who sent it too, ${size}`, async () => {
+      // The second if his key came later than the message, by way of another device.
+      const [who, danger] = await Promise.all([mine.getByText(/^(You haven’t verified|Unlocked later)/).first().boundingBox(), mine.locator('.danger').first().boundingBox()])
+      return who.y >= 0 && who.y < danger.y && danger.y < height
+    })
+    await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does
+    await until('the button to be in sight', () => lies(turnOn.first()))
+    await mine.getByRole('button', {name: 'Cancel'}).click()
+    await look.waitFor()
+  }
+  step('with long code, what there is to decide stays in sight, and one press leads there')
+
+  await page.setViewportSize({width: 390, height: 844})
+  const {room_id: evening} = await bob.createRoom({name: 'In the evening', invite: [alice.getUserId()]})
+  await alice.joinRoom(evening)
+  await bob.sendTextMessage(evening, 'shall we?')
+  const {event_id: event} = await bob.sendEvent(evening, 'm.room.message', {msgtype: 'm.notice', body: 'Added', 'dev.achat.extension': {source: readFileSync('extensions/evening.js', 'utf8')}})
+  await bob.sendStateEvent(evening, 'dev.achat.room.extension', {event}, 'evening')
+  await page.emulateMedia({colorScheme: 'light'})
+  await page.goto(`${app}/#/room/${encodeURIComponent(evening)}/extensions`)
+  const colourOf = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
+  const before = await colourOf('body')
+  await there.getByRole('button', {name: 'Turn on'}).click()
+  await there.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await there.getByRole('button', {name: 'Back to the conversation'}).click()
+  await until('the new colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
+  assert.equal(await colourOf('body'), before, 'only in the room')
+  await shot('evening')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
+  await shot('evening-dark')
+  const coloursOf = locator => locator.evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(await coloursOf(page.locator('.conversation .trust.warning').first()), ['rgb(240, 160, 142)', 'rgba(0, 0, 0, 0)'], 'that it isn’t encrypted stands on the header, in achat’s own red where that can be read')
+  assert.deepEqual(await coloursOf(page.getByRole('link', {name: 'Extensions that are on'})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
+  step('one gives its room other colours, for light and dark, and leaves the rest as it was')
+
+  await page.emulateMedia({colorScheme: 'light'})
+  await addExtension(page, app, NIGHT)
+  await until('the person’s own colours', async () => await colourOf('body') === 'rgb(16, 16, 16)')
+  await openRoom(page, /In the evening/)
+  await until('the room’s colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
+  await shot('two-themes')
+  assert.equal((await coloursOf(page.locator('.conversation .bar .name')))[0], 'rgb(34, 36, 31)', 'nothing of a theme that was left out')
+  const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
+  assert.notEqual(await bars('.timeline'), await bars('html'), 'nor in the scrollbar')
+  step('a theme that doesn’t go with the room’s leaves nothing behind in there')
+
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   const {room_id: openId} = await alice.createRoom({name: 'Open to all'})
   await verify(alice, bob)
   const {event_id: clear} = await (await plainText(bob, roomId, 'nobody encrypted this')).json()
