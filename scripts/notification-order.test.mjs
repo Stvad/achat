@@ -476,12 +476,18 @@ describe('while the browser says that achat is on the screen', () => {
     expect(onScreen(phone)).toEqual(left)
   })
 
+  it('waits for one that’s busy', async () => {
+    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', busyFor: 700}]})
+    await phone.push({eventId: '$one', ...text('one')}, 5000)
+    expect(phone.history).toEqual([])
+  })
+
   it('waits a second at most for its answer, also if the clock is set back', async () => {
     const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', pretends: true}]})
     const pushed = phone.push({eventId: '$one', ...text('one')})
     await wait(500)
     vi.setSystemTime(Date.now() - 3_600_000)
-    await wait(1500)
+    await wait(650)
     await pushed
     expect(phone.history).toHaveLength(1)
   })

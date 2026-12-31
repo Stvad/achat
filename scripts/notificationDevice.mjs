@@ -17,9 +17,11 @@ class Channel {
   port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
 }
 /** What a page says when it's asked whether it's on the screen (src/app/taps.ts). One that only `pretends` counts as visible for the browser, but
- *  isn't there, as in Chrome on Android, and one that's `old` doesn't know the question. */
-const answer = ({visibilityState, pretends, isOld}, port) => {
+ *  isn't there, as in Chrome on Android, one that's `old` doesn't know the question, and one that's busy answers only after so many milliseconds. */
+const answer = async ({visibilityState, pretends, isOld, busyFor = 0}, {mayGo}, port) => {
   if (isOld) return
+  if (mayGo) throw new Error('This would take the place of a tap')
+  if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
   port.postMessage('heard')
   if (visibilityState === 'visible' && !pretends) port.postMessage('drawn')
 }
@@ -86,7 +88,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port]) => answer(one, port), ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port]) => void answer(one, data, port), ...one}))},
       registration: {
         active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
