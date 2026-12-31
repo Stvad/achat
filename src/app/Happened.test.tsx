@@ -1,6 +1,7 @@
+import {readFileSync} from 'node:fs'
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import type {Happening, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -73,6 +74,9 @@ it('sets apart what others chose', async () => {
   const names = [...line.querySelectorAll('bdi.theirs')]
   expect(names.map(({textContent}) => textContent)).toEqual(['“Not encrypted”', '“Not encrypted”'])
   expect(line.textContent.split('“Not encrypted”')).toEqual(['', ' named this conversation ', ''])
+  const style = document.head.appendChild(Object.assign(document.createElement('style'), {textContent: `:root { --quiet: gray; --ink: black; } ${readFileSync('src/app/Happened.css', 'utf8')}`}))
+  onTestFinished(() => style.remove())
+  expect([names[0], line].map(each => getComputedStyle(each).color), 'achat’s own words never look like that').toEqual(['black', 'gray'])
 })
 
 it('keeps the older of many behind a button that says how many', async () => {

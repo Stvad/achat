@@ -1,5 +1,6 @@
-// A sheet with more in it than the window has room for: it ends inside the window, its buttons are always in sight, and the rest scrolls.
-// Everything here goes by where things are, because Playwright scrolls to what it's told to press.
+// What has to be in sight or in its place, which only a page can say. Most of it is about a sheet with more in it than the window has room for: it
+// ends inside the window, its buttons are always in sight, and the rest scrolls. That goes by where things are, because Playwright scrolls to what
+// it's told to press.
 import assert from 'node:assert/strict'
 import {addExtension, encryption, openRoom, until} from './fixture.mjs'
 
@@ -31,7 +32,6 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await unlock()
   await addExtension(page, app, CODE)
 
-  await page.setViewportSize({width: 390, height: 844})
   await openRoom(page, /Secret plans/)
   const message = page.getByLabel('Message', {exact: true})
   const instead = page.locator('.instead q')
@@ -54,7 +54,7 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   step('of a long text that will be sent changed, it shows the change that’s being made')
 
   await message.fill('-> '.repeat(400))
-  await instead.waitFor()
+  await instead.filter({hasText: '→ →'}).waitFor()
   await shot('long')
   assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   step('and even that leaves room for the conversation')
@@ -136,7 +136,7 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
       return range.getBoundingClientRect().left
     })
   })
-  assert.deepEqual(places, places.toSorted((a, b) => a - b))
+  assert.ok(places.every((left, i) => i === 0 || left > places[i - 1]), `from left to right: ${places}`)
   step('in what changed in an extension, each character is where it is in the file, whatever the script')
 
   await page.goto(`${app}/#/screen/new-group`)
