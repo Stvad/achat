@@ -1,5 +1,6 @@
 import {placeOf, roomOf} from '@/chat/timeline'
 import type {Drafts, Mention, Message, OutgoingText} from '@/chat/api'
+import {withoutKeys} from '@/chat/withoutKeys'
 
 /** What the text box is for right now, when that isn't a new message: a reply, an edit. Only data,
  *  because it's kept when achat closes. */
@@ -98,8 +99,8 @@ const wordsIn = ({text, mentions, mode, aside, waiting}: Entry): Text =>
 
 const PART = 'text'
 
-/** Without what isn't needed to send it. The content of a file has its key. */
-const packMode = (mode: ComposerMode | null) => mode && {...mode, message: {...mode.message, content: {}}, replyTo: undefined, answers: !!mode.replyTo}
+/** Without what isn't needed to send it. */
+const packMode = (mode: ComposerMode | null) => mode && {...mode, message: withoutKeys(mode.message), replyTo: undefined, answers: !!mode.replyTo}
 const packDraft = (draft: Draft) => ({text: draft.text, mentions: draft.mentions, mode: packMode(draft.mode)})
 const pack = (entry: Entry) => {
   const {text, mode, aside, waiting, leaving} = entry
