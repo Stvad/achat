@@ -120,6 +120,15 @@ describe('merging a pull request', () => {
     expect(look()).toEqual(before)
   })
 
+  it('has them compared with what’s live, not with main, where something may have failed', async () => {
+    const commit = 'c'.repeat(40)
+    for (const [version, since] of [[commit, commit], ['dev', '']]) {
+      moveMain(`other for ${version}`)
+      await run({}, {readLive: () => version, isStopped: () => started.length === (since ? 1 : 2)})
+      expect(started.at(-1).since).toBe(since)
+    }
+  })
+
   it('has both checked together when main has moved, on a branch that goes away again', async () => {
     moveMain('other')
     expect(await run()).toBeNull()

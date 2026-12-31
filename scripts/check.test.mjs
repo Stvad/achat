@@ -55,6 +55,12 @@ it('leaves browser tests to the hourly round only by what changed since a commit
   expect(readFileSync('.github/workflows/deploy.yml', 'utf8')).toMatch(/uses: \.\/\.github\/workflows\/check\.yml\n {4}with:\n {6}since: \$\{\{ needs\.same\.outputs\.live \}\}\n/)
 })
 
+it('has the hourly round run all browser tests, those that a change left out as well', () => {
+  const round = readFileSync('.github/workflows/browser-round.yml', 'utf8')
+  expect(round).toContain('pnpm test:browser "$BROWSER" --part "$PART"\n')
+  expect(round).not.toContain('--since')
+})
+
 it('never has a run that leaves everything out cancel one that doesn’t', () => {
   const [, group] = /^ {2}group: check-\$\{\{ (.*) \}\}\n/m.exec(workflow)
   const groupOf = (event_name, draft) => new Function('github', `return ${group}`)({event_name, ref: 'the pull request', run_id: 'this run', event: draft === undefined ? {pull_request: {}} : {pull_request: {draft}}})
