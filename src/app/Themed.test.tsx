@@ -5,6 +5,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {themesFacet} from './extensionPoints'
+import {keepCodeHere} from './extensions/cache.testing'
 import {createExtensions} from './extensions/running'
 import {createLayers} from './extensions/layers'
 import {Themed} from './Themed'
@@ -43,8 +44,7 @@ it('gives all of achat the colours of the person’s own extension, and takes th
 })
 
 it('goes from one version of the person’s own to the next, and back, with no other colours in between', async () => {
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  const kept = keepCodeHere()
   const runtime = resolveFacetRuntimeSync([])
   const load = async (address: string) => ({default: () => themesFacet.of({id: 'warm', colours: {bg: {light: kept.get(address)!.trim(), dark: '#200'}}})})
   const extensions = createExtensions({runtime, userId: '@me:x', safe: false, load})
