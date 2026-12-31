@@ -1,1104 +1,15 @@
-(node:5063) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:5250) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [webkit] message-links: the menu of a message copies a link to it
 [webkit] message-links: a link pasted in the same conversation shows the message, as it is now
 [webkit] message-links: and warns when that wasn’t encrypted
-[webkit] quoted-pictures FAILED AssertionError [ERR_ASSERTION]: one with a picture is as high as one with words: -8,280,88 | 128,280,88 | 264,280,88 | 400,280,88 | 536,236,69 | 652,236,69
-
-2 !== 1
-
-    at run (file:///home/runner/work/achat/achat/scripts/browser/quoted-pictures.scenario.mjs:47:10)
-    at runNextTicks (node:internal/process/task_queues:65:5)
-    at process.processImmediate (node:internal/timers:541:9)
-    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:94:5)
-    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:55:12)
-    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:113:12)
-    at async Promise.all (index 0)
-    at async runCrowd (file:///home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
-    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:119:17 {
-  generatedMessage: false,
-  code: 'ERR_ASSERTION',
-  actual: 2,
-  expected: 1,
-  operator: 'strictEqual',
-  diff: 'simple'
-} 
-The page said:
-
----
-‹1
-Old photos
-Loading…
-Today
-bob-webkit-quoted-pictures
-more 16
-Not encrypted
-6:33 PM
-⋯
-more 17
-Not encrypted
-6:33 PM
-⋯
-more 18
-Not encrypted
-6:33 PM
-⋯
-more 19
-Not encrypted
-6:33 PM
-⋯
-more 20
-Not encrypted
-6:33 PM
-⋯
-more 21
-Not encrypted
-6:33 PM
-⋯
-more 22
-Not encrypted
-6:33 PM
-⋯
-more 23
-Not encrypted
-6:33 PM
-⋯
-more 24
-Not encrypted
-6:33 PM
-⋯
-more 25
-Not encrypted
-6:33 PM
-⋯
-more 26
-Not encrypted
-6:33 PM
-⋯
-more 27
-Not encrypted
-6:33 PM
-⋯
-more 28
-Not encrypted
-6:33 PM
-⋯
-more 29
-Not encrypted
-6:33 PM
-⋯
-more 30
-Not encrypted
-6:33 PM
-⋯
-more 31
-Not encrypted
-6:33 PM
-⋯
-more 32
-Not encrypted
-6:33 PM
-⋯
-more 33
-Not encrypted
-6:33 PM
-⋯
-more 34
-Not encrypted
-6:33 PM
-⋯
-more 35
-Not encrypted
-6:33 PM
-⋯
-more 36
-Not encrypted
-6:33 PM
-⋯
-more 37
-Not encrypted
-6:33 PM
-⋯
-more 38
-Not encrypted
-6:33 PM
-⋯
-more 39
-Not encrypted
-6:33 PM
-⋯
-more 40
-Not encrypted
-6:33 PM
-⋯
-more 41
-Not encrypted
-6:33 PM
-⋯
-more 42
-Not encrypted
-6:33 PM
-⋯
-more 43
-Not encrypted
-6:33 PM
-⋯
-more 44
-Not encrypted
-6:33 PM
-⋯
-more 45
-Not encrypted
-6:33 PM
-⋯
-more 46
-Not encrypted
-6:33 PM
-⋯
-more 47
-Not encrypted
-6:33 PM
-⋯
-more 48
-Not encrypted
-6:33 PM
-⋯
-more 49
-Not encrypted
-6:33 PM
-⋯
-more 50
-Not encrypted
-6:33 PM
-⋯
-more 51
-Not encrypted
-6:33 PM
-⋯
-more 52
-Not encrypted
-6:33 PM
-⋯
-more 53
-Not encrypted
-6:33 PM
-⋯
-more 54
-Not encrypted
-6:33 PM
-⋯
-more 55
-Not encrypted
-6:33 PM
-⋯
-more 56
-Not encrypted
-6:33 PM
-⋯
-more 57
-Not encrypted
-6:33 PM
-⋯
-more 58
-Not encrypted
-6:33 PM
-⋯
-more 59
-Not encrypted
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Photo
-
-about lake
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Photo
-
-about light
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Video
-
-about film
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Sticker
-
-about wave
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Photo
-
-about hidden
-6:33 PM
-⋯
-bob-webkit-quoted-pictures
-Words
-
-about words
-6:33 PM
-⋯
-+
-
-What happened, by seconds:
-   4.488 alice DJD: → #1 GET v3/room_keys/version
-   4.489 bob HNP: → #2 GET v3/room_keys/version
-   4.491 alice DJD: → #7 GET versions
-   4.491 bob HNP: → #8 GET versions
-   4.505 bob HNP: ← #2 404 after 16 ms M_NOT_FOUND No backup found
-   4.510 alice DJD: ← #1 404 after 22 ms M_NOT_FOUND No backup found
-   4.517 bob HNP: ← #8 200 after 26 ms
-   4.517 test: waits for first sync
-   4.517 bob HNP: → #16 GET v3/pushrules/
-   4.517 bob HNP: → #17 GET v3/capabilities
-   4.517 bob HNP: → #18 GET v1/rtc/transports
-   4.521 alice DJD: ← #7 200 after 30 ms
-   4.521 test: waits for first sync
-   4.521 alice DJD: → #25 GET v3/pushrules/
-   4.521 alice DJD: → #26 GET v3/capabilities
-   4.522 alice DJD: → #27 GET v1/rtc/transports
-   4.532 bob HNP: ← #18 200 after 15 ms
-   4.533 bob HNP: ← #17 200 after 16 ms
-   4.533 bob HNP: ← #16 200 after 16 ms
-   4.533 bob HNP: → #32 POST v3/user/@bob-webkit-quoted-pictures:localhost/filter
-   4.544 alice DJD: ← #27 200 after 22 ms
-   4.545 alice DJD: ← #26 200 after 23 ms
-   4.547 bob HNP: ← #32 200 after 13 ms
-   4.547 bob HNP: → #35 GET v3/sync
-   4.549 alice DJD: ← #25 200 after 28 ms
-   4.549 alice DJD: → #38 POST v3/user/@alice-webkit-quoted-pictures:localhost/filter
-   4.560 alice DJD: ← #38 200 after 11 ms
-   4.560 alice DJD: → #41 GET v3/sync
-   4.596 bob HNP: ← #35 200 after 49 ms account: m.push_rules, m.presence
-   4.602 bob HNP: → #45 GET v3/sync
-   4.602 bob HNP: → #46 POST v3/keys/upload
-   4.609 alice DJD: ← #41 200 after 48 ms account: m.push_rules, m.presence
-   4.614 alice DJD: → #49 GET v3/sync
-   4.614 alice DJD: → #50 POST v3/keys/upload
-   4.627 test: has seen first sync
-   4.631 test: has seen first sync
-   4.633 alice DJD: → #57 POST v3/keys/device_signing/upload
-   4.633 bob HNP: → #58 POST v3/keys/device_signing/upload
-   4.654 bob HNP: ← #45 200 after 52 ms devices of @bob-webkit-quoted-pictures
-   4.656 bob HNP: → #63 GET v3/sync
-   4.662 alice DJD: ← #49 200 after 48 ms devices of @alice-webkit-quoted-pictures
-   4.665 alice DJD: → #65 GET v3/sync
-   4.698 bob HNP: ← #46 200 after 96 ms
-   4.700 bob HNP: → #73 POST v3/keys/query
-   4.700 alice DJD: ← #50 200 after 86 ms
-   4.703 alice DJD: → #74 POST v3/keys/query
-   4.719 alice DJD: ← #57 200 after 86 ms
-   4.720 alice DJD: → #81 POST v3/keys/signatures/upload
-   4.720 bob HNP: ← #58 200 after 87 ms
-   4.721 bob HNP: → #82 POST v3/keys/signatures/upload
-   4.731 alice DJD: ← #65 200 after 66 ms devices of @alice-webkit-quoted-pictures
-   4.734 alice DJD: → #90 GET v3/sync
-   4.735 bob HNP: ← #63 200 after 79 ms devices of @bob-webkit-quoted-pictures
-   4.737 bob HNP: → #91 GET v3/sync
-   4.747 bob HNP: ← #73 200 after 47 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-   4.749 bob HNP: → #99 POST v3/keys/query
-   4.751 alice DJD: ← #74 200 after 48 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-   4.753 alice DJD: → #101 POST v3/keys/query
-   4.759 alice DJD: ← #81 200 after 39 ms
-   4.759 bob HNP: ← #82 200 after 38 ms
-   4.770 alice DJD: ← #90 200 after 36 ms devices of @alice-webkit-quoted-pictures
-   4.772 alice DJD: → #106 GET v3/sync
-   4.773 bob HNP: ← #91 200 after 36 ms devices of @bob-webkit-quoted-pictures
-   4.775 bob HNP: → #107 GET v3/sync
-   4.782 bob HNP: ← #99 200 after 33 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-   4.784 bob HNP: → #112 GET v3/room_keys/version
-   4.784 bob HNP: → #113 POST v3/keys/query
-   4.785 alice DJD: ← #101 200 after 32 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-   4.787 alice DJD: → #114 GET v3/room_keys/version
-   4.787 alice DJD: → #115 POST v3/keys/query
-   4.794 alice DJD: → #121 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz
-   4.795 bob HNP: → #122 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.aUgny49SRi4h3xtaNCekbDQe2PdonGPG
-   4.807 bob HNP: ← #112 404 after 23 ms M_NOT_FOUND No backup found
-   4.807 alice DJD: ← #114 404 after 20 ms M_NOT_FOUND No backup found
-   4.808 bob HNP: ← #113 200 after 24 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-   4.810 alice DJD: ← #115 200 after 23 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-   4.835 alice DJD: ← #121 200 after 41 ms
-   4.838 bob HNP: ← #122 200 after 42 ms
-   4.846 alice DJD: ← #106 200 after 74 ms account: m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz
-   4.849 alice DJD: → #139 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-   4.849 alice DJD: → #140 GET v3/sync
-   4.853 bob HNP: ← #107 200 after 78 ms account: m.secret_storage.key.aUgny49SRi4h3xtaNCekbDQe2PdonGPG
-   4.856 bob HNP: → #143 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-   4.856 bob HNP: → #144 GET v3/sync
-   4.884 alice DJD: ← #139 200 after 35 ms
-   4.884 bob HNP: ← #143 200 after 28 ms
-   4.885 alice DJD: ← #140 200 after 36 ms account: m.secret_storage.default_key
-   4.888 alice DJD: → #156 GET v3/sync
-   4.892 bob HNP: ← #144 200 after 36 ms account: m.secret_storage.default_key
-   4.896 bob HNP: → #158 GET v3/sync
-   4.911 alice DJD: → #168 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
-   4.912 bob HNP: → #170 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
-   4.931 alice DJD: ← #168 200 after 20 ms
-   4.934 bob HNP: ← #170 200 after 22 ms
-   4.941 alice DJD: ← #156 200 after 52 ms account: m.cross_signing.master
-   4.943 alice DJD: → #181 GET v3/sync
-   4.946 bob HNP: ← #158 200 after 51 ms account: m.cross_signing.master
-   4.950 bob HNP: → #183 GET v3/sync
-   4.963 alice DJD: → #193 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
-   4.964 bob HNP: → #195 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
-   4.978 alice DJD: ← #193 200 after 15 ms
-   4.978 bob HNP: ← #195 200 after 14 ms
-   4.986 alice DJD: ← #181 200 after 43 ms account: m.cross_signing.user_signing
-   4.988 alice DJD: → #202 GET v3/sync
-   4.991 bob HNP: ← #183 200 after 41 ms account: m.cross_signing.user_signing
-   4.994 bob HNP: → #204 GET v3/sync
-   5.007 alice DJD: → #210 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
-   5.007 bob HNP: → #211 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
-   5.022 alice DJD: ← #210 200 after 15 ms
-   5.023 bob HNP: ← #211 200 after 16 ms
-   5.031 alice DJD: ← #202 200 after 43 ms account: m.cross_signing.self_signing
-   5.033 alice DJD: → #223 GET v3/room_keys/version
-   5.033 alice DJD: → #224 GET v3/sync
-   5.033 bob HNP: ← #204 200 after 39 ms account: m.cross_signing.self_signing
-   5.036 bob HNP: → #225 GET v3/room_keys/version
-   5.036 bob HNP: → #226 GET v3/sync
-   5.052 alice DJD: ← #223 404 after 19 ms M_NOT_FOUND No backup found
-   5.052 alice DJD: → #237 POST v3/room_keys/version
-   5.053 bob HNP: ← #225 404 after 17 ms M_NOT_FOUND No backup found
-   5.053 bob HNP: → #238 POST v3/room_keys/version
-   5.063 alice DJD: ← #237 200 after 11 ms
-   5.064 bob HNP: ← #238 200 after 11 ms
-   5.076 alice DJD: → #247 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
-   5.077 bob HNP: → #248 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
-   5.087 alice DJD: ← #247 200 after 11 ms
-   5.087 bob HNP: ← #248 200 after 11 ms
-   5.100 alice DJD: ← #224 200 after 67 ms account: m.megolm_backup.v1
-   5.102 alice DJD: → #259 GET v3/sync
-   5.103 bob HNP: ← #226 200 after 67 ms account: m.megolm_backup.v1
-   5.105 alice DJD: → #260 POST v3/createRoom
-   5.105 bob HNP: → #261 GET v3/sync
-   5.262 alice DJD: ← #259 200 after 160 ms devices of @alice-webkit-quoted-pictures; !g6KUKjr: m.room.create $g6KUK ×2, m.room.member $5ikwr ×2
-   5.266 alice DJD: → #278 GET v3/sync
-   5.266 alice DJD: → #279 POST v3/keys/query
-   5.272 alice DJD: ← #279 200 after 6 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-   5.305 alice DJD: ← #278 200 after 39 ms !g6KUKjr: m.room.power_levels $Se5wg ×2, m.room.join_rules $FnuKo ×2, m.room.history_visibility $00I5l ×2, m.room.guest_access $4ml-n ×2, m.room.encryption $Tr88p ×2, m.room.name $ZcrGa ×2
-   5.308 alice DJD: → #284 GET v3/sync
-   5.354 alice DJD: ← #260 200 after 249 ms
-   5.354 bob HNP: → #290 POST v3/join/!g6KUKjrj…
-   5.375 bob HNP: ← #261 200 after 270 ms !g6KUKjr: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
-   5.379 bob HNP: → #295 GET v3/sync
-   5.383 alice DJD: ← #284 200 after 74 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !g6KUKjr: m.room.member $MsExa ×2
-   5.386 alice DJD: → #298 GET v3/sync
-   5.386 alice DJD: → #299 POST v3/keys/query
-   5.420 alice DJD: ← #299 200 after 33 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-   5.431 bob HNP: ← #290 200 after 77 ms
-   5.431 test: waits for Bob to see Alice
-   5.446 alice DJD: ← #298 200 after 59 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !g6KUKjr: m.room.member $f_bfR ×2
-   5.448 alice DJD: → #308 GET v3/sync
-   5.448 alice DJD: → #309 POST v3/keys/query
-   5.456 alice DJD: ← #309 200 after 8 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-   5.473 bob HNP: ← #295 200 after 94 ms devices of @alice-webkit-quoted-pictures, @bob-webkit-quoted-pictures; account: m.presence; !g6KUKjr: m.room.create $g6KUK ×2, m.room.member $5ikwr ×2, m.room.power_levels $Se5wg ×2, m.room.join_rules $FnuKo ×2, m.room.history_visibility $00I5l ×2, m.room.guest_access $4ml-n ×2, m.room.encryption $Tr88p ×2, m.room.name $ZcrGa ×2, m.room.member $MsExa, m.room.member $f_bfR ×2
-   5.478 bob HNP: → #314 GET v3/sync
-   5.478 bob HNP: → #315 POST v3/keys/query
-   5.491 bob HNP: ← #315 200 after 13 ms @alice-webkit-quoted-pictures has DJDRMNGAJR; @bob-webkit-quoted-pictures has HNPLYGYWSX
-   5.532 test: has seen Bob to see Alice
-   5.532 bob HNP: → #320 POST v3/keys/claim
-   5.535 bob HNP: ← #320 200 after 3 ms
-   5.539 bob HNP: → #321 PUT v3/sendToDevice/m.room.encrypted/862c0c8bb7874370a99510ae5112213a
-   5.541 bob HNP: → #322 PUT v3/room_keys/keys
-   5.545 bob HNP: ← #321 200 after 6 ms
-   5.546 bob HNP: → #323 PUT v3/rooms/!g6KUKjrj…/send/m.room.encrypted/m1798741997885.0
-   5.548 bob HNP: ← #322 200 after 7 ms
-   5.549 alice DJD: ← #308 200 after 101 ms account: m.room.encrypted
-   5.556 alice DJD: → #324 GET v3/sync
-   5.556 alice DJD: → #325 POST v3/keys/upload
-   5.558 alice DJD: → #328 PUT v3/room_keys/keys
-   5.573 alice DJD: ← #325 200 after 17 ms
-   5.577 alice DJD: ← #328 200 after 19 ms
-   5.579 bob HNP: ← #323 200 after 33 ms
-   5.579 test: waits for Alice’s first device to read it
-   5.592 alice DJD: ← #324 200 after 37 ms !g6KUKjr: m.room.encrypted $LpmDx
-   5.596 alice DJD: → #338 GET v3/sync
-   5.596 bob HNP: ← #314 200 after 118 ms !g6KUKjr: m.room.encrypted $LpmDx
-   5.599 bob HNP: → #339 GET v3/sync
-   5.680 test: has seen Alice’s first device to read it
-   5.680 test: waits for the key backup
-   5.682 test: has seen the key backup
-  11.749 alice DJD: → #347 POST v3/createRoom
-  11.772 page: resize 980×2120
-  11.906 alice DJD: ← #338 200 after 6310 ms devices of @alice-webkit-quoted-pictures; !HN2FlcU: m.room.create $HN2Fl ×2, m.room.member $158PN ×2
-  11.914 alice DJD: → #354 GET v3/sync
-  11.914 alice DJD: → #355 POST v3/keys/query
-  11.968 alice DJD: ← #355 200 after 53 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-  11.998 alice DJD: ← #354 200 after 83 ms !HN2FlcU: m.room.power_levels $9gVUR ×2, m.room.join_rules $HiT77 ×2, m.room.history_visibility $pG-os ×2, m.room.guest_access $wKZmf ×2, m.room.encryption $ziP2K ×2, m.room.name $B15Hx ×2
-  12.003 alice DJD: → #366 GET v3/sync
-  12.008 alice DJD: ← #347 200 after 259 ms
-  12.008 bob HNP: → #368 POST v3/join/!HN2FlcUF…
-  12.011 bob HNP: ← #339 200 after 6411 ms !HN2FlcU: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
-  12.015 bob HNP: → #370 GET v3/sync
-  12.049 alice DJD: ← #366 200 after 46 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !HN2FlcU: m.room.member $MV8lh ×2
-  12.053 alice DJD: → #374 GET v3/sync
-  12.054 alice DJD: → #375 POST v3/keys/query
-  12.066 alice DJD: ← #375 200 after 11 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-  12.100 bob HNP: ← #368 200 after 92 ms
-  12.100 test: waits for Bob to know that it’s encrypted
-  12.108 alice DJD: ← #374 200 after 54 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !HN2FlcU: m.room.member $FuWOC ×2
-  12.111 alice DJD: → #381 GET v3/sync
-  12.112 alice DJD: → #382 POST v3/keys/query
-  12.129 alice DJD: ← #382 200 after 16 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-  12.136 bob HNP: ← #370 200 after 120 ms devices of @alice-webkit-quoted-pictures, @bob-webkit-quoted-pictures; accou … t: m.presence; !HN2FlcU: m.room.create $HN2Fl ×2, m.room.member $158PN ×2, m.room.power_levels $9gVUR ×2, m.room.join_rules $HiT77 ×2, m.room.history_visibility $pG-os ×2, m.room.guest_access $wKZmf ×2, m.room.encryption $ziP2K ×2, m.room.name $B15Hx ×2, m.room.member $MV8lh, m.room.member $FuWOC ×2
-  12.140 bob HNP: → #390 GET v3/sync
-  12.140 bob HNP: → #391 POST v3/keys/query
-  12.153 bob HNP: ← #391 200 after 13 ms @alice-webkit-quoted-pictures has DJDRMNGAJR; @bob-webkit-quoted-pictures has HNPLYGYWSX
-  12.203 test: has seen Bob to know that it’s encrypted
-  12.263 bob HNP: → #408 POST v3/upload
-  12.292 bob HNP: ← #408 200 after 29 ms
-  12.303 bob HNP: → #415 POST v3/upload
-  12.303 bob HNP: → #416 POST v3/upload
-  12.311 bob HNP: → #417 POST v3/upload
-  12.321 bob HNP: ← #416 200 after 18 ms
-  12.322 bob HNP: ← #415 200 after 19 ms
-  12.324 bob HNP: ← #417 200 after 13 ms
-  12.343 bob HNP: → #422 POST v3/upload
-  12.365 bob HNP: ← #422 200 after 22 ms
-  12.394 bob HNP: → #430 POST v3/upload
-  12.510 bob HNP: ← #430 200 after 116 ms
-  12.513 bob HNP: → #442 PUT v3/sendToDevice/m.room.encrypted/34354923e7f349328df59e84944e372d
-  12.518 bob HNP: → #444 PUT v3/room_keys/keys
-  12.528 bob HNP: ← #442 200 after 15 ms
-  12.529 bob HNP: → #446 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742004863.1
-  12.530 alice DJD: ← #381 200 after 419 ms account: m.room.encrypted
-  12.536 alice DJD: → #447 GET v3/sync
-  12.537 alice DJD: → #448 PUT v3/room_keys/keys
-  12.548 bob HNP: ← #444 200 after 30 ms
-  12.599 alice DJD: ← #448 200 after 62 ms
-  12.642 bob HNP: ← #446 200 after 113 ms
-  12.643 bob HNP: → #460 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742004995.2
-  12.658 bob HNP: ← #390 200 after 518 ms !HN2FlcU: m.room.encrypted $bQ2YU
-  12.662 bob HNP: → #461 GET v3/sync
-  12.663 alice DJD: ← #447 200 after 127 ms !HN2FlcU: m.room.encrypted $bQ2YU
-  12.668 alice DJD: → #462 GET v3/sync
-  12.698 bob HNP: ← #460 200 after 55 ms
-  12.699 bob HNP: → #467 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742005051.3
-  12.722 alice DJD: ← #462 200 after 54 ms !HN2FlcU: m.room.encrypted $a53ot
-  12.725 alice DJD: → #470 GET v3/sync
-  12.726 bob HNP: ← #461 200 after 64 ms !HN2FlcU: m.room.encrypted $a53ot
-  12.729 bob HNP: → #471 GET v3/sync
-  12.782 bob HNP: ← #467 200 after 83 ms
-  12.783 bob HNP: → #476 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742005135.4
-  12.799 bob HNP: ← #471 200 after 70 ms !HN2FlcU: m.room.encrypted $4nBez
-  12.803 bob HNP: → #479 GET v3/sync
-  12.803 alice DJD: ← #470 200 after 78 ms !HN2FlcU: m.room.encrypted $4nBez
-  12.807 alice DJD: → #480 GET v3/sync
-  12.835 bob HNP: ← #476 200 after 52 ms
-  12.837 bob HNP: → #485 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742005188.5
-  12.858 alice DJD: ← #480 200 after 51 ms !HN2FlcU: m.room.encrypted $RXZGW
-  12.862 alice DJD: → #488 GET v3/sync
-  12.863 bob HNP: ← #479 200 after 59 ms !HN2FlcU: m.room.encrypted $RXZGW
-  12.866 bob HNP: → #489 GET v3/sync
-  12.912 bob HNP: ← #485 200 after 75 ms
-  12.913 bob HNP: → #494 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742005265.6
-  12.925 alice DJD: ← #488 200 after 63 ms !HN2FlcU: m.room.encrypted $p9n6i
-  12.929 alice DJD: → #495 GET v3/sync
-  12.929 bob HNP: ← #489 200 after 63 ms !HN2FlcU: m.room.encrypted $p9n6i
-  12.933 bob HNP: → #496 GET v3/sync
-  12.964 bob HNP: ← #494 200 after 50 ms
-  13.007 alice DJD: ← #495 200 after 78 ms !HN2FlcU: m.room.encrypted $4sdgb
-  13.014 alice DJD: → #506 GET v3/sync
-  13.025 bob HNP: ← #496 200 after 92 ms !HN2FlcU: m.room.encrypted $4sdgb
-  13.029 bob HNP: → #509 GET v3/sync
-  13.175 alice DJD: ← #506 200 after 160 ms !HN2FlcU: m.room.message $in-tP
-  13.184 alice DJD: → #510 GET v3/sync
-  13.193 bob HNP: ← #509 200 after 164 ms !HN2FlcU: m.room.message $in-tP
-  13.204 bob HNP: → #511 GET v3/sync
-  13.263 alice DJD: ← #510 200 after 79 ms !HN2FlcU: m.room.message $3OQah, m.room.message $ZE-3H, m.room.message $l1fHX, m.room.message $diH7M, m.room.message $kM4oV, m.room.message $CqTHc, m.room.message $6Q80m
-  13.267 alice DJD: → #514 GET v3/sync
-  13.268 bob HNP: ← #511 200 after 64 ms !HN2FlcU: m.room.message $3OQah, m.room.message $ZE-3H, m.room.message $l1fHX, m.room.message $diH7M, m.room.message $kM4oV, m.room.message $CqTHc, m.room.message $6Q80m
-  13.272 bob HNP: → #515 GET v3/sync
-  13.314 alice DJD: ← #514 200 after 47 ms !HN2FlcU: m.room.message $ESG0P, m.room.message $NhSQc
-  13.321 alice DJD: → #518 GET v3/sync
-  13.322 bob HNP: ← #515 200 after 50 ms !HN2FlcU: m.room.message $ESG0P, m.room.message $NhSQc
-  13.326 bob HNP: → #519 GET v3/sync
-  13.455 bob HNP: ← #519 200 after 129 ms !HN2FlcU: m.room.message $XIMLx
-  13.463 bob HNP: → #522 GET v3/sync
-  13.464 alice DJD: ← #518 200 after 143 ms !HN2FlcU: m.room.message $XIMLx
-  13.469 alice DJD: → #523 GET v3/sync
-  13.550 bob HNP: ← #522 200 after 87 ms !HN2FlcU: m.room.message $YhtI9, m.room.message $jlEe9, m.room.message $1mEqt, m.room.message $KgS4R, m.room.message $otocw, m.room.message $cxmVd, m.room.message $g7pTE, m.room.message $poUaH
-  13.554 bob HNP: → #526 GET v3/sync
-  13.554 alice DJD: ← #523 200 after 85 ms !HN2FlcU: m.room.message $YhtI9, m.room.message $jlEe9, m.room.message $1mEqt, m.room.message $KgS4R, m.room.message $otocw, m.room.message $cxmVd, m.room.message $g7pTE, m.room.message $poUaH
-  13.558 alice DJD: → #527 GET v3/sync
-  13.621 alice DJD: ← #527 200 after 63 ms !HN2FlcU: m.room.message $LyodJ
-  13.627 alice DJD: → #530 GET v3/sync
-  13.629 bob HNP: ← #526 200 after 75 ms !HN2FlcU: m.room.message $LyodJ
-  13.634 bob HNP: → #531 GET v3/sync
-  13.749 alice DJD: ← #530 200 after 122 ms !HN2FlcU: m.room.message $dcUtw
-  13.755 alice DJD: → #534 GET v3/sync
-  13.755 bob HNP: ← #531 200 after 121 ms !HN2FlcU: m.room.message $dcUtw
-  13.762 bob HNP: → #535 GET v3/sync
-  13.825 bob HNP: ← #535 200 after 63 ms !HN2FlcU: m.room.message $K0Yzj, m.room.message $T51T9, m.room.message $4NqAK, m.room.message $igSUp, m.room.message $zz-f1, m.room.message $UyiL2, m.room.message $vgDpg
-  13.834 bob HNP: → #538 GET v3/sync
-  13.835 alice DJD: ← #534 200 after 80 ms !HN2FlcU: m.room.message $K0Yzj, m.room.message $T51T9, m.room.message $4NqAK, m.room.message $igSUp, m.room.message $zz-f1, m.room.message $UyiL2, m.room.message $vgDpg
-  13.857 alice DJD: → #539 GET v3/sync
-  13.919 alice DJD: ← #539 200 after 62 ms !HN2FlcU: m.room.message $n7zYL, m.room.message $S3A6U
-  13.924 alice DJD: → #540 GET v3/sync
-  13.924 bob HNP: ← #538 200 after 90 ms !HN2FlcU: m.room.message $n7zYL, m.room.message $S3A6U
-  13.931 bob HNP: → #541 GET v3/sync
-  14.095 alice DJD: ← #540 200 after 171 ms !HN2FlcU: m.room.message $X9IKC
-  14.102 alice DJD: → #545 GET v3/sync
-  14.103 bob HNP: ← #541 200 after 172 ms !HN2FlcU: m.room.message $X9IKC
-  14.112 bob HNP: → #546 GET v3/sync
-  14.172 alice DJD: ← #545 200 after 70 ms !HN2FlcU: m.room.message $_M2LX, m.room.message $_t8RM, m.room.message $VCgCm, m.room.message $75BCg, m.room.message $mbFOj, m.room.message $dE9FD, m.room.message $dzCze
-  14.196 alice DJD: → #550 GET v3/sync
-  14.197 bob HNP: ← #546 200 after 85 ms !HN2FlcU: m.room.message $_M2LX, m.room.message $_t8RM, m.room.message $VCgCm, m.room.message $75BCg, m.room.message $mbFOj, m.room.message $dE9FD, m.room.message $dzCze
-  14.215 bob HNP: → #551 GET v3/sync
-  14.252 alice DJD: ← #550 200 after 56 ms !HN2FlcU: m.room.message $kVPVN, m.room.message $IjTjW
-  14.256 alice DJD: → #554 GET v3/sync
-  14.256 bob HNP: ← #551 200 after 41 ms !HN2FlcU: m.room.message $kVPVN, m.room.message $IjTjW
-  14.259 bob HNP: → #555 GET v3/sync
-  14.417 bob HNP: ← #555 200 after 158 ms !HN2FlcU: m.room.message $TaOol
-  14.430 bob HNP: → #560 GET v3/sync
-  14.470 alice DJD: ← #554 200 after 214 ms !HN2FlcU: m.room.message $TaOol
-  14.473 alice DJD: → #563 GET v3/sync
-  14.528 bob HNP: ← #560 200 after 98 ms !HN2FlcU: m.room.message $oAxWR, m.room.message $34UYu, m.room.message $i9PEb, m.room.message $xGlQV, m.room.message $nXEJT, m.room.message $04T1F, m.room.message $9wXZA
-  14.533 bob HNP: → #564 GET v3/sync
-  14.538 alice DJD: ← #563 200 after 65 ms !HN2FlcU: m.room.message $oAxWR, m.room.message $34UYu, m.room.message $i9PEb, m.room.message $xGlQV, m.room.message $nXEJT, m.room.message $04T1F, m.room.message $9wXZA
-  14.542 alice DJD: → #566 GET v3/sync
-  14.600 alice DJD: ← #566 200 after 58 ms !HN2FlcU: m.room.message $-cVKB, m.room.message $HTwP_
-  14.605 alice DJD: → #569 GET v3/sync
-  14.606 bob HNP: ← #564 200 after 73 ms !HN2FlcU: m.room.message $-cVKB, m.room.message $HTwP_
-  14.609 bob HNP: → #570 GET v3/sync
-  14.732 bob HNP: ← #570 200 after 123 ms !HN2FlcU: m.room.message $tWK7p
-  14.738 bob HNP: → #574 GET v3/sync
-  14.752 alice DJD: ← #569 200 after 147 ms !HN2FlcU: m.room.message $tWK7p
-  14.756 alice DJD: → #577 GET v3/sync
-  14.793 bob HNP: ← #574 200 after 55 ms !HN2FlcU: m.room.message $Hbn8y, m.room.message $4tDT_, m.room.message $he-vd, m.room.message $Cb4GV, m.room.message $HvWT2, m.room.message $zepSR, m.room.message $5BoKq, m.room.message $z-vDN
-  14.798 bob HNP: → #578 GET v3/sync
-  14.798 alice DJD: ← #577 200 after 42 ms !HN2FlcU: m.room.message $Hbn8y, m.room.message $4tDT_, m.room.message $he-vd, m.room.message $Cb4GV, m.room.message $HvWT2, m.room.message $zepSR, m.room.message $5BoKq, m.room.message $z-vDN
-  14.802 alice DJD: → #579 GET v3/sync
-  14.817 bob HNP: → #582 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007169.7
-  14.830 bob HNP: ← #578 200 after 32 ms !HN2FlcU: m.room.message $4R7t1
-  14.833 bob HNP: → #583 GET v3/sync
-  14.835 alice DJD: ← #579 200 after 33 ms !HN2FlcU: m.room.message $4R7t1
-  14.839 alice DJD: → #584 GET v3/sync
-  14.905 bob HNP: ← #582 200 after 88 ms
-  14.907 bob HNP: → #587 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007259.8
-  14.923 bob HNP: ← #583 200 after 90 ms !HN2FlcU: m.room.encrypted $St1VW
-  14.932 bob HNP: → #588 GET v3/sync
-  14.934 alice DJD: ← #584 200 after 95 ms !HN2FlcU: m.room.encrypted $St1VW
-  14.939 alice DJD: → #589 GET v3/sync
-  14.978 bob HNP: ← #587 200 after 71 ms
-  14.979 bob HNP: → #592 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007331.9
-  14.984 alice DJD: ← #589 200 after 45 ms !HN2FlcU: m.room.encrypted $6DRBz
-  14.994 alice DJD: → #593 GET v3/sync
-  15.001 bob HNP: ← #588 200 after 69 ms !HN2FlcU: m.room.encrypted $6DRBz
-  15.007 bob HNP: → #595 GET v3/sync
-  15.039 bob HNP: ← #592 200 after 60 ms
-  15.040 bob HNP: → #601 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007392.10
-  15.053 alice DJD: ← #593 200 after 59 ms !HN2FlcU: m.room.encrypted $BeGlI
-  15.057 alice DJD: → #605 GET v3/sync
-  15.057 bob HNP: ← #595 200 after 50 ms !HN2FlcU: m.room.encrypted $BeGlI
-  15.061 bob HNP: → #606 GET v3/sync
-  15.096 bob HNP: ← #601 200 after 56 ms
-  15.098 bob HNP: → #616 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007449.11
-  15.116 alice DJD: ← #605 200 after 59 ms !HN2FlcU: m.room.encrypted $kgjqW
-  15.121 alice DJD: → #620 GET v3/sync
-  15.121 bob HNP: ← #606 200 after 60 ms !HN2FlcU: m.room.encrypted $kgjqW
-  15.125 bob HNP: → #621 GET v3/sync
-  15.132 bob HNP: ← #616 200 after 34 ms
-  15.133 bob HNP: → #624 PUT v3/rooms/!HN2FlcUF…/send/m.room.encrypted/m1798742007485.12
-  15.149 bob HNP: ← #621 200 after 24 ms !HN2FlcU: m.room.encrypted $XZiIx
-  15.154 bob HNP: → #627 GET v3/sync
-  15.158 alice DJD: ← #620 200 after 37 ms !HN2FlcU: m.room.encrypted $XZiIx
-  15.162 alice DJD: → #629 GET v3/sync
-  15.204 bob HNP: ← #624 200 after 71 ms
-  15.224 bob HNP: ← #627 200 after 70 ms !HN2FlcU: m.room.encrypted $5QeZ7
-  15.229 bob HNP: → #647 GET v3/sync
-  15.231 alice DJD: ← #629 200 after 68 ms !HN2FlcU: m.room.encrypted $5QeZ7
-  15.237 alice DJD: → #648 GET v3/sync
-  15.245 our Worker: → #651 GET /
-  15.248 our Worker: ← #651 200 after 3 ms
-  15.254 page: pagehide
-  15.254 page: visibilitychange hidden
-  15.270 page: on the screen: + “achat”
-  15.272 page: error Viewport argument key "interactive-widget" not recognized and ignored.
-  15.636 page: on the screen: + “Starting…”
-  15.640 page: pageshow
-  17.064 page: on the screen: + “achatServerContinue” − “Starting…”
-  17.076 our Worker: → #842 GET /
-  17.077 our Worker: ← #842 200 after 1 ms
-  17.134 page: focusin input “”
-  17.150 page: beforeinput input “”
-  17.218 page: pointerdown button.primary “Continue”
-  17.219 page: focusin button.primary “Continue”
-  17.220 page: click button.primary “Continue”
-  17.221 page: submit form “achatServerContinue”
-  17.222 page: on the screen: + “One moment…”
-  17.241 nobody: → #854 GET v1/auth_metadata
-  17.247 nobody: ← #854 404 after 6 ms M_UNRECOGNIZED Unrecognized request
-  17.256 nobody: → #855 GET v3/login
-  17.261 nobody: ← #855 200 after 5 ms
-  17.264 page: focusin input “”
-  17.264 page: on the screen: + “Username” “Password” “Sign in”
-  17.282 page: beforeinput input “”
-  17.297 page: focusin input “”
-  17.304 page: beforeinput input “”
-  17.349 page: pointerdown button.primary “Sign in”
-  17.349 page: focusin button.primary “Sign in”
-  17.351 page: click button.primary “Sign in”
-  17.351 page: submit form “achatServerUsernamePasswordSign in”
-  17.353 page: on the screen: + “One moment…”
-  18.006 nobody: → #983 GET versions
-  18.012 nobody: ← #983 200 after 6 ms
-  18.028 nobody: → #986 GET versions
-  18.051 nobody: ← #986 200 after 23 ms
-  18.082 nobody: → #1005 POST v3/login
-  18.127 bob HNP: ← #647 200 after 2898 ms devices of @alice-webkit-quoted-pictures
-  18.136 bob HNP: → #1016 GET v3/sync
-  18.137 bob HNP: → #1017 POST v3/keys/query
-  18.138 nobody: ← #1005 200 after 56 ms
-  18.139 alice DJD: ← #648 200 after 2902 ms devices of @alice-webkit-quoted-pictures
-  18.149 alice DJD: → #1018 GET v3/sync
-  18.149 alice DJD: → #1019 POST v3/keys/query
-  18.155 bob HNP: ← #1017 200 after 18 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-  18.161 alice DJD: ← #1019 200 after 12 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-  18.207 device 1: → #1026 GET versions
-  18.214 device 1: ← #1026 200 after 7 ms
-  18.231 device 1: → #1027 GET versions
-  18.238 device 1: ← #1027 200 after 7 ms
-  18.243 device 1: → #1029 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  18.246 device 1: → #1030 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  18.254 device 1: ← #1030 200 after 8 ms
-  18.256 device 1: ← #1029 200 after 13 ms
-  18.270 device 1: → #1032 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dehydrated_device
-  18.270 nobody: → #1033 GET v1/auth_metadata
-  18.274 nobody: ← #1033 404 after 4 ms M_UNRECOGNIZED Unrecognized request
-  18.275 device 1: ← #1032 404 after 5 ms M_NOT_FOUND Account data not found
-  18.282 device 1: → #1034 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
-  18.288 device 1: → #1036 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
-  18.288 device 1: → #1037 GET v3/joined_rooms
-  18.290 device 1: → #1038 POST v3/keys/query
-  18.296 device 1: ← #1034 404 after 14 ms M_NOT_FOUND Account data not found
-  18.301 device 1: ← #1037 200 after 13 ms
-  18.302 device 1: ← #1036 404 after 14 ms M_NOT_FOUND Account data not found
-  18.304 device 1: ← #1038 200 after 13 ms @alice-webkit-quoted-pictures has DJDRMNGAJR
-  18.305 device 1: → #1039 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.push_rules
-  18.306 nobody: → #1040 GET /.well-known/matrix/client
-  18.313 page: error Refused to connect to http://localhost/.well-known/matrix/client because it does not appear in the connect-src directive of the Content Security Policy.
-  18.313 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
-  18.313 page: warning WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
-  18.313 device 1: → #1041 GET v1/media/config
-  18.313 device 1: ← #1039 200 after 8 ms
-  18.314 nobody: ← #1040 404 after 8 ms M_NOT_FOUND .well-known not available
-  18.324 device 1: ← #1041 200 after 11 ms
-  18.398 page: on the screen: + “achatLoading your rooms…Pick a room.” − “achatServerUsernamePasswordOne moment…”
-  18.405 device 1: → #1043 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
-  18.426 device 1: ← #1043 404 after 21 ms M_NOT_FOUND Account data not found
-  18.426 our Worker: → #1047 GET /claude/workshop
-  18.426 our Worker: ← #1047 200 after 0 ms
-  18.426 device 1: → #1048 POST org.matrix.simplified_msc3575/sync
-  18.435 page: on the screen: + “achat” − “achat”
-  18.441 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
-  18.442 device 1: → #1050 GET v3/pushrules/
-  18.445 device 1: → #1051 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
-  18.480 device 1: ← #1050 200 after 38 ms
-  18.485 device 1: ← #1051 404 after 41 ms M_NOT_FOUND Account data not found
-  18.487 device 1: → #1053 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.invitations
-  18.488 device 1: → #1054 POST org.matrix.simplified_msc3575/sync
-  18.488 page: warning WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-webkit-quoted-pictures:localhost" device_id="FPSXRSNYBI" curve25519_key="curve25519:qjys0pouYi6vcwPHIaYhHwCuJ1TV1DyV65HAHYuvYVU" ed25519_key="ed25519:a76o9sJRssajrnszcD/BJ6nBkzRZ5A0F01OyLhiZ3Hs"
-  18.497 device 1: → #1055 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dm_notification_default
-  18.498 device 1: → #1056 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.left_rooms
-  18.511 device 1: → #1058 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.recent_emoji
-  18.530 page: on the screen: + “Unlock your encrypted history on this device.Use another dev”
-  18.531 device 1: ← #1053 404 after 44 ms M_NOT_FOUND Account data not found
-  18.533 device 1: ← #1056 404 after 36 ms M_NOT_FOUND Account data not found
-  18.534 device 1: ← #1055 404 after 37 ms M_NOT_FOUND Account data not found
-  18.536 device 1: ← #1054 200 after 48 ms no events
-  18.539 device 1: ← #1048 200 after 113 ms !g6KUKjr: m.room.create $g6KUK ×2, m.room.encryption $Tr88p ×2, m.room.hist … pted $BeGlI, m.room.encrypted $kgjqW, m.room.encrypted $XZiIx, m.room.encrypted $5QeZ7, ; account: m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz, m.secret_storage.default_key, m.cross_signing.master, m.cross_signing.user_signing, m.cross_signing.self_signing, m.megolm_backup.v1, m.push_rules
-  18.540 device 1: → #1060 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.541 device 1: → #1061 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.541 device 1: → #1062 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.542 device 1: → #1063 POST v3/keys/upload
-  18.543 device 1: → #1064 POST v3/keys/query
-  18.552 device 1: ← #1058 404 after 41 ms M_NOT_FOUND Account data not found
-  18.553 device 1: → #1065 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.558 device 1: ← #1062 404 after 17 ms M_NOT_FOUND Account data not found
-  18.558 device 1: ← #1060 404 after 18 ms M_NOT_FOUND Account data not found
-  18.558 device 1: ← #1061 404 after 17 ms M_NOT_FOUND Account data not found
-  18.559 device 1: → #1066 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  18.560 device 1: → #1067 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.560 device 1: → #1068 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.571 device 1: ← #1065 404 after 18 ms M_NOT_FOUND Account data not found
-  18.572 device 1: ← #1066 200 after 13 ms
-  18.579 device 1: ← #1068 404 after 19 ms M_NOT_FOUND Account data not found
-  18.582 device 1: ← #1067 404 after 22 ms M_NOT_FOUND Account data not found
-  18.587 bob HNP: ← #1016 200 after 451 ms devices of @alice-webkit-quoted-pictures
-  18.599 bob HNP: → #1069 GET v3/sync
-  18.599 bob HNP: → #1070 POST v3/keys/query
-  18.601 device 1: ← #1064 200 after 58 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  18.613 alice DJD: ← #1018 200 after 464 ms devices of @alice-webkit-quoted-pictures
-  18.616 alice DJD: → #1072 GET v3/sync
-  18.617 alice DJD: → #1073 POST v3/keys/query
-  18.621 page: warning WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
-  18.627 device 1: → #1076 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.627 device 1: → #1077 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.627 device 1: → #1078 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.627 device 1: → #1079 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.628 device 1: ← #1063 200 after 86 ms
-  18.630 page: warning ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!g6KUKjrjfk_9dYFo_ClehH0GcrzxhF8NlrENyitOcmQ" } (×2)
-  18.633 device 1: ← #1076 404 after 6 ms M_NOT_FOUND Account data not found
-  18.636 device 1: ← #1077 404 after 9 ms M_NOT_FOUND Account data not found
-  18.636 alice DJD: ← #1073 200 after 19 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  18.639 device 1: ← #1079 404 after 11 ms M_NOT_FOUND Account data not found
-  18.639 device 1: ← #1078 404 after 12 ms M_NOT_FOUND Account data not found
-  18.640 bob HNP: ← #1070 200 after 41 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  18.677 device 1: → #1085 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.678 device 1: → #1086 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.678 device 1: → #1087 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  18.682 device 1: → #1091 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.682 device 1: → #1092 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.685 device 1: ← #1085 404 after 8 ms M_NOT_FOUND Account data not found
-  18.688 device 1: ← #1086 404 after 10 ms M_NOT_FOUND Account data not found
-  18.689 device 1: ← #1087 200 after 11 ms
-  18.690 device 1: ← #1091 404 after 8 ms M_NOT_FOUND Account data not found
-  18.698 device 1: ← #1092 404 after 16 ms M_NOT_FOUND Account data not found
-  18.700 device 1: → #1094 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.700 device 1: → #1095 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.700 device 1: → #1096 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.703 device 1: → #1097 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.711 device 1: ← #1096 404 after 11 ms M_NOT_FOUND Account data not found
-  18.711 device 1: ← #1094 404 after 11 ms M_NOT_FOUND Account data not found
-  18.711 device 1: ← #1097 404 after 8 ms M_NOT_FOUND Account data not found
-  18.711 device 1: ← #1095 404 after 11 ms M_NOT_FOUND Account data not found
-  18.721 device 1: → #1098 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.722 device 1: → #1099 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.723 device 1: ← #1098 404 after 2 ms M_NOT_FOUND Account data not found
-  18.725 device 1: ← #1099 404 after 3 ms M_NOT_FOUND Account data not found
-  18.734 device 1: → #1101 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.734 device 1: → #1102 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.737 device 1: ← #1102 404 after 3 ms M_NOT_FOUND Account data not found
-  18.738 device 1: ← #1101 404 after 4 ms M_NOT_FOUND Account data not found
-  18.816 device 1: → #1106 POST v3/keys/upload
-  18.821 device 1: → #1107 POST v3/keys/query
-  18.830 device 1: ← #1107 200 after 9 ms @bob-webkit-quoted-pictures has HNPLYGYWSX
-  18.837 device 1: ← #1106 200 after 21 ms
-  18.871 page: on the screen: + “Search” “Show only” “LLoading…⋯LLoading…⋯” − “Loading your rooms…”
-  18.941 device 1: → #1118 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  18.941 device 1: → #1119 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  18.945 device 1: → #1120 POST org.matrix.simplified_msc3575/sync
-  18.948 device 1: ← #1118 404 after 7 ms M_NOT_FOUND Account data not found
-  18.955 device 1: ← #1119 404 after 14 ms M_NOT_FOUND Account data not found
-  18.981 device 1: ← #1120 200 after 36 ms devices of @alice-webkit-quoted-pictures
-  19.015 device 1: → #1124 GET v3/rooms/!HN2FlcUF…/messages
-  19.020 device 1: → #1125 POST v3/keys/query
-  19.043 device 1: ← #1124 200 after 28 ms
-  19.043 device 1: ← #1125 200 after 23 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.059 page: on the screen: + “OP” “Old photos” “SP” “Secret plans” “SPSecret plans⋯” − “SPSecret plans⋯”
-  19.078 device 1: → #1126 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.081 device 1: ← #1126 200 after 4 ms
-  19.115 device 1: → #1128 POST org.matrix.simplified_msc3575/sync
-  19.130 device 1: → #1129 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.130 device 1: → #1130 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.131 device 1: → #1131 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.139 device 1: ← #1130 404 after 9 ms M_NOT_FOUND Account data not found
-  19.142 device 1: ← #1131 404 after 11 ms M_NOT_FOUND Account data not found
-  19.142 device 1: ← #1129 200 after 12 ms
-  19.172 device 1: → #1134 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.172 device 1: → #1135 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.180 device 1: ← #1134 404 after 8 ms M_NOT_FOUND Account data not found
-  19.181 device 1: ← #1135 404 after 9 ms M_NOT_FOUND Account data not found
-  19.219 test: waits for Bob’s app to hear of this device
-  19.219 test: has seen Bob’s app to hear of this device
-  19.234 device 1: → #1142 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.push_rules
-  19.234 device 1: → #1143 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.235 device 1: → #1145 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.238 device 1: ← #1142 200 after 4 ms
-  19.239 device 1: ← #1143 404 after 5 ms M_NOT_FOUND Account data not found
-  19.239 device 1: ← #1145 404 after 4 ms M_NOT_FOUND Account data not found
-  19.262 page: on the screen: + “6:33 PM” “more 59” “1 unread”
-  19.270 page: pointerdown button.chip “Enter recovery key”
-  19.271 page: focusin button.chip “Enter recovery key”
-  19.273 page: click button.chip “Enter recovery key”
-  19.275 page: focusin input “”
-  19.275 page: on the screen: + “Recovery key or passphraseI can’t find itUnlock” − “Unlock your encrypted history on this device.Use another dev”
-  19.298 page: beforeinput input “”
-  19.388 device 1: → #1147 GET v3/rooms/!HN2FlcUF…/messages
-  19.414 device 1: → #1151 GET v3/rooms/!HN2FlcUF…/context/$04T1FXAP…
-  19.415 device 1: → #1152 POST org.matrix.simplified_msc3575/sync
-  19.439 device 1: ← #1152 200 after 24 ms no events
-  19.444 device 1: ← #1151 200 after 30 ms
-  19.459 device 1: → #1156 POST org.matrix.simplified_msc3575/sync
-  19.482 device 1: → #1158 GET v3/rooms/!HN2FlcUF…/context/$9wXZA4fN…
-  19.499 device 1: ← #1158 200 after 17 ms
-  19.525 device 1: → #1161 GET v3/rooms/!HN2FlcUF…/context/$-cVKBoP1…
-  19.531 device 1: ← #1161 200 after 6 ms
-  19.561 device 1: → #1164 GET v3/rooms/!HN2FlcUF…/context/$HTwP_R0x…
-  19.565 device 1: ← #1164 200 after 4 ms
-  19.584 device 1: → #1165 GET v3/rooms/!HN2FlcUF…/context/$tWK7picO…
-  19.592 device 1: ← #1165 200 after 8 ms
-  19.612 device 1: → #1166 GET v3/rooms/!HN2FlcUF…/context/$Hbn8y6Ci…
-  19.615 device 1: ← #1166 200 after 3 ms
-  19.627 device 1: → #1167 GET v3/rooms/!HN2FlcUF…/context/$4tDT_zSP…
-  19.633 device 1: ← #1167 200 after 6 ms
-  19.650 device 1: → #1168 GET v3/rooms/!HN2FlcUF…/context/$he-vdr4H…
-  19.656 device 1: ← #1168 200 after 6 ms
-  19.659 page: on the screen: + “6:33 PM”
-  19.681 device 1: → #1169 GET v3/rooms/!HN2FlcUF…/context/$Cb4GVWiR…
-  19.686 page: pointerdown button.primary “Unlock”
-  19.687 page: focusin button.primary “Unlock”
-  19.691 page: click button.primary “Unlock”
-  19.691 page: submit form.banner “Recovery key or passphraseI can’t find itUnlock”
-  19.694 page: on the screen: + “Unlocking…”
-  19.700 device 1: → #1170 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.703 device 1: ← #1169 200 after 22 ms
-  19.704 device 1: ← #1170 200 after 4 ms
-  19.707 device 1: → #1171 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz
-  19.709 device 1: ← #1171 200 after 2 ms
-  19.716 device 1: → #1172 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.720 device 1: ← #1172 200 after 4 ms
-  19.725 device 1: → #1173 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz
-  19.730 device 1: ← #1173 200 after 4 ms
-  19.733 device 1: → #1174 GET v3/rooms/!HN2FlcUF…/context/$HvWT2UqH…
-  19.737 device 1: → #1175 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
-  19.740 device 1: ← #1174 200 after 7 ms
-  19.741 device 1: ← #1175 200 after 4 ms
-  19.744 device 1: → #1176 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
-  19.746 device 1: ← #1176 200 after 2 ms
-  19.750 device 1: → #1177 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
-  19.753 device 1: ← #1177 200 after 3 ms
-  19.757 device 1: → #1178 POST v3/keys/query
-  19.762 device 1: ← #1178 200 after 5 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.770 device 1: → #1179 GET v3/rooms/!HN2FlcUF…/context/$zepSRSnf…
-  19.775 device 1: ← #1179 200 after 5 ms
-  19.777 device 1: → #1180 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.779 device 1: ← #1180 200 after 2 ms
-  19.804 device 1: → #1181 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.805 device 1: → #1182 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.809 device 1: ← #1181 404 after 5 ms M_NOT_FOUND Account data not found
-  19.809 device 1: ← #1182 404 after 4 ms M_NOT_FOUND Account data not found
-  19.819 device 1: → #1183 GET v3/rooms/!HN2FlcUF…/context/$5BoKqH-z…
-  19.825 device 1: ← #1183 200 after 6 ms
-  19.827 device 1: → #1184 POST v3/keys/signatures/upload
-  19.841 device 1: → #1185 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.842 device 1: → #1186 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.845 device 1: ← #1184 200 after 18 ms
-  19.849 device 1: → #1187 POST v3/keys/query
-  19.850 device 1: ← #1185 404 after 9 ms M_NOT_FOUND Account data not found
-  19.850 bob HNP: ← #1069 200 after 1251 ms devices of @alice-webkit-quoted-pictures
-  19.860 bob HNP: → #1188 GET v3/sync
-  19.861 bob HNP: → #1189 POST v3/keys/query
-  19.862 device 1: ← #1186 404 after 20 ms M_NOT_FOUND Account data not found
-  19.863 device 1: → #1190 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.863 device 1: ← #1128 200 after 748 ms devices of @alice-webkit-quoted-pictures
-  19.863 alice DJD: ← #1072 200 after 1247 ms devices of @alice-webkit-quoted-pictures
-  19.872 alice DJD: → #1191 GET v3/sync
-  19.872 alice DJD: → #1192 POST v3/keys/query
-  19.872 device 1: → #1193 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.874 device 1: → #1194 GET v3/rooms/!HN2FlcUF…/context/$z-vDN7vd…
-  19.874 device 1: ← #1190 404 after 11 ms M_NOT_FOUND Account data not found
-  19.876 device 1: ← #1187 200 after 27 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.876 bob HNP: ← #1189 200 after 15 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.883 device 1: ← #1193 404 after 11 ms M_NOT_FOUND Account data not found
-  19.886 alice DJD: ← #1192 200 after 14 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.891 device 1: ← #1194 200 after 17 ms
-  19.914 device 1: → #1195 POST v3/keys/query
-  19.923 device 1: ← #1195 200 after 9 ms @alice-webkit-quoted-pictures has DJDRMNGAJR, FPSXRSNYBI
-  19.933 device 1: → #1196 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.937 device 1: ← #1196 200 after 4 ms
-  19.941 device 1: → #1197 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
-  19.945 device 1: ← #1197 404 after 4 ms M_NOT_FOUND Account data not found
-  19.951 device 1: → #1198 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  19.952 device 1: → #1199 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
-  19.955 device 1: → #1200 GET v3/rooms/!HN2FlcUF…/context/$4R7t1z76…
-  19.955 device 1: → #1201 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.957 device 1: ← #1198 200 after 6 ms
-  19.959 device 1: → #1202 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.965 device 1: ← #1201 404 after 10 ms M_NOT_FOUND Account data not found
-  19.965 device 1: ← #1202 404 after 6 ms M_NOT_FOUND Account data not found
-  19.965 device 1: ← #1199 404 after 13 ms M_NOT_FOUND Account data not found
-  19.967 device 1: → #1203 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
-  19.970 device 1: ← #1200 200 after 15 ms
-  19.970 device 1: ← #1203 404 after 3 ms M_NOT_FOUND Account data not found
-  19.973 device 1: → #1204 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
-  19.975 device 1: ← #1204 404 after 2 ms M_NOT_FOUND Account data not found
-  19.976 device 1: → #1205 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc3814
-  19.979 device 1: ← #1205 404 after 4 ms M_NOT_FOUND Account data not found
-  19.983 device 1: → #1206 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
-  19.986 device 1: ← #1206 200 after 3 ms
-  19.987 device 1: → #1207 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  19.987 device 1: → #1208 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  19.990 device 1: ← #1207 404 after 3 ms M_NOT_FOUND Account data not found
-  19.990 device 1: ← #1208 404 after 3 ms M_NOT_FOUND Account data not found
-  19.990 device 1: → #1209 GET v3/room_keys/version
-  19.993 device 1: ← #1209 200 after 3 ms
-  20.008 device 1: → #1211 POST org.matrix.simplified_msc3575/sync
-  20.009 device 1: → #1212 POST v3/keys/claim
-  20.016 device 1: ← #1212 200 after 7 ms
-  20.019 device 1: → #1214 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  20.020 device 1: → #1215 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  20.020 device 1: → #1216 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
-  20.025 device 1: ← #1216 404 after 5 ms M_NOT_FOUND Account data not found
-  20.025 device 1: ← #1214 200 after 6 ms
-  20.025 device 1: ← #1215 200 after 5 ms
-  20.026 device 1: → #1218 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.026 device 1: → #1219 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.034 device 1: ← #1218 404 after 8 ms M_NOT_FOUND Account data not found
-  20.037 device 1: ← #1219 404 after 11 ms M_NOT_FOUND Account data not found
-  20.041 device 1: → #1220 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
-  20.042 device 1: → #1221 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
-  20.048 device 1: ← #1220 200 after 7 ms
-  20.050 device 1: → #1222 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.050 device 1: → #1223 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.051 device 1: ← #1221 404 after 9 ms M_NOT_FOUND Account data not found
-  20.058 device 1: ← #1222 404 after 8 ms M_NOT_FOUND Account data not found
-  20.063 device 1: → #1228 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.xhB3zfOYPPnWwJCW08Dj0kO7fj2HzWHz
-  20.064 device 1: ← #1223 404 after 14 ms M_NOT_FOUND Account data not found
-  20.067 device 1: → #1229 GET v3/room_keys/version
-  20.069 device 1: → #1230 GET v3/rooms/!HN2FlcUF…/context/$St1VWWme…
-  20.076 device 1: ← #1228 200 after 13 ms
-  20.078 device 1: → #1231 PUT v3/sendToDevice/m.room.encrypted/8eb2587b765a4af986a92633287f15a9
-  20.088 device 1: ← #1230 200 after 19 ms
-  20.088 device 1: ← #1229 200 after 21 ms
-  20.091 device 1: → #1232 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.092 device 1: → #1233 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.092 device 1: ← #1231 200 after 14 ms
-  20.094 device 1: → #1234 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
-  20.099 device 1: ← #1232 404 after 8 ms M_NOT_FOUND Account data not found
-  20.100 device 1: ← #1233 404 after 8 ms M_NOT_FOUND Account data not found
-  20.100 device 1: → #1235 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.101 alice DJD: ← #1191 200 after 229 ms account: m.room.encrypted
-  20.108 alice DJD: → #1236 GET v3/sync
-  20.108 alice DJD: → #1237 POST v3/keys/upload
-  20.109 device 1: ← #1235 404 after 9 ms M_NOT_FOUND Account data not found
-  20.109 device 1: → #1238 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.109 device 1: ← #1234 404 after 16 ms M_NOT_FOUND Account data not found
-  20.112 device 1: → #1239 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.112 device 1: → #1240 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.117 device 1: ← #1238 404 after 8 ms M_NOT_FOUND Account data not found
-  20.118 device 1: → #1242 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
-  20.122 device 1: ← #1240 404 after 10 ms M_NOT_FOUND Account data not found
-  20.122 device 1: → #1243 PUT v3/sendToDevice/m.room.encrypted/0927565b6b6c435fb67d468ee214c00d
-  20.124 device 1: ← #1242 404 after 6 ms M_NOT_FOUND Account data not found
-  20.125 device 1: ← #1239 404 after 13 ms M_NOT_FOUND Account data not found
-  20.128 device 1: → #1244 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
-  20.132 alice DJD: ← #1237 200 after 24 ms
-  20.139 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="iden … jbOIFDGXmpaEhN5i5G+NQe3w") session_id="bzs4N29WvnsZGhzeTCwHvV/+9IUVxUUn3mDxPE8FG1o" session_id="bzs4N29WvnsZGhzeTCwHvV/+9IUVxUUn3mDxPE8FG1o" message_index=0 message_index=0}: matrix_sdk_crypto::machine: Failed to decrypt a room event: Can't find the room key to decrypt the event, withheld code: None (×23)
-  20.140 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event despite receiving a room key or request to redecrypt (×14)
-  20.142 device 1: ← #1243 200 after 20 ms
-  20.142 alice DJD: ← #1236 200 after 34 ms account: m.room.encrypted
-  20.147 alice DJD: → #1246 GET v3/sync
-  20.161 device 1: ← #1244 200 after 33 ms
-  20.168 device 1: ← #1156 200 after 709 ms account: dev.zirco.msc4483.account_data.key
-  20.174 alice DJD: ← #1246 200 after 27 ms account: dev.zirco.msc4483.account_data.key
-  20.181 alice DJD: → #1252 GET v3/sync
-  20.192 device 1: → #1254 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dehydrated_device
-  20.192 device 1: → #1255 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
-  20.202 device 1: → #1257 GET v3/room_keys/keys/!HN2FlcUF…/y5jQh3GOlgzkim+iBgPdDd0eUZ09rlmE3UCLRdN3gWQ
-  20.209 device 1: ← #1255 404 after 17 ms M_NOT_FOUND Account data not found
-  20.209 device 1: ← #1254 404 after 17 ms M_NOT_FOUND Account data not found
-  20.213 device 1: ← #1257 200 after 11 ms
-  20.213 device 1: → #1261 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
-  20.223 device 1: ← #1261 200 after 10 ms
-  20.230 device 1: → #1262 GET v3/room_keys/version
-  20.231 device 1: → #1263 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
-  20.231 device 1: → #1264 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
-  20.231 device 1: → #1265 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
-  20.240 device 1: ← #1263 404 after 9 ms M_NOT_FOUND Account data not found
-  20.240 device 1: ← #1262 200 after 10 ms
-  20.240 device 1: ← #1264 404 after 9 ms M_NOT_FOUND Account data not found
-  20.240 device 1: ← #1265 404 after 9 ms M_NOT_FOUND Account data not found
-  20.251 device 1: → #1266 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
-  20.257 device 1: ← #1266 404 after 6 ms M_NOT_FOUND Account data not found
-  20.257 device 1: → #1267 POST org.matrix.simplified_msc3575/sync
-  20.258 device 1: → #1268 GET v3/room_keys/version
-  20.258 device 1: → #1269 GET v3/room_keys/keys/!g6KUKjrj…/bzs4N29WvnsZGhzeTCwHvV/+9IUVxUUn3mDxPE8FG1o
-  20.264 device 1: ← #1268 200 after 5 ms
-  20.264 device 1: ← #1269 200 after 6 ms
-  20.278 device 1: → #1270 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
-  20.282 device 1: ← #1270 404 after 4 ms M_NOT_FOUND Account data not found
-  20.287 device 1: → #1271 GET v3/room_keys/version
-  20.294 device 1: ← #1271 200 after 7 ms
-  20.306 device 1: → #1272 GET v3/rooms/!HN2FlcUF…/context/$6DRBzSkf…
-  20.311 device 1: → #1273 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
-  20.317 device 1: ← #1272 200 after 11 ms
-  20.318 device 1: ← #1273 404 after 7 ms M_NOT_FOUND Account data not found
-  20.330 device 1: → #1274 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
-  20.333 device 1: ← #1274 404 after 3 ms M_NOT_FOUND Account data not found
-  20.337 page: on the screen: + “Unlock”
-  20.339 page: on the screen: − “Recovery key or passphraseI can’t find itUnlock”
-  20.382 device 1: → #1281 GET v3/rooms/!HN2FlcUF…/context/$BeGlI0QW…
-  20.416 device 1: ← #1281 200 after 34 ms
-  20.462 page: on the screen: + “about words”
-  20.517 device 1: → #1287 GET v3/rooms/!HN2FlcUF…/context/$kgjqWFH0…
-  20.538 device 1: ← #1287 200 after 21 ms
-  20.575 device 1: → #1298 GET v3/rooms/!HN2FlcUF…/context/$XZiIx0Zk…
-  20.587 page: pointerdown span.room-name “Old photos”
-  20.588 page: focusin a “OPOld photos6:33 PMabout words”
-  20.592 page: click span.room-name “Old photos”
-  20.593 page: popstate #/room/!HN2FlcUFyVaKyCjr2wj1jg_gYgdDJirtEk1eeUOSN8Y
-  20.593 page: hashchange #/room/!HN2FlcUFyVaKyCjr2wj1jg_gYgdDJirtEk1eeUOSN8Y
-  20.609 device 1: ← #1298 200 after 34 ms
-  20.657 page: on the screen: + “‹1Old photosLoading…Loading messages…+CancelSendSend” − “Pick a room.”
-  20.668 page: on the screen: + “written before achat existed”
-  20.669 device 1: → #1302 GET v3/rooms/!HN2FlcUF…/state/m.room.pinned_events/
-  20.669 device 1: → #1303 GET v3/rooms/!HN2FlcUF…/state
-  20.670 device 1: → #1304 GET v3/rooms/!HN2FlcUF…/members
-  20.692 device 1: ← #1302 404 after 23 ms M_NOT_FOUND Event not found.
-  20.692 device 1: ← #1303 200 after 23 ms
-  20.694 device 1: ← #1304 200 after 24 ms
-  20.760 device 1: → #1315 GET v3/rooms/!HN2FlcUF…/context/$5QeZ7bfO…
-  20.800 device 1: ← #1315 200 after 40 ms
-  20.904 device 1: ← #1267 cut off after 647 ms
-  20.908 device 1: → #1331 POST org.matrix.simplified_msc3575/sync
-  20.926 device 1: ← #1331 200 after 18 ms no events
-  20.966 device 1: → #1335 POST org.matrix.simplified_msc3575/sync
-  20.967 device 1: → #1336 GET v3/rooms/!g6KUKjrj…/context/$LpmDxmE1…
-  20.993 device 1: → #1337 GET v1/rooms/!HN2FlcUF…/threads
-  21.003 page: on the screen: − “Loading messages…”
-  21.006 device 1: ← #1336 200 after 40 ms
-  21.006 device 1: ← #1337 200 after 13 ms
-  21.209 page: on the screen: + “Today” “bob-webkit-quoted-picturesmore 16Not encrypted6:33 PM⋯” “more 17Not encrypted6:33 PM⋯” “more 18Not encrypted6:33 PM⋯” “more 19Not encrypted6:33 PM⋯” “more 20Not encrypted6:33 PM⋯” and 45 more
-  21.250 device 1: → #1359 GET v3/rooms/!HN2FlcUF…/event/$bQ2YUz4S…
-  21.250 device 1: → #1360 GET v3/rooms/!HN2FlcUF…/event/$a53otCmR…
-  21.251 device 1: → #1361 GET v3/rooms/!HN2FlcUF…/event/$4nBezuMX…
-  21.269 device 1: ← #1359 200 after 19 ms
-  21.270 device 1: ← #1361 200 after 19 ms
-  21.270 device 1: ← #1360 200 after 20 ms
-  21.270 device 1: → #1362 GET v3/rooms/!HN2FlcUF…/event/$RXZGWpPC…
-  21.271 page: on the screen: + “(1) achat” − “achat”
-  21.278 device 1: → #1363 POST v3/rooms/!HN2FlcUF…/receipt/m.read/$5QeZ7bfO…
-  21.283 device 1: ← #1362 200 after 13 ms
-  21.310 device 1: ← #1363 200 after 32 ms
-  21.310 device 1: ← #1335 200 after 344 ms !HN2FlcU: m.receipt
-  21.310 bob HNP: ← #1188 200 after 1450 ms !HN2FlcU: m.receipt
-  21.314 bob HNP: → #1367 GET v3/sync
-  21.315 alice DJD: ← #1252 200 after 1134 ms !HN2FlcU: m.receipt
-  21.318 alice DJD: → #1368 GET v3/sync
-  21.366 device 1: → #1374 POST v3/rooms/!HN2FlcUF…/read_markers
-  21.377 device 1: ← #1374 200 after 11 ms
-  21.381 device 1: → #1375 POST org.matrix.simplified_msc3575/sync
-  21.390 alice DJD: ← #1368 200 after 72 ms !HN2FlcU: m.fully_read
-  21.394 alice DJD: → #1376 GET v3/sync
-  21.395 device 1: ← #1375 200 after 14 ms !HN2FlcU: m.fully_read
-  21.441 device 1: → #1381 POST org.matrix.simplified_msc3575/sync
-  21.555 page: on the screen: + “bob-webkit-quoted-pictures” “Photo” “Unlocked later, so this device can’t check who wrote it” and 6 more
-  21.558 device 1: → #1394 GET v3/rooms/!HN2FlcUF…/event/$4sdgbd_Y…
-  21.560 device 1: → #1395 GET v3/rooms/!HN2FlcUF…/event/$p9n6iT5v…
-  21.574 device 1: → #1397 GET v1/media/download/localhost/WGJARuZCTdFHXqvrwUjESMJi
-  21.575 device 1: ← #1395 200 after 15 ms
-  21.575 device 1: ← #1394 200 after 17 ms
-  21.575 device 1: → #1398 GET v1/media/download/localhost/rTbiDyaiYbPrxIgQxxpBYmAm
-  21.575 device 1: → #1399 GET v1/media/thumbnail/localhost/olKRcSyMyZzWDawpdgOWFXDj
-  21.764 page: on the screen: + “bob-webkit-quoted-pictures” “Photo” “Unlocked later, so this device can’t check who wrote it” “Words”
-  22.022 test: waits for all quotes
-  22.023 test: has seen all quotes
-  22.041 test: failed: one with a picture is as high as one with words: -8,280,88 | 128,280,88 | 264,280,88 | 400,280,88 | 536,236,69 | 652,236,69 2 !== 1
 [webkit] message-links: nothing of a deleted message is left there
 [webkit] covered: what its sender hid is covered in the chat, among all photos, and when one swipes to it
 [webkit] message-links: elsewhere there’s only the link, which leads to the message
-[webkit] message-links: one that isn’t loaded shows too, and tapping it goes there
-browser-test: webkit message-links passed (19.5s)
 [webkit] covered: a search finds it by its name, without giving that away
 [webkit] covered: a tap shows it everywhere, without opening or playing it
+[webkit] message-links: one that isn’t loaded shows too, and tapping it goes there
+browser-test: webkit message-links passed (21.7s)
 [webkit] replies: a reply quotes what it answers, on both sides
 [webkit] replies: a quote warns when its original wasn’t encrypted
 [webkit] replies: swiping a message answers it
@@ -1106,7 +17,7 @@ browser-test: webkit message-links passed (19.5s)
 [webkit] replies: so do two fingers on a touchpad
 [webkit] covered: nor is it named when it can’t be sent
 [webkit] covered: leaving the chat covers it again
-browser-test: webkit covered passed (22.9s)
+browser-test: webkit covered passed (24.2s)
 [webkit] replies: a photo is quoted as one, not by its file name
 [webkit] replies: answering a long message fits the screen
 [webkit] replies: a document is quoted by its name, on one line and the right way round
@@ -1119,5 +30,1171 @@ browser-test: webkit covered passed (22.9s)
 [webkit] replies: a link to a message opens its room there, and going back leaves the room
 [webkit] replies: a quote goes with the message it quotes
 [webkit] replies: a button, or sending something, goes back to the newest
-browser-test: webkit replies passed (33.6s)
+browser-test: webkit replies passed (34.7s)
+[webkit] quoted-pictures FAILED Error: Timed out waiting for the picture of lake
+    at until (file:///home/runner/work/achat/achat/scripts/browser/fixture.mjs:53:38)
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:541:9)
+    at async run (file:///home/runner/work/achat/achat/scripts/browser/quoted-pictures.scenario.mjs:52:57)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:102:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:61:12)
+    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:123:12)
+    at async Promise.all (index 0)
+    at async runCrowd (file:///home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:129:17 {
+  [cause]: undefined
+} 
+The page said:
+
+---
+‹1
+Old photos
+Loading…
+Today
+Bob
+more 16
+Not encrypted
+6:43 PM
+⋯
+more 17
+Not encrypted
+6:43 PM
+⋯
+more 18
+Not encrypted
+6:43 PM
+⋯
+more 19
+Not encrypted
+6:43 PM
+⋯
+more 29
+Not encrypted
+6:43 PM
+⋯
+more 20
+Not encrypted
+6:43 PM
+⋯
+more 21
+Not encrypted
+6:43 PM
+⋯
+more 22
+Not encrypted
+6:43 PM
+⋯
+more 23
+Not encrypted
+6:43 PM
+⋯
+more 24
+Not encrypted
+6:43 PM
+⋯
+more 25
+Not encrypted
+6:43 PM
+⋯
+more 26
+Not encrypted
+6:43 PM
+⋯
+more 27
+Not encrypted
+6:43 PM
+⋯
+more 28
+Not encrypted
+6:43 PM
+⋯
+more 30
+Not encrypted
+6:43 PM
+⋯
+more 31
+Not encrypted
+6:43 PM
+⋯
+more 32
+Not encrypted
+6:43 PM
+⋯
+more 33
+Not encrypted
+6:43 PM
+⋯
+more 34
+Not encrypted
+6:43 PM
+⋯
+more 35
+Not encrypted
+6:43 PM
+⋯
+more 36
+Not encrypted
+6:43 PM
+⋯
+more 37
+Not encrypted
+6:43 PM
+⋯
+more 38
+Not encrypted
+6:43 PM
+⋯
+more 39
+Not encrypted
+6:43 PM
+⋯
+more 40
+Not encrypted
+6:43 PM
+⋯
+more 41
+Not encrypted
+6:43 PM
+⋯
+more 42
+Not encrypted
+6:43 PM
+⋯
+more 43
+Not encrypted
+6:43 PM
+⋯
+more 44
+Not encrypted
+6:43 PM
+⋯
+more 45
+Not encrypted
+6:43 PM
+⋯
+more 46
+Not encrypted
+6:43 PM
+⋯
+more 47
+Not encrypted
+6:43 PM
+⋯
+more 48
+Not encrypted
+6:43 PM
+⋯
+more 49
+Not encrypted
+6:43 PM
+⋯
+more 50
+Not encrypted
+6:43 PM
+⋯
+more 51
+Not encrypted
+6:43 PM
+⋯
+more 52
+Not encrypted
+6:43 PM
+⋯
+more 53
+Not encrypted
+6:43 PM
+⋯
+more 54
+Not encrypted
+6:43 PM
+⋯
+more 55
+Not encrypted
+6:43 PM
+⋯
+more 56
+Not encrypted
+6:43 PM
+⋯
+more 57
+Not encrypted
+6:43 PM
+⋯
+more 58
+Not encrypted
+6:43 PM
+⋯
+more 59
+Not encrypted
+6:43 PM
+⋯
+Bob
+Photo
+
+about lake
+6:43 PM
+⋯
+Bob
+Photo
+
+about light
+6:43 PM
+⋯
+Bob
+Video
+
+about film
+6:43 PM
+⋯
+Bob
+Sticker
+
+about wave
+6:43 PM
+⋯
+Bob
+Photo
+
+about hidden
+6:43 PM
+⋯
+Bob
+Words
+
+about words
+6:43 PM
+⋯
++
+
+What happened, by seconds:
+   4.539 alice JOM: → #1 GET v3/room_keys/version
+   4.540 bob VIN: → #2 GET v3/room_keys/version
+   4.541 alice JOM: → #7 GET versions
+   4.542 bob VIN: → #8 GET versions
+   4.571 bob VIN: ← #8 200 after 29 ms
+   4.572 test: waits for first sync
+   4.572 bob VIN: → #13 GET v3/pushrules/
+   4.573 bob VIN: → #14 GET v3/capabilities
+   4.573 bob VIN: → #15 GET v1/rtc/transports
+   4.573 alice JOM: ← #7 200 after 32 ms
+   4.574 test: waits for first sync
+   4.574 alice JOM: → #16 GET v3/pushrules/
+   4.574 alice JOM: → #17 GET v3/capabilities
+   4.574 alice JOM: → #18 GET v1/rtc/transports
+   4.577 alice JOM: ← #1 404 after 38 ms M_NOT_FOUND No backup found
+   4.578 bob VIN: ← #2 404 after 38 ms M_NOT_FOUND No backup found
+   4.589 bob VIN: ← #14 200 after 16 ms
+   4.590 bob VIN: ← #15 200 after 17 ms
+   4.591 alice JOM: ← #17 200 after 16 ms
+   4.591 alice JOM: ← #18 200 after 17 ms
+   4.594 alice JOM: ← #16 200 after 20 ms
+   4.595 alice JOM: → #31 POST v3/user/@alice-webkit-quoted-pictures:localhost/filter
+   4.597 bob VIN: ← #13 200 after 25 ms
+   4.597 bob VIN: → #33 POST v3/user/@bob-webkit-quoted-pictures:localhost/filter
+   4.610 alice JOM: ← #31 200 after 15 ms
+   4.610 alice JOM: → #37 GET v3/sync
+   4.612 bob VIN: ← #33 200 after 14 ms
+   4.612 bob VIN: → #39 GET v3/sync
+   4.647 alice JOM: ← #37 200 after 36 ms account: m.push_rules, m.presence
+   4.657 alice JOM: → #43 GET v3/sync
+   4.657 alice JOM: → #44 POST v3/keys/upload
+   4.679 bob VIN: ← #39 200 after 67 ms account: m.push_rules, m.presence
+   4.685 bob VIN: → #51 GET v3/sync
+   4.685 bob VIN: → #52 POST v3/keys/upload
+   4.691 test: has seen first sync
+   4.691 test: waits for the server to have its keys
+   4.692 test: has seen first sync
+   4.692 test: waits for the server to have its keys
+   4.693 alice JOM: ← #43 200 after 35 ms devices of @alice-webkit-quoted-pictures
+   4.695 alice JOM: → #55 GET v3/sync
+   4.696 alice JOM: ← #44 200 after 39 ms
+   4.700 alice JOM: → #56 POST v3/keys/query
+   4.748 bob VIN: ← #51 200 after 63 ms devices of @bob-webkit-quoted-pictures
+   4.751 bob VIN: → #63 GET v3/sync
+   4.756 test: has seen the server to have its keys
+   4.757 test: has seen the server to have its keys
+   4.760 alice JOM: → #66 POST v3/keys/device_signing/upload
+   4.760 bob VIN: → #67 POST v3/keys/device_signing/upload
+   4.764 alice JOM: ← #56 200 after 63 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+   4.767 alice JOM: → #70 POST v3/keys/query
+   4.779 bob VIN: ← #52 200 after 94 ms
+   4.781 bob VIN: → #76 POST v3/keys/query
+   4.786 alice JOM: ← #70 200 after 19 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+   4.805 bob VIN: ← #76 200 after 24 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   4.809 bob VIN: → #90 POST v3/keys/query
+   4.816 alice JOM: ← #66 200 after 56 ms
+   4.818 alice JOM: → #93 POST v3/keys/signatures/upload
+   4.819 alice JOM: → #94 GET v3/room_keys/version
+   4.819 bob VIN: ← #63 200 after 68 ms devices of @bob-webkit-quoted-pictures
+   4.822 bob VIN: → #95 GET v3/sync
+   4.823 bob VIN: ← #67 200 after 62 ms
+   4.823 bob VIN: → #96 POST v3/keys/signatures/upload
+   4.846 alice JOM: ← #55 200 after 151 ms devices of @alice-webkit-quoted-pictures
+   4.849 alice JOM: → #106 GET v3/sync
+   4.849 alice JOM: → #107 POST v3/keys/query
+   4.855 alice JOM: ← #94 404 after 36 ms M_NOT_FOUND No backup found
+   4.856 bob VIN: ← #95 200 after 34 ms devices of @bob-webkit-quoted-pictures
+   4.858 bob VIN: → #110 GET v3/sync
+   4.876 bob VIN: ← #90 200 after 67 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   4.877 bob VIN: → #120 GET v3/room_keys/version
+   4.877 bob VIN: → #121 POST v3/keys/query
+   4.880 alice JOM: ← #93 200 after 62 ms
+   4.880 test: waits for the app to hear that its device is signed
+   4.880 bob VIN: ← #96 200 after 57 ms
+   4.881 test: waits for the app to hear that its device is signed
+   4.882 alice JOM: ← #106 200 after 33 ms devices of @alice-webkit-quoted-pictures
+   4.884 alice JOM: → #122 GET v3/sync
+   4.885 alice JOM: ← #107 200 after 36 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+   4.887 alice JOM: → #123 POST v3/keys/query
+   4.904 bob VIN: ← #110 200 after 46 ms devices of @bob-webkit-quoted-pictures
+   4.906 bob VIN: → #129 GET v3/sync
+   4.921 alice JOM: ← #123 200 after 34 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+   4.930 bob VIN: ← #120 404 after 53 ms M_NOT_FOUND No backup found
+   4.938 bob VIN: ← #121 200 after 61 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   4.939 bob VIN: → #143 POST v3/keys/query
+   4.945 bob VIN: ← #143 200 after 6 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   4.946 bob VIN: → #144 GET v3/room_keys/version
+   4.950 bob VIN: ← #144 404 after 4 ms M_NOT_FOUND No backup found
+   4.985 test: has seen the app to hear that its device is signed
+   4.986 test: has seen the app to hear that its device is signed
+   4.991 alice JOM: → #161 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8
+   4.991 bob VIN: → #162 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.cqNc5byFtdKpE7tbzdZsouEABdoryMli
+   4.999 alice JOM: ← #161 200 after 8 ms
+   5.001 bob VIN: ← #162 200 after 10 ms
+   5.013 alice JOM: ← #122 200 after 129 ms account: m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8
+   5.015 alice JOM: → #169 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+   5.016 alice JOM: → #170 GET v3/sync
+   5.016 bob VIN: ← #129 200 after 110 ms account: m.secret_storage.key.cqNc5byFtdKpE7tbzdZsouEABdoryMli
+   5.018 bob VIN: → #171 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+   5.018 bob VIN: → #172 GET v3/sync
+   5.036 alice JOM: ← #169 200 after 21 ms
+   5.037 bob VIN: ← #171 200 after 19 ms
+   5.047 bob VIN: ← #172 200 after 29 ms account: m.secret_storage.default_key
+   5.049 bob VIN: → #180 GET v3/sync
+   5.052 alice JOM: ← #170 200 after 36 ms account: m.secret_storage.default_key
+   5.055 alice JOM: → #182 GET v3/sync
+   5.062 bob VIN: → #186 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
+   5.062 alice JOM: → #188 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
+   5.073 bob VIN: ← #186 200 after 11 ms
+   5.074 alice JOM: ← #188 200 after 12 ms
+   5.090 bob VIN: ← #180 200 after 41 ms account: m.cross_signing.master
+   5.092 bob VIN: → #199 GET v3/sync
+   5.098 alice JOM: ← #182 200 after 43 ms account: m.cross_signing.master
+   5.100 alice JOM: → #202 GET v3/sync
+   5.105 bob VIN: → #206 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
+   5.105 alice JOM: → #209 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
+   5.119 bob VIN: ← #206 200 after 14 ms
+   5.120 alice JOM: ← #209 200 after 15 ms
+   5.123 bob VIN: ← #199 200 after 31 ms account: m.cross_signing.user_signing
+   5.126 bob VIN: → #215 GET v3/sync
+   5.135 alice JOM: ← #202 200 after 35 ms account: m.cross_signing.user_signing
+   5.138 alice JOM: → #220 GET v3/sync
+   5.151 bob VIN: → #224 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
+   5.151 alice JOM: → #227 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
+   5.170 bob VIN: ← #224 200 after 19 ms
+   5.171 alice JOM: ← #227 200 after 20 ms
+   5.172 bob VIN: ← #215 200 after 46 ms account: m.cross_signing.self_signing
+   5.174 bob VIN: → #235 GET v3/room_keys/version
+   5.174 bob VIN: → #236 GET v3/sync
+   5.181 alice JOM: ← #220 200 after 42 ms account: m.cross_signing.self_signing
+   5.183 alice JOM: → #242 GET v3/room_keys/version
+   5.183 alice JOM: → #243 GET v3/sync
+   5.187 bob VIN: ← #235 404 after 13 ms M_NOT_FOUND No backup found
+   5.187 bob VIN: → #248 POST v3/room_keys/version
+   5.194 alice JOM: ← #242 404 after 11 ms M_NOT_FOUND No backup found
+   5.195 alice JOM: → #252 POST v3/room_keys/version
+   5.200 bob VIN: ← #248 200 after 13 ms
+   5.206 alice JOM: ← #252 200 after 11 ms
+   5.211 bob VIN: → #260 PUT v3/user/@bob-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
+   5.212 alice JOM: → #262 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
+   5.222 bob VIN: ← #260 200 after 11 ms
+   5.223 alice JOM: ← #262 200 after 11 ms
+   5.230 bob VIN: ← #236 200 after 56 ms account: m.megolm_backup.v1
+   5.232 bob VIN: → #269 GET v3/sync
+   5.233 alice JOM: ← #243 200 after 50 ms account: m.megolm_backup.v1
+   5.235 alice JOM: → #270 POST v3/createRoom
+   5.235 alice JOM: → #271 GET v3/sync
+   5.414 alice JOM: ← #271 200 after 179 ms devices of @alice-webkit-quoted-pictures; !IpczOtM: m.room.create $IpczO ×2, m.room.member $k16qA ×2
+   5.417 alice JOM: → #292 GET v3/sync
+   5.417 alice JOM: → #293 POST v3/keys/query
+   5.429 alice JOM: ← #293 200 after 12 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+   5.454 alice JOM: ← #292 200 after 37 ms !IpczOtM: m.room.power_levels $YFkrA ×2, m.room.join_rules $hSEfL ×2, m.room.history_visibility $M06zU ×2, m.room.guest_access $QASYh ×2, m.room.encryption $Kx6Zp ×2, m.room.name $7SgW9 ×2
+   5.457 alice JOM: → #296 GET v3/sync
+   5.501 alice JOM: ← #270 200 after 266 ms
+   5.502 alice JOM: → #304 GET v3/rooms/!IpczOtMY…/state/m.room.encryption/
+   5.519 alice JOM: ← #304 200 after 16 ms
+   5.519 test: waits for @alice-webkit-quoted-pictures:localhost to have the new room
+   5.519 test: has seen @alice-webkit-quoted-pictures:localhost to have the new room
+   5.519 bob VIN: → #307 POST v3/join/!IpczOtMY…
+   5.519 bob VIN: ← #269 200 after 287 ms !IpczOtM: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
+   5.523 bob VIN: → #308 GET v3/sync
+   5.528 alice JOM: ← #296 200 after 71 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !IpczOtM: m.room.member $iq27Y ×2
+   5.531 alice JOM: → #310 GET v3/sync
+   5.531 alice JOM: → #311 POST v3/keys/query
+   5.562 alice JOM: ← #311 200 after 31 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   5.571 bob VIN: ← #307 200 after 52 ms
+   5.571 bob VIN: → #325 GET v3/rooms/!IpczOtMY…/state/m.room.encryption/
+   5.577 alice JOM: ← #310 200 after 46 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !IpczOtM: m.room.member $oVWr2 ×2
+   5.580 alice JOM: → #326 GET v3/sync
+   5.580 alice JOM: → #327 POST v3/keys/query
+   5.585 bob VIN: ← #325 200 after 14 ms
+   5.585 test: waits for @bob-webkit-quoted-pictures:localhost to have the new room
+   5.586 bob VIN: ← #308 200 after 63 ms devices of @bob-webkit-quoted-pictures, @alice-webkit-quoted-pictures; account: m.presence; !IpczOtM: m.room.create $IpczO ×2, m.room.member $k16qA ×2, m.room.power_levels $YFkrA ×2, m.room.join_rules $hSEfL ×2, m.room.history_visibility $M06zU ×2, m.room.guest_access $QASYh ×2, m.room.encryption $Kx6Zp ×2, m.room.name $7SgW9 ×2, m.room.member $iq27Y, m.room.member $oVWr2 ×2
+   5.591 bob VIN: → #329 GET v3/sync
+   5.591 bob VIN: → #330 POST v3/keys/query
+   5.592 alice JOM: ← #327 200 after 12 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+   5.611 bob VIN: ← #330 200 after 20 ms @alice-webkit-quoted-pictures has JOMWTOCRPL; @bob-webkit-quoted-pictures has VINBCLOIIG
+   5.691 test: has seen @bob-webkit-quoted-pictures:localhost to have the new room
+   5.691 test: waits for Bob to see Alice
+   5.691 test: has seen Bob to see Alice
+   5.692 bob VIN: → #353 POST v3/keys/claim
+   5.705 bob VIN: ← #353 200 after 13 ms
+   5.710 bob VIN: → #355 PUT v3/sendToDevice/m.room.encrypted/9c21da75e71a45fc999196017707f189
+   5.714 bob VIN: → #356 PUT v3/room_keys/keys
+   5.723 bob VIN: ← #355 200 after 13 ms
+   5.724 bob VIN: → #357 PUT v3/rooms/!IpczOtMY…/send/m.room.encrypted/m1798742587331.0
+   5.732 bob VIN: ← #356 200 after 18 ms
+   5.732 alice JOM: ← #326 200 after 152 ms account: m.room.encrypted
+   5.738 alice JOM: → #360 GET v3/sync
+   5.738 alice JOM: → #361 POST v3/keys/upload
+   5.739 alice JOM: → #362 PUT v3/room_keys/keys
+   5.746 bob VIN: ← #357 200 after 22 ms
+   5.746 test: waits for Alice’s first device to read it
+   5.750 alice JOM: ← #361 200 after 12 ms
+   5.753 alice JOM: ← #362 200 after 14 ms
+   5.754 bob VIN: ← #329 200 after 163 ms !IpczOtM: m.room.encrypted $n62hq
+   5.758 bob VIN: → #363 GET v3/sync
+   5.758 alice JOM: ← #360 200 after 20 ms !IpczOtM: m.room.encrypted $n62hq
+   5.762 alice JOM: → #364 GET v3/sync
+   5.846 test: has seen Alice’s first device to read it
+   5.846 test: waits for the key backup
+   5.848 test: has seen the key backup
+  13.435 bob VIN: → #366 PUT v3/profile/@bob-webkit-quoted-pictures:localhost/displayname
+  13.483 bob VIN: ← #366 200 after 48 ms
+  13.483 alice JOM: → #368 POST v3/createRoom
+  13.574 alice JOM: ← #364 200 after 7812 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !IpczOtM: m.room.member $ju4ON ×2
+  13.577 alice JOM: → #372 GET v3/sync
+  13.578 alice JOM: → #373 POST v3/keys/query
+  13.597 alice JOM: ← #373 200 after 19 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+  13.599 bob VIN: ← #363 200 after 7841 ms devices of @bob-webkit-quoted-pictures; !IpczOtM: m.room.member $ju4ON ×2
+  13.602 bob VIN: → #376 GET v3/sync
+  13.603 bob VIN: → #377 POST v3/keys/query
+  13.630 bob VIN: ← #377 200 after 27 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+  13.699 alice JOM: ← #372 200 after 122 ms devices of @alice-webkit-quoted-pictures; !p5gxxeq: m.room.create $p5gxx ×2, m.room.member $iyk8s ×2
+  13.708 alice JOM: → #391 GET v3/sync
+  13.709 alice JOM: → #392 POST v3/keys/query
+  13.725 alice JOM: ← #392 200 after 15 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+  13.735 alice JOM: ← #391 200 after 26 ms !p5gxxeq: m.room.power_levels $MHhSr ×2, m.room.join_rules $2Rwfy ×2, m.room.history_visibility $52KGB ×2, m.room.guest_access $tQicM ×2, m.room.encryption $DSfX5 ×2, m.room.name $5MkN4 ×2
+  13.743 alice JOM: → #393 GET v3/sync
+  13.788 alice JOM: ← #368 200 after 305 ms
+  13.788 alice JOM: → #401 GET v3/rooms/!p5gxxeqB…/state/m.room.encryption/
+  13.793 bob VIN: ← #376 200 after 191 ms !p5gxxeq: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
+  13.801 bob VIN: → #402 GET v3/sync
+  13.804 alice JOM: ← #393 200 after 61 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !p5gxxeq: m.room.member $rO7ev ×2
+  13.811 alice JOM: → #403 GET v3/sync
+  13.812 alice JOM: → #404 POST v3/keys/query
+  13.816 alice JOM: ← #401 200 after 28 ms
+  13.816 test: waits for @alice-webkit-quoted-pictures:localhost to have the new room
+  13.816 test: has seen @alice-webkit-quoted-pictures:localhost to have the new room
+  13.817 bob VIN: → #405 POST v3/join/!p5gxxeqB…
+  13.824 alice JOM: ← #404 200 after 12 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+  13.887 bob VIN: ← #405 200 after 70 ms
+  13.888 bob VIN: → #425 POST v3/keys/query
+  13.891 alice JOM: ← #403 200 after 80 ms devices of @bob-webkit-quoted-pictures; account: m.presence; !p5gxxeq: m.room.member $O29lq ×2
+  13.893 alice JOM: → #426 GET v3/sync
+  13.894 alice JOM: → #427 POST v3/keys/query
+  13.896 bob VIN: ← #425 200 after 8 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+  13.897 bob VIN: → #428 GET v3/rooms/!p5gxxeqB…/state/m.room.encryption/
+  13.901 alice JOM: ← #427 200 after 7 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+  13.902 bob VIN: ← #428 200 after 5 ms
+  13.902 test: waits for @bob-webkit-quoted-pictures:localhost to have the new room
+  13.902 bob VIN: ← #402 200 after 101 ms devices of @bob-webkit-quoted-pictures, @alice-webkit-quoted-pictures; accou … t: m.presence; !p5gxxeq: m.room.create $p5gxx ×2, m.room.member $iyk8s ×2, m.room.power_levels $MHhSr ×2, m.room.join_rules $2Rwfy ×2, m.room.history_visibility $52KGB ×2, m.room.guest_access $tQicM ×2, m.room.encryption $DSfX5 ×2, m.room.name $5MkN4 ×2, m.room.member $rO7ev, m.room.member $O29lq ×2
+  13.907 bob VIN: → #430 GET v3/sync
+  13.907 bob VIN: → #431 POST v3/keys/query
+  13.916 bob VIN: ← #431 200 after 9 ms @alice-webkit-quoted-pictures has JOMWTOCRPL; @bob-webkit-quoted-pictures has VINBCLOIIG
+  14.002 test: has seen @bob-webkit-quoted-pictures:localhost to have the new room
+  14.002 test: waits for Bob to know that it’s encrypted
+  14.002 test: has seen Bob to know that it’s encrypted
+  14.053 bob VIN: → #454 POST v3/upload
+  14.065 bob VIN: → #455 POST v3/upload
+  14.081 bob VIN: → #456 POST v3/upload
+  14.085 bob VIN: ← #454 200 after 32 ms
+  14.092 bob VIN: ← #455 200 after 27 ms
+  14.108 bob VIN: ← #456 200 after 27 ms
+  14.109 bob VIN: → #461 POST v3/upload
+  14.115 bob VIN: → #462 POST v3/upload
+  14.128 bob VIN: ← #461 200 after 19 ms
+  14.139 bob VIN: ← #462 200 after 24 ms
+  14.162 bob VIN: → #468 POST v3/upload
+  14.287 bob VIN: ← #468 200 after 125 ms
+  14.290 bob VIN: → #484 PUT v3/sendToDevice/m.room.encrypted/fad4d450483a4fe4af52c574c6f9446c
+  14.293 bob VIN: → #485 PUT v3/room_keys/keys
+  14.305 bob VIN: ← #484 200 after 15 ms
+  14.306 bob VIN: → #486 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742595928.1
+  14.325 alice JOM: ← #426 200 after 432 ms account: m.room.encrypted
+  14.329 alice JOM: → #491 GET v3/sync
+  14.330 bob VIN: ← #485 200 after 37 ms
+  14.332 alice JOM: → #492 PUT v3/room_keys/keys
+  14.361 alice JOM: ← #492 200 after 29 ms
+  14.405 bob VIN: ← #486 200 after 99 ms
+  14.407 bob VIN: → #502 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742596045.2
+  14.411 bob VIN: ← #430 200 after 504 ms !p5gxxeq: m.room.encrypted $_zQ-S
+  14.417 bob VIN: → #503 GET v3/sync
+  14.417 alice JOM: ← #491 200 after 88 ms !p5gxxeq: m.room.encrypted $_zQ-S
+  14.422 alice JOM: → #504 GET v3/sync
+  14.491 bob VIN: ← #502 200 after 84 ms
+  14.495 bob VIN: → #509 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742596131.3
+  14.499 bob VIN: ← #503 200 after 82 ms !p5gxxeq: m.room.encrypted $Gxw1O
+  14.503 bob VIN: → #510 GET v3/sync
+  14.503 alice JOM: ← #504 200 after 81 ms !p5gxxeq: m.room.encrypted $Gxw1O
+  14.508 alice JOM: → #511 GET v3/sync
+  14.556 bob VIN: ← #509 200 after 61 ms
+  14.557 bob VIN: → #518 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742596196.4
+  14.569 bob VIN: ← #510 200 after 66 ms !p5gxxeq: m.room.encrypted $b9FTR
+  14.573 bob VIN: → #519 GET v3/sync
+  14.573 alice JOM: ← #511 200 after 65 ms !p5gxxeq: m.room.encrypted $b9FTR
+  14.577 alice JOM: → #520 GET v3/sync
+  14.623 bob VIN: ← #518 200 after 66 ms
+  14.625 bob VIN: → #527 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742596263.5
+  14.633 bob VIN: ← #519 200 after 60 ms !p5gxxeq: m.room.encrypted $dg0be
+  14.637 bob VIN: → #530 GET v3/sync
+  14.645 alice JOM: ← #520 200 after 68 ms !p5gxxeq: m.room.encrypted $dg0be
+  14.648 alice JOM: → #533 GET v3/sync
+  14.707 bob VIN: ← #527 200 after 82 ms
+  14.708 bob VIN: → #536 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742596347.6
+  14.716 bob VIN: ← #530 200 after 79 ms !p5gxxeq: m.room.encrypted $7uNLH
+  14.720 bob VIN: → #539 GET v3/sync
+  14.721 alice JOM: ← #533 200 after 73 ms !p5gxxeq: m.room.encrypted $7uNLH
+  14.725 alice JOM: → #540 GET v3/sync
+  14.767 bob VIN: ← #536 200 after 59 ms
+  14.790 bob VIN: ← #539 200 after 70 ms !p5gxxeq: m.room.encrypted $6hrmY
+  14.793 bob VIN: → #551 GET v3/sync
+  14.794 alice JOM: ← #540 200 after 70 ms !p5gxxeq: m.room.encrypted $6hrmY
+  14.798 alice JOM: → #552 GET v3/sync
+  14.936 bob VIN: ← #551 200 after 143 ms !p5gxxeq: m.room.message $149z1
+  14.940 bob VIN: → #558 GET v3/sync
+  14.940 alice JOM: ← #552 200 after 142 ms !p5gxxeq: m.room.message $149z1
+  14.946 alice JOM: → #559 GET v3/sync
+  15.029 alice JOM: ← #559 200 after 83 ms !p5gxxeq: m.room.message $JAihB, m.room.message $aemjD, m.room.message $vinLu, m.room.message $rGDPV, m.room.message $cgocc, m.room.message $Uy2fH, m.room.message $5vQKo, m.room.message $WlJZA, m.room.message $b5R6w
+  15.035 alice JOM: → #562 GET v3/sync
+  15.035 bob VIN: ← #558 200 after 95 ms !p5gxxeq: m.room.message $JAihB, m.room.message $aemjD, m.room.message $vinLu, m.room.message $rGDPV, m.room.message $cgocc, m.room.message $Uy2fH, m.room.message $5vQKo, m.room.message $WlJZA, m.room.message $b5R6w
+  15.039 bob VIN: → #563 GET v3/sync
+  15.173 bob VIN: ← #563 200 after 134 ms !p5gxxeq: m.room.message $EMzO4
+  15.177 bob VIN: → #566 GET v3/sync
+  15.177 alice JOM: ← #562 200 after 142 ms !p5gxxeq: m.room.message $EMzO4
+  15.181 alice JOM: → #567 GET v3/sync
+  15.271 alice JOM: ← #567 200 after 90 ms !p5gxxeq: m.room.message $BVs0L, m.room.message $khfdC, m.room.message $Q7UoB, m.room.message $LwwVe, m.room.message $ZArYl, m.room.message $Tn6QW, m.room.message $wZQp-
+  15.275 alice JOM: → #570 GET v3/sync
+  15.275 bob VIN: ← #566 200 after 99 ms !p5gxxeq: m.room.message $BVs0L, m.room.message $khfdC, m.room.message $Q7UoB, m.room.message $LwwVe, m.room.message $ZArYl, m.room.message $Tn6QW, m.room.message $wZQp-
+  15.279 bob VIN: → #571 GET v3/sync
+  15.363 alice JOM: ← #570 200 after 88 ms !p5gxxeq: m.room.message $V0tJY, m.room.message $gYXmE
+  15.372 alice JOM: → #574 GET v3/sync
+  15.372 bob VIN: ← #571 200 after 93 ms !p5gxxeq: m.room.message $V0tJY, m.room.message $gYXmE
+  15.380 bob VIN: → #575 GET v3/sync
+  15.538 alice JOM: ← #574 200 after 166 ms !p5gxxeq: m.room.message $Hc4FN
+  15.545 alice JOM: → #578 GET v3/sync
+  15.545 bob VIN: ← #575 200 after 165 ms !p5gxxeq: m.room.message $Hc4FN
+  15.557 bob VIN: → #579 GET v3/sync
+  15.613 alice JOM: ← #578 200 after 68 ms !p5gxxeq: m.room.message $UUnS2, m.room.message $CLB3J, m.room.message $sdg7s, m.room.message $MBJc_, m.room.message $_i0or, m.room.message $LwQZX, m.room.message $5ZZq4
+  15.617 alice JOM: → #582 GET v3/sync
+  15.617 bob VIN: ← #579 200 after 60 ms !p5gxxeq: m.room.message $UUnS2, m.room.message $CLB3J, m.room.message $sdg7s, m.room.message $MBJc_, m.room.message $_i0or, m.room.message $LwQZX, m.room.message $5ZZq4
+  15.622 bob VIN: → #583 GET v3/sync
+  15.665 alice JOM: ← #582 200 after 49 ms !p5gxxeq: m.room.message $7hgNg, m.room.message $4JSoS
+  15.672 alice JOM: → #585 GET v3/sync
+  15.675 bob VIN: ← #583 200 after 53 ms !p5gxxeq: m.room.message $7hgNg, m.room.message $4JSoS
+  15.678 bob VIN: → #586 GET v3/sync
+  15.789 bob VIN: ← #586 200 after 111 ms !p5gxxeq: m.room.message $g6A95
+  15.792 bob VIN: → #590 GET v3/sync
+  15.792 alice JOM: ← #585 200 after 120 ms !p5gxxeq: m.room.message $g6A95
+  15.795 alice JOM: → #591 GET v3/sync
+  15.849 bob VIN: ← #590 200 after 56 ms !p5gxxeq: m.room.message $VZC9p, m.room.message $Z8tcL, m.room.message $M1ryj, m.room.message $ddHxi, m.room.message $4sWSf, m.room.message $WDkhy, m.room.message $cQtRH, m.room.message $wqxVN
+  15.852 bob VIN: → #594 GET v3/sync
+  15.856 alice JOM: ← #591 200 after 60 ms !p5gxxeq: m.room.message $VZC9p, m.room.message $Z8tcL, m.room.message $M1ryj, m.room.message $ddHxi, m.room.message $4sWSf, m.room.message $WDkhy, m.room.message $cQtRH, m.room.message $wqxVN
+  15.860 alice JOM: → #597 GET v3/sync
+  15.907 bob VIN: ← #594 200 after 55 ms !p5gxxeq: m.room.message $HCeMj
+  15.910 bob VIN: → #600 GET v3/sync
+  15.911 alice JOM: ← #597 200 after 51 ms !p5gxxeq: m.room.message $HCeMj
+  15.915 alice JOM: → #601 GET v3/sync
+  16.139 alice JOM: ← #601 200 after 224 ms !p5gxxeq: m.room.message $QqKbI
+  16.142 alice JOM: → #604 GET v3/sync
+  16.143 bob VIN: ← #600 200 after 233 ms !p5gxxeq: m.room.message $QqKbI
+  16.146 bob VIN: → #605 GET v3/sync
+  16.253 bob VIN: ← #605 200 after 107 ms !p5gxxeq: m.room.message $RfJ8H, m.room.message $PD55G, m.room.message $56Xzb, m.room.message $Mer7c, m.room.message $pv7b9, m.room.message $XDV4W, m.room.message $zHbfQ, m.room.message $-4z1F
+  16.261 bob VIN: → #609 GET v3/sync
+  16.262 alice JOM: ← #604 200 after 119 ms !p5gxxeq: m.room.message $RfJ8H, m.room.message $PD55G, m.room.message $56Xzb, m.room.message $Mer7c, m.room.message $pv7b9, m.room.message $XDV4W, m.room.message $zHbfQ, m.room.message $-4z1F
+  16.265 alice JOM: → #610 GET v3/sync
+  16.297 bob VIN: ← #609 200 after 36 ms !p5gxxeq: m.room.message $sBIeS
+  16.300 bob VIN: → #614 GET v3/sync
+  16.305 alice JOM: ← #610 200 after 40 ms !p5gxxeq: m.room.message $sBIeS
+  16.309 alice JOM: → #615 GET v3/sync
+  16.409 alice JOM: ← #615 200 after 100 ms !p5gxxeq: m.room.message $sDNjQ
+  16.413 alice JOM: → #619 GET v3/sync
+  16.418 bob VIN: ← #614 200 after 118 ms !p5gxxeq: m.room.message $sDNjQ
+  16.422 bob VIN: → #621 GET v3/sync
+  16.492 alice JOM: ← #619 200 after 79 ms !p5gxxeq: m.room.message $1L4r1, m.room.message $Te45z, m.room.message $wj3W1, m.room.message $fzcyf, m.room.message $4dl1n, m.room.message $TKDqq, m.room.message $85PRx, m.room.message $lMTUl
+  16.495 alice JOM: → #624 GET v3/sync
+  16.496 bob VIN: ← #621 200 after 74 ms !p5gxxeq: m.room.message $1L4r1, m.room.message $Te45z, m.room.message $wj3W1, m.room.message $fzcyf, m.room.message $4dl1n, m.room.message $TKDqq, m.room.message $85PRx, m.room.message $lMTUl
+  16.500 bob VIN: → #625 GET v3/sync
+  16.517 bob VIN: → #626 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598156.7
+  16.537 alice JOM: ← #624 200 after 42 ms !p5gxxeq: m.room.message $PkQx7
+  16.541 alice JOM: → #629 GET v3/sync
+  16.541 bob VIN: ← #625 200 after 41 ms !p5gxxeq: m.room.message $PkQx7
+  16.545 bob VIN: → #630 GET v3/sync
+  16.604 bob VIN: ← #626 200 after 87 ms
+  16.606 bob VIN: → #631 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598245.8
+  16.620 bob VIN: ← #630 200 after 75 ms !p5gxxeq: m.room.encrypted $hsBRL
+  16.629 bob VIN: → #632 GET v3/sync
+  16.630 alice JOM: ← #629 200 after 89 ms !p5gxxeq: m.room.encrypted $hsBRL
+  16.640 alice JOM: → #633 GET v3/sync
+  16.691 bob VIN: ← #631 200 after 85 ms
+  16.698 bob VIN: → #637 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598331.9
+  16.706 alice JOM: ← #633 200 after 66 ms !p5gxxeq: m.room.encrypted $zO3jG
+  16.714 alice JOM: → #639 GET v3/sync
+  16.717 bob VIN: ← #632 200 after 88 ms !p5gxxeq: m.room.encrypted $zO3jG
+  16.727 bob VIN: → #640 GET v3/sync
+  16.745 bob VIN: ← #637 200 after 53 ms
+  16.748 bob VIN: → #643 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598385.10
+  16.759 alice JOM: ← #639 200 after 45 ms !p5gxxeq: m.room.encrypted $XTxU0
+  16.768 alice JOM: → #644 GET v3/sync
+  16.769 bob VIN: ← #640 200 after 41 ms !p5gxxeq: m.room.encrypted $XTxU0
+  16.778 bob VIN: → #645 GET v3/sync
+  16.807 bob VIN: ← #643 200 after 58 ms
+  16.808 bob VIN: → #647 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598447.11
+  16.817 bob VIN: ← #645 200 after 39 ms !p5gxxeq: m.room.encrypted $qkSwt
+  16.822 bob VIN: → #649 GET v3/sync
+  16.827 alice JOM: ← #644 200 after 59 ms !p5gxxeq: m.room.encrypted $qkSwt
+  16.831 alice JOM: → #652 GET v3/sync
+  16.856 bob VIN: ← #647 200 after 48 ms
+  16.857 bob VIN: → #658 PUT v3/rooms/!p5gxxeqB…/send/m.room.encrypted/m1798742598496.12
+  16.883 bob VIN: ← #649 200 after 61 ms !p5gxxeq: m.room.encrypted $y-3rn
+  16.887 bob VIN: → #670 GET v3/sync
+  16.887 alice JOM: ← #652 200 after 56 ms !p5gxxeq: m.room.encrypted $y-3rn
+  16.891 alice JOM: → #671 GET v3/sync
+  16.927 bob VIN: ← #658 200 after 70 ms
+  16.927 test: waits for the key backup
+  16.940 alice JOM: ← #671 200 after 49 ms !p5gxxeq: m.room.encrypted $_B7sT
+  16.944 alice JOM: → #678 GET v3/sync
+  16.944 bob VIN: ← #670 200 after 57 ms !p5gxxeq: m.room.encrypted $_B7sT
+  16.948 bob VIN: → #679 GET v3/sync
+  16.948 test: has seen the key backup
+  16.984 our Worker: → #689 GET /
+  17.009 our Worker: ← #689 200 after 25 ms
+  17.010 page: pagehide
+  17.010 page: visibilitychange hidden
+  17.041 page: on the screen: + “achat”
+  17.056 page: error Viewport argument key "interactive-widget" not recognized and ignored.
+  17.473 page: on the screen: + “Starting…”
+  17.474 page: pageshow
+  18.791 page: on the screen: + “achatServerContinue” − “Starting…”
+  18.805 our Worker: → #890 GET /
+  18.808 our Worker: ← #890 200 after 3 ms
+  18.899 page: focusin input “”
+  18.908 page: beforeinput input “”
+  18.962 page: pointerdown button.primary “Continue”
+  18.963 page: focusin button.primary “Continue”
+  18.966 page: click button.primary “Continue”
+  18.967 page: submit form “achatServerContinue”
+  18.969 page: on the screen: + “One moment…”
+  18.977 nobody: → #902 GET v1/auth_metadata
+  18.993 nobody: ← #902 404 after 16 ms M_UNRECOGNIZED Unrecognized request
+  18.999 nobody: → #903 GET v3/login
+  19.019 nobody: ← #903 200 after 20 ms
+  19.026 page: focusin input “”
+  19.027 page: on the screen: + “Username” “Password” “Sign in”
+  19.080 page: beforeinput input “”
+  19.093 page: focusin input “”
+  19.094 page: beforeinput input “”
+  19.136 page: pointerdown button.primary “Sign in”
+  19.137 page: focusin button.primary “Sign in”
+  19.139 page: click button.primary “Sign in”
+  19.139 page: submit form “achatServerUsernamePasswordSign in”
+  19.142 page: on the screen: + “One moment…”
+  19.810 nobody: → #1054 GET versions
+  19.827 nobody: ← #1054 200 after 18 ms
+  19.850 nobody: → #1059 GET versions
+  19.870 nobody: ← #1059 200 after 20 ms
+  19.909 nobody: → #1064 POST v3/login
+  19.942 bob VIN: ← #679 200 after 2994 ms devices of @alice-webkit-quoted-pictures
+  19.947 bob VIN: → #1072 GET v3/sync
+  19.947 bob VIN: → #1073 POST v3/keys/query
+  19.948 alice JOM: ← #678 200 after 3004 ms devices of @alice-webkit-quoted-pictures
+  19.956 alice JOM: → #1074 GET v3/sync
+  19.956 alice JOM: → #1075 POST v3/keys/query
+  19.959 nobody: ← #1064 200 after 50 ms
+  19.994 alice JOM: ← #1075 200 after 38 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+  19.997 bob VIN: ← #1073 200 after 50 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+  20.039 device 1: → #1083 GET versions
+  20.050 device 1: → #1086 GET versions
+  20.055 device 1: ← #1083 200 after 16 ms
+  20.064 device 1: ← #1086 200 after 14 ms
+  20.072 device 1: → #1089 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  20.073 device 1: → #1090 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  20.077 device 1: ← #1089 200 after 5 ms
+  20.077 device 1: ← #1090 200 after 4 ms
+  20.083 device 1: → #1092 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dehydrated_device
+  20.084 nobody: → #1093 GET v1/auth_metadata
+  20.088 nobody: ← #1093 404 after 4 ms M_UNRECOGNIZED Unrecognized request
+  20.088 device 1: ← #1092 404 after 5 ms M_NOT_FOUND Account data not found
+  20.088 device 1: → #1094 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
+  20.090 device 1: → #1095 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
+  20.092 device 1: ← #1094 404 after 4 ms M_NOT_FOUND Account data not found
+  20.094 device 1: ← #1095 404 after 4 ms M_NOT_FOUND Account data not found
+  20.101 device 1: → #1096 GET v3/joined_rooms
+  20.105 device 1: ← #1096 200 after 4 ms
+  20.114 device 1: → #1097 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
+  20.115 device 1: → #1098 GET v1/media/config
+  20.119 device 1: ← #1098 200 after 4 ms
+  20.122 device 1: ← #1097 404 after 8 ms M_NOT_FOUND Account data not found
+  20.123 device 1: → #1099 POST v3/keys/query
+  20.133 device 1: ← #1099 200 after 10 ms @alice-webkit-quoted-pictures has JOMWTOCRPL
+  20.140 device 1: → #1100 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.push_rules
+  20.140 page: error Refused to connect to http://localhost/.well-known/matrix/client because it does not appear in the connect-src directive of the Content Security Policy.
+  20.140 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
+  20.140 page: warning WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
+  20.144 nobody: → #1101 GET /.well-known/matrix/client
+  20.145 device 1: → #1102 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
+  20.146 device 1: ← #1100 200 after 6 ms
+  20.150 nobody: ← #1101 404 after 6 ms M_NOT_FOUND .well-known not available
+  20.152 device 1: ← #1102 404 after 7 ms M_NOT_FOUND Account data not found
+  20.196 page: on the screen: + “achatLoading your rooms…Pick a room.” − “achatServerUsernamePasswordOne moment…”
+  20.212 device 1: → #1103 GET v3/pushrules/
+  20.218 page: on the screen: + “achat” − “achat”
+  20.219 our Worker: → #1104 GET /claude/workshop
+  20.219 our Worker: ← #1104 200 after 0 ms
+  20.219 device 1: ← #1103 200 after 7 ms
+  20.223 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+  20.233 device 1: → #1105 POST org.matrix.simplified_msc3575/sync
+  20.235 device 1: → #1106 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dm_notification_default
+  20.253 page: warning WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-webkit-quoted-pictures:localhost" device_id="ZAMVVWRFIC" curve25519_key="curve25519:TVTqOGSM9MuMXbCmQghB7rQcH0VU45/qlOoWqK6iYmM" ed25519_key="ed25519:YEgnnuqOaFqopDyIZ0205Knm8iSafexgQTFEqUT3SxE"
+  20.257 device 1: ← #1106 404 after 22 ms M_NOT_FOUND Account data not found
+  20.261 device 1: → #1107 POST org.matrix.simplified_msc3575/sync
+  20.287 device 1: ← #1107 200 after 26 ms no events
+  20.308 device 1: ← #1105 200 after 75 ms !IpczOtM: m.room.create $IpczO ×2, m.room.encryption $Kx6Zp ×2, m.room.histo … pted $XTxU0, m.room.encrypted $qkSwt, m.room.encrypted $y-3rn, m.room.encrypted $_B7sT, ; account: m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8, m.secret_storage.default_key, m.cross_signing.master, m.cross_signing.user_signing, m.cross_signing.self_signing, m.megolm_backup.v1, m.push_rules
+  20.326 device 1: → #1116 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.invitations
+  20.327 device 1: → #1117 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.left_rooms
+  20.333 device 1: ← #1116 404 after 7 ms M_NOT_FOUND Account data not found
+  20.333 device 1: → #1118 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.recent_emoji
+  20.336 device 1: ← #1117 404 after 9 ms M_NOT_FOUND Account data not found
+  20.339 device 1: → #1120 POST v3/keys/upload
+  20.339 device 1: → #1121 POST v3/keys/query
+  20.349 device 1: ← #1118 404 after 16 ms M_NOT_FOUND Account data not found
+  20.354 bob VIN: ← #1072 200 after 407 ms devices of @alice-webkit-quoted-pictures
+  20.363 bob VIN: → #1123 GET v3/sync
+  20.363 bob VIN: → #1124 POST v3/keys/query
+  20.365 alice JOM: ← #1074 200 after 409 ms devices of @alice-webkit-quoted-pictures
+  20.374 alice JOM: → #1125 GET v3/sync
+  20.375 alice JOM: → #1126 POST v3/keys/query
+  20.377 device 1: ← #1121 200 after 38 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  20.382 device 1: → #1127 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.382 device 1: → #1128 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.382 device 1: → #1129 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.386 page: warning WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+  20.402 device 1: → #1132 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.404 bob VIN: ← #1124 200 after 41 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  20.406 device 1: ← #1127 404 after 24 ms M_NOT_FOUND Account data not found
+  20.407 device 1: ← #1129 404 after 25 ms M_NOT_FOUND Account data not found
+  20.407 device 1: ← #1128 404 after 25 ms M_NOT_FOUND Account data not found
+  20.407 alice JOM: ← #1126 200 after 32 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  20.411 device 1: ← #1120 200 after 72 ms
+  20.412 device 1: → #1133 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  20.414 page: warning ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!p5gxxeqBnSTvl_UCwqAF0sF3VR4fDeDiDyJbZ82RGfU" } (×2)
+  20.417 device 1: ← #1133 200 after 5 ms
+  20.419 device 1: ← #1132 404 after 17 ms M_NOT_FOUND Account data not found
+  20.441 page: on the screen: + “Unlock your encrypted history on this device.Use another dev”
+  20.463 device 1: → #1134 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.463 device 1: → #1135 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.466 device 1: ← #1134 404 after 3 ms M_NOT_FOUND Account data not found
+  20.466 device 1: ← #1135 404 after 3 ms M_NOT_FOUND Account data not found
+  20.503 device 1: → #1140 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  20.508 device 1: ← #1140 200 after 5 ms
+  20.521 device 1: → #1141 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.523 device 1: → #1142 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.527 device 1: ← #1141 404 after 6 ms M_NOT_FOUND Account data not found
+  20.527 device 1: ← #1142 404 after 4 ms M_NOT_FOUND Account data not found
+  20.537 device 1: → #1145 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.537 device 1: → #1146 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.552 device 1: ← #1146 404 after 15 ms M_NOT_FOUND Account data not found
+  20.552 device 1: ← #1145 404 after 15 ms M_NOT_FOUND Account data not found
+  20.558 device 1: → #1149 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.561 device 1: → #1150 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.572 device 1: → #1151 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.572 device 1: → #1152 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.581 device 1: ← #1149 404 after 23 ms M_NOT_FOUND Account data not found
+  20.581 device 1: → #1153 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.582 device 1: → #1154 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.582 device 1: ← #1150 404 after 21 ms M_NOT_FOUND Account data not found
+  20.592 device 1: ← #1151 404 after 20 ms M_NOT_FOUND Account data not found
+  20.597 device 1: → #1155 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.597 device 1: → #1156 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.601 device 1: ← #1153 404 after 20 ms M_NOT_FOUND Account data not found
+  20.602 device 1: ← #1152 404 after 30 ms M_NOT_FOUND Account data not found
+  20.602 device 1: ← #1154 404 after 20 ms M_NOT_FOUND Account data not found
+  20.612 device 1: ← #1156 404 after 15 ms M_NOT_FOUND Account data not found
+  20.623 device 1: → #1159 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.641 device 1: ← #1155 404 after 44 ms M_NOT_FOUND Account data not found
+  20.644 device 1: → #1161 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.644 device 1: ← #1159 404 after 21 ms M_NOT_FOUND Account data not found
+  20.657 device 1: ← #1161 404 after 13 ms M_NOT_FOUND Account data not found
+  20.664 page: on the screen: + “Search” “Show only” “LLoading…⋯LLoading…⋯” − “Loading your rooms…”
+  20.734 device 1: → #1169 POST v3/keys/upload
+  20.734 device 1: → #1170 POST v3/keys/query
+  20.750 device 1: ← #1170 200 after 16 ms @bob-webkit-quoted-pictures has VINBCLOIIG
+  20.753 device 1: ← #1169 200 after 19 ms
+  20.854 page: on the screen: + “OP” “Old photos” “SP” “Secret plans”
+  20.864 device 1: → #1176 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.865 device 1: → #1177 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.872 device 1: ← #1176 404 after 8 ms M_NOT_FOUND Account data not found
+  20.874 device 1: ← #1177 404 after 9 ms M_NOT_FOUND Account data not found
+  20.874 device 1: → #1178 POST org.matrix.simplified_msc3575/sync
+  20.888 device 1: ← #1178 200 after 14 ms devices of @alice-webkit-quoted-pictures
+  20.923 device 1: → #1183 POST v3/keys/query
+  20.928 device 1: ← #1183 200 after 5 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  20.950 device 1: → #1185 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  20.952 device 1: ← #1185 200 after 2 ms
+  20.976 device 1: → #1186 POST org.matrix.simplified_msc3575/sync
+  20.982 device 1: → #1187 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  20.982 device 1: → #1188 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  20.988 device 1: ← #1187 404 after 7 ms M_NOT_FOUND Account data not found
+  20.988 device 1: ← #1188 404 after 6 ms M_NOT_FOUND Account data not found
+  21.005 device 1: → #1190 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.006 device 1: → #1191 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.010 device 1: ← #1190 404 after 5 ms M_NOT_FOUND Account data not found
+  21.010 device 1: ← #1191 404 after 4 ms M_NOT_FOUND Account data not found
+  21.029 device 1: → #1192 GET v3/rooms/!p5gxxeqB…/messages
+  21.035 device 1: → #1193 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.048 device 1: ← #1193 200 after 12 ms
+  21.053 test: waits for the app of @bob-webkit-quoted-pictures:localhost to hear of this device
+  21.053 test: has seen the app of @bob-webkit-quoted-pictures:localhost to hear of this device
+  21.053 test: waits for the app of @alice-webkit-quoted-pictures:localhost to hear of this device
+  21.054 test: has seen the app of @alice-webkit-quoted-pictures:localhost to hear of this device
+  21.061 device 1: ← #1192 200 after 31 ms
+  21.065 page: on the screen: + “1 unread”
+  21.118 device 1: → #1194 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.120 device 1: → #1195 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.122 device 1: ← #1194 404 after 4 ms M_NOT_FOUND Account data not found
+  21.129 device 1: ← #1195 404 after 9 ms M_NOT_FOUND Account data not found
+  21.131 device 1: → #1196 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.push_rules
+  21.135 device 1: ← #1196 200 after 4 ms
+  21.142 page: pointerdown button.chip “Enter recovery key”
+  21.142 page: focusin button.chip “Enter recovery key”
+  21.145 page: click button.chip “Enter recovery key”
+  21.148 page: focusin input “”
+  21.148 page: on the screen: + “Recovery key or passphraseI can’t find itUnlock” − “Unlock your encrypted history on this device.Use another dev”
+  21.163 page: beforeinput input “”
+  21.253 page: on the screen: + “6:43 PM” “more 59”
+  21.308 device 1: → #1199 GET v3/rooms/!p5gxxeqB…/messages
+  21.308 device 1: GET of a page of !p5gxxeqB… is held, and keeps a connection
+  21.323 device 1: → #1200 POST org.matrix.simplified_msc3575/sync
+  21.323 device 1: → #1201 GET v3/rooms/!IpczOtMY…/context/$n62hq_5v…
+  21.333 device 1: ← #1200 200 after 9 ms no events
+  21.334 device 1: ← #1201 200 after 11 ms
+  21.347 device 1: → #1202 POST org.matrix.simplified_msc3575/sync
+  21.563 page: pointerdown button.primary “Unlock”
+  21.564 page: focusin button.primary “Unlock”
+  21.568 page: click button.primary “Unlock”
+  21.569 page: submit form.banner “Recovery key or passphraseI can’t find itUnlock”
+  21.571 page: on the screen: + “Unlocking…”
+  21.583 device 1: → #1203 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.587 device 1: ← #1203 200 after 4 ms
+  21.596 device 1: → #1204 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8
+  21.602 device 1: ← #1204 200 after 6 ms
+  21.614 device 1: → #1205 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.618 device 1: ← #1205 200 after 4 ms
+  21.624 device 1: → #1207 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8
+  21.629 device 1: ← #1207 200 after 5 ms
+  21.636 device 1: → #1208 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.master
+  21.639 device 1: ← #1208 200 after 3 ms
+  21.644 device 1: → #1210 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.self_signing
+  21.648 device 1: ← #1210 200 after 4 ms
+  21.654 device 1: → #1212 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.cross_signing.user_signing
+  21.662 device 1: ← #1212 200 after 8 ms
+  21.670 device 1: → #1213 POST v3/keys/query
+  21.700 device 1: ← #1213 200 after 30 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  21.725 device 1: → #1218 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.728 device 1: ← #1218 200 after 3 ms
+  21.744 device 1: → #1219 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.744 device 1: → #1220 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.749 device 1: ← #1219 404 after 5 ms M_NOT_FOUND Account data not found
+  21.749 device 1: ← #1220 404 after 5 ms M_NOT_FOUND Account data not found
+  21.757 device 1: → #1221 POST v3/keys/signatures/upload
+  21.764 device 1: → #1222 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.764 device 1: → #1223 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.778 device 1: ← #1222 404 after 14 ms M_NOT_FOUND Account data not found
+  21.779 device 1: → #1225 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.783 device 1: ← #1221 200 after 26 ms
+  21.783 device 1: → #1227 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.792 bob VIN: ← #1123 200 after 1429 ms devices of @alice-webkit-quoted-pictures
+  21.801 bob VIN: → #1228 GET v3/sync
+  21.801 bob VIN: → #1229 POST v3/keys/query
+  21.801 device 1: ← #1223 404 after 37 ms M_NOT_FOUND Account data not found
+  21.806 device 1: ← #1225 404 after 27 ms M_NOT_FOUND Account data not found
+  21.806 device 1: ← #1227 404 after 23 ms M_NOT_FOUND Account data not found
+  21.807 alice JOM: ← #1125 200 after 1433 ms devices of @alice-webkit-quoted-pictures
+  21.813 alice JOM: → #1230 GET v3/sync
+  21.813 alice JOM: → #1231 POST v3/keys/query
+  21.813 device 1: ← #1186 200 after 837 ms devices of @alice-webkit-quoted-pictures
+  21.817 bob VIN: ← #1229 200 after 16 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  21.820 device 1: → #1232 POST v3/keys/query
+  21.822 alice JOM: ← #1231 200 after 9 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  21.826 device 1: ← #1232 200 after 6 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  21.841 device 1: → #1235 POST v3/keys/query
+  21.844 device 1: ← #1235 200 after 3 ms @alice-webkit-quoted-pictures has JOMWTOCRPL, ZAMVVWRFIC
+  21.851 device 1: → #1236 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.853 device 1: ← #1236 200 after 2 ms
+  21.856 device 1: → #1238 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
+  21.863 device 1: ← #1238 404 after 7 ms M_NOT_FOUND Account data not found
+  21.863 device 1: → #1241 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.866 device 1: ← #1241 200 after 3 ms
+  21.871 device 1: → #1243 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
+  21.875 device 1: ← #1243 404 after 4 ms M_NOT_FOUND Account data not found
+  21.875 device 1: → #1245 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
+  21.892 device 1: ← #1245 404 after 17 ms M_NOT_FOUND Account data not found
+  21.893 device 1: → #1248 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc3814
+  21.900 device 1: → #1250 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
+  21.900 device 1: ← #1248 404 after 8 ms M_NOT_FOUND Account data not found
+  21.900 device 1: → #1251 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.905 device 1: ← #1251 404 after 5 ms M_NOT_FOUND Account data not found
+  21.906 device 1: ← #1250 404 after 6 ms M_NOT_FOUND Account data not found
+  21.906 device 1: → #1253 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
+  21.906 device 1: → #1254 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.910 device 1: ← #1253 200 after 4 ms
+  21.910 device 1: ← #1254 404 after 4 ms M_NOT_FOUND Account data not found
+  21.916 device 1: → #1255 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.916 device 1: → #1256 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.919 device 1: → #1257 GET v3/room_keys/version
+  21.924 device 1: ← #1256 404 after 8 ms M_NOT_FOUND Account data not found
+  21.926 device 1: ← #1255 404 after 10 ms M_NOT_FOUND Account data not found
+  21.928 device 1: → #1258 POST v3/keys/claim
+  21.936 device 1: ← #1258 200 after 8 ms
+  21.936 device 1: → #1259 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.939 device 1: ← #1259 404 after 3 ms M_NOT_FOUND Account data not found
+  21.939 device 1: ← #1257 200 after 20 ms
+  21.939 device 1: → #1260 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.941 device 1: → #1261 POST org.matrix.simplified_msc3575/sync
+  21.944 device 1: ← #1260 404 after 5 ms M_NOT_FOUND Account data not found
+  21.965 device 1: → #1262 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  21.966 device 1: → #1263 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  21.971 device 1: ← #1262 404 after 6 ms M_NOT_FOUND Account data not found
+  21.971 device 1: ← #1263 404 after 5 ms M_NOT_FOUND Account data not found
+  21.976 device 1: → #1266 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.980 device 1: → #1267 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  21.981 device 1: → #1268 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
+  21.981 device 1: ← #1266 200 after 5 ms
+  21.985 device 1: → #1270 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.017 device 1: ← #1268 404 after 36 ms M_NOT_FOUND Account data not found
+  22.017 device 1: ← #1267 200 after 37 ms
+  22.018 device 1: ← #1270 404 after 33 ms M_NOT_FOUND Account data not found
+  22.025 device 1: → #1276 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.025 device 1: → #1277 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.default_key
+  22.025 device 1: → #1278 PUT v3/sendToDevice/m.room.encrypted/7b4e4b635c614aa4948b7ff19405ccc9
+  22.041 device 1: ← #1276 404 after 16 ms M_NOT_FOUND Account data not found
+  22.042 device 1: ← #1277 200 after 17 ms
+  22.051 device 1: → #1279 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.051 device 1: → #1280 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.076 device 1: ← #1279 404 after 25 ms M_NOT_FOUND Account data not found
+  22.076 device 1: ← #1278 200 after 51 ms
+  22.076 device 1: ← #1280 404 after 25 ms M_NOT_FOUND Account data not found
+  22.079 alice JOM: ← #1230 200 after 266 ms account: m.room.encrypted
+  22.094 alice JOM: → #1284 GET v3/sync
+  22.094 alice JOM: → #1285 POST v3/keys/upload
+  22.103 device 1: → #1287 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.103 device 1: → #1288 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.104 device 1: → #1289 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
+  22.132 device 1: ← #1287 404 after 29 ms M_NOT_FOUND Account data not found
+  22.133 device 1: ← #1288 404 after 30 ms M_NOT_FOUND Account data not found
+  22.133 device 1: ← #1289 404 after 29 ms M_NOT_FOUND Account data not found
+  22.133 alice JOM: ← #1285 200 after 39 ms
+  22.145 device 1: → #1295 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.secret_storage.key.hd9gp8LWFqkrKlhMNdZwbCov6cMW1BE8
+  22.146 device 1: → #1296 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.146 device 1: → #1297 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.153 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="iden … 9CvEcsw1TUjl9cuy8y6Lnw") session_id="KXdETy/2M0Y06E+oTf0W4EfJf1bd95fhIdcZ2t/F7Pk" session_id="KXdETy/2M0Y06E+oTf0W4EfJf1bd95fhIdcZ2t/F7Pk" message_index=11 message_index=11}: matrix_sdk_crypto::machine: Failed to decrypt a room event: Can't find the room key to decrypt the event, withheld code: None (×23)
+  22.153 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event despite receiving a room key or request to redecrypt (×14)
+  22.160 device 1: ← #1295 200 after 15 ms
+  22.160 device 1: ← #1296 404 after 14 ms M_NOT_FOUND Account data not found
+  22.161 device 1: ← #1297 404 after 15 ms M_NOT_FOUND Account data not found
+  22.176 device 1: → #1304 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.176 device 1: → #1305 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.177 device 1: → #1306 PUT v3/sendToDevice/m.room.encrypted/045fb9a55a1148be842588781b271d41
+  22.218 device 1: ← #1305 404 after 42 ms M_NOT_FOUND Account data not found
+  22.218 device 1: ← #1304 404 after 42 ms M_NOT_FOUND Account data not found
+  22.229 alice JOM: ← #1284 200 after 134 ms account: m.room.encrypted
+  22.237 alice JOM: → #1314 GET v3/sync
+  22.237 device 1: ← #1306 200 after 60 ms
+  22.249 device 1: → #1317 GET v3/room_keys/version
+  22.251 device 1: → #1318 GET v3/room_keys/keys/!IpczOtMY…/cx3S37H8xXTkQtyz7m2r6MS1BADXQ3jyKRMLuCsN3SA
+  22.270 device 1: → #1325 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
+  22.278 device 1: ← #1317 200 after 29 ms
+  22.278 device 1: ← #1318 200 after 27 ms
+  22.280 device 1: ← #1325 404 after 10 ms M_NOT_FOUND Account data not found
+  22.284 device 1: → #1330 GET v3/room_keys/keys/!p5gxxeqB…/KXdETy/2M0Y06E+oTf0W4EfJf1bd95fhIdcZ2t/F7Pk
+  22.298 device 1: ← #1330 200 after 14 ms
+  22.311 device 1: → #1334 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
+  22.314 device 1: ← #1334 404 after 3 ms M_NOT_FOUND Account data not found
+  22.324 device 1: → #1337 PUT v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.zirco.msc4483.account_data.key
+  22.362 device 1: ← #1337 200 after 38 ms
+  22.362 alice JOM: ← #1314 200 after 125 ms account: dev.zirco.msc4483.account_data.key
+  22.373 alice JOM: → #1341 GET v3/sync
+  22.377 device 1: ← #1202 200 after 1030 ms account: dev.zirco.msc4483.account_data.key
+  22.379 device 1: → #1344 GET v3/rooms/!p5gxxeqB…/context/$XDV4WMCD…
+  22.383 device 1: → #1347 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/moe.sable.dehydrated_device
+  22.384 device 1: → #1348 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
+  22.397 device 1: ← #1348 404 after 14 ms M_NOT_FOUND Account data not found
+  22.398 device 1: ← #1347 404 after 15 ms M_NOT_FOUND Account data not found
+  22.405 device 1: ← #1344 200 after 27 ms
+  22.411 device 1: → #1349 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
+  22.428 device 1: ← #1349 404 after 17 ms M_NOT_FOUND Account data not found
+  22.429 device 1: → #1350 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.megolm_backup.v1
+  22.433 device 1: ← #1350 200 after 4 ms
+  22.436 device 1: → #1354 GET v3/room_keys/version
+  22.441 device 1: → #1355 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.reminders
+  22.442 device 1: → #1356 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/dev.achat.extensions
+  22.448 device 1: ← #1354 200 after 12 ms
+  22.448 device 1: → #1357 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.profile_overrides
+  22.452 device 1: ← #1355 404 after 11 ms M_NOT_FOUND Account data not found
+  22.452 device 1: ← #1356 404 after 10 ms M_NOT_FOUND Account data not found
+  22.455 device 1: ← #1357 404 after 7 ms M_NOT_FOUND Account data not found
+  22.461 device 1: → #1358 GET v3/room_keys/version
+  22.463 device 1: ← #1358 200 after 2 ms
+  22.470 device 1: → #1359 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/org.matrix.msc4529.profile_overrides
+  22.473 device 1: ← #1359 404 after 3 ms M_NOT_FOUND Account data not found
+  22.480 device 1: → #1360 POST org.matrix.simplified_msc3575/sync
+  22.482 device 1: → #1361 GET v3/room_keys/version
+  22.491 device 1: ← #1361 200 after 9 ms
+  22.493 device 1: → #1364 GET v3/rooms/!p5gxxeqB…/context/$zHbfQ1nJ…
+  22.499 device 1: ← #1364 200 after 6 ms
+  22.504 device 1: → #1367 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.key_backup
+  22.507 device 1: ← #1367 404 after 3 ms M_NOT_FOUND Account data not found
+  22.524 device 1: → #1368 GET v3/user/@alice-webkit-quoted-pictures:localhost/account_data/m.org.matrix.custom.backup_disabled
+  22.526 device 1: ← #1368 404 after 2 ms M_NOT_FOUND Account data not found
+  22.529 page: on the screen: + “Unlock”
+  22.532 page: on the screen: − “Recovery key or passphraseI can’t find itUnlock”
+  22.544 page: on the screen: + “written before achat existed”
+  22.564 device 1: → #1372 GET v3/rooms/!p5gxxeqB…/context/$-4z1FHXk…
+  22.568 device 1: ← #1372 200 after 4 ms
+  22.626 device 1: → #1379 GET v3/rooms/!p5gxxeqB…/context/$sBIeSPcl…
+  22.636 device 1: ← #1379 200 after 10 ms
+  22.668 device 1: → #1383 GET v3/rooms/!p5gxxeqB…/context/$sDNjQ1Kn…
+  22.675 device 1: ← #1383 200 after 7 ms
+  22.705 device 1: → #1389 GET v3/rooms/!p5gxxeqB…/context/$1L4r16hB…
+  22.712 device 1: ← #1389 200 after 7 ms
+  22.736 device 1: → #1393 GET v3/rooms/!p5gxxeqB…/context/$Te45zYyp…
+  22.743 page: on the screen: + “about words”
+  22.745 device 1: ← #1393 200 after 9 ms
+  22.762 device 1: → #1394 GET v3/rooms/!p5gxxeqB…/context/$wj3W1K4v…
+  22.769 device 1: ← #1394 200 after 7 ms
+  22.784 device 1: → #1395 GET v3/rooms/!p5gxxeqB…/context/$fzcyfjeU…
+  22.788 device 1: ← #1395 200 after 4 ms
+  22.799 device 1: → #1396 GET v3/rooms/!p5gxxeqB…/context/$4dl1nJO0…
+  22.803 device 1: ← #1396 200 after 4 ms
+  22.812 device 1: → #1397 GET v3/rooms/!p5gxxeqB…/context/$TKDqqvF1…
+  22.816 device 1: ← #1397 200 after 4 ms
+  22.826 device 1: → #1398 GET v3/rooms/!p5gxxeqB…/context/$85PRxi0N…
+  22.832 device 1: ← #1398 200 after 6 ms
+  22.844 device 1: → #1401 GET v3/rooms/!p5gxxeqB…/context/$lMTUlzCP…
+  22.849 device 1: ← #1401 200 after 5 ms
+  22.860 device 1: → #1402 GET v3/rooms/!p5gxxeqB…/context/$PkQx7G6R…
+  22.864 device 1: ← #1402 200 after 4 ms
+  22.880 device 1: → #1404 GET v3/rooms/!p5gxxeqB…/context/$hsBRLo8e…
+  22.884 device 1: ← #1404 200 after 4 ms
+  22.917 device 1: → #1409 GET v3/rooms/!p5gxxeqB…/context/$zO3jG65m…
+  22.922 device 1: ← #1409 200 after 5 ms
+  22.959 device 1: → #1413 GET v3/rooms/!p5gxxeqB…/context/$XTxU08mI…
+  22.967 device 1: ← #1413 200 after 8 ms
+  22.990 device 1: → #1419 GET v3/rooms/!p5gxxeqB…/context/$qkSwtK-4…
+  22.999 device 1: ← #1419 200 after 9 ms
+  23.025 page: pointerdown span.room-name “Old photos”
+  23.026 page: focusin a “OPOld photos6:43 PMabout words”
+  23.027 device 1: → #1425 GET v3/rooms/!p5gxxeqB…/context/$y-3rnmg8…
+  23.028 page: click span.room-name “Old photos”
+  23.029 page: popstate #/room/!p5gxxeqBnSTvl_UCwqAF0sF3VR4fDeDiDyJbZ82RGfU
+  23.030 page: hashchange #/room/!p5gxxeqBnSTvl_UCwqAF0sF3VR4fDeDiDyJbZ82RGfU
+  23.038 device 1: ← #1425 200 after 11 ms
+  23.074 page: on the screen: + “‹1Old photosLoading…Loading messages…+CancelSendSend” − “Pick a room.”
+  23.083 device 1: → #1431 GET v3/rooms/!p5gxxeqB…/state/m.room.pinned_events/
+  23.085 page: on the screen: + “(1) achat” − “achat”
+  23.091 device 1: ← #1431 404 after 8 ms M_NOT_FOUND Event not found.
+  23.091 device 1: → #1432 GET v3/rooms/!p5gxxeqB…/state
+  23.096 device 1: ← #1432 200 after 5 ms
+  23.096 device 1: → #1433 GET v3/rooms/!p5gxxeqB…/members
+  23.104 device 1: ← #1433 200 after 8 ms
+  23.154 device 1: → #1437 GET v3/rooms/!p5gxxeqB…/context/$_B7sTH9Y…
+  23.162 device 1: ← #1437 200 after 9 ms
+  23.319 device 1: ← #1360 cut off after 839 ms
+  23.333 device 1: → #1454 POST org.matrix.simplified_msc3575/sync
+  23.345 device 1: ← #1454 200 after 12 ms no events
+  23.374 device 1: → #1457 POST org.matrix.simplified_msc3575/sync
+  23.410 device 1: → #1461 GET v1/rooms/!p5gxxeqB…/threads
+  23.414 page: on the screen: − “Loading messages…”
+  23.415 device 1: ← #1461 200 after 5 ms
+  23.612 page: on the screen: + “Today” “Bobmore 16Not encrypted6:43 PM⋯” “more 17Not encrypted6:43 PM⋯” “more 18Not encrypted6:43 PM⋯” “more 19Not encrypted6:43 PM⋯” “more 29Not encrypted6:43 PM⋯” and 45 more
+  23.626 device 1: → #1482 GET v3/rooms/!p5gxxeqB…/event/$_zQ-ScgI…
+  23.626 device 1: → #1483 GET v3/rooms/!p5gxxeqB…/event/$Gxw1Ofgn…
+  23.648 device 1: → #1486 GET v3/rooms/!p5gxxeqB…/event/$b9FTRYe3…
+  23.654 device 1: ← #1482 200 after 28 ms
+  23.654 device 1: ← #1483 200 after 28 ms
+  23.656 device 1: ← #1486 200 after 8 ms
+  23.656 device 1: → #1488 GET v3/rooms/!p5gxxeqB…/event/$dg0beyGT…
+  23.658 device 1: → #1489 POST v3/rooms/!p5gxxeqB…/receipt/m.read/$_B7sTH9Y…
+  23.669 device 1: ← #1488 200 after 13 ms
+  23.690 device 1: ← #1489 200 after 31 ms
+  23.695 device 1: ← #1457 200 after 321 ms !p5gxxeq: m.receipt
+  23.699 bob VIN: ← #1228 200 after 1898 ms !p5gxxeq: m.receipt
+  23.706 bob VIN: → #1492 GET v3/sync
+  23.706 alice JOM: ← #1341 200 after 1333 ms !p5gxxeq: m.receipt
+  23.709 alice JOM: → #1493 GET v3/sync
+  23.729 device 1: → #1496 POST v3/rooms/!p5gxxeqB…/read_markers
+  23.742 device 1: ← #1496 200 after 13 ms
+  23.744 device 1: → #1501 POST org.matrix.simplified_msc3575/sync
+  23.754 alice JOM: ← #1493 200 after 45 ms !p5gxxeq: m.fully_read
+  23.760 alice JOM: → #1502 GET v3/sync
+  23.763 device 1: ← #1501 200 after 19 ms !p5gxxeq: m.fully_read
+  23.780 device 1: → #1506 POST org.matrix.simplified_msc3575/sync
+  23.976 page: on the screen: + “Bob” “Photo” “Unlocked later, so this device can’t check who wrote it” and 6 more
+  24.026 device 1: → #1542 GET v3/rooms/!p5gxxeqB…/event/$6hrmYM_z…
+  24.027 device 1: → #1543 GET v3/rooms/!p5gxxeqB…/event/$7uNLH9xg…
+  24.039 device 1: → #1547 GET v1/media/download/localhost/CiUShvbbhXJuHxtuleRbqapo
+  24.053 device 1: ← #1543 200 after 26 ms
+  24.053 device 1: ← #1542 200 after 27 ms
+  24.058 device 1: → #1551 GET v1/media/download/localhost/uPjCZrLpOejXzmqUlqtgHyXa
+  24.059 device 1: → #1552 GET v1/media/download/localhost/cGlUBBaxhIwGmyVgdtjMESvS
+  24.165 page: on the screen: + “Bob” “Photo” “Unlocked later, so this device can’t check who wrote it” “Words”
+  24.498 test: waits for all quotes
+  24.500 test: has seen all quotes
+  24.535 test: waits for the picture of lake
+  24.545 device 1: ← #1547 200 after 506 ms
+  24.546 device 1: → #1640 GET v1/media/thumbnail/localhost/lfudzapZweIsZfsZZGdYfhYV
+  24.553 device 1: ← #1552 200 after 494 ms
+  24.553 device 1: ← #1551 200 after 495 ms
+  24.556 device 1: ← #1640 200 after 10 ms
+  49.101 bob VIN: ← #1492 200 after 25395 ms account: m.presence ×2
+  49.103 bob VIN: → #2046 GET v3/sync
+  49.104 alice JOM: ← #1502 200 after 25344 ms account: m.presence ×2
+  49.107 alice JOM: → #2047 GET v3/sync
+  49.113 bob VIN: ← #2046 200 after 9 ms account: m.presence ×2
+  49.115 bob VIN: → #2048 GET v3/sync
+  49.115 alice JOM: ← #2047 200 after 8 ms account: m.presence ×2
+  49.118 alice JOM: → #2049 GET v3/sync
+  51.944 device 1: ← #1261 200 after 30004 ms no events
+  51.959 device 1: → #2050 PUT v3/sendToDevice/m.room_key_request/b3798bc2839a4f65a3a7d9da55e18d92
+  51.960 device 1: → #2051 PUT v3/sendToDevice/m.room_key_request/ecda6bb4e9e44f7988fd1dcacdf2c220
+  51.965 device 1: ← #2050 200 after 6 ms
+  51.968 alice JOM: ← #2049 200 after 2850 ms account: m.room_key_request
+  51.972 alice JOM: → #2052 GET v3/sync
+  51.972 alice JOM: → #2053 PUT v3/sendToDevice/m.room.encrypted/bcbce36a57814aa69a3e54796178dbce
+  51.973 device 1: ← #2051 200 after 13 ms
+  51.977 alice JOM: ← #2052 200 after 5 ms account: m.room_key_request
+  51.981 alice JOM: → #2054 GET v3/sync
+  51.982 alice JOM: ← #2053 200 after 10 ms
+  51.982 alice JOM: → #2055 PUT v3/sendToDevice/m.room.encrypted/360658c703884b7cac8d52ffe6d8c4db
+  51.983 device 1: → #2056 POST org.matrix.simplified_msc3575/sync
+  51.986 device 1: ← #2056 200 after 3 ms account: m.room_key_request ×2, m.room.encrypted
+  51.989 alice JOM: ← #2055 200 after 7 ms
+  52.006 device 1: → #2057 POST org.matrix.simplified_msc3575/sync
+  52.009 device 1: ← #2057 200 after 3 ms account: m.room.encrypted
+  52.028 device 1: → #2058 POST org.matrix.simplified_msc3575/sync
+  53.583 device 1: → #2059 GET v3/rooms/!p5gxxeqB…/messages
+  53.583 device 1: GET of a page of !p5gxxeqB… is held, and keeps a connection
+  53.787 device 1: ← #1506 200 after 30007 ms no events
+  53.793 device 1: → #2060 POST org.matrix.simplified_msc3575/sync
+  64.619 test: failed: Timed out waiting for the picture of lake
 browser-test: FAIL
