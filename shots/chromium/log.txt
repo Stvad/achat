@@ -1,35 +1,107 @@
-(node:2684) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2842) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-[chromium] message-first: the message is out at once, with its picture, and the file comes after it
 [chromium] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
+[chromium] message-first: the message is out at once, with its picture, and the file comes after it
 [chromium] media: someone can be tagged in a caption
 [chromium] message-first: one that achat was closed over is delivered the next time
-[chromium] covered: what its sender hid is covered in the chat, among all photos, and when one swipes to it
 [chromium] media: a picture has its space before it’s there
-[chromium] covered: a search finds it by its name, without giving that away
+[chromium] covered: what its sender hid is covered in the chat, among all photos, and when one swipes to it
 [chromium] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
-[chromium] covered: a tap shows it everywhere, without opening or playing it
 [chromium] media: pictures can be pasted and dropped, and nothing goes out without asking
-[chromium] covered: one that’s forwarded stays hidden for whoever gets it
+[chromium] covered: a search finds it by its name, without giving that away
+[chromium] covered: a tap shows it everywhere, without opening or playing it
 [chromium] message-first: one that the server refuses is named, also after a restart, and can be sent again
+[chromium] covered: one that’s forwarded stays hidden for whoever gets it
+[chromium] media: on a computer, what’s typed after pasting a picture is its caption
 [chromium] covered: nor is it named when it can’t be sent
 [chromium] covered: leaving the chat covers it again
-browser-test: chromium covered passed (19.8s)
-[chromium] media: on a computer, what’s typed after pasting a picture is its caption
+browser-test: chromium covered passed (20.8s)
 [chromium] message-first: deleting the message ends the delivery
-[chromium] media: a photo goes without the place it was taken, unless this chat keeps it
 [chromium] message-first: a friend’s video that’s still on its way says so, and opens by itself once it’s there
+[chromium] media: a photo goes without the place it was taken, unless this chat keeps it
 [chromium] media: a PNG goes without a place that is compressed
 [chromium] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
 [chromium] message-first: they come in the order they were written, whether the server gave an address or not
+[chromium] extension-points: one adds an action and a line, wraps the messages, and takes an action away
 [chromium] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
-[chromium] message-first: with somebody on another server there, the file goes first, as ever
 [chromium] media: a picture stays open while it’s sent
-[chromium] message-first: the browser goes on alone once achat has left the screen, also while the page is frozen
 [chromium] media: an upload shows how far it is, and can be cancelled
 [chromium] media: a video shows its first frame, and plays
-[chromium] message-first: one that achat is closed over is delivered nevertheless
-browser-test: chromium message-first passed (36.1s)
+[chromium] message-first: with somebody on another server there, the file goes first, as ever
 [chromium] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
-browser-test: chromium media passed (36.8s)
-browser-test: PASS
+browser-test: chromium media passed (35.1s)
+[chromium] extension-points: one sends when it’s told to, also after a wait, and never by itself
+[chromium] extension-points: one that uses an old name says what to write instead, and all else goes on, also after a restart
+[chromium] extension-points: one that can’t draw is taken out, and the messages and the other extension stay
+[chromium] extension-points: one gives the room other colours, for light and dark, and leaves the rest as it was
+browser-test: chromium extension-points passed (19.5s)
+[chromium] message-first: the browser goes on alone once achat has left the screen, also while the page is frozen
+[chromium] message-first: one that achat is closed over is delivered nevertheless
+browser-test: chromium message-first passed (47.4s)
+[chromium] picture-captions FAILED locator.waitFor: Timeout 40000ms exceeded.
+Call log:
+  - waiting for locator('.message[data-event="$itSiD_vkgpI27DjaDxL-vmjwyP_6uyephgDtFWm5OYQ"] .photo img') to be visible
+
+    at run (/home/runner/work/achat/achat/scripts/browser/picture-captions.scenario.mjs:32:75)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  log: [
+    `  - waiting for locator('.message[data-event="$itSiD_vkgpI27DjaDxL-vmjwyP_6uyephgDtFWm5OYQ"] .photo img') to be visible`
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+‹
+Secret plans
+Start of the conversation
+Today
+“bob-chromium-picture-captions” joined
+New messages
+bob-chromium-picture-captions
+written before achat existed
+1:55 AM
+⋯
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+Oh
+1:55 AM
+⋯
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+bob-chromium-picture-captions
+We walked around the whole lake before breakfast, and nobody else was there until the first boat came over
+1:55 AM
+⋯
+1:55 AM
+⋯
+↓
+6
++
+Failed to load resource: the server responded with a status of 404 (Not Found)
+WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
+WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
+WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-picture-captions:localhost" device_id="YFXANAWKGT" curve25519_key="curve25519:IlLho8Mtao1r1WcD/c9klO4WEWJ+D7KxXfny63qdEQo" ed25519_key="ed25519:MWLZ/MtM+JwImEn33nYTGHWb7kY+nOy38Y1Ovtnd3ec"
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-picture-captions:localhost" device_id="YFXANAWKGT" curve25519_key="curve25519:IlLho8Mtao1r1WcD/c9klO4WEWJ+D7KxXfny63qdEQo" ed25519_key="ed25519:MWLZ/MtM+JwImEn33nYTGHWb7kY+nOy38Y1Ovtnd3ec"
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!3lO_w1TBQ09rf7A_1q7DuR4GsISGMd8FSHaZaXb262Y"}:decrypt_room_event{room_id="!3lO_w1TBQ09rf7A_1q7DuR4GsISGMd8FSHaZaXb262Y" sender="@bob-chromium-picture-captions:localhost" sender="@bob-chromium-picture-captions:l
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
+WARN decrypt_room_event{room_id="!3lO_w1TBQ09rf7A_1q7DuR4GsISGMd8FSHaZaXb262Y" sender="@bob-chromium-picture-captions:localhost" sender="@bob-chromium-picture-captions:localhost" event_id="$M1Cy7T8njaVUG1Kcp7D_DU3-KjlyWBtEQE1nKI_qghM" event_id="$M1Cy7T8njaVUG1Kcp7D_DU3-KjlyWBtEQE1nKI_qghM" origin_se
+WARN retry_decryption:decrypt_room_event{room_id="!3lO_w1TBQ09rf7A_1q7DuR4GsISGMd8FSHaZaXb262Y" sender="@bob-chromium-picture-captions:localhost" sender="@bob-chromium-picture-captions:localhost" event_id="$M1Cy7T8njaVUG1Kcp7D_DU3-KjlyWBtEQE1nKI_qghM" event_id="$M1Cy7T8njaVUG1Kcp7D_DU3-KjlyWBtEQE1nK
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!3lO_w1TBQ09rf7A_1q7DuR4GsISGMd8FSHaZaXb
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+WARN next_sync_with_lock:sync_once{conn_id="encryption" pos="0/s41_7_0_2_39_1_14_46_0_1_1_1_1_1" pos="0/s41_7_0_2_39_1_14_46_0_1_1_1_1_1" timeout=30000 timeout=30000}:handle_response:receive_sync_changes_msc4186:receive_to_device_event{sender="@alice-chromium-picture-captions:localhost" sender="@ali
+No available adapters.
+browser-test: FAIL
