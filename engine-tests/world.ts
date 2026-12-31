@@ -14,6 +14,16 @@ export const createDevice = (bundles: Bundles) => {
   const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
   const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
+  let ahead = 0
+  /** What time it is for achat's page. */
+  const Clock = class extends Date {
+    constructor(...given: unknown[]) {
+      super(...(given.length ? given : [Date.now() + ahead]) as [number])
+    }
+    static override now() {
+      return Date.now() + ahead
+    }
+  }
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -165,13 +175,15 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
+    /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */
+    putClockOn: (ms: number) => { ahead += ms },
     /** What's on the device, for tests that look at it or damage it. */
     databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
       const window = new Window({url: ORIGIN})
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = window // for the HTML in messages
-      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
+      const page = createWorld('Window', {Date: Clock, localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {

@@ -15,14 +15,16 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
 export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
-export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
+export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
-  device(homeserver: string, user: string): Promise<MatrixClient>
+  device(homeserver: string, user: string, options?: {register?: boolean; named?: string}): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
   eventsIn(client: MatrixClient, roomId: string): MatrixEvent[]
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
   post(url: string, token: string | null, body?: object): Promise<Response>
+  /** By message, kind and user id. */
+  receiptsIn(client: MatrixClient, roomId: string): Promise<Record<string, Record<string, Record<string, {thread_id?: string}>>>>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
   setUpRecovery(client: MatrixClient, user: string): Promise<string>
@@ -35,3 +37,13 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
 }
+
+/** What the server has right now, which the client's own store may not have heard of. Null if there's none. */
+export const accountData = async <T>(client: MatrixClient, type: string): Promise<T | null> => {
+  const answer = await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId()!)}/account_data/${type}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  if (!answer.ok && answer.status !== 404) throw new Error(`${answer.status} for ${type}`)
+  return answer.ok ? await answer.json() as T : null
+}
+/** Her direct chats, by the person. */
+export const directChats = async (client: MatrixClient) => await accountData<Record<string, string[]>>(client, 'm.direct') ?? {}
+export const invitedTo = (client: MatrixClient) => client.getRooms().filter(room => room.getMyMembership() === 'invite').map(({roomId}) => roomId)

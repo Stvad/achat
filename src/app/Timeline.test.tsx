@@ -25,6 +25,7 @@ let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
 let roomBefore: string | null
+let isCutOff = false
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
   messages = now
@@ -42,7 +43,7 @@ const chat = standIn({
   happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
   replaced: {before: () => roomBefore},
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => isCutOff, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
 })
 
@@ -60,7 +61,7 @@ beforeEach(() => {
   happenings = []
   missed = null
   roomBefore = null
-  ;[markedUnread, isLive] = [false, true]
+  ;[markedUnread, isLive, isCutOff] = [false, true, false]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -312,4 +313,13 @@ it('leads from the start of a conversation to the room that it took the place of
   roomBefore = '!old'
   await load(lines(0, 3))
   expect([start().textContent, start().querySelector('a')?.getAttribute('href')]).toEqual(['Older messages are in the room before this one', roomHref('!old')])
+})
+
+it('says that the beginning of a thread can’t be seen, where the server doesn’t show it', async () => {
+  messages = lines(0, 2)
+  await open()
+  expect(page.textContent).toContain('Start of the conversation')
+  isCutOff = true
+  await load(lines(0, 3))
+  expect(page.textContent).toContain('You can’t see how this thread began')
 })

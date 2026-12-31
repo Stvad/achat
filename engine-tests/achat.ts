@@ -64,6 +64,7 @@ export const deviceOf = (user: string) => {
       /** As when the system ends it, in the middle of anything. */
       cutOff: close,
     }
+    return {phone, open}
   }
   return {phone, open}
 }
@@ -119,4 +120,5 @@ export const people = async () => {
   }
   return {...all, homeserver, phone, open, another, newRoom}
 }
+export type Phone = ReturnType<typeof createDevice>
 export type Achat = Awaited<ReturnType<Awaited<ReturnType<typeof people>>['open']>>

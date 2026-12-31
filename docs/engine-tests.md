@@ -15,9 +15,10 @@
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
 - `another()` is one more device of hers, and `deviceOf(user)` one of anybody's.
+- `phone.putClockOn(ms)` is as if so much time had passed, for achat's page: timers don't go off sooner, and the engine keeps its own time. `skip(ms)` lets the page's timers that wait for no longer than that go off now. The worker's go on as they are.
 - `extend(achat)` (`extending.ts`) runs extensions beside the chat, as the app does.
 - `together()` (`together.ts`) is for what goes from Alice to Bob: `hold` keeps requests of one kind waiting, `refuse` has the server say no to them. `sendingFiles()` (`sendingFiles.ts`) adds files.
-- `skip(ms)` lets the page's timers that wait for no longer than that go off now. The worker's go on as they are.
+- `network.ts` holds back what a test names, or everything that comes by itself. `fromElsewhere.ts` has people and invitations look as if they came from another server: there's only one, so nothing between servers is real.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.
