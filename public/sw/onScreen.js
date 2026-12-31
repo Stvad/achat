@@ -32,8 +32,6 @@
       await self.registration.showNotification(title, {...options, ...noted})
     } finally {
       state.arrivedBy = Date.now() + ARRIVES_MS
-      const last = shown.get(tag)
-      last.arrivedBy = Math.max(last.arrivedBy, state.arrivedBy) // of one that began later but was faster
     }
   }
   const closeOnceArrived = async (tag, mine) => {

@@ -203,6 +203,20 @@ describe('when the browser takes long', () => {
     expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
   })
 
+  it('leaves a message alone that got there while it was looking, and so wasn’t seen', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    await wait(5000)
+    showing = [2500]
+    const second = phone.push({eventId: '$two', ...text('two')}, 10)
+    await wait(100)
+    looking = [0, 1000]
+    const read = phone.read([room(0)])
+    await wait(10_000)
+    await Promise.all([read, second])
+    expect(onScreen(phone)[0]?.[1]).toContain('two')
+  })
+
   it('brings nothing back that was taken down while a message looked for what’s there', async () => {
     const phone = slowPhone()
     await phone.push({eventId: '$one', ...text('one')}, 10)
@@ -367,16 +381,16 @@ describe('in Safari, which keeps several with the same tag', () => {
     expect([phone.history.length, says(phone)]).toEqual([2, []])
   })
 
-  it('leaves no text after signing out while a message is being shown', async () => {
+  it.each([1000, 6000])('leaves no text after signing out while a message is being shown for %d ms', async takes => {
     let ms = 0
     const phone = device({isSafari: true, before: () => after(ms)()})
     await phone.push({eventId: '$one', ...text('one')}, 10)
-    ms = 1000
+    ms = takes
     const second = phone.push({eventId: '$two', ...text('two')})
     await wait(500)
     for (const path of Object.keys(phone.kept)) delete phone.kept[path]
     const closed = phone.act(() => closeNotifications(tag => tag.startsWith('!')))
-    await wait(10_000)
+    await wait(30_000)
     await Promise.all([second, closed])
     expect(says(phone)).toEqual(['New message'])
   })
