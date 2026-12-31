@@ -30,6 +30,7 @@ const setUp = () => {
   const stored = new Map()
   const engineOf = new Map()
   /** `fate` says what happens to each request, one after the other. After that, they work. */
+  const began = turned
   const world = {version: 1, engine: 1, now: Date.parse('2027-01-01'), urgent: 0, isOnline: true, hasTrouble: false, isStorageBroken: false, fate: [], noticesAfter: 0}
   const pathOf = request => new URL(request.url ?? request, 'https://achat.example').pathname
   const partsOf = (version, engine) => [`/assets/index-${version}.js`, `/assets/worker-${version}.js`, `/assets/sable_wasm_bg-${engine}.wasm`]
@@ -145,7 +146,7 @@ const setUp = () => {
       return isStopped ? never() : act(...given)
     }
     const itsCache = Object.fromEntries(Object.entries(cache).map(([name, act]) => [name, alive(act)]))
-    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now + turned * TURN_MS, parse: Date.parse})
+    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now + (turned - began) * TURN_MS, parse: Date.parse})
     return listeners
   }
   /** What its pages have heard. */
