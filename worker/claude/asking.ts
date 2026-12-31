@@ -42,7 +42,7 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
     refers_to: referred.filter(Boolean),
     ...(run.question !== null && {answers_question: run.question}),
     ...picturesOf(run.event_id),
-    earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request, asked_by: asker === run.asker ? 'they' : 'somebody else', ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
+    earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request, asked_by: asker === run.asker ? 'they' : asker === owner ? 'the owner' : 'somebody else', ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
     ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   }, null, 2).replaceAll('<', '\\u003c')
   return {brief, hasAsides: newest.some(({isAside}) => isAside)}
@@ -226,9 +226,9 @@ export const goOn = async (desk: Desk, run: Run, pull: number, now: string, othe
 }
 
 /** The session that a message in the thread is for. With @Claude it's about the latest task there, not about an older one
- *  that is being repaired. */
+ *  that is being repaired. A silent one is waited for only if nobody has gone on after it. */
 const whoIsThere = (runs: Run[], addressed: boolean, now: number): Run | undefined =>
-  runs.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < runs.length - 1)) || (!addressed && mayCallAgain(run, now)))
+  runs.findLast((run, i) => (isListening(run, now) && !(addressed && run.restarted_at !== null && i < runs.length - 1)) || (!addressed && mayCallAgain(run, now) && runs.slice(i + 1).every(({state}) => state === 'failed')))
 /** An answer is for the session that asked. While that waits for one it calls all the time, so if it's silent, it's gone. */
 const whoAsked = (runs: Run[], id: string, now: number): Run | undefined => runs.find(run => run.id === id && isListening(run, now))
 
@@ -304,7 +304,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
       await runs.askToStop({id: asking.run_id}, now)
       return refuse('Then I’ll leave it at that.', 'stopping')
     }
-    if (isTheirs || !there) return addressed ? refuse(isTheirs ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
+    if (isTheirs || !there) return addressed ? refuse(earlier.every(isBy) ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
   }
   const running = question ? whoAsked(earlier, question.run_id, now) : there
   if (running && isBy(running) && await passOn(desk, running, event, request, others)) return

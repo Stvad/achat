@@ -551,7 +551,7 @@ describe('a message in the thread', () => {
       world.invited.set(FRIEND, OWNER)
       await world.session({state: 'leaving'})
       await world.write(FRIEND, '@Claude dark mode', {'m.relates_to': {'m.in_reply_to': {event_id: world.sent[0].id}}})
-      expect(world.briefs[1]).toMatchObject({request: '@Claude dark mode', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', asked_by: 'somebody else'}]})
+      expect(world.briefs[1]).toMatchObject({request: '@Claude dark mode', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', asked_by: 'the owner'}]})
       expect(world.last().content).toMatchObject({'m.relates_to': {event_id: thread}})
     })
 
@@ -570,7 +570,7 @@ describe('a message in the thread', () => {
         await world.push(id)
         expect(world.briefs).toHaveLength(2)
         // Their own words from before aren't marked as somebody else's.
-        expect(world.briefs[1]).toMatchObject({request: '@Claude in blue', earlier_requests_in_this_thread: [{asked_by: 'somebody else', said_since: [{who: 'they', text: 'in red'}]}]})
+        expect(world.briefs[1]).toMatchObject({request: '@Claude in blue', earlier_requests_in_this_thread: [{asked_by: 'the owner', said_since: [{who: 'they', text: 'in red'}]}]})
         expect(world.rows('SELECT asker, look_because FROM claude_runs ORDER BY rowid')).toEqual([{asker: OWNER, look_because: expect.anything()}, {asker: FRIEND, look_because: expect.stringContaining('somebody else')}])
         expect(world.last()).toMatchObject({body: expect.stringMatching(/^On it/), content: {'m.mentions': {user_ids: [FRIEND]}}})
       })
@@ -668,6 +668,15 @@ describe('a message in the thread', () => {
           expect(said).toContainEqual({who: 'somebody else', text: '(by somebody else) yes', refers_to: ['(by somebody else) hide the names']})
         })
 
+        it('hears that nobody reads what they write when theirs has ended and the older one is only silent', async () => {
+          await world.session({key: world.briefs[0].chat_key})
+          pass(25)
+          await add(FRIEND, '@Claude in blue')
+          await world.session({state: 'leaving'})
+          await add(FRIEND, 'and short')
+          expect(world.last().body).toContain('Nobody has read that')
+        })
+
         it.each(['stop', '@Claude stop'])('stops their own with “%s”, whichever is the latest', async words => {
           await add(FRIEND, '@Claude in blue')
           const theirs = world.briefs[1].chat_key
@@ -700,6 +709,16 @@ describe('a message in the thread', () => {
         expect(world.briefs).toHaveLength(2)
         expect(world.last().body).toContain('That’s all for today')
       })
+    })
+
+    it('is said to be lost if it was for Claude, by somebody who may ask', async () => {
+      world.invited.set(FRIEND, OWNER)
+      await add(FRIEND, '@Claude in red')
+      await add(FRIEND, 'nice')
+      await add(STRANGER, '@Claude in blue')
+      pass(60)
+      await world.checkUp()
+      expect(world.sent.filter(({body}) => body.includes('didn’t reach'))).toMatchObject([{body: expect.stringMatching(/^“@Claude in red”/), content: {'m.mentions': {user_ids: [FRIEND]}}}])
     })
 
     it('stays marked if the session comes back right after it ended', async () => {
