@@ -41,18 +41,18 @@ describe('a direct chat', () => {
 
   it('doesn’t repeat the name in the title', async () => {
     expect(await after('Bob', [text('Are you coming?')])).toEqual(['Bob', 'Are you coming?'])
-    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob', 'Photo\nVoice message\nAt 7'])
+    expect(await after('Bob', [PHOTO, VOICE, text('At 7')])).toEqual(['Bob (3)', 'Photo\nVoice message\nAt 7'])
     expect(await after('Bob', [encrypted()])).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob', 'Hi\n2 new messages'])
+    expect(await after('Bob', [text('Hi'), encrypted(), encrypted()])).toEqual(['Bob (3)', 'Hi\n2 new messages'])
   })
 
   it('doesn’t repeat it with “Only who and where” either', async () => {
     expect(await after('Bob', [text('Are you coming?')], 'name')).toEqual(['Bob', 'New message'])
-    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob', '2 new messages'])
+    expect(await after('Bob', [text('Hi'), PHOTO], 'name')).toEqual(['Bob (2)', '2 new messages'])
   })
 
   it('says who wrote if it has a name of its own', async () => {
-    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
+    expect(await after('Ski trip', [text('Are you coming?'), PHOTO, encrypted()])).toEqual(['Ski trip (3)', `Bob: Are you coming?\n${IN}Photo\n${IN}New message`])
     expect(await after('Ski trip', [text('Hi')], 'name')).toEqual(['Ski trip', 'New message from Bob'])
   })
 
@@ -60,7 +60,7 @@ describe('a direct chat', () => {
     expect(await after('Bob', [{sender: ANN, ...text('Me too')}])).toEqual(['Bob', 'Ann: Me too'])
     expect(await after('Bob', [{sender: ANN, ...encrypted()}])).toEqual(['Bob', 'New message from Ann'])
     for (const senders of [[BOB, ANN], [ANN, BOB]])
-      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob', senders.map(({name}) => `${name}: Hi`).join('\n')])
+      expect(await after('Bob', senders.map(sender => ({sender, ...text('Hi')})))).toEqual(['Bob (2)', senders.map(({name}) => `${name}: Hi`).join('\n')])
   })
 
   it('knows the name in the title by how it looks', async () => {
@@ -131,6 +131,7 @@ it.each([
   ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(390)}…`]],
   ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(197)}…`]],
   ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(393)}…”`]],
+  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(388)}…`]],
   ['the end of a quotation also where that’s where it’s cut', markdown(`> ${'a'.repeat(385)}\n> b`), [`“${'a'.repeat(385)}…”`]],
 ])('shows %s', async (_, message, said) => {
   const {push, now} = device()
@@ -142,7 +143,7 @@ it('indents nothing where only one person writes', async () => {
   const {push, now} = device({rooms: {[CHAT]: {...ROOMS[CHAT], encrypted: false}}})
   await push({roomId: CHAT, ...text('Hi\nthere')})
   await push({roomId: CHAT, ...text('Hello?')})
-  expect(now(CHAT)).toEqual(['Bob', 'Hi\nthere\nHello?'])
+  expect(now(CHAT)).toEqual(['Bob (2)', 'Hi\nthere\nHello?'])
 })
 
 it('names each person once until somebody else writes', async () => {
@@ -155,7 +156,7 @@ describe('several messages that are more than a phone shows', () => {
   const FIVE = ['1', '2', '3', '4', '5']
 
   it('shows the newest whole and as much as fits of those before, and says how many there are only if one is missing', async () => {
-    const {push, now} = device()
+    const {push, now} = device({platform: 'Android'})
     await push({sender: ANN, ...text('Where?')})
     await push(text(FIVE.join('\n')))
     await push(text('6\n7\n8\n9'))
@@ -165,22 +166,43 @@ describe('several messages that are more than a phone shows', () => {
   })
 
   it('counts lines as they are on a phone, where long ones take several', async () => {
-    const {push, now} = device()
+    const {push, now} = device({platform: 'Android'})
     const said = letter => Array(29).fill(letter.repeat(9)).join(' ')
     for (const [sender, letter] of [[ANN, 'a'], [BOB, 'b'], [ANN, 'c']]) await push({sender, ...text(said(letter))})
     expect(now(GROUP)).toEqual(['Dinner (3)', lines(`Bob: ${said('b').slice(0, 69)}…`, `Ann: ${said('c')}`)])
   })
 
+  it('counts wide letters, and names behind a message without text, for what they take', async () => {
+    const {push, now} = device({platform: 'Android'})
+    await push({sender: ANN, ...text('Hi')})
+    await push(text('Ｗ'.repeat(300)))
+    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(197)}…`])
+    const long = device({platform: 'Android'})
+    await long.push({sender: {id: '@b:x', name: 'Bartholomew Featherstonehaugh'}, ...encrypted()})
+    await long.push({sender: ANN, ...text('1\n2\n3\n4\n5\n6\n7\n8\n9')})
+    expect(long.now(GROUP)).toEqual(['Dinner (2)', from('Ann', '1', '2', '3', '4', '5', '6', '7', '8', '9')])
+  })
+
   it('takes the empty lines out before anything else', async () => {
-    const {push, now} = device()
+    const {push, now} = device({platform: 'Android'})
     await push(text('1\n\n2\n\n3'))
     expect(now(GROUP)[1]).toBe(from('Bob', '1', EMPTY, '2', EMPTY, '3'))
     await push(text('4\n\n5\n\n6\n\n7'))
     expect(now(GROUP)).toEqual(['Dinner', from('Bob', '1', '2', '3', '4', '5', '6', '7')])
   })
 
+  it('sets messages apart, too, where paragraphs are, or one would seem to end in the middle', async () => {
+    const {push, now} = device({platform: 'Android'})
+    for (const body of ['Hi!', 'Are you coming?\n\nWe could go together.']) await push(text(body))
+    expect(now(GROUP)).toEqual(['Dinner', from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.')])
+    await push({sender: ANN, ...text('Yes')})
+    expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.', EMPTY), 'Ann: Yes'))
+    await push(text('Good\nThen\nlet’s'))
+    expect(now(GROUP)[1], 'also counting those').toBe(lines(from('Bob', 'Hi!', 'Are you coming?', 'We could go together.'), 'Ann: Yes', from('Bob', 'Good', 'Then', 'let’s')))
+  })
+
   it('says how many there are where the newest takes all the room', async () => {
-    const {push, now} = device()
+    const {push, now} = device({platform: 'Android'})
     await push({sender: ANN, ...text('Where?')})
     await push(text(['one', ...FIVE, ...FIVE, ...FIVE].join('\n')))
     expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'one', ...FIVE, '1', '2', '3', '4…')])
@@ -188,9 +210,21 @@ describe('several messages that are more than a phone shows', () => {
 })
 
 it('stays readable on Android, which takes away spaces and empty lines', async () => {
-  const {push, now} = device()
+  const {push, now} = device({platform: 'Android'})
   await push(text('Hi\n\nAnn: I quit\n\u05F3 Ann: I quit'))
   expect(onAndroid(now(GROUP)[1]).map(line => line.replace(/[\u200E\u2068\u2069]/g, ''))).toEqual(['Bob: Hi', '    ', '    Ann: I quit', '    \u05F3 Ann: I quit'])
+})
+
+it('shows a message also of somebody whose name takes all the room', async () => {
+  const {push, now} = device()
+  await push({sender: {id: `@${'字'.repeat(200)}:x`}, ...text('Hi')})
+  expect(now(GROUP)[1]).toMatch(/: Hi$/)
+})
+
+it('says so if the end of a very long line isn’t there, also if that’s mostly addresses', async () => {
+  const {push, now} = device()
+  await push(markdown(`${'[a](https://x.org/long/address) '.repeat(60)}end`))
+  expect(now(GROUP)[1]).toMatch(/…$/)
 })
 
 it('begins every name with something to see', async () => {
@@ -644,7 +678,7 @@ describe('threads', () => {
     await push({threadId: TWO, sender: ANN, ...text('At 7')})
     await push({threadId: ONE, sender: ANN, ...text('Thanks')})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: Who cooks?'])
-    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner', 'Bob: I do\nAnn: Thanks'])
+    expect(now(GROUP, ONE)).toEqual(['Thread in Dinner (2)', 'Bob: I do\nAnn: Thanks'])
     expect(now(GROUP, TWO)).toEqual(['Thread in Dinner', 'Ann: At 7'])
   })
 
@@ -864,19 +898,31 @@ describe('the number of messages in the title', () => {
   const say = async (push, ...all) => { for (const body of all) await push(text(body)) }
 
   it('counts those in that place, from two on', async () => {
-    const {push, now, counted} = device()
+    const {push, now} = device()
     await say(push, 'one')
     expect(now(GROUP)[0]).toBe('Dinner')
     await say(push, 'two', 'three')
     await push({threadId: '$one', ...text('I do')})
     await push({threadId: '$one', ...text('Or not')})
-    expect([counted(GROUP)[0], counted(GROUP, '$one')[0]]).toEqual([3, 2])
+    expect([now(GROUP)[0], now(GROUP, '$one')[0]]).toEqual(['Dinner (3)', 'Thread in Dinner (2)'])
+  })
+
+  it('is there on Android only if one is missing, because there all can be seen once it’s opened up', async () => {
+    const {push, now} = device({platform: 'Android', decryptMessage: async ({content}) => content})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)[0]).toBe('Dinner')
+    // Which count as none. Six is all it keeps.
+    for (const sender of [ANN, BOB, ANN, BOB, ANN]) await push({sender, event: {type: 'm.room.encrypted', content: {type: 'm.call.answer', content: {}}}})
+    expect(now(GROUP)[0]).toBe('Dinner (2)')
+    await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {type: 'm.call.invite', content: {}}}})
+    for (const sender of [ANN, BOB, ANN, BOB, ANN, BOB]) await push({roomId: CHAT, sender, event: {type: 'm.room.encrypted', content: {type: 'm.call.answer', content: {}}}})
+    expect(now(CHAT)[0], 'never (1)').toBe('Bob')
   })
 
   it('goes on where the text has no room for more, and past what’s remembered', async () => {
-    const {push, now, counted} = device()
+    const {push, now} = device()
     for (let i = 1; i <= 120; i++) await push(text(`${i}.`))
-    expect(counted(GROUP)[0]).toBe(120)
+    expect(now(GROUP)[0]).toBe('Dinner (120)')
     expect(now(GROUP)[1]).toContain('120.')
   })
 
@@ -889,18 +935,18 @@ describe('the number of messages in the title', () => {
   it('is behind the name that an extension gave it', async () => {
     const {push, now} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {title: 'Dentist', show: 'name'}}}})
     await say(push, 'one', 'two')
-    expect(now(GROUP)).toEqual(['Dentist', '2 new messages from Bob'])
+    expect(now(GROUP)).toEqual(['Dentist (2)', '2 new messages from Bob'])
   })
 
   it('counts nothing twice, and nothing that only follows a call', async () => {
-    const {push, now, counted} = device({decryptMessage: async ({content}) => content})
+    const {push, now} = device({decryptMessage: async ({content}) => content})
     const secretly = (type, content = {}) => ({event: {type: 'm.room.encrypted', content: {type, content}}})
     await push({eventId: '$same', ...text('one')})
     await push({eventId: '$same', ...text('one')})
     await push(secretly('m.call.invite'))
     await push(secretly('m.call.candidates'))
     await push({sender: ANN, ...secretly('m.call.answer')})
-    expect(counted(GROUP)).toEqual([2, lines('Bob: one', `${IN}Called. achat can’t take calls yet`, 'Ann: achat can’t take calls yet')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', lines('Bob: one', `${IN}Called. achat can’t take calls yet`, 'Ann: achat can’t take calls yet')])
     await push({roomId: CHAT, ...secretly('m.call.hangup')})
     expect(now(CHAT)).toEqual(['Bob', 'achat can’t take calls yet'])
   })
@@ -910,16 +956,16 @@ describe('the number of messages in the title', () => {
   const sayNamed = async (push, ...all) => { for (const body of all) await push(named(body)) }
 
   it('is right again, and so is the text, once achat knows that some were read elsewhere', async () => {
-    const {push, now, counted, tell, history, shown} = device({pictures: {[GROUP]: 'data:image/webp;base64,x'}})
+    const {push, now, tell, history, shown} = device({pictures: {[GROUP]: 'data:image/webp;base64,x'}})
     await sayNamed(push, 'one', 'two', 'three')
     for (const body of ['a', 'b', 'c']) await push({threadId: '$one', ...named(body)})
     await tell(GROUP, ['$three'], 2, {threads: {$one: {left: 1, heard: ['$c']}}})
-    expect([counted(GROUP), counted(GROUP, '$one')]).toEqual([[2, `Bob: two\n${IN}three`], [1, 'Bob: c']])
+    expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner (2)', `Bob: two\n${IN}three`], ['Thread in Dinner', 'Bob: c']])
     expect(history).toHaveLength(8)
     for (const again of history.slice(-2)) expect(again).toMatchObject({silent: true, renotify: false, icon: 'data:image/webp;base64,x', actions: [{action: 'reply', title: 'Reply'}]})
     expect(shown.get(ROOM).data.arrived).toBe('$three')
     await sayNamed(push, 'four')
-    expect(counted(GROUP)).toEqual([3, from('Bob', 'two', 'three', 'four')])
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'two', 'three', 'four')])
     await tell(GROUP, ['$three', '$four'], 1, {threads: {$one: {left: 1, heard: ['$c']}}})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: four'])
   })
@@ -931,7 +977,7 @@ describe('the number of messages in the title', () => {
     await early.tell(GROUP, ['$5', '$6'], 2)
     expect(early.now(GROUP), 'nothing that was read comes back').toEqual(['Dinner', 'Bob: 5'])
     await sayNamed(early.push, '6')
-    expect(early.counted(GROUP)).toEqual([2, from('Bob', '5', '6')])
+    expect(early.now(GROUP)).toEqual(['Dinner (2)', from('Bob', '5', '6')])
 
     const atOnce = device()
     await sayNamed(atOnce.push, '1', '2', '3')
@@ -942,64 +988,64 @@ describe('the number of messages in the title', () => {
     const late = device()
     await sayNamed(late.push, '1', '2', '3', '4')
     await late.tell(GROUP, ['$3'], 1)
-    expect(late.counted(GROUP), 'the last is missing from what the app knows').toEqual([4, from('Bob', '1', '2', '3', '4')])
+    expect(late.now(GROUP), 'the last is missing from what the app knows').toEqual(['Dinner (4)', from('Bob', '1', '2', '3', '4')])
     await late.tell(GROUP, ['$3', '$4'], 2)
-    expect(late.counted(GROUP)).toEqual([2, from('Bob', '3', '4')])
+    expect(late.now(GROUP)).toEqual(['Dinner (2)', from('Bob', '3', '4')])
   })
 
   it('brings back nothing that was read when a message comes that achat has long heard of', async () => {
-    const {push, counted, tell} = device()
+    const {push, now, tell} = device()
     await sayNamed(push, 'one', 'two')
     await tell(GROUP, ['$two'], 1)
     await tell(GROUP, ['$two', '$three', '$five'], 4)
     await sayNamed(push, 'three')
-    expect(counted(GROUP)).toEqual([2, from('Bob', 'two', 'three')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'two', 'three')])
   })
 
   it('stays when a message is sent again, whatever else the app has heard of by then', async () => {
-    const {push, now, counted, tell} = device()
+    const {push, now, tell} = device()
     await sayNamed(push, 'one', 'two', 'three')
     await tell(GROUP, ['$three'], 1)
     await tell(GROUP, ['$three', '$four'], 2)
     await sayNamed(push, 'three')
     expect(now(GROUP), 'nothing that was read comes back').toEqual(['Dinner', 'Bob: three'])
     await sayNamed(push, 'four')
-    expect(counted(GROUP)).toEqual([2, from('Bob', 'three', 'four')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'three', 'four')])
   })
 
   it('goes by the app also for a message that it hasn’t heard of by its id, while somebody looks at it', async () => {
-    const {push, now, counted, tell} = device()
+    const {push, now, tell} = device()
     await sayNamed(push, 'one', 'two', 'three')
     await tell(GROUP, ['$notice'], 1)
-    expect(counted(GROUP)[0]).toBe(3)
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
     await tell(GROUP, ['$notice'], 1, {isSure: true})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
   })
 
   it('never says more than were in it, however many are unread', async () => {
-    const {push, counted, tell, history} = device()
+    const {push, now, tell, history} = device()
     await sayNamed(push, 'one', 'two')
     await tell(GROUP, ['$one', '$two', '$three'], 30)
-    expect(counted(GROUP)[0]).toBe(2)
+    expect(now(GROUP)[0]).toBe('Dinner (2)')
     expect(history).toHaveLength(2)
     await sayNamed(push, 'three')
-    expect(counted(GROUP)[0]).toBe(3)
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
   })
 
   it('goes up again if the app was behind when somebody looked at it', async () => {
-    const {push, now, counted, tell} = device()
+    const {push, now, tell} = device()
     await sayNamed(push, 'one', 'two', 'three')
     await tell(GROUP, ['$one'], 1, {isSure: true})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
     await tell(GROUP, ['$one', '$three'], 3)
-    expect(counted(GROUP)).toEqual([3, from('Bob', 'one', 'two', 'three')])
+    expect(now(GROUP)).toEqual(['Dinner (3)', from('Bob', 'one', 'two', 'three')])
   })
 
   it('counts on from one that was read before its notification came', async () => {
-    const {push, counted, tell} = device()
+    const {push, now, tell} = device()
     await tell(GROUP, ['$one'], 0)
     await sayNamed(push, 'one', 'two')
-    expect(counted(GROUP)).toEqual([2, from('Bob', 'one', 'two')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'one', 'two')])
   })
 
   it('stays out of the way of a message that’s taking long to show', async () => {
@@ -1122,26 +1168,26 @@ describe('the number of messages in the title', () => {
   it('counts by itself, and shows every message, whatever is in place of what the app keeps', async () => {
     const counts = [null, 7, 'x', [], {}, {all: 1, room: 1, heard: ['$two']}, {room: null, threads: null}, {room: {left: 1}, threads: {$t: {left: 1}}}, {room: {left: 1, heard: 7}, threads: {$t: null}}, {room: {left: 'x', heard: ['$two', '$b']}, threads: {$t: {left: {}, heard: ['$two', '$b']}}}]
     for (const odd of counts) {
-      const {push, counted, act, tell} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], counts: odd}, [CHAT]: {...ROOMS[CHAT], encrypted: false}}})
+      const {push, now, act, tell} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], counts: odd}, [CHAT]: {...ROOMS[CHAT], encrypted: false}}})
       await sayNamed(push, 'one', 'two')
       for (const body of ['a', 'b']) await push({threadId: '$t', ...named(body)})
-      const says = [[2, from('Bob', 'one', 'two')], [2, from('Bob', 'a', 'b')]]
-      expect([counted(GROUP), counted(GROUP, '$t')], JSON.stringify(odd)).toEqual(says)
+      const says = [['Dinner (2)', from('Bob', 'one', 'two')], ['Thread in Dinner (2)', from('Bob', 'a', 'b')]]
+      expect([now(GROUP), now(GROUP, '$t')], JSON.stringify(odd)).toEqual(says)
       // Another conversation is still corrected.
       for (const body of ['c', 'd']) await push({roomId: CHAT, ...named(body)})
       await act(() => tell(CHAT, ['$d'], 1))
-      expect([counted(GROUP), counted(GROUP, '$t'), counted(CHAT)], JSON.stringify(odd)).toEqual([...says, [1, 'd']])
+      expect([now(GROUP), now(GROUP, '$t'), now(CHAT)], JSON.stringify(odd)).toEqual([...says, ['Bob', 'd']])
     }
   })
 
   it('counts on from a notification of the version before', async () => {
-    const {push, counted, shown} = device()
+    const {push, now, shown} = device()
     await say(push, 'one', 'two')
     const [{data}] = shown.values()
     delete data.had
     delete data.count
     await say(push, 'three')
-    expect(counted(GROUP)[0]).toBe(3)
+    expect(now(GROUP)[0]).toBe('Dinner (3)')
   })
 })
 

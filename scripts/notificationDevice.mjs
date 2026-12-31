@@ -22,7 +22,7 @@ export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
  *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
  *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
  *  `isSafari` keeps several with the same tag, the newest last, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). */
-export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
+export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, platform = android ? 'Android' : 'macOS', fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
@@ -71,7 +71,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform: android ? 'Android' : 'macOS'}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
       registration: {
         active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
@@ -124,15 +124,9 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     return done
   }
   /** What it shows about the room itself or one of its threads. */
-  const about = (roomId, threadId = null) => [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
-  const now = (...place) => {
-    const found = about(...place)
+  const now = (roomId, threadId = null) => {
+    const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
     return found && [found.title, found.body]
-  }
-  /** The same with how many messages of it aren't read, which the title says only if there isn't room for all. */
-  const counted = (...place) => {
-    const found = about(...place)
-    return found && [found.data.count, found.body]
   }
   const asPage = () => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
@@ -200,5 +194,5 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, counted, choose, read, tell, act, signOut, breakAt, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, breakAt, setAppBadge}
 }

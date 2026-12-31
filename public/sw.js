@@ -661,13 +661,15 @@ const knownOf = async (roomId, until = NaN) => {
   }
 }
 
-/** What a notification says, by its data: as many of its messages as aren't read yet, and how many there are if it hasn't room for all. */
+/** Android shows all that a notification says once it's opened up. Others show a few lines. */
+const OPENS_UP = self.navigator.userAgentData?.platform === 'Android'
+/** What a notification says, by its data: as many of its messages as aren't read yet, and how many there are, unless all can be seen. */
 const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt, reactions, about}) => {
   const {newest, toBody, reactedWith} = self.words
   if (reactions) return {title: heading, body: [reactedWith(reactions, titled), about].filter(Boolean).join('\n')}
   const unread = newest(lines, count)
   const {body, shown} = toBody(unread, unread.some(({who}) => who !== titled), mentionedAt > had - count ? ['You were mentioned'] : [])
-  return {title: isOpen(show) && count > shown ? `${heading} (${count})` : heading, body}
+  return {title: isOpen(show) && count > (OPENS_UP ? Math.max(shown, 1) : 1) ? `${heading} (${count})` : heading, body}
 }
 
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in

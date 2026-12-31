@@ -108,7 +108,7 @@ fuzz('notifications say what’s unread in the end, bring nothing back, and make
         if (!since.length || !left(one) || !shown) return
         const count = Math.min(since.length, left(one))
         const name = threadId ? 'Thread in Dinner' : 'Dinner'
-        expect([shown.data.count, shown.title]).toEqual([count, count > 6 ? `${name} (${count})` : name])
+        expect(shown.title).toBe(count > 1 ? `${name} (${count})` : name)
         expect(saysOf(at)).toEqual(since.slice(-Math.min(count, 6)))
       })
 

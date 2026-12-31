@@ -25,7 +25,7 @@ fuzz('nobody can write what looks like a message of someone else', 400, fc.prope
   const {body} = toBody(messages.reduce(addMessage, []), true)
   const writers = messages.map(({who}) => who)
   /** Also as it is once Android has taken away what can't be seen in a name. */
-  const saysWho = (seen, who) => [`${who}: `, onAndroid(`${who}: x`)[0].slice(0, -1)].some(begins => seen.startsWith(begins)) || [who, ...onAndroid(who)].some(name => seen.endsWith(` from ${name}`))
+  const saysWho = (seen, who) => [`${who}: `, onAndroid(`${who}: x`)[0].slice(0, -1)].some(begins => seen.startsWith(begins)) || [who, ...onAndroid(who)].some(name => seen.trimEnd().endsWith(` from ${name.trimEnd()}`))
   /** Who that can be: somebody may be called what achat says. */
   let speaking = []
   expect(onAndroid(body), 'Android leaves no line out').toHaveLength(body.split('\n').length)
