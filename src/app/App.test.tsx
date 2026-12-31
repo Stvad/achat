@@ -40,7 +40,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
+const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[], logout: async (): Promise<null> => null}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
 /** Another tab wants its place. */
 const takeOver = vi.hoisted(() => ({now: () => {}}))
@@ -52,7 +52,7 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {hasUndelivered: () => delivering.isOne, onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
+      session: {logout: () => account.logout(), removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
         own.crash!(broken.reason) // as the real one: it says so, and the call fails too
         throw new Error(broken.reason)
@@ -382,6 +382,26 @@ describe('when syncing gets into trouble', () => {
       expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
     })
 
+  it('takes what shows while achat is closed away as soon as somebody signs out, before the server has answered', async () => {
+    await open('#/screen/settings')
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    localStorage.setItem('achat.notifications', '{"wanted":true}')
+    localStorage.setItem('achat.reminder-push', '{}')
+    const answered = Promise.withResolvers<null>()
+    account.logout = () => answered.promise
+    await press('Sign out')
+    await vi.waitFor(() => expect(localStorage.getItem('achat.erasing')).not.toBeNull())
+    await settle()
+    expect([localStorage.getItem('achat.notifications'), localStorage.getItem('achat.reminder-push'), localStorage.getItem('achat.erasing') !== null]).toEqual([null, null, true])
+    account.logout = async () => null
+    answered.resolve(null)
+    await vi.waitFor(async () => {
+      await settle()
+      expect(localStorage.getItem('achat.erasing')).toBeNull()
+    }, 5000)
+  })
+
   it('says so over everything else when text isn’t kept', async () => {
     chat.textsAreKept = false
     await open()
@@ -628,7 +648,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Notifications', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Photos you send', 'Videos you send', 'Notifications', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
@@ -682,7 +702,7 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Photos you send', 'Videos you send', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
   })
 })
 

@@ -60,7 +60,7 @@ const open = async (size: number) => {
   return stagingOf(chat)
 }
 const dialog = () => page.querySelector('dialog')!
-const line = () => dialog().querySelector<HTMLElement>('.video-size')
+const line = () => dialog().querySelector<HTMLElement>('.size-choice')
 /** Opens the list, and closes it. */
 const sizes = async () => {
   await tap(line()!)

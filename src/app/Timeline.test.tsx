@@ -137,6 +137,30 @@ const mark = () => {
   return load(lines(0, 501))
 }
 
+it('keeps the place when a message comes above it just after somebody scrolled far, before the browser tells of that', async () => {
+  firstUnreadId = null
+  let top = 0
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.matches('.timeline')) return new DOMRect(0, 0, 300, 400)
+    const all = [...page.querySelectorAll<HTMLElement>('.message')]
+    return new DOMRect(0, all.indexOf(this) * 100 - top, 300, 100)
+  })
+  await open()
+  const scroller = page.querySelector('.timeline')!
+  const rows = () => page.querySelectorAll('.message').length
+  Object.defineProperties(scroller, {clientHeight: {value: 400}, scrollHeight: {get: () => rows() * 100}, scrollTop: {get: () => top, set: (to: number) => { top = to }}})
+  await load([...messages]) // now it knows the sizes
+  top = 1000
+  await tell('scroll')
+  top = 3000
+  const first = () => [...page.querySelectorAll<HTMLElement>('.message')].find(row => row.getBoundingClientRect().top === 0)?.dataset.event
+  const before = first()
+  expect(before).toBeDefined()
+  const at = messages.findIndex(({eventId}) => eventId === before) - 5
+  await load([...messages.slice(0, at), line(1000), ...messages.slice(at)])
+  expect(first()).toBe(before)
+})
+
 it.each([null, '$200'])('leaves an open conversation unread that’s marked so elsewhere, until somebody does something in it (from %s)', async from => {
   firstUnreadId = null
   await open()

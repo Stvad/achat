@@ -9,6 +9,7 @@ import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
+import {PhotoSizes} from './PhotoSize'
 import {StuckNote, VideoSizes} from './VideoSize'
 import {inDialog, isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
@@ -26,7 +27,10 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
   const [broken, setBroken] = useState(false)
   if (isHidden(file)) return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">Others see it after a tap.</small></span>
   if (url && !broken && file.type.startsWith('image/')) return <img src={url} alt={shownName(file)} onError={() => setBroken(true)} />
-  if (url && !broken) return <video ref={showPicture} src={url} muted playsInline preload="metadata" aria-label={shownName(file)} onError={() => setBroken(true)} />
+  if (url && !broken) return <video ref={showPicture} src={url} muted playsInline preload="metadata" aria-label={shownName(file)} onError={() => setBroken(true)} onLoadedData={({currentTarget}) => {
+    // Only sound, or pictures that this browser can't show. When just the metadata is there, Safari can say 0 of any video.
+    if (!currentTarget.videoWidth) setBroken(true)
+  }} />
   return <span className="staged-file"><b>{shownName(file)}</b><small className="quiet">{formatSize(file.size)}</small></span>
 }
 
@@ -101,7 +105,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
   const stage = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  const {caption, mentions, sending, checking, behind, going, size, error} = stage
+  const {caption, mentions, sending, checking, behind, going, size, photoSize, error} = stage
   const items = inDialog(stage)
   /** What's in here was added while others go out, and has to wait for them. */
   const isNext = behind === 'added' && sending
@@ -233,6 +237,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="staged-options">
+          <PhotoSizes roomId={roomId} items={items} size={photoSize} disabled={underway || isNext} />
           <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} />
           <StuckNote items={items} />
           {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}

@@ -76,22 +76,34 @@ export const subscribeToState = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener)
 }
 
-const connect = async (registrar: Registrar): Promise<void> => {
+/** Goes up when this tab forgets all this. */
+let forgotten = 0
+/** In its turn. It stops once somebody has signed out since: the choice is gone then, and it would leave the default one. */
+const connectInTurn = (registrar: Registrar, isWanted = () => true): Promise<void> => {
+  const before = forgotten
+  const isOver = () => forgotten !== before || !isWanted()
+  return exclusively(() => connect(registrar, isOver))
+}
+const connect = async (registrar: Registrar, isOver: () => boolean): Promise<void> => {
   const manager = await pushManager()
   const before = load()?.registered
   let subscription = await manager.getSubscription()
   // The server forgets a device once the push service says its subscription is dead. Registering
   // the same one again would never deliver anything.
   const wasRejected = before?.session === registrar.session && !(await registrar.isRegistered(before.key))
+  if (isOver()) return
   if (subscription && wasRejected) {
     await subscription.unsubscribe()
     subscription = null
   }
   const {endpoint, keys} = (subscription ?? await newSubscription(manager)).toJSON()
   const key = keys!.p256dh
+  if (isOver()) return
   // First, because without it the service worker shows only that something came.
   await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
+  if (isOver()) return
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
+  if (isOver()) return // what's kept by now can be the next login's
   holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
   if (before && before.key !== key && before.session === registrar.session) await registrar.unregister(before.key)
@@ -99,7 +111,7 @@ const connect = async (registrar: Registrar): Promise<void> => {
 
 export const turnOnMessagePush = async (registrar: Registrar): Promise<void> => {
   await askPermission()
-  await exclusively(() => connect(registrar))
+  await connectInTurn(registrar)
 }
 
 export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
@@ -107,25 +119,41 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     const key = load()?.registered?.key
     if (key) await registrar.unregister(key)
     save({wanted: false})
-    await releaseSubscription('messages')
-    await wipe() // from now on nobody takes them down
+    try {
+      await releaseSubscription('messages')
+    } finally {
+      await wipe() // from now on nobody takes them down
+    }
   })
+
+/** Leaves the choice for the service worker, and takes down what may say more than that, also if the storage fails just then. */
+const holdTo = async (isStricter: boolean): Promise<void> => {
+  try {
+    await rememberShown()
+  } finally {
+    if (isStricter) await closeNotifications(isAboutMessages)
+  }
+}
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
 export const showInNotifications = async (registrar: Registrar, show: Shown): Promise<void> => {
   save({...load(), wanted: true, show})
-  await rememberShown()
-  await closeNotifications(isAboutMessages) // they may say more than is wanted now
-  await exclusively(async () => {
-    if (load()?.wanted) await connect(registrar) // not after signing out meanwhile
+  const isWanted = () => load()?.wanted === true // it can be turned off meanwhile, and somebody can sign out
+  const isHeld = await holdTo(true).then(() => true, error => {
+    console.warn('What notifications show couldn’t be saved', error)
+    return false
   })
+  try {
+    await connectInTurn(registrar, isWanted) // the homeserver has to hear of it all the same
+  } finally {
+    if (!isHeld && isWanted()) await holdTo(true) // also what came since then
+  }
 }
 
 /** Only this device goes by it, so the homeserver needn't know. */
 export const showOnlyCertain = async (onlyCertain: boolean): Promise<void> => {
   save({...load(), wanted: load()?.wanted ?? false, onlyCertain})
-  await rememberShown()
-  if (onlyCertain) await closeNotifications(isAboutMessages) // they may show what isn't
+  await holdTo(onlyCertain) // they may show what isn't
 }
 
 export const declineMessagePush = (): void => save({wanted: false})
@@ -138,7 +166,7 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   const check = () => {
     failed = false
     if (readState().kind !== 'on') return
-    exclusively(() => connect(registrar)).catch(async error => {
+    connectInTurn(registrar).catch(async error => {
       failed = true
       console.warn('Notifications could not be renewed', error)
       // Offline is not broken: the subscription is still there and the next start tries again.
@@ -217,8 +245,9 @@ export const openKept = (): Promise<Kept> => shared().make()
 export const lookAtKept = (): Promise<Pick<Kept, 'match'>> => shared().open()
 export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
-/** What the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms. */
-const OF_ONE_PERSON = ['/taps', '/texts', '/pushes', '/rooms']
+/** All else is what the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms, with their pictures. Whose that is
+ *  changes only once it's gone, or nobody would go on with deleting it. */
+const STAYS = ['/show', '/me']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
 const readKept = async (cache: Kept, path: string): Promise<unknown> => {
@@ -241,7 +270,7 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me:
     const cache = await opened
     await rememberShown(cache)
     // Somebody else can sign in after the server ended a login, which erases nothing. The notes and rooms are the last person's.
-    if (await isSomebodyElses(cache, me)) await Promise.all(OF_ONE_PERSON.map(path => cache.delete(path)))
+    if (await isSomebodyElses(cache, me)) await Promise.all((await cache.keys()).filter(path => !STAYS.includes(path)).map(path => cache.delete(path)))
     await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
       const kept = await readKept(cache, '/rooms') as Record<string, {looks?: object} | undefined> | null | undefined
@@ -325,6 +354,7 @@ export const forgetNotifications = async (wanted: () => boolean): Promise<void> 
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
   }
+  forgotten++
   forget()
   const results = await Promise.allSettled([
     wipe(wanted),

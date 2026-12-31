@@ -319,16 +319,18 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   step('a picture stays open while it’s sent')
 
   if (browserName !== 'webkit' || process.platform !== 'linux') { // see `leavePreviewsEmpty`
-    // The sound of this one begins first, as in films from some phones.
-    await chooseFiles(page, 'scripts/browser/late.webm')
+    // The sound of the first begins before its pictures, as in films from some phones. The second has only sound, and says that it's a video.
+    await chooseFiles(page, ['scripts/browser/late.webm', 'scripts/browser/sound.webm'])
+    await staging.getByText('sound.webm').waitFor()
     await until('a picture of the video that was chosen', () => staging.locator('video').evaluate(video => {
-      const context = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d')
+      const context = new OffscreenCanvas(1, 1).getContext('2d')
       context.drawImage(video, 0, 0, 1, 1)
-      return video.paused && context.getImageData(0, 0, 1, 1).data[3] > 0
+      return video.paused && !video.ended && context.getImageData(0, 0, 1, 1).data[3] > 0
     }))
     await shot('chosen-video')
     await staging.getByRole('button', {name: 'Cancel'}).click()
     await staging.waitFor({state: 'hidden'})
+    step('a video that was chosen shows a picture, also if its sound begins first, and its name if there’s nothing to see')
   }
   await chooseFiles(page, 'scripts/browser/clip.webm')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()

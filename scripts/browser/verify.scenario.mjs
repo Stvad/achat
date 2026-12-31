@@ -1,5 +1,6 @@
 // Getting the keys onto a new device by comparing emoji: from Element's library, and from another achat.
 import assert from 'node:assert/strict'
+import {ClientEvent} from 'matrix-js-sdk'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {isBesideRooms, openRoom, openSettings, until, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, emojiOn, ownDevice, seesAsVerified} from './newcomer.mjs'
@@ -9,6 +10,8 @@ export const run = async world => {
   const id = alice.getUserId()
   const asked = []
   alice.on(CryptoEvent.VerificationRequestReceived, request => asked.push(request))
+  const steps = []
+  alice.on(ClientEvent.ToDeviceEvent, event => steps.push(event.getType()))
   await page.goto(app)
   await signIn()
   const first = await ownDevice(homeserver, me, alice, [])
@@ -30,6 +33,7 @@ export const run = async world => {
   await page.getByRole('button', {name: 'They match', exact: true}).click()
   await page.getByText('The other device has to say so too').waitFor()
   assert.ok(!(await seesAsVerified(alice, id, first)), 'one side alone verifies nothing')
+  await untilHeard(alice, 'the other device to have that', () => steps.includes('m.key.verification.mac')) // or its last two messages can change places (verify-lost-element)
   await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await untilHeard(alice, 'the server to have the signature', () => seesAsVerified(alice, id, first))

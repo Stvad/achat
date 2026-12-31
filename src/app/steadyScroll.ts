@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 
 const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before, below the day that stays at the top. */
@@ -58,6 +58,16 @@ const belowOf = ({scrollHeight, clientHeight, scrollTop}: Element) => scrollHeig
 const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
 const areGone = (rows: readonly HTMLElement[]) => rows.length > 0 && rows.every(row => !row.isConnected)
 
+/** Beside the conversation, drawn whenever that is: calls `look` right before anything on the page changes, which no hook can. */
+export class BeforeDrawing extends Component<{look: () => void}> {
+  getSnapshotBeforeUpdate() {
+    this.props.look()
+    return null
+  }
+  componentDidUpdate() {} // React wants one with the other
+  render() { return null }
+}
+
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages
  *  are added above or below it, images above finish loading, or a notice above it all comes or goes.
  *  When all rows on screen are gone at once, because the list started over, `lost` is the place to go
@@ -82,7 +92,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   const goal = useRef<Goal | null>(null)
   /** Where the view was when it last matched what's remembered, what was below it, and its height. */
   const rested = useRef<{top: number; below: number; height: number} | null>(null)
+  /** What was on the screen before the last drawing, if somebody had scrolled there and the event was still to come. */
+  const seen = useRef<{top: number; rows: Held[]} | null>(null)
   const rest = useCallback(() => {
+    seen.current = null
     const el = scroller.current!
     rested.current = {top: el.scrollTop, below: belowOf(el), height: el.clientHeight}
   }, [scroller])
@@ -126,6 +139,18 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     return true
   }, [scroller, isLost, remember, stopHere])
 
+  /** For `BeforeDrawing`. After it, nobody can know what was on the screen: a line can have come between that and what's held. */
+  const look = useCallback(() => {
+    seen.current = null
+    const el = scroller.current
+    const up = el && rested.current ? rested.current.top - el.scrollTop : 0
+    if (!el || Math.abs(up) < 1) return
+    // What has moved since by more than the scroll, as when an image loaded, still has to be put right.
+    const known = rowIn(held.current)
+    const pushed = known ? topOf(known.element) - known.top - up : 0
+    seen.current = {top: el.scrollTop, rows: here().map(({element, top}) => ({element, top: top - pushed}))}
+  }, [scroller, here])
+
   /** Counts a scroll whose event is still to come, or what's drawn before it would undo the scroll. */
   const catchUp = useCallback(() => {
     if (!rested.current || isLost()) return false
@@ -137,6 +162,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (Math.abs(up) < 1 || (up > 0 && (belowOf(el) < 1 || Math.abs(up - upToEnd) < 1))) return false
     goal.current = stop.current = null
     atBottom.current = follows && rested.current.below + up < NEAR_BOTTOM_PX
+    if (seen.current?.top === el.scrollTop) {
+      held.current = seen.current.rows
+      return true
+    }
     const moved = held.current.map(({element, top}) => ({element, top: top + up}))
     // What has left the screen by that isn't the measure any more.
     const inSight = moved.filter(({element, top}) => top + element.getBoundingClientRect().height > topOf(el))
@@ -234,5 +263,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     remember()
   }, [isLost, remember])
 
-  return {atBottom, away, lost, isLost, isStopped, settle, onScroll, goTo, goToBottom, goOn, here}
+  return {atBottom, away, lost, isLost, isStopped, settle, look, onScroll, goTo, goToBottom, goOn, here}
 }
