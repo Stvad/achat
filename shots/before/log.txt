@@ -1,0 +1,5 @@
+(node:2740) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] smaller-pictures-shots: pictures taken
+browser-test: chromium smaller-pictures-shots passed (6.6s)
+browser-test: PASS
