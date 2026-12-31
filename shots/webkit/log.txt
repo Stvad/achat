@@ -1,50 +1,161 @@
-(node:5119) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:4946) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [webkit] reactions: a quick reaction is two touches away
 [webkit] reactions: any emoji can be found by searching, also when a deploy took the list off the server
 [webkit] double-tap: a double tap reacts with a heart, and another one takes it back
-[webkit] message-actions: your own messages can be edited and deleted from a long press
 [webkit] reactions: tapping a reaction adds yours or takes it back
 [webkit] double-tap: a picture keeps its taps
+[webkit] message-actions: your own messages can be edited and deleted from a long press
 [webkit] message-actions: the menu says which message it’s for, with its warning
-[webkit] double-tap: another emoji can be chosen, and stays
 [webkit] swiping: the icon of a swiped message is level with it, and nothing around it moves
-browser-test: webkit swiping passed (20.7s)
+browser-test: webkit swiping passed (14.5s)
 [webkit] reactions: the quick reactions are those used last, and the others keep their places
-[webkit] double-tap: also in a thread
+[webkit] keyboard: ⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write
 [webkit] reactions: a quick reaction takes back the same emoji in another form
-[webkit] double-tap: with a keyboard it’s ⇧R, and a mouse has two clicks for selecting words
-[webkit] double-tap: it can be turned off
-browser-test: webkit double-tap passed (26.1s)
 [webkit] message-actions: a message keeps trying while the server asks to slow down
 [webkit] message-actions: a panel opens over the room, and the back button closes it
-[webkit] keyboard: ⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write
 [webkit] message-actions: what achat can’t show leaves a trace
 [webkit] message-actions: replies in a thread aren’t lost
 [webkit] message-actions: two people with the same name are told apart
 [webkit] message-actions: an invitation can be opened and accepted
-browser-test: webkit message-actions passed (29.0s)
+browser-test: webkit message-actions passed (23.7s)
 [webkit] keyboard: ⌘K finds a conversation or a message, and without a word leads back to the one before
 [webkit] keyboard: holding Enter goes to a person, and doesn’t start a chat with them
 [webkit] keyboard: an address that nobody has can be corrected at once
 [webkit] keyboard: ⌥⇧ with an arrow goes to what’s unread
 [webkit] keyboard: the arrow up selects the last message, E or ⌘ with the arrow edits it, and Escape leaves it
-[webkit] reactions: a skin tone chosen once is used for every emoji that has one
-[webkit] reactions: a pointer over a reaction shows who it’s from
-[webkit] reactions: holding a reaction shows who reacted
 [webkit] keyboard: ⌘K also finds what can be done, with the conversation or with the message that had the focus
 [webkit] keyboard: keys make words bold, and undo takes that back
+[webkit] reactions: a skin tone chosen once is used for every emoji that has one
+[webkit] reactions: a pointer over a reaction shows who it’s from
 [webkit] keyboard: a message is reached by keys, and letters react to it, open its menu and its thread
 [webkit] keyboard: and answer or delete it, but not after a click
+[webkit] reactions: holding a reaction shows who reacted
 [webkit] keyboard: the keys that a message’s menu shows work in there, too, also if a mouse opened it
 [webkit] keyboard: Escape goes back from the search and the settings, and there’s a list of all shortcuts
-[webkit] reactions: a tap counts also when a message comes during it
-browser-test: webkit reactions passed (37.8s)
 [webkit] keyboard: an extension of a room adds shortcuts, there and nowhere else
+[webkit] reactions: a tap counts also when a message comes during it
+browser-test: webkit reactions passed (33.8s)
 [webkit] keyboard: words that an extension writes late don’t take the focus from where somebody writes
 [webkit] keyboard: many entries of an extension leave in sight what Enter takes
 [webkit] keyboard: with keys of one’s own, ⌘ or Ctrl with the arrow up selects a message, and one sees which
 [webkit] keyboard: what someone picked in ⌘K can open something a moment later, but not over what they write by then
 [webkit] keyboard: after an action that goes somewhere and shows something there, one writes on in that conversation
-browser-test: webkit keyboard passed (24.6s)
-browser-test: PASS
+browser-test: webkit keyboard passed (24.8s)
+[webkit] double-tap FAILED locator.scrollIntoViewIfNeeded: Timeout 40000ms exceeded.
+Call log:
+  - waiting for getByRole('region', { name: 'Settings', exact: true }).getByRole('region', { name: 'Default reaction' })
+
+    at run (/home/runner/work/achat/achat/scripts/browser/double-tap.scenario.mjs:64:17)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  log: [
+    "  - waiting for getByRole('region', { name: 'Settings', exact: true }).getByRole('region', { name: 'Default reaction' })"
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+
+---
+‹
+Settings
+Recovery
+
+Recovery is on.
+
+Manage
+You
+AW
+Add a picture
+Your name
+
+Anyone on Matrix can see both. If you have another name or picture in one room, this may replace it.
+
+Your devices
+achat
+This device
+Unnamed device
+Last used: 3:13 AM
+
+Your server has no page for signing out other devices. Sign out on the device itself.
+
+Is a phone lost or stolen? Another app, such as Element, can sign it out at once with your password. Messages that only that phone can read will be lost.
+
+Videos you send
+Size
+720p
+Like HD in WhatsApp. Up to about 20 MB a minute.
+1080p
+Sharper, and twice as large, so it takes twice as long to send.
+Original
+As your camera made it. The server takes no more than about 100 MB, which can be less than a minute.
+
+achat does this before they’re sent. You can choose again for each video. Only for this device.
+
+With Mediabunny (licence).
+
+What others see
+How far you’ve read.
+People in a room see which messages you’ve seen, and roughly when.
+That you’re typing.
+People in a room see it while you write, and in which thread, not what you write.
+
+Only for this device. Your others have their own switches.
+
+Voice messages as text
+
+This browser can’t transcribe on the device. A newer one may.
+
+Sending files
+Last uploads
+Invitations from your own server
+
+A bridge brings chats from elsewhere, such as Messenger, and invites you to each. If you run one, achat can accept its invitations by itself, while it’s open on any of your devices. Message requests still ask, and so does whatever the bridge says nothing about.
+
+Its chats with one other person become direct chats: they’re under People, and notify like those. That can take ten minutes for a new one, or up to a day if much is written there, so that old messages that the bridge brings along make no sound. What you choose for a chat stays. What you write elsewhere yourself makes no sound. All of that stays as it is if you remove the server.
+
+Name of the server
+Add
+
+The name is what comes after the colon in the bridge’s address, as in @bot:bridge.example.org. Only add a server that’s your own: whoever runs it, and everyone with an account there, can put you into conversations without asking.
+
+Change achat
+
+Tell Claude what should be different in achat, for you, for one conversation or for everyone.
+
+Claude takes no requests for changes at the moment.
+
+Extensions
+
+Small programs that change achat for you, on all of your devices.
+
+Add one
+Account
+
+@alice-webkit-double-tap:localhost
+
+Sign out
+About
+
+Version dbf01181 · Source code
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+WARN next_sync_with_lock:sync_once{conn_id="encryption" pos="0/s34_7_0_1_40_1_11_46_0_1_1_1_1_1" pos="0/s34_7_0_1_40_1_11_46_0_1_1_1_1_1" timeout=30000 timeout=30000}:handle_response:receive_sync_changes_msc4186:receive_to_device_event{sender="@alice-webkit-double-tap:localhost" sender="@alice-webki
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.
+Failed to load resource: the server responded with a status of 404 (Not Found)
+browser-test: FAIL
