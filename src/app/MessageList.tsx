@@ -5,7 +5,7 @@ import {doesApply, isInMenu, runAction, useAction, useActions, usePlaceOf} from 
 import {Boundary, Contributions} from './Boundary'
 import {useChat, useChatData, useFacet} from './context'
 import {dayOf, formatTime} from './dates'
-import {messageExtrasFacet, messageGroupsFacet, messageMarksFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type Mark, type MessageExtra, type MessageMark} from './extensionPoints'
+import {bubbleWidth, messageExtrasFacet, messageGroupsFacet, messageMarksFacet, messageMenuTopFacet, messageRenderersFacet, judge, pickRenderer, type Mark, type MessageExtra, type MessageMark} from './extensionPoints'
 import {ActionIcon} from './ActionIcon'
 import {useHold, usePointedAt, useSwipe} from './gestures'
 import {Happened, useHappenings, weave} from './Happened'
@@ -42,6 +42,7 @@ const MarkButton = ({message, mark, action}: {message: Message; mark: Mark; acti
 const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: Message; startsGroup: boolean; isNamed: boolean; hasBeside: boolean}) => {
   const chat = useChat()
   const renderer = pickRenderer(useFacet(messageRenderersFacet), message)
+  const width = bubbleWidth(renderer, message)
   const {at, start} = usePlaceOf(message)
   const actions = useActions('message').filter(action => doesApply(action, at))
   const tops = useFacet(messageMenuTopFacet).filter(top => judge(() => top.applies?.(message, chat) ?? true))
@@ -59,7 +60,7 @@ const MessageRow = memo(({message, startsGroup, isNamed, hasBeside}: {message: M
     <li className={`message${message.mine ? ' mine' : ''}${startsGroup ? ' starts' : ''}${hasBeside ? ' has-beside' : ''}`} data-id={message.id} data-sender={message.mine ? 'You' : message.senderName} data-event={message.eventId ?? undefined} data-status={message.status} data-trust={message.trustIssue?.level} {...swipe} {...pointed}>
       {startsGroup && !message.mine && (isNamed ? <Sender {...message} /> : <span className="sender unseen">{message.senderName}</span>)}
       {startsGroup && hasBeside && <div className="beside"><Extras message={message} place="beside" /></div>}
-      <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message)), '--marks': marks.length} as CSSProperties} {...hold}>
+      <div className="bubble" data-menu={hasMenu || undefined} style={{'--when': JSON.stringify(whenOf(message)), '--marks': marks.length, '--bubble-width': width === null ? undefined : `${width}px`} as CSSProperties} {...hold}>
         {swiped && <span className="swipe-icon" aria-hidden><ActionIcon icon={swiped.swipeIcon!} /></span>}
         <Extras message={message} place="top" />
         <Boundary key={renderer?.id} fallback={<p className="text">{calledBy(message)}</p>}>

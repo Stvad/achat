@@ -6,11 +6,12 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {groupingFeature} from '@/features/grouping'
 import {happeningsFeature} from '@/features/happenings'
+import {mediaFeature} from '@/features/media'
 import {AppProvider} from './context'
-import {messageExtrasFacet} from './extensionPoints'
+import {messageExtrasFacet, messageRenderersFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
-import {bring} from './extensions/offer'
+import {bring, type Extension} from './extensions/offer'
 import {createExtensions} from './extensions/running'
 import {MessageList} from './MessageList'
 
@@ -65,6 +66,45 @@ it('doesn’t name a photo that its sender hid, even where nothing can draw it',
   expect(page.querySelector('.bubble')!.textContent).toContain('Hidden photo')
   expect(page.innerHTML).not.toContain('they-marry')
   await act(async () => root.unmount())
+})
+
+describe('how wide a bubble gets', () => {
+  const widthOf = async (message: Partial<Message>, extension?: Extension) => {
+    const runtime = resolveFacetRuntimeSync([messageRenderersFacet.of({id: 'text', matches: () => true, Component: ({message: {body}}) => <p>{body}</p>}), ...mediaFeature])
+    const layers = createLayers(runtime)
+    if (extension) layers.set('a', {kind: 'person', rooms: null}, bring(extension, 'person', createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}}), () => {}))
+    const extensions = {...createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})}), layers}
+    const chat = standIn({room: () => ({personId: null}), happenings: () => [], identities: {others}, attachments: {blur: () => null}})
+    const page = document.createElement('div')
+    const root = createRoot(page)
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><MessageList roomId="!a:x" messages={[{...from('mika', 1), content: {}, ...message} as Message]} /></AppProvider>))
+    const width = page.querySelector<HTMLElement>('.bubble')!.style.getPropertyValue('--bubble-width')
+    await act(async () => root.unmount())
+    return width
+  }
+  const attachment = {width: 900, height: 1600, spoiler: null, durationMs: null} as Message['attachment']
+
+  it.each<[string, Partial<Message>, string]>([
+    ['as wide as its picture', {kind: 'm.image', attachment}, '278px'], ['as its video', {kind: 'm.video', attachment}, '278px'],
+    ['as a video whose size nobody said', {kind: 'm.video', attachment: {...attachment!, width: null, height: null}}, '288px'],
+    ['as its words need', {kind: 'm.text'}, ''], ['and a sticker has no words', {kind: 'm.sticker', attachment}, ''],
+  ])('is %s', async (_, message, width) => {
+    expect(await widthOf(message)).toBe(width)
+  })
+
+  it.each<[string, () => unknown, string]>([
+    ['a number', () => 300, '300px'], ['nothing', () => null, ''], ['no number', () => NaN, ''], ['something else', () => 'red', ''], ['a failure', () => { throw new Error('no') }, ''],
+  ])('takes %s from an extension', async (_, bubbleWidth, width) => {
+    expect(await widthOf({kind: 'm.text'}, ({messageRenderersFacet: renderers}) => renderers.of({id: 'x/mine', matches: () => true, Component: () => null, bubbleWidth: bubbleWidth as () => number}))).toBe(width)
+  })
+
+  it('and the chat is still there when an extension has pictures drawn of what has none', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue()
+    vi.spyOn(console, 'error').mockReturnValue()
+    expect(await widthOf({kind: 'm.text', attachment: null}, ({messageRenderersFacet: renderers, change}) => change(renderers, 'image', original => ({...original, matches: () => true})))).toBe('')
+    vi.restoreAllMocks()
+  })
 })
 
 describe('groups', () => {
