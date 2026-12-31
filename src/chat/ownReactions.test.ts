@@ -439,6 +439,30 @@ it('fails like the engine does after a single click, and leaves nothing behind',
   expect([listeners.size, vi.getTimerCount(), react.mock.calls.length]).toEqual([0, 0, told])
 })
 
+it('takes no offence when the server has it already, from a device that this one hasn’t heard of', async () => {
+  const {own, react} = start({isInUsual: false})
+  react.mockRejectedValueOnce(new EngineError('messages.react', JSON.stringify({code: 'internal', report: {frames: [], http: {status: 400, errcode: 'M_DUPLICATE_ANNOTATION', message: null, body: null, url: null}}})))
+  await own.toggle(message, '👍')
+  expect(own.isMine(message, '👍')).toBe(true)
+})
+
+it('says whether one’s own reaction is there as of the last click, so that the next one does the opposite', async () => {
+  for (const isInUsual of [true, false]) {
+    const {own, isThere, at} = start({isInUsual})
+    const isOnServer = () => (isInUsual ? isThere() : at.isOnServer)
+    for (const on of [true, false, true]) {
+      expect(own.isMine(message, '👍')).toBe(!on)
+      void own.toggle(message, '👍') // which hears nothing of it by itself
+      expect(own.isMine(message, '👍')).toBe(on)
+      await vi.advanceTimersByTimeAsync(300)
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(isOnServer()).toBe(true)
+  }
+  const {own} = start({isInUsual: false})
+  expect(own.isMine({...message, reactions: [{key: '👍', count: 1, mine: true, by: ['@me:x']}]}, '👍')).toBe(true)
+})
+
 it('takes back one that came long after an old message without telling the engine, which would send it again', async () => {
   const {own, react, takeBack, shown} = start({isInUsual: false})
   takeBack.mockResolvedValueOnce(true)

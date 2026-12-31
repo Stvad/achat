@@ -23,47 +23,50 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const wait = (ms: number) => {
-  time += ms
-  vi.advanceTimersByTime(ms)
-}
-interface Touch {after: number; ms: number; x: number; moves: number; how: 'tap' | 'cancelled' | 'mouse' | 'button' | 'two fingers'}
 const send = (type: string, x: number, {on = 'p', ...more}: PointerEventInit & {on?: string} = {}) => {
   const event = new PointerEvent(type, {bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', clientX: x, ...more})
   document.querySelector(on)!.dispatchEvent(Object.defineProperty(event, 'timeStamp', {value: time}))
 }
-const does = ({after, ms, x, moves, how}: Touch) => {
-  const more = how === 'mouse' ? {pointerType: 'mouse'} : how === 'button' ? {on: 'button'} : {}
-  wait(after)
+const wait = (ms: number) => {
+  time += ms
+  vi.advanceTimersByTime(ms)
+}
+const press = (x: number, {ms = 50, moves = 0, up = 'pointerup', ...more}: {ms?: number; moves?: number; up?: string; on?: string} & PointerEventInit = {}) => {
   send('pointerdown', x, more)
-  if (how === 'two fingers') send('pointerdown', x + 60, {isPrimary: false, pointerId: 2})
   if (moves) send('pointermove', x + moves, more)
   wait(ms)
-  if (how === 'two fingers') send('pointerup', x + 60, {isPrimary: false, pointerId: 2})
-  send(how === 'cancelled' ? 'pointercancel' : 'pointerup', x + moves, more)
+  send(up, x + moves, more)
 }
 
-const touch: fc.Arbitrary<Touch> = fc.record({
-  after: fc.oneof({weight: 4, arbitrary: fc.integer({min: 20, max: 390})}, fc.integer({min: 410, max: 2000})),
-  ms: fc.oneof({weight: 5, arbitrary: fc.integer({min: 10, max: 440})}, fc.integer({min: 460, max: 900})),
-  x: fc.oneof({weight: 5, arbitrary: fc.integer({min: 100, max: 115})}, fc.constant(300)),
-  moves: fc.oneof({weight: 5, arbitrary: fc.integer({min: 0, max: 9})}, fc.integer({min: 12, max: 80})),
-  how: fc.oneof({weight: 8, arbitrary: fc.constant('tap' as const)}, fc.constantFrom('cancelled', 'mouse', 'button', 'two fingers')),
-})
-const isTap = ({ms, moves, how}: Touch) => how === 'tap' && ms < 450 && moves <= 10
-const goesOn = (before: Touch, next: Touch) => next.after < 400 && Math.abs(before.x + before.moves - next.x - next.moves) <= 40
+let at = 100
+/** What ends a row of taps. */
+const BETWEEN = {
+  elsewhere: () => { at += 200 },
+  pause: () => wait(400),
+  held: () => press(at, {ms: 450}),
+  moved: () => press(at, {moves: 11}),
+  cancelled: () => press(at, {up: 'pointercancel'}),
+  mouse: () => press(at, {pointerType: 'mouse'}),
+  button: () => press(at, {on: 'button'}),
+  'two fingers': () => {
+    send('pointerdown', at)
+    press(at + 60, {isPrimary: false, pointerId: 2})
+    send('pointerup', at)
+  },
+}
+const tap = fc.record({after: fc.integer({min: 0, max: 399}), ms: fc.integer({min: 0, max: 449}), moves: fc.integer({min: 0, max: 10}), x: fc.integer({min: 0, max: 20})})
+const row = fc.record({taps: fc.array(tap, {maxLength: 5}), then: fc.constantFrom(...Object.keys(BETWEEN) as (keyof typeof BETWEEN)[])})
 
-/** Said of whole rows of taps, where the code counts one after the other. */
-const rowsOf = (touches: readonly Touch[]) => touches.reduce<Touch[][]>((rows, each, i) => {
-  if (!isTap(each)) return [...rows, []]
-  const before = touches[i - 1]
-  const row = before && isTap(before) && goesOn(before, each) ? rows.pop()! : []
-  return [...rows, [...row, each]]
-}, [])
-
-fuzz('counts each row of quick taps in one place once, and nothing else', 400, fc.property(fc.array(touch, {maxLength: 12}), touches => {
+fuzz('counts each row of quick taps in one place once, and nothing else', 400, fc.property(fc.array(row, {maxLength: 6}), rows => {
   wait(5000)
   doubled = 0
-  touches.forEach(does)
-  expect(doubled).toBe(rowsOf(touches).filter(({length}) => length >= 2).length)
+  for (const {taps, then} of rows) {
+    for (const {after, x, ...how} of taps) {
+      wait(after)
+      press(at + x, how)
+    }
+    if (taps.length >= 2) wait(400) // what follows sooner goes on with it, wherever it hits
+    BETWEEN[then]()
+  }
+  expect(doubled).toBe(rows.filter(({taps}) => taps.length >= 2).length)
 }))

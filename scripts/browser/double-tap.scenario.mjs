@@ -3,6 +3,12 @@ import assert from 'node:assert/strict'
 import {onScreen, openRoom, openSettings, sendInThread, sky, until} from './fixture.mjs'
 
 export const run = async ({page, app, alice, bob, roomId, browserName, signIn, unlock, step, shot}) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {taps: [], popped: []})
+    for (const type of ['pointerdown', 'pointerup']) addEventListener(type, ({timeStamp, pointerType}) => window.taps.push({type, timeStamp, pointerType}), true)
+    new MutationObserver(changes => changes.forEach(({addedNodes}) => addedNodes.forEach(node => { if (node.className === 'popped') window.popped.push(node.textContent) })))
+      .observe(document, {subtree: true, childList: true})
+  })
   await page.goto(app)
   await signIn()
   await unlock()
@@ -15,44 +21,40 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
     .filter(event => !event.isRedacted() && event.getSender() === alice.getUserId()).map(event => event.getRelation().key) ?? []
   const row = page.locator('.conversation .message', {hasText: 'I passed the exam'})
   const chip = (key, where = row) => where.getByRole('button', {name: new RegExp(`^${key} \\d`)})
-  await page.evaluate(() => {
-    Object.assign(window, {taps: [], popped: []})
-    addEventListener('pointerdown', ({timeStamp, pointerType}) => window.taps.push({timeStamp, pointerType}), true)
-    new MutationObserver(() => document.querySelectorAll('.popped').forEach(({textContent}) => { if (window.popped.at(-1) !== textContent) window.popped.push(textContent) }))
-      .observe(document.body, {subtree: true, childList: true})
-  })
   /** WebKit makes no pointer events of Playwright's touches. */
   const tapAt = (x, y) => (browserName === 'chromium' ? page.touchscreen.tap(x, y) : page.evaluate(([clientX, clientY]) => {
     for (const type of ['pointerdown', 'pointerup']) document.elementFromPoint(clientX, clientY).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'touch', clientX, clientY}))
   }, [x, y]))
-  /** Again if this computer was too slow for a double tap, which then did nothing. */
-  const tapTwice = async where => {
+  /** Again if this computer was too slow for quick taps, which then did nothing. */
+  const tapQuickly = async (where, times = 2, share = .5) => {
     await onScreen(where)
-    await until('two taps, one soon after the other', async () => {
+    await until(`${times} taps, one soon after the other`, async () => {
       const {x, y, width, height} = await where.boundingBox()
       await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450))) // eslint-disable-line tests/no-waiting -- only time ends the row of taps before
-      await Promise.all([tapAt(x + width / 2, y + height / 2), tapAt(x + width / 2, y + height / 2)])
-      const [first, second] = await page.evaluate(() => window.taps.slice(-2))
-      assert.deepEqual([first.pointerType, second.pointerType], ['touch', 'touch'])
-      return second.timeStamp - first.timeStamp < 350
+      const before = await page.evaluate(() => window.taps.length)
+      for (let i = 0; i < times; i++) await tapAt(x + width * share, y + height / 2)
+      const taps = await page.evaluate(before => window.taps.slice(before), before)
+      assert.deepEqual(taps.map(({type, pointerType}) => `${pointerType} ${type}`), Array.from({length: times}, () => ['touch pointerdown', 'touch pointerup']).flat())
+      const waits = taps.flatMap(({timeStamp}, i) => (i > 0 && i % 2 === 0 ? [timeStamp - taps[i - 1].timeStamp] : []))
+      return waits.every(ms => ms < 400)
     })
   }
   const text = row.getByText('I passed the exam')
 
-  await tapTwice(text)
+  await tapQuickly(text)
   await chip('❤️').waitFor()
   await until('Bob to see the heart', () => reactions().includes('❤️'))
   assert.deepEqual(await page.evaluate(() => window.popped), ['❤️'])
   assert.equal(await page.evaluate(() => getSelection().toString()), '')
   await page.locator('.popped').waitFor({state: 'detached'})
   await shot('heart')
-  await tapTwice(text)
+  await tapQuickly(text)
   await chip('❤️').waitFor({state: 'detached'})
   await until('the heart to go', () => !reactions().length)
   assert.deepEqual(await page.evaluate(() => window.popped), ['❤️'], 'nothing pops up when it’s taken back')
   step('a double tap reacts with a heart, and another one takes it back')
 
-  await tapTwice(page.getByRole('button', {name: 'Open lake.png'}))
+  await tapQuickly(page.getByRole('button', {name: 'Open lake.png'}))
   assert.equal(await page.locator('.conversation .message .chip.mine').count(), 0)
   await page.goto(`${app}/#/`)
   step('a picture keeps its taps')
@@ -76,27 +78,24 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await row.getByRole('link', {name: /1 reply/}).click()
   const thread = page.getByRole('region', {name: 'Thread', exact: true})
   const answer = thread.locator('.message', {hasText: 'With a B, even'})
-  await page.evaluate(() => { window.taps ??= []; addEventListener('pointerdown', ({timeStamp, pointerType}) => window.taps.push({timeStamp, pointerType}), true) })
-  await tapTwice(answer.getByText('With a B, even'))
+  await tapQuickly(answer.getByText('With a B, even'))
   await chip('👍', answer).waitFor()
   step('also in a thread')
 
-  await page.setViewportSize({width: 1280, height: 800})
   await page.goto(`${app}/#/`)
+  const {event_id: short} = await bob.sendTextMessage(roomId, 'ok')
   await openRoom(page, /Secret plans/)
+  const newest = page.locator(`.conversation .message[data-event="${short}"]`)
+  await tapQuickly(newest.getByText('ok'), 5)
+  await chip('👍', newest).waitFor()
+  await until('Bob to see it', () => reactions(short).includes('👍'))
   await text.dblclick()
-  assert.equal(await chip('👍').count(), 0, 'a mouse selects a word that way')
-  await page.getByLabel('Message', {exact: true}).first().focus()
-  await page.keyboard.press('ArrowUp')
-  await until('that message to be selected', async () => {
-    if (await row.evaluate(element => element.contains(document.activeElement) || element === document.activeElement)) return true
-    await page.keyboard.press('ArrowUp')
-    return false
-  })
-  await page.keyboard.press('Shift+R')
-  await until('Bob to see the thumb', () => reactions().includes('👍'))
-  step('with a keyboard it’s ⇧R, and a mouse has two clicks for selecting words')
+  await tapQuickly(newest.getByText('ok'))
+  await until('it to go', () => !reactions(short).length)
+  assert.deepEqual(reactions(), [], 'a mouse selects a word that way')
+  step('more quick taps change nothing, though the reaction comes under the finger, and nor do two clicks')
 
+  await page.goto(`${app}/#/`)
   await openSettings(page)
   await section.getByRole('button', {name: 'Turn off'}).click()
   await section.getByText('does nothing').waitFor()

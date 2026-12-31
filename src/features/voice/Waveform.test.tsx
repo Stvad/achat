@@ -57,3 +57,7 @@ it('lets the message have a still press, and takes it back once dragged', async 
   await act(async () => pointer('pointerup', 40, 0))
   expect(onSeek.mock.calls).toEqual([[40]])
 })
+
+it('keeps quick taps, so that finding the place reacts to nothing', () => {
+  expect(box.matches('[data-own-taps]')).toBe(true)
+})

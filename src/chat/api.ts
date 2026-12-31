@@ -761,6 +761,9 @@ export interface ChatApi {
     canReact(message: Message): boolean
     /** Adds your reaction, or takes it back. */
     toggle(message: Message, key: string): Promise<void>
+    /** Whether you react with it as of your last click, also where `message` hears of that late, such as in a thread. So `toggle` does
+     *  the opposite. */
+    isMine(message: Message, key: string): boolean
     /** The ones you used last on any device, the newest first. Null until that's known. May hold more than emoji. */
     recent(): readonly string[] | null
     /** The ones you use most, first. */

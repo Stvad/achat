@@ -108,16 +108,28 @@ const tapTwice = async (on: Element) => {
   }
 }
 it('with a double tap, by the last one that applies then', async () => {
-  let applies = true
+  let applies = false
+  const pass = vi.fn(() => true)
+  vi.stubGlobal('navigator', Object.create(navigator, {vibrate: {value: pass}}))
   const other = actionsFacet.of({about: 'message', id: 'other', label: 'Other', byDoubleTap: true, applies: () => applies, run: () => done('other')})
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, other])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
   await tapTwice(row())
   expect(done, 'beside the bubble').not.toHaveBeenCalled()
   await tapTwice(row().querySelector('.bubble')!)
-  expect(done.mock.calls.flat()).toEqual(['other'])
-  applies = false // a setting that changed: nothing is drawn anew
-  await tapTwice(row().querySelector('.text, .bubble > :first-child')!)
-  expect(done.mock.calls.flat()).toEqual(['other', 'before', 'thanked'])
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked'])
+  applies = true // a setting that changed: nothing is drawn anew
+  await tapTwice(row().querySelector('.bubble')!)
+  expect(done.mock.calls.flat()).toEqual(['before', 'thanked', 'other'])
+  expect(pass).toHaveBeenCalledTimes(2)
+})
+
+it('does nothing with a double tap that no action is for, and still opens the menu when held', async () => {
+  const none = change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, byDoubleTap: false}))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, none])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
+  await tapTwice(row().querySelector('.bubble')!)
+  expect(done).not.toHaveBeenCalled()
+  await act(async () => void row().querySelector('.bubble')!.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true})))
+  expect(document.querySelector('dialog')!.textContent).toContain('Thank them')
 })
 
 it('says why a double tap didn’t work', async () => {
