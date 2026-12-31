@@ -56,6 +56,17 @@ const layout = (kind: string, part: Uint8Array): {keyword: string; start: number
   return {keyword, start: endOf(endOf(keywordEnd + 3) + 1) + 1, packed: part[keywordEnd + 1] === 1}
 }
 
+/** Whether a PNG has several pictures. That's said somewhere before the first, in a part of its own, and what's written before that can be long. */
+export const isMovingPng = async (file: Blob): Promise<boolean> => {
+  for (let at = SIGNATURE; at + HEAD <= file.size;) {
+    const head = await file.slice(at, at + HEAD).arrayBuffer()
+    const kind = asText(new Uint8Array(head, 4))
+    if (kind === 'acTL' || PIXELS.includes(kind)) return kind === 'acTL'
+    at += HEAD + new DataView(head).getUint32(0) + TAIL
+  }
+  return false
+}
+
 const checksum = (bytes: Uint8Array): number => {
   let sum = ~0
   for (const byte of bytes) {

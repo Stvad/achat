@@ -113,12 +113,13 @@ it('keeps a PNG unless a JPEG is less than half as large and hides nothing', asy
 })
 
 it('leaves what moves, and any other kind, whatever it’s called', async () => {
-  const moving = new Uint8Array(await png(pngChunk('acTL', latin1('\0\0\0\x02\0\0\0\0'))).arrayBuffer())
-  for (const bytes of [moving, latin1('GIF89a'), latin1('RIFF\0\0\0\0WEBPVP8X')]) expect(await made(padded(bytes, 5 * MB))).toBeNull()
+  const said = latin1('acTL or IDAT')
+  const bytesOf = async (...parts: Uint8Array<ArrayBuffer>[]) => new Uint8Array(await png(...parts).arrayBuffer())
+  const moves = pngChunk('acTL', latin1('\0\0\0\x02\0\0\0\0'))
+  const behindMuch = await bytesOf(pngChunk('tEXt', said), pngChunk('iCCP', new Uint8Array(300_000)), moves)
+  for (const bytes of [await bytesOf(moves), behindMuch, latin1('GIF89a'), latin1('RIFF\0\0\0\0WEBPVP8X')]) expect(await made(padded(bytes, 5 * MB))).toBeNull()
   expect(canvases).toEqual([])
-  const named = latin1('acTL') // in what comes after the beginning of the picture
-  const still = new Uint8Array(await new Blob([new Uint8Array(await png().arrayBuffer()), named]).arrayBuffer())
-  expect(await made(padded(still, 5 * MB))).not.toBeNull()
+  expect(await made(padded(await bytesOf(pngChunk('tEXt', said)), 5 * MB)), 'only names it').not.toBeNull()
 })
 
 it('makes a JPEG of any HEIC, because few can show that', async () => {

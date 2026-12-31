@@ -1,7 +1,7 @@
 import {fewAtOnce} from './fewAtOnce'
 import {toJpeg} from './measure'
 import {placeAndDateOf, sayPlaceAndDate} from './placeInFile'
-import {asText} from './pngText'
+import {asText, isMovingPng} from './pngText'
 
 export type PhotoSize = 'high' | 'small'
 /** What goes out for each size: a JPEG, or the file itself where that wouldn't be much smaller. */
@@ -32,12 +32,10 @@ type Kind = 'jpeg' | 'png' | 'heic'
 const HEAD = 2 ** 18
 const headOf = async (file: File) => asText(new Uint8Array(await file.slice(0, HEAD).arrayBuffer()))
 /** By how it begins, because the name and the type can be wrong. Null for what stays as it is, such as moving pictures. */
-const kindOf = (file: File, head: string): Kind | null => {
+const kindOf = async (file: File, head: string): Promise<Kind | null> => {
   if (isHeic(file)) return 'heic'
   if (head.startsWith('\xff\xd8')) return 'jpeg'
-  if (!/^[^]PNG\r\n/.test(head)) return null
-  const [moves, picture] = [head.indexOf('acTL'), head.indexOf('IDAT')]
-  return moves !== -1 && (picture === -1 || moves < picture) ? null : 'png'
+  return /^[^]PNG\r\n/.test(head) && !await isMovingPng(file) ? 'png' : null
 }
 /** What iPhones and many others write: more colours than a canvas has by itself. The name is written with two bytes a letter, or one. */
 const WIDE_COLOURS = new RegExp([...'Display P3'].join('\\0?'))
@@ -136,7 +134,7 @@ export const smallerPhotos: SmallerPhotos = (file, signal, onWork) => {
   const making = inTurn(async () => {
     signal.throwIfAborted()
     const head = await headOf(file)
-    const kind = kindOf(file, head)
+    const kind = await kindOf(file, head)
     if (!kind || (kind !== 'heic' && file.size <= LIGHT)) return null
     onWork?.(true)
     return make(file, kind, coloursIn(head)).finally(() => onWork?.(false))
