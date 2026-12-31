@@ -336,6 +336,20 @@ it('has nothing count as read that came while a page lay over the conversation, 
   expect([told.at(-1), shown()]).toEqual([true, []])
 })
 
+it('doesn’t count the last one as read that’s just below the screen, though that’s nearly the end', async () => {
+  await open(lines(100))
+  told = []
+  visible = 'hidden'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await load(lines(110))
+  visible = 'visible'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await wait(2000)
+  await pause()
+  expect(whereIs(page.querySelector('[data-event="$100"]')!)).toBe(60)
+  expect(told.at(-1)).toBe('$107')
+})
+
 it('doesn’t take what comes between two messages on the screen for passed', async () => {
   const all = lines(60)
   await open(all.slice(0, 10))
