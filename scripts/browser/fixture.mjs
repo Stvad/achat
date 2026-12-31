@@ -168,7 +168,7 @@ export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const keysTold = new Map()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** The requests that have no answer yet. */
@@ -222,14 +222,9 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
-    // As an older server, which knows a file's address only once it has the file.
-    if (gate.givesNoAddresses && /\/media\/v1\/create$/.test(incoming.url) && incoming.method === 'POST') {
-      return response.writeHead(404, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify({errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request'}))
-    }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
-    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
+    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
-    if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
