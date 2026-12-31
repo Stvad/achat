@@ -11,10 +11,11 @@ export interface ComparingWords {
   almost: string
   /** What else may be the matter once that takes long. */
   slow: string
-  why: Record<Exclude<Extract<Comparison, {step: 'ended'}>['why'], 'keyless'>, string>
+  why: Record<Exclude<Extract<Comparison, {step: 'ended'}>['why'], 'keyless' | 'unasked'>, string>
 }
 /** Only one's own device can be left without keys. */
 const KEYLESS = 'This device counts as verified now, but your keys didn’t arrive. Compare once more, or use your recovery key.'
+const UNASKED = 'The other device can’t be asked right now. Nothing was verified. Try again in a moment.'
 export const DEVICES: ComparingWords = {
   question: 'Do both devices show the same?',
   look: 'In the same order. Look at the other device itself, not at a picture of it that somebody sent.',
@@ -74,7 +75,7 @@ export const Comparing = ({now, waiting, done, again, close, answers, words = DE
       return (
         <div className="comparing" {...settled}>
           <h3>{now.why === 'keyless' ? 'Not finished' : 'Not verified'}</h3>
-          <p role="alert">{now.why === 'keyless' ? KEYLESS : words.why[now.why]}</p>
+          <p role="alert">{now.why === 'keyless' ? KEYLESS : now.why === 'unasked' ? UNASKED : words.why[now.why]}</p>
           <button className="secondary" onClick={again}>Try again</button>
           <button className="secondary" onClick={close}>Close</button>
         </div>

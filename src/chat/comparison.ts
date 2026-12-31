@@ -5,7 +5,7 @@ import type {ChatCore} from './core'
 /** What the engine says when the other side's request was sooner than this one's. */
 export const CROSSED = /another ongoing request/
 /** The engine has fixed words for why. The other side can choose only among them. */
-const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
+const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.', 'The expected user did not match the verified user']
 
 /** Longer than the last two messages take on a slow connection, unless the other person is still looking. */
 export const SLOW_MS = 15_000

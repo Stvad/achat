@@ -43,3 +43,9 @@ it('doesn’t say that nothing was verified when only the keys are missing', asy
   expect(page.textContent).not.toContain('Not verified')
   expect(buttons()).toEqual(['Try again', 'Close'])
 })
+
+it('says only that it couldn’t ask when nothing was compared', async () => {
+  await show({step: 'ended', why: 'unasked'})
+  expect(page.textContent).toContain('The other device can’t be asked right now. Nothing was verified.')
+  expect(buttons()).toEqual(['Try again', 'Close'])
+})

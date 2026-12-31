@@ -559,8 +559,8 @@ export type Comparison =
   | {step: 'matched'; isSlow: boolean; isKeyless?: boolean}
   | {step: 'done'}
   /** Nothing was verified, unless it `failed`, which can be half-way. `keyless`: this device counts as verified, and didn't get the
-   *  keys. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless'}
+   *  keys. `unasked`: two requests crossed, and the next one couldn't be sent. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless' | 'unasked'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
