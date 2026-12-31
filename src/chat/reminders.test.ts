@@ -403,22 +403,34 @@ describe('without a connection', () => {
       expect([asked.mock.calls.length, ids(reminders), reminders.isCopy()]).toEqual([1, ['two'], false])
     })
 
-    it('ever more rarely, and by itself, also if syncing never stopped or never works again', async () => {
-      for (const isOffline of [false, true]) {
-        const {reminders, server, emit, asked} = await setUpCounted({isUnreachable: true, copy: OLD})
-        if (isOffline) emit(offline)
-        await vi.advanceTimersByTimeAsync(3_600_000)
-        expect(asked.mock.calls.length).toBeGreaterThan(3)
-        expect(asked.mock.calls.length).toBeLessThan(15)
-        server.isUnreachable = false
-        await vi.advanceTimersByTimeAsync(3_600_000)
-        expect(ids(reminders)).toEqual(['two'])
-        asked.mockClear()
-        await vi.advanceTimersByTimeAsync(10 * 3_600_000)
-        expect(asked, 'it has the answer').not.toHaveBeenCalled()
-        vi.restoreAllMocks()
-        vi.spyOn(console, 'warn').mockImplementation(() => {})
+    it('ever more rarely, and by itself, but never waits longer than a minute while syncing works', async () => {
+      const {reminders, server, asked} = await setUpCounted({isUnreachable: true, copy: OLD})
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(asked.mock.calls.length).toBeGreaterThan(55)
+      expect(asked.mock.calls.length).toBeLessThan(70)
+      server.isUnreachable = false
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(ids(reminders)).toEqual(['two'])
+      asked.mockClear()
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(asked, 'it has the answer').not.toHaveBeenCalled()
+    })
+
+    it('a few times an hour while syncing doesn’t work, also if that keeps trying', async () => {
+      const {reminders, server, emit, asked} = await setUpCounted({isUnreachable: true, copy: OLD, sync: 'offline'})
+      const hour = async () => {
+        for (let i = 0; i < 240; i++) {
+          emit(offline)
+          emit({type: 'sync_status', state: 'syncing'})
+          await vi.advanceTimersByTimeAsync(15_000)
+        }
       }
+      await hour()
+      expect(asked.mock.calls.length).toBeGreaterThan(3)
+      expect(asked.mock.calls.length).toBeLessThan(8)
+      server.isUnreachable = false
+      await hour()
+      expect(ids(reminders)).toEqual(['two'])
     })
 
     it('again in seconds after a failure that syncing didn’t notice', async () => {
@@ -452,22 +464,6 @@ describe('without a connection', () => {
       expect(ids(reminders)).toEqual(['two'])
     })
 
-    it('once more if the key came while it was asking', async () => {
-      const {reminders, engine, emit, server} = await setUpCounted({state: 'locked', can_seal: false, content: null})
-      expect(reminders.list()).toBeNull()
-      const {sealedData} = engine.rpc.account
-      let answer = () => {}
-      const asked = vi.fn(() => new Promise<never>(resolve => { answer = () => resolve({state: 'locked', can_seal: false, content: null} as never) }))
-      engine.rpc.account.sealedData = asked
-      for (let i = 0; i < 4; i++) emit(status)
-      expect(asked).toHaveBeenCalledOnce()
-      engine.rpc.account.sealedData = sealedData
-      Object.assign(server, {state: 'sealed', can_seal: true, content: NEW})
-      answer()
-      await vi.advanceTimersByTimeAsync(0)
-      expect(ids(reminders)).toEqual(['two'])
-    })
-
     it('or opens the copy, once the key is there', async () => {
       const {reminders, server, emit} = await setUpCounted({isUnreachable: true, state: 'locked', can_seal: false, copy: null, sync: 'offline'})
       emit(offline)
@@ -478,16 +474,80 @@ describe('without a connection', () => {
       expect([ids(reminders), reminders.isCopy()]).toEqual([['one'], true])
     })
 
-    it('no more once achat is closed', async () => {
-      for (const isAsking of [false, true]) {
-        const {close, asked, emit} = await setUpCounted({isUnreachable: true, copy: OLD})
-        if (isAsking) emit(live)
-        asked.mockClear()
-        close()
-        await vi.advanceTimersByTimeAsync(3_600_000)
-        expect(asked).not.toHaveBeenCalled()
-        vi.restoreAllMocks()
+    it('once a key is there to make a list with', async () => {
+      const {reminders, server, emit} = await setUpCounted({state: 'plain', can_seal: false, content: null})
+      expect(reminders.list()).toBeNull()
+      server.can_seal = true
+      emit(status)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(reminders.list()).toEqual([])
+    })
+
+    describe('which takes a while', () => {
+      /** Each question waits until it's answered here, in any order. */
+      const setUpSlow = async () => {
+        const world = await setUpCounted({state: 'locked', can_seal: false, content: null})
+        const answers: ((answer: object | null) => Promise<unknown>)[] = []
+        const asked = vi.fn(() => new Promise<never>((resolve, reject) => {
+          answers.push(answer => {
+            if (answer) resolve({state: 'sealed', can_seal: true, content: NEW, ...answer} as never)
+            else reject(new Error('no answer'))
+            return vi.advanceTimersByTimeAsync(0)
+          })
+        }))
+        world.engine.rpc.account.sealedData = asked
+        return {...world, asked, answers}
       }
+      const news = {type: 'account_data_changed', event_type: 'dev.achat.reminders'} as const
+      const locked = {state: 'locked', can_seal: false, content: null}
+
+      it('once more if the key came while it was asking', async () => {
+        const {reminders, emit, asked, answers} = await setUpSlow()
+        for (let i = 0; i < 4; i++) emit(status)
+        expect(asked).toHaveBeenCalledOnce()
+        await answers[0](locked)
+        expect(asked).toHaveBeenCalledTimes(2)
+        await answers[1]({})
+        expect(ids(reminders)).toEqual(['two'])
+      })
+
+      it('for the key if the newest answer needs it, also if an older one comes later', async () => {
+        const {emit, asked, answers} = await setUpSlow()
+        emit(news)
+        emit(news)
+        await answers[1](locked)
+        await answers[0]({})
+        emit(status)
+        expect(asked).toHaveBeenCalledTimes(3)
+      })
+
+      it('not again because an older question fails late', async () => {
+        const {emit, asked, answers} = await setUpSlow()
+        emit(news)
+        emit(news)
+        await answers[1]({})
+        await answers[0](null)
+        await vi.advanceTimersByTimeAsync(3_600_000)
+        emit(live)
+        expect(asked).toHaveBeenCalledTimes(2)
+      })
+
+      it.each([['fails', null], ['needs a key', locked]])('no more once achat is closed, also if the last question %s', async (_, answer) => {
+        const {close, emit, asked, answers} = await setUpSlow()
+        emit(status)
+        emit(status)
+        close()
+        await answers[0](answer)
+        await vi.advanceTimersByTimeAsync(3_600_000)
+        expect(asked).toHaveBeenCalledOnce()
+      })
+    })
+
+    it('no more once achat is closed', async () => {
+      const {close, asked} = await setUpCounted({isUnreachable: true, copy: OLD})
+      close()
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(asked).not.toHaveBeenCalled()
     })
   })
 
