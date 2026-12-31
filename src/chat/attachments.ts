@@ -12,7 +12,6 @@ import {measure, THUMBNAIL_PX, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {takeOutLocation} from './placeInFile'
 import {inTime} from './people'
-import {isEncryptedSource, LIGHT_FILE, sourceOfTiny} from './quotedPictures'
 import {answerTo} from './replies'
 import {isHeic, showable, smallerPhotos, type SmallerPhotos} from './smallerPhotos'
 
@@ -74,6 +73,9 @@ export interface Attachments {
 /** Larger claims are nonsense, and would make nonsense of the layout. */
 const MAX_SIDE = 100_000
 const MAX_WAVEFORM = 1024
+/** Synapse has none larger than 800 × 600 unless it's told to, and that's 450 × 600 for a tall one: too little to be sharp. A file up to
+ *  this size comes whole instead. */
+const LIGHT_FILE = 500_000
 /** Three times the size shown, for sharp screens (`src/features/media/media.css`). */
 const TINY_PX = 128
 /** The engine has them already, unless the chat was never open. */
@@ -126,6 +128,19 @@ export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: ()
       await new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))
     }
   }
+}
+
+/** The engine gives an address, or for what's encrypted JSON as in the message. */
+export const isEncryptedSource = (source: string): boolean => source.startsWith('{')
+const isLight = ({attachment}: Pick<FileOf, 'attachment'>): boolean => (attachment?.size ?? Infinity) <= LIGHT_FILE
+
+/** What to fetch for a tiny picture. Null if only the whole of a large file would do. */
+export const sourceOfTiny = (file: FileOf): string | null => {
+  const {kind, content: {source, thumbnail}} = file
+  if (typeof thumbnail === 'string') return thumbnail
+  if (kind === 'm.video' || typeof source !== 'string') return null
+  // Nobody says how large a sticker is, and none is.
+  return kind === 'm.sticker' || isLight(file) || !isEncryptedSource(source) ? source : null
 }
 
 export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {
@@ -184,18 +199,15 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       // A thumbnail of a moving picture stands still.
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
-      // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file. Synapse has none larger than 800 × 600
-      // unless it's told to, and that's 450 × 600 for a tall one: too little to be sharp. So a light file comes whole, too.
-      const isLight = (message.attachment?.size ?? Infinity) <= LIGHT_FILE
-      return waitForFile(engine, message, undefined, animated || isLight ? 0 : THUMBNAIL_PX)
+      // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
+      return waitForFile(engine, message, undefined, animated || isLight(message) ? 0 : THUMBNAIL_PX)
     },
     tiny: async file => {
       const source = sourceOfTiny(file)
       if (source === null) return null
-      // An encrypted one comes as `preview` asks for it, so that the engine has it already where the message itself was shown.
-      const within = isEncryptedSource(source) ? 0 : TINY_PX
-      if (source === file.content.thumbnail) return new Blob([await engine.media(source, within)], {type: 'image/jpeg'})
-      return waitForFile(engine, file, undefined, within)
+      // Asked for as `preview` does it, so that the engine has it already where the message itself was shown.
+      if (source === file.content.thumbnail) return new Blob([await engine.media(source)], {type: 'image/jpeg'})
+      return waitForFile(engine, file, undefined, isEncryptedSource(source) || isLight(file) ? 0 : TINY_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null

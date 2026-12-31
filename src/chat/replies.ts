@@ -6,7 +6,7 @@ import {eventIdOf, isClosed, isRefused, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
-import {fileInEvent, quotedPicture} from './quotedPictures'
+import {pictureInEvent, quotedPicture} from './quotedPictures'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 import {inWords, parseFormatted, wordsFor} from './words'
 
@@ -72,10 +72,6 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
     kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
     voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'], marked: isHidden(content),
   })
-}
-const pictureOf = (roomId: string, {type, content}: Source) => {
-  const file = fileInEvent(type, content, isHidden(content))
-  return file && quotedPicture(roomId, file)
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
 const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
@@ -184,13 +180,17 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     })
     const said = found && readSource(found.source)
     if (!said) return {original: GONE, editId: null, isLocked: isLocked(found)}
-    if (relationOf(parse(found.source))?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
-    const editId = editOf(parse(found.source))
+    const source = parse(found.source)
+    if (relationOf(source)?.rel_type === 'm.replace') areEdits.add(keyOf(roomId, eventId))
+    const editId = editOf(source)
     if (editId !== null) foundEdit(editId)
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
     const edited = edit && newVersion(found, edit)
     const trustIssue = severest([trustIssueOfSource(found), edited && trustIssueOfSource(edit!)])
-    return {original: {state: 'known', senderName, text: edited?.text ?? said.text, picture: pictureOf(roomId, edited?.source ?? parse(found.source)), trustIssue}, editId, isLocked: isLocked(edit)}
+    const {type, content} = edited?.source ?? source
+    // If in doubt, it's hidden: an edit that can't be read yet may say so, and the engine may refuse one that takes it back.
+    const picture = isLocked(edit) ? null : pictureInEvent(roomId, type, content, isHidden(content) || isHidden(source.content))
+    return {original: {state: 'known', senderName, text: edited?.text ?? said.text, picture, trustIssue}, editId, isLocked: isLocked(edit)}
   }
 
   /** The edit whose words are shown for each, and one that's being fetched. Deleting it brings the words before it back. */
@@ -243,7 +243,14 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
         void core.changed(roomId)
       }
       // An answer under way may not know of it yet.
-      Promise.resolve(looking.get(key)).catch(() => {}).then(() => look(roomId, eventId)).catch(error => console.warn('A quote may be out of date', error))
+      Promise.resolve(looking.get(key)).catch(() => {}).then(() => look(roomId, eventId)).catch(error => {
+        console.warn('A quote may be out of date', error)
+        // The words may stay, but the edit may have hidden the picture.
+        const known = lookedUp.get(key)
+        if (!known?.picture) return
+        lookedUp.set(key, {...known, picture: null})
+        void core.changed(roomId)
+      })
     }
   }))
 

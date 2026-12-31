@@ -7,7 +7,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {QuoteButton} from '../replies'
 
-const picture = (source: string, kind = 'm.image') => ({roomId: '!r:x', kind, attachment: {blurhash: null}, content: {source, thumbnail: null}}) as unknown as QuotedPicture
+const picture = (address: string, kind = 'm.image', blurhash: string | null = null) => ({roomId: '!r:x', kind, address, attachment: {blurhash}, content: {source: address, thumbnail: null}}) as unknown as QuotedPicture
 const quote = (over: Partial<Quote> = {}): Quote => ({id: '$q', state: 'known', senderName: 'Bea', text: 'Photo', picture: picture('mxc://x/lake'), trustIssue: null, ...over})
 let page: HTMLElement
 let root: Root
@@ -57,6 +57,14 @@ it('loads it only near the visible part, and anew once it’s another one', asyn
   expect(tiny).toHaveBeenCalledTimes(1)
   await show(quote({picture: picture('mxc://x/boat')}))
   expect(tiny).toHaveBeenLastCalledWith(picture('mxc://x/boat'))
+})
+
+it('tries again once there’s a connection, with the smudges until then', async () => {
+  tiny.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'))
+  await show(quote({picture: picture('mxc://x/lake', 'm.image', 'LEHV6nWB2yk8pyo0adR*.7kCMdnj')}))
+  expect([image(), page.querySelector('.tiny-picture canvas') !== null]).toEqual([null, true])
+  await act(async () => void dispatchEvent(new Event('online')))
+  expect(image()).not.toBeNull()
 })
 
 it('keeps its place without one that can’t be had or shown, and says of a video that it is one', async () => {

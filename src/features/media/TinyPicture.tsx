@@ -10,8 +10,7 @@ export const TinyPicture = ({picture}: {picture: QuotedPicture}) => {
   const chat = useChat()
   const [ref, near] = useNearView<HTMLSpanElement>()
   const [broken, setBroken] = useState<string | null>(null)
-  const address = `${picture.content.source} ${picture.content.thumbnail}`
-  const {url} = useBlobUrl(near ? address : null, () => chat.attachments.tiny(picture), {online: true})
+  const {url} = useBlobUrl(near ? picture.address : null, () => chat.attachments.tiny(picture), {online: true})
   return (
     <span ref={ref} className="tiny-picture" data-kind={picture.kind} aria-hidden>
       <Blur file={picture} />
