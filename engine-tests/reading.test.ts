@@ -71,16 +71,26 @@ it('of two replies only the one is read that somebody has got to elsewhere', asy
   expect(await areRead(replies.toReversed(), root), 'in whichever order they came').toBe(false)
 })
 
-it.each<[string, (lake: Lake, last: string) => Promise<unknown>]>([
-  ['somebody has read to the end elsewhere', ({read, root}, last) => read(last, root)], ['or has answered there', ({answer}) => answer()],
-])('both are read once %s, although achat doesn’t know them yet', async (_, does) => {
-  const {root, happened: replies, areRead} = await reopened(async lake => {
+it('both are read once somebody has read to the end elsewhere', async () => {
+  const {root, happened: replies, areRead, goOn} = await reopened(async lake => {
     const replies = await twoReplies(lake)
-    await does(lake, replies[1])
+    await lake.read(replies[1], lake.root)
     return replies
   }, LOOKUPS)
+  await soon(async () => expect(await areRead(replies.slice(1), root), 'the very one').toBe(true))
+  goOn()
   await soon(async () => expect(await areRead(replies, root)).toBe(true))
   await soon(async () => expect(await areRead(replies), 'also if the notification couldn’t say where they were').toBe(true))
+})
+
+it('or has answered there', async () => {
+  const {root, happened: replies, areRead, goOn} = await reopened(async lake => {
+    const replies = await twoReplies(lake)
+    await lake.answer()
+    return replies
+  }, LOOKUPS)
+  goOn()
+  await soon(async () => expect(await areRead(replies, root)).toBe(true))
 })
 
 it('one that was deleted needn’t be read, and the one before it still does', async () => {
@@ -100,6 +110,25 @@ it('nor does what a program said in passing, but it does once that was made an a
     return answer
   }, LOOKUPS)
   await staysUnread([answer], root)
+})
+
+it('the server isn’t asked for the same again and again, however often notifications want to know', async () => {
+  let asked = 0
+  const {root, happened: {last}, areRead, phone} = await reopened(async ({reply, read, root, say}) => {
+    const first = await reply('a small one')
+    for (let i = 0; i < 40; i++) await say(`filler ${i}`)
+    const last = await reply('a big one')
+    await read(first, root)
+    return {first, last}
+  }, {isHeld: /\/(context|messages)/})
+  const {between} = phone.network
+  phone.network.between = async (request, send) => {
+    if (request.url.includes('/event/')) asked++
+    return between!(request, send)
+  }
+  const all = Array.from({length: 200}, () => areRead([last], root))
+  expect(new Set(await Promise.all(all))).toEqual(new Set([false]))
+  expect(asked).toBeLessThan(5)
 })
 
 it('goes by when a message was sent, also where the engine can’t load it and says when it was read', async () => {
@@ -130,10 +159,11 @@ it('what’s in the room itself is as sure, although its number is too low while
 })
 
 it('one that the server doesn’t have holds up nobody', async () => {
-  const {root, happened: replies, areRead} = await reopened(async lake => {
+  const {root, happened: replies, areRead, goOn} = await reopened(async lake => {
     const replies = await twoReplies(lake)
     await lake.read(replies[1], lake.root)
     return replies
   }, LOOKUPS)
+  goOn()
   await soon(async () => expect(await areRead([...replies, `$${'x'.repeat(43)}`], root)).toBe(true))
 })

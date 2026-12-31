@@ -18,14 +18,20 @@ let receipts: Record<string, string>
 /** What the engine still counts in threads. */
 let notifying: number
 let here: ReadUpTo | undefined
+/** How often the engine was asked how far somebody has read, and what it waits for before it answers. */
+let positions: number
+let slowly: Promise<void> | undefined
 const known = new Map<string, {threadId: string; at: number; inPassing: boolean; notifying: boolean}>()
 /** The order in which they came, of those that were loaded. */
 let loaded: string[]
 let areRead: ReturnType<typeof createProvenRead>
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+/** The engine has heard of these replies by itself. */
+const tell = (replies: Record<string, number>) => Object.entries(replies).forEach(([id, at]) => known.set(id, {threadId: '$root', at, inPassing: false, notifying: true}))
 const isRead = (eventIds: readonly string[], threadId?: string | null) => areRead({roomId: '!r', threadId, eventIds})
-/** As notifications do: now, and again until the server was asked and has answered. */
+/** As notifications do: again and again, until the server was asked and has answered. An earlier answer no longer counts. */
 const inTheEnd = async (...asked: Parameters<typeof isRead>) => {
+  await pass(3000)
   let answer = await isRead(...asked)
   for (let i = 0; i < 6 && !answer; i++) {
     await pass(3000)
@@ -36,7 +42,7 @@ const inTheEnd = async (...asked: Parameters<typeof isRead>) => {
 beforeEach(() => {
   vi.useFakeTimers({now: NOW})
   source = vi.fn(id => said[id]!)
-  ;[said, receipts, notifying, here, loaded] = [{}, {}, 0, undefined, []]
+  ;[said, receipts, notifying, here, loaded, positions, slowly] = [{}, {}, 0, undefined, [], 0, undefined]
   known.clear()
   const rpc = {timeline: {
     eventSource: async ({event_id: id}: {event_id: string}) => {
@@ -44,9 +50,11 @@ beforeEach(() => {
       return {source: JSON.stringify({content, origin_server_ts: at})}
     },
     // The time of reading, as the engine has it when it can't load what was read.
-    unreadDiagnostics: async ({thread_roots: roots}: {thread_roots: string[]}) => ({
-      main: {receipt_event_id: receipts.main ?? null, notifying: 5}, threads: roots.map(root => ({root_event_id: root, receipt_event_id: receipts[root] ?? null, receipt_timestamp: NOW, notifying})),
-    }),
+    unreadDiagnostics: async ({thread_roots: roots}: {thread_roots: string[]}) => {
+      positions++
+      await slowly
+      return {main: {receipt_event_id: receipts.main ?? null, notifying: 5}, threads: roots.map(root => ({root_event_id: root, receipt_event_id: receipts[root] ?? null, receipt_timestamp: NOW, notifying}))}
+    },
   }}
   areRead = createProvenRead({engine: {rpc}} as unknown as ChatCore, {
     replyOf: (_, id) => known.get(id) as never,
@@ -61,6 +69,7 @@ beforeEach(() => {
 it.each([['a thread', '$root', inThread], ['the room itself', 'main', inRoom]])('goes by when messages in %s were sent, unless it’s the very one that was read', async (_, place, there) => {
   said = {$a: there(10), $early: there(9), $late: there(11), $odd: there('yesterday')}
   const threadId = place === 'main' ? null : place
+  if (threadId) tell({$a: 10})
   expect(await inTheEnd(['$a'], threadId), 'nobody has read anything').toBe(false)
   receipts = {[place]: '$early'}
   expect(await inTheEnd(['$a'], threadId)).toBe(false)
@@ -74,7 +83,8 @@ it.each([['a thread', '$root', inThread], ['the room itself', 'main', inRoom]])(
 })
 
 it('goes by the order where that’s known, and by no time while the engine still counts something there, or that’s ahead', async () => {
-  said = {$a: inThread(10), $b: inThread(11), $ahead: inThread(NOW + 86_400_000)}
+  said = {$b: inThread(11), $ahead: inThread(NOW + 86_400_000)}
+  tell({$a: 10})
   receipts = {$root: '$b'}
   notifying = 1
   expect(await inTheEnd(['$a'], '$root')).toBe(false)
@@ -90,7 +100,7 @@ it('goes by the order where that’s known, and by no time while the engine stil
 })
 
 it('also by what was read here, before the server hears of it', async () => {
-  said = {$a: inThread(10)}
+  tell({$a: 10})
   here = {eventId: '$a', at: 10, told: 'later'}
   expect(await isRead(['$a'], '$root')).toBe(true)
   here = {eventId: '$b', at: 11}
@@ -103,11 +113,12 @@ it.each<[string, () => Told]>([
   ['what was deleted', () => [{}, 10]], ['what the server doesn’t give out', () => { throw Object.assign(new EngineError('timeline.event_source', 'No'), {errcode: 'M_NOT_FOUND'}) }],
   ['what a program said in passing', () => [{...inThread(10)[0], msgtype: 'm.notice'}, 10]],
 ])('nobody has to have read %s, but what came before it', async (_, answer) => {
-  source.mockImplementation(id => (id === '$gone' ? answer() : inThread(5)))
-  expect(await inTheEnd(['$gone'], '$root')).toBe(true)
-  expect(await inTheEnd(['$gone'])).toBe(true)
-  expect(await inTheEnd(['$a', '$gone'], '$root')).toBe(false)
-  expect(await inTheEnd(['$a', '$gone'])).toBe(false)
+  source.mockImplementation(id => (id === '$a' ? inThread(5) : answer()))
+  const gone = Array.from({length: 6}, (_, i) => `$gone ${i}`)
+  expect(await inTheEnd(gone, '$root')).toBe(true)
+  expect(await inTheEnd(gone)).toBe(true)
+  expect(await inTheEnd(['$a', ...gone], '$root')).toBe(false)
+  expect(await inTheEnd(['$a', ...gone])).toBe(false)
 })
 
 it('looks at each place if it isn’t known where they were', async () => {
@@ -121,24 +132,24 @@ it('looks at each place if it isn’t known where they were', async () => {
 })
 
 it('goes by the last few, because pushes can overtake each other', async () => {
-  said = Object.fromEntries(Array.from({length: 9}, (_, i) => [`$${i}`, inThread(10 + i)]))
-  receipts = {$root: '$7'}
-  expect(await inTheEnd(['$6', '$8', '$7'], '$root')).toBe(false)
-  receipts = {$root: '$8'}
+  said = Object.fromEntries(Array.from({length: 9}, (_, i) => [`$${i}`, inRoom(10 + i)]))
+  receipts = {main: '$7'}
+  expect(await inTheEnd(['$6', '$8', '$7'], null)).toBe(false)
+  receipts = {main: '$8'}
   source.mockClear()
-  expect(await inTheEnd(['$0', '$1', '$2', '$3', '$4', '$5', '$6', '$8', '$7'], '$root')).toBe(true)
+  expect(await inTheEnd(['$0', '$1', '$2', '$3', '$4', '$5', '$6', '$8', '$7'], null)).toBe(true)
   expect(source.mock.calls.flat().toSorted(), 'it knew the others').toEqual(['$4', '$5'])
 })
 
 it('asks the server about nothing that the engine tells of soon, and about no others while the newest is left', async () => {
   said = {$a: inThread(10)}
   receipts = {$root: '$x'}
-  known.set('$x', {threadId: '$root', at: 11, inPassing: false, notifying: true})
+  tell({$x: 11})
   for (const ms of [0, 1000, 1000]) {
     await pass(ms)
     expect(await isRead(['$a'], '$root')).toBe(false)
   }
-  known.set('$a', {threadId: '$root', at: 10, inPassing: false, notifying: true})
+  tell({$a: 10})
   await pass(3000)
   expect(await isRead(['$a'], '$root')).toBe(true)
   known.set('$steps', {threadId: '$root', at: 12, inPassing: true, notifying: false})
@@ -179,4 +190,62 @@ it('tries again what failed, but not at once', async () => {
   source.mockImplementation(id => inRoom(id === '$a' ? 10 : 11))
   await pass(10_000)
   expect(await inTheEnd(['$a'], null)).toBe(true)
+})
+
+it('goes by no time in a thread before the engine knows of the message: the clock it came from can be behind', async () => {
+  said = {$a: inThread(9), $mine: inThread(10)}
+  receipts = {$root: '$mine'}
+  expect(await inTheEnd(['$a'], '$root')).toBe(false)
+  tell({$a: 9})
+  notifying = 1
+  expect(await inTheEnd(['$a'], '$root'), 'it came later').toBe(false)
+  notifying = 0
+  expect(await inTheEnd(['$a'], '$root')).toBe(true)
+})
+
+it('goes by the order in which they came where several were sent at the same time', async () => {
+  said = {$a: inRoom(10), $b: inRoom(10), $c: inRoom(10)}
+  receipts = {main: '$b'}
+  expect(await inTheEnd(['$a', '$b'], null)).toBe(true)
+  expect(await inTheEnd(['$a', '$b', '$c'], null)).toBe(false)
+})
+
+it('asks once how far somebody has read, however many want to know and however long that takes, and again a little later', async () => {
+  tell({$a: 10})
+  const {promise, resolve} = Promise.withResolvers<void>()
+  slowly = promise
+  const all: Promise<boolean>[] = []
+  for (let i = 0; i < 20; i++) {
+    all.push(isRead(['$a'], '$root'))
+    await pass(1000)
+  }
+  expect(positions).toBe(1)
+  resolve()
+  expect(new Set(await Promise.all(all))).toEqual(new Set([false]))
+  await isRead(['$a'], '$root')
+  expect(positions).toBe(1)
+  receipts = {$root: '$a'}
+  await pass(3000)
+  expect([await isRead(['$a'], '$root'), positions]).toEqual([true, 2])
+})
+
+it('hears in a while that one was deleted which it had looked up', async () => {
+  said = {$a: inRoom(10)}
+  expect(await inTheEnd(['$a'], null)).toBe(false)
+  said = {$a: [{}, 10]}
+  await pass(5 * 60_000)
+  expect(await inTheEnd(['$a'], null)).toBe(true)
+  expect(source).toHaveBeenCalledTimes(2)
+})
+
+it('leaves the server alone for as long as it says', async () => {
+  source.mockImplementation(() => { throw Object.assign(new EngineError('timeline.event_source', 'Slowly'), {retryAfterMs: 60_000}) })
+  await inTheEnd(['$a'], null)
+  await inTheEnd(['$b'], null)
+  await pass(20_000)
+  expect(source).toHaveBeenCalledTimes(1)
+  await pass(30_000)
+  await isRead(['$b'], null)
+  await pass(0)
+  expect(source).toHaveBeenCalledTimes(2)
 })

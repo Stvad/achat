@@ -1217,6 +1217,15 @@ describe('the number of messages in the title', () => {
     expect(now(GROUP)[1]).toContain('three')
   })
 
+  it('takes none down, also if nothing seems to be left: that’s up to the app, which looks whether it was read', async () => {
+    const {push, now, tell} = device()
+    await sayNamed(push, 'one', 'two')
+    await tell(GROUP, ['$two'], 1)
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+    await tell(GROUP, ['$two'], 0, {isSure: true})
+    expect(now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+  })
+
   it('brings no notification back that somebody dismissed meanwhile, or after signing out or choosing less', async () => {
     let made
     const during = {looks: 0}

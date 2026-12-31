@@ -36,6 +36,43 @@ it('leaves one about which nothing is known, and takes it down once it was read,
   expect([looks, areRead.mock.calls.length], 'nobody asks about what’s gone').toEqual([0, 2])
 })
 
+it('looks once more after it has taken one down, which could have been shown again just then', async () => {
+  const [one] = shown
+  areRead.mockResolvedValue(true)
+  await start()
+  expect(shown).toEqual([])
+  shown = [one!]
+  await pass(1000)
+  expect(shown).toEqual([])
+})
+
+it('goes by the last message where one from an earlier version says no more', async () => {
+  shown = [{tag: '!lake:x room', data: {roomId: '!lake:x', threadId: null, arrived: '$2'}, close: () => {}}]
+  await start()
+  expect(areRead).toHaveBeenCalledWith({roomId: '!lake:x', threadId: null, eventIds: ['$2']})
+})
+
+it('goes on looking also if there was no word from the server for a while', async () => {
+  let isLive = true
+  await startFollowing({live: () => isLive, threads: {news: () => news}, notifications: {areRead}})
+  isLive = false
+  await pass(60_000)
+  isLive = true // and nothing tells
+  areRead.mockResolvedValue(true)
+  await pass(5 * 60_000)
+  expect(shown).toEqual([])
+})
+
+it('leaves one about a reaction that it may not have heard of yet, while nobody looks', async () => {
+  shown = [...shown, {tag: '!lake:x reactions $2', data: {arrived: '$3', ids: ['$3']}, close: () => { shown = shown.slice(0, 1) }}]
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await start()
+  await pass(60_000)
+  expect(shown).toHaveLength(2)
+  await see('visible')
+  expect(shown).toHaveLength(1)
+})
+
 it('asks less and less often, and anew with each change', async () => {
   const {change} = await start()
   await pass(60 * 60_000)

@@ -55,7 +55,8 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const takeDownRead = (rooms: ReturnType<typeof readRooms>, before?: ReadonlySet<string>, wait = LOOK_AGAIN_MS) => {
     clearTimeout(again)
     const mine = again = setTimeout(() => {
-      if (chat.live()) takeDownRead(readRooms(), isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
+      // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
+      takeDownRead(readRooms(), chat.live() && isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
     }, wait)
     clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
       .catch(e => console.warn('Old notifications not cleared', e))

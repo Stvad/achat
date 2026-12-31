@@ -342,7 +342,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
     const eventIds = (one.ids ?? [one.arrived]).filter(id => typeof id === 'string')
     if (await areRead({roomId: roomOf(one.tag), threadId: one.threadId, eventIds}).catch(() => false)) await close([one])
   })])
-  return read.length > 0
+  return toProve.length > 0
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
