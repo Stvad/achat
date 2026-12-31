@@ -29,6 +29,7 @@ import {toOutgoing} from '../../shared/markdown'
 import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
+import {createProvenRead} from './provenRead'
 import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
@@ -443,7 +444,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     search: createSearch(core),
     shared: createShared(core),
     spaces: createSpaces(core),
-    notifications: createNotifications(core),
+    notifications: createNotifications(core, createProvenRead(core, news, reading.readHere)),
     newReactions: newReactions.api,
     reactionNotifications: {...createReactionRule(core), isSettled: unreadReactions.isSettled},
   }

@@ -1138,5 +1138,9 @@ export interface ChatApi {
     /** The keys of all of this person's devices with achat's notifications on. The homeserver takes one
      *  off when its device is signed out, wherever that's done. */
     registeredKeys(): Promise<string[]>
+    /** Whether what a notification is about was read for certain, the newest last, by the server's ids: the server says so, or it was read here. The numbers
+     *  of rooms and threads can be too low for a while after a start (src/chat/provenRead.ts). `threadId` is null for the room itself, and undefined if
+     *  that isn't known. False also while nobody can say. Then achat finds out, so ask again soon. */
+    areRead(messages: {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}): Promise<boolean>
   }
 }
