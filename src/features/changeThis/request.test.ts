@@ -1,6 +1,7 @@
 import {expect, it, vi} from 'vitest'
 import {readRoute} from '@/app/route'
 import {extensionsIn} from '../../../shared/extension'
+import {toOutgoing} from '../../../shared/markdown'
 import {ownNames, pageOf, placeOf, requestFor, suggestionFor} from './request'
 
 const draw = (html: string) => {
@@ -62,4 +63,11 @@ it('sends the code of an extension along with what should be different', () => {
   const request = suggestionFor({words: ' a pie ', source})
   expect(request).toMatch(/^@Claude Please change this extension of a conversation\. Answer with an extension\.\n\na pie\n\n/)
   expect(extensionsIn(request)).toEqual([`${source}// End\n`])
+})
+
+it('keeps that code in its block, whatever the person wrote before it', () => {
+  const source = '/** @name Cake */\n// @room\n// End\n'
+  const request = suggestionFor({words: 'it says\n```\nfoo', source})
+  expect(toOutgoing({body: request}).mentions_room).toBe(false)
+  expect(toOutgoing({body: request}).formatted).toContain('@name Cake')
 })

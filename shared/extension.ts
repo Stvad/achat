@@ -38,14 +38,15 @@ export const extensionsIn = (text: string): string[] => {
   return found
 }
 
-/** The other way round: a message with this one in it, which says nothing else. Null if it has no name, because nobody could turn it on then. */
-export const messageWith = (source: string): string | null => {
+/** The other way round: a message with this one in it, which says nothing else. Null if it has no name, because nobody could turn it on then.
+ *  `before` is what comes before it, which could begin a block of code and not end it. */
+export const messageWith = (source: string, before = ''): string | null => {
   if (readClaims(source).name === null) return null
   const code = source.trimEnd()
   const whole = END.test(code.slice(code.lastIndexOf('\n') + 1)) ? code : `${code}\n// End`
   // Longer than all of them in any line, wherever in there: what's between them can go on the way (`clean` in markdown.ts).
-  const fence = '`'.repeat(Math.max(3, ...code.split('\n').map(line => line.split('`').length)))
-  return `An extension for achat:\n\n${fence}\n${whole}\n${fence}`
+  const fence = '`'.repeat(Math.max(3, ...`${before}\n${code}`.split('\n').map(line => line.split('`').length)))
+  return `${before}An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 
 /** Whether two are the same code. One that was sent may have got its last line only then (`messageWith`). */

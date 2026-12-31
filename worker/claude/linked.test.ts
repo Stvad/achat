@@ -1,7 +1,6 @@
 // @vitest-environment node
-import fc from 'fast-check'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {messageWith} from '../../shared/extension'
+import {extensionsIn, messageWith} from '../../shared/extension'
 import {toHtml} from '../../shared/markdown'
 import {linkedMessages} from './request'
 import {CLAUDE, createWorld, FRIEND, OWNER, ROOM, type World} from './world.testing'
@@ -19,10 +18,10 @@ const linkTo = (id: string, room = ROOM) => `https://matrix.to/#/${encodeURIComp
 const because = () => world.rows('SELECT look_because FROM claude_runs')
 const said = (body: string, sender = OWNER) => world.put(sender, {msgtype: 'm.text', body})
 
-it('passes on what a linked message says, after what the request answers', async () => {
+it('passes on what a linked message says, before what the request answers, which stays the last', async () => {
   const [idea, other] = [said('Weekdays'), said('In bold')]
   await world.write(OWNER, `@Claude do that, and ${linkTo(other)}.`, {'m.relates_to': {'m.in_reply_to': {event_id: idea}}})
-  expect(world.briefs[0]).toMatchObject({refers_to: ['Weekdays', 'In bold']})
+  expect(world.briefs[0]).toMatchObject({refers_to: ['In bold', 'Weekdays']})
   expect(because()).toEqual([{look_because: null}])
 })
 
@@ -58,15 +57,52 @@ it('takes only links that people see, and only so many', () => {
   expect(linked('nothing here', `<a href="${linkTo('$a')}">this</a>`)).toEqual([])
   expect(linked(`[this](${linkTo('$a')})`, `<a href="${linkTo('$a')}">this</a>`)).toEqual(['$a'])
   expect(linked(`\`${linkTo('$a')}\``)).toEqual([])
-  expect(linked(Array.from({length: 9}, (_, i) => linkTo(`$${i}`)).join(' '))).toHaveLength(5)
+  expect(linked(Array.from({length: 9}, (_, i) => linkTo(`$${i}`)).join(' '))).toHaveLength(3)
   expect(linked(`${linkTo('$a')} ${linkTo('$a')}`)).toEqual(['$a'])
 })
 
-it('finds only ids of messages, whatever is written', () => fc.assert(fc.property(
-  fc.array(fc.oneof(fc.constantFrom('https://matrix.to/#/', ROOM, encodeURIComponent(ROOM), '/', '$a', '%24b', '%', '%2F', '%20', '%0A', '..', '?via=x', ' ', '\n', '`', ')', '@Claude'), fc.string({maxLength: 5})), {maxLength: 14}).map(parts => parts.join('')), body => {
-    for (const formatted of [undefined, toHtml(body) ?? undefined]) {
-      const ids = linkedMessages({msgtype: 'm.text', body, ...(formatted && {format: 'org.matrix.custom.html', formatted_body: formatted})}, CLAUDE, ROOM)
-      expect(ids.every(id => /^\$\S+$/.test(id)), JSON.stringify(ids)).toBe(true)
-      if (!body.includes('https://matrix.to/#/')) expect(ids).toEqual([])
-    }
-  }), {numRuns: 500}))
+it('takes the end of a sentence for no part of a link, and asks the homeserver for nothing but ids', () => {
+  const linked = (body: string) => linkedMessages({msgtype: 'm.text', body}, CLAUDE, ROOM)
+  const bare = `https://matrix.to/#/${ROOM}/$a`
+  for (const end of ['.', '...', ',', '”', '’s', '**', ':', '!', '?', ')', '\uD83C']) expect(linked(`${bare}${end}`), end).toEqual(['$a'])
+  for (const id of ['%24%00', '%24%0A', '%24a%00', '%24%F0%9F', 'a', '%24']) expect(linked(`https://matrix.to/#/${ROOM}/${id}`), id).toEqual([])
+})
+
+it('isn’t slow with what somebody made for that', () => {
+  const start = performance.now()
+  for (const filling of ['.', '%', '$', '`', 'https://matrix.to/#/!room:x/$']) linkedMessages({msgtype: 'm.text', body: `https://matrix.to/#/${ROOM}/$a${filling.repeat(8000 / filling.length)}a`}, CLAUDE, ROOM)
+  expect(performance.now() - start).toBeLessThan(500)
+})
+
+it('says of a linked message that apps show in different ways only that, and starts all the same', async () => {
+  const id = world.put(OWNER, {msgtype: 'm.text', body: 'x', format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>x</span>'})
+  await world.write(OWNER, `@Claude do this, see ${linkTo(id)}`)
+  expect(world.briefs[0]).toMatchObject({refers_to: [expect.stringContaining('may show in different ways')]})
+})
+
+it('passes on nothing that nobody sees: a deleted message, or an edit by itself', async () => {
+  const deleted = world.put(FRIEND, {})
+  world.events.get(deleted)!.unsigned = {'m.relations': {'m.replace': {content: {'m.new_content': {msgtype: 'm.text', body: 'gone'}}}}}
+  const edit = world.put(OWNER, {msgtype: 'm.text', body: '* old', 'm.new_content': {msgtype: 'm.text', body: 'old'}, 'm.relates_to': {rel_type: 'm.replace', event_id: deleted}})
+  await world.write(OWNER, `@Claude do ${linkTo(deleted)} ${linkTo(edit)}`)
+  expect(world.briefs[0]).toMatchObject({refers_to: []})
+})
+
+it('takes only as much from all of them as from one message', async () => {
+  await world.write(OWNER, `@Claude do ${['a', 'b', 'c'].map(letter => linkTo(said(letter.repeat(5000)))).join(' ')}`)
+  expect(world.briefs[0]).toMatchObject({refers_to: ['a'.repeat(5000), `${'b'.repeat(3000)}…`, '…']})
+})
+
+it('has a change wait for the code of an extension in a linked message, too', async () => {
+  await world.write(OWNER, `@Claude change ${linkTo(said(messageWith('/** @name Cake */')!))}`)
+  expect(because()).toEqual([{look_because: expect.stringContaining('somebody else')}])
+})
+
+it('gets code to the session as it was sent, in a block of its own', async () => {
+  const code = '/** @name Cake */\n\nexport default () => [\n  `one\n\n\n```two < & `,\n]\n// End\n'
+  const body = `@Claude Please change this.\n\n\nmore\n\n${messageWith(code)}`
+  await world.write(OWNER, body, {format: 'org.matrix.custom.html', formatted_body: toHtml(body)})
+  const request = world.briefs[0].request as string
+  expect(extensionsIn(request)).toEqual([code])
+  expect(request).toMatch(/^@Claude Please change this\.\nmore\nAn extension for achat:\n````\n/)
+})

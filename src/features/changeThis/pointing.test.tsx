@@ -531,9 +531,30 @@ describe('for an extension that a conversation has', () => {
     expect([page.textContent, send()!.disabled]).toEqual([expect.stringContaining('That’s too long'), true])
   })
 
+  it('shows what can’t be seen in the code', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */ \u202E')
+    expect(page.querySelector('pre')!.textContent).toContain('U+202E')
+  })
+
+  it('keeps what was written for each one apart, and from what’s written about anything else', async () => {
+    await draw(null)
+    for (const [roomId, id, words] of [['!friends:x', 'cake', 'a pie'], ['!friends:x', 'links', 'blue'], ['!other:x', 'cake', 'a bun']]) {
+      await act(async () => pointing.set({roomId, id, name: 'Cake', source: '/** @name Cake */'}))
+      expect(page.querySelector('textarea')!.value).toBe('')
+      await write(words)
+      await act(async () => pointing.set('off'))
+    }
+    await suggest('/** @name Cake */')
+    expect(page.querySelector('textarea')!.value).toBe('a pie')
+    await act(async () => pointing.set('off'))
+    await act(async () => pointing.set({place: 'p', page: 'a thread'}))
+    expect(page.querySelector('textarea')!.value).toBe('')
+  })
+
   it('says so if it’s longer than what Claude can send back', async () => {
     await draw(null)
-    await suggest(`/** @name Cake */${' '.repeat(5000)}`)
+    await suggest(`/** @name Cake */${'x'.repeat(5000)}`)
     expect([page.textContent, send()]).toEqual([expect.stringContaining('too long for Claude'), undefined])
   })
 

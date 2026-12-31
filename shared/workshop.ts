@@ -6,5 +6,3 @@ export const markOfRoom = async (roomId: string): Promise<string> =>
 
 /** What Claude reads of one message, in characters. The rest is cut off. */
 export const MOST_READ = 8000
-/** Of an extension that Claude writes, so that it fits into one message (worker/claude/task-prompt.md). */
-export const MOST_CODE = 5000

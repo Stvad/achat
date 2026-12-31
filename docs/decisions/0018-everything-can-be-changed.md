@@ -144,7 +144,7 @@ You choose or tap something, and achat says what that is ("Reactions, under a me
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
-**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. It asks only what should be different, and sends that with the extension's code. Claude’s answer is a new version, and whoever may change the conversation’s extensions puts it there: with one button if the one before was from Claude too, and otherwise by choosing the conversation. Those whom Claude doesn't listen to are told what else they can do. An extension of more than 5000 characters can't be changed this way, because Claude's answer has to fit into one message.
+**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. The wish goes to Claude with the extension's code, and the answer is a new version, which changes nothing until somebody who may puts it there. One of more than 5000 characters can't be changed this way, because Claude's answer has to fit into one message.
 
 **Which conversation it goes to.** Until 2026-12-28 everybody had to say once where Claude is. Now achat finds it. The Worker, which knows the room, tells everyone a hash of its id (`/claude/workshop`, `shared/workshop.ts`), and each device looks for it among the conversations that the person has joined.
 

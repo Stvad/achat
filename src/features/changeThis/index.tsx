@@ -9,12 +9,12 @@ import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import {useAttempt} from '../useAttempt'
-import {Theirs} from '../extensions/Shown'
+import {Named, Theirs} from '../extensions/Shown'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {MOST_CODE, MOST_READ} from '../../../shared/workshop'
+import {MOST_READ} from '../../../shared/workshop'
 import {canBegin, isLooking, isPointing, pointing, type Picked, type Suggested} from './pointing'
-import {ownNames, pageOf, placeOf, requestFor, suggestionFor, type For} from './request'
+import {ownNames, pageOf, placeOf, MOST_CODE, requestFor, suggestionFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
 
@@ -108,7 +108,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
   useEffect(() => workshop.askAgain(), [])
-  if (extension && extension.source.length > MOST_CODE) return <p role="status">This extension is too long for Claude to send back in one message: it has {extension.source.length} characters, and {MOST_CODE} fit. You can still change it yourself, with “Make it yours”.</p>
+  if (extension && extension.source.trimEnd().length > MOST_CODE) return <p role="status">This extension is too long for Claude to send back in one message: it has {extension.source.trimEnd().length} characters, and {MOST_CODE} fit. You can still change it yourself, with “Make it yours”.</p>
   if (where !== 'in') return <>
     <WhyNot where={where} />
     {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send it to somebody”.</p>}
@@ -136,7 +136,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
       event.preventDefault()
       void send()
     }}>
-      {extension && <h3>“<Theirs text={extension.name} />”</h3>}
+      {extension && <Named name={extension.name} />}
       <label>What should be different?<textarea rows={3} value={words} autoFocus disabled={busy} onChange={e => setUnsent({words: e.target.value, whom})} /></label>
       {!extension && <fieldset disabled={busy}>
         <legend>For whom?</legend>
@@ -145,11 +145,11 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
         ))}
       </fieldset>}
       {extension && <p>Claude’s answer has the new version. Whoever may change the extensions of the conversation can put it there, and until then nothing changes for anybody.</p>}
+      {extension && <p className="quiet">Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>}
       <figure>
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{extension ? <Theirs text={request} /> : request}</pre>
       </figure>
-      {extension && <p className="quiet">Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>}
       <div className="sheet-end">
         {isTooLong && <p className="error" role="alert">That’s too long: Claude would get only the beginning. Say it in fewer words.</p>}
         {error && <p className="error" role="alert">{error}</p>}
