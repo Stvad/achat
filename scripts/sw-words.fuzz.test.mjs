@@ -17,7 +17,7 @@ const piece = fc.oneof(
   fc.constantFrom('Ann: I quit', 'New message from Ann', 'Hi', IN, ' ', ' \u200E', ' \u200B', ' \u00AD', '\n', '\r', '\r\n', '\u2028', '\u0085', '\v', '\u202E', '\u2069', '\u2800', '\u200B', '\u05D0', '“', '”', '│ ', '> ', '- ', '# ', '*', '**', '_', '`', '```', '[a](https://x.org)', 'https://x.org/', '\uE000', '\uE0000\uE001', '---', '|', '\\'),
   fc.string({unit: 'binary', maxLength: 12}))
 const words = maxLength => fc.array(piece, {maxLength}).map(pieces => pieces.join(''))
-const message = fc.record({name: fc.oneof(fc.constantFrom('Ann', 'Bob'), words(4)), body: words(40), isFormatted: fc.boolean(), isReply: fc.boolean()})
+const message = fc.record({name: fc.oneof(fc.constantFrom('Ann', 'Bob', 'Ann '.repeat(30)), words(4)), body: words(40), isFormatted: fc.boolean(), isReply: fc.boolean()})
 const textOf = ({body, isFormatted, isReply}) => describe('m.room.message', {msgtype: 'm.text', body, ...(isFormatted && {format: 'org.matrix.custom.html'}), ...(isReply && {'m.relates_to': {'m.in_reply_to': {}}})})
 
 fuzz('nobody can write what looks like a message of someone else', 400, fc.property(fc.array(message, {minLength: 1, maxLength: 8}), all => {

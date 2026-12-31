@@ -282,7 +282,7 @@ describe('where only what’s certain is wanted', () => {
   })
 
   it('isn’t sure of a key that comes without the sender’s', async () => {
-    expect(await (await phone({plain: {keys: undefined}})).read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
+    for (const keys of [undefined, null, 'x', {}]) expect(await (await phone({plain: {keys}})).read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
   })
 })
 

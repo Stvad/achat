@@ -172,8 +172,8 @@
     }
     return messages.flatMap((message, i) => [...(i && areApart ? [INDENT + KEPT] : []), ...linesOf(message)])
   }
-  /** Capitals, too: with 40 of them in a row, Android needs almost two. */
-  const WIDE = /[\p{Lu}\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30FF\uFF01-\uFF60]/u
+  /** Capitals and some small letters, too: with 40 of them in a row, Android needs almost two. */
+  const WIDE = /[\p{Lu}mwшщжюф—\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30FF\uFF01-\uFF60]/u
   const widthOf = text => [...text].reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
   /** As much of a text as fits in so many rows, and how many of them are left. `before` is how wide what stands before its first line is. Null if
    *  nothing fits. */
@@ -231,7 +231,7 @@
 
   /** An emoji, or a few words. Not a picture of somebody's own: its address says nothing. */
   const [LONGEST_EMOJI, REACTING] = [30, 5]
-  const emoji = key => (typeof key === 'string' && !key.startsWith('mxc:') ? cut(oneLine(key), LONGEST_EMOJI) : '')
+  const emoji = key => (typeof key === 'string' && !key.startsWith('mxc:') ? oneLine(key, LONGEST_EMOJI) : '')
   /** One line for each person, the newest last. Without the name if all are from the one whom the title names, by id: anyone can take a name. */
   const reactedWith = (reactions, titled) => [...Map.groupBy(reactions, ({id}) => id).values()].slice(-REACTING).map(all => {
     const [{who}, keys] = [all.at(-1), [...new Set(all.flatMap(({key}) => key || []))].join(' ')]

@@ -125,7 +125,7 @@
   /** Whether a key from this device is surely `sender`'s. That's the engine's own rule for a new key, by what it has
    *  stored (`from_cross_signed_device` in matrix-sdk-crypto's sender_data.rs): the sender's identity has signed the device. If the person
    *  here verified the sender once, that must still hold, too. */
-  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: {ed25519} = {}, sender_device_keys: about}, curve25519) => {
+  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: ofSender, sender_device_keys: about}, curve25519) => {
     const deviceId = named ?? about?.device_id
     const [[theirs, mine], devices] = await Promise.all([
       Promise.all([sender, me].map(async id => {
@@ -136,7 +136,7 @@
     ])
     const identity = theirs.Other
     const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
-    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
+    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ofSender?.ed25519) return false
     if (!await isSignedBy(identity.self_signing_key, device)) return false
     return !identity.previously_verified || (mine.Own?.verified === 'Verified' && isSignedBy(mine.Own.user_signing_key, identity.master_key))
   }

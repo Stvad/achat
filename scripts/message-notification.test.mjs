@@ -189,9 +189,23 @@ describe('several messages that are more than a phone shows', () => {
     expect(long.now(GROUP)).toEqual(['Dinner (2)', from('Ann', '1', '2', '3', '4', '5', '6', '7', '8', '9')])
   })
 
+  it('cuts a long name, and counts what it takes', async () => {
+    const [group, chat] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    const LONG = {id: '@bob:x', name: 'N'.repeat(100)}
+    await group.push({sender: ANN, ...text('a'.repeat(280))})
+    await group.push({sender: LONG, ...text('hi')})
+    const [before, newest] = group.now(GROUP)[1].split('\n')
+    expect(newest).toBe(`${'N'.repeat(80)}…: hi`)
+    expect(before, 'five rows are left').toMatch(/^Ann: a{180,200}…$/)
+    chat.kept['/rooms'][CHAT].name = LONG.name
+    chat.kept['/rooms'][CHAT].encrypted = false
+    await chat.push({roomId: CHAT, sender: LONG, ...text('hi')})
+    expect(chat.now(CHAT)[1], 'the title says who').toBe('hi')
+  })
+
   it('leaves room for the newest, whatever capitals the one before is written in, or how long its sender’s name is', async () => {
     const [LOUD, LONG] = [device({platform: 'Android'}), device({platform: 'Android'})]
-    await LOUD.push({sender: ANN, ...text('HAHAHA WOW '.repeat(25))})
+    await LOUD.push({sender: ANN, ...text('HAHAHA mmm '.repeat(25))})
     await LONG.push({sender: {id: `@${'m'.repeat(240)}:x`}, ...text('x '.repeat(130))})
     for (const {push} of [LOUD, LONG]) await push({sender: BOB, ...text('I am locked out')})
     const said = [LOUD, LONG].map(({now}) => now(GROUP)[1])
