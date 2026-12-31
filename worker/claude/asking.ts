@@ -1,7 +1,7 @@
 // From a message to a running session.
 import {beginningOf} from '../../shared/extension'
 import {MOST_READ} from '../../shared/workshop'
-import {afterName} from './called'
+import {afterName, saysStop} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import {fields, Refusal, type MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
@@ -246,7 +246,10 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const latest = earlier.findLast(({state}) => state !== 'failed')
   const there = whoIsThere(earlier, addressed && isTheirs, now)
   // Only what was written after it can answer it, also if somebody has us look at an old message again.
-  let question = addressed || !earlier.length ? null : await runs.openQuestion(thread, event.sentAt)
+  /** What's said after the name in a voice message. Null if nobody said it, or wrote “@Claude” instead. */
+  const spoken = isVoice(event) && text !== null ? afterName(text) : null
+  // Whoever speaks says the name before an answer, too. To write “@Claude”, somebody has to mean something new.
+  let question = (addressed && spoken === null) || !earlier.length ? null : await runs.openQuestion(thread, event.sentAt)
   const isOpen = question !== null || earlier.some(run => run.ended_at === null || isPending(run))
   const listenIn = async (): Promise<void> => {
     if (latest) await overhear(desk, latest, there, event, request, others)
@@ -286,7 +289,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return void await answer(desk, known, note && `\n${note}`)
   }
   if (await runs.hasFollowUp(event.id)) return
-  if (text !== null && (isVoice(event) ? isStop(afterName(text) ?? text, true) : isStop(text, addressed))) {
+  if (text !== null && (isVoice(event) ? saysStop(spoken ?? text) || isStop(text, true) : isStop(text, addressed))) {
     const stopping = await stop(desk, earlier)
     if (stopping) return refuse(stopping, 'stopping')
     const asking = question ?? await runs.openQuestion(thread, event.sentAt)
