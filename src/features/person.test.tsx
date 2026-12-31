@@ -22,6 +22,7 @@ const chat = standIn({
 })
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => {
+  location.hash = ''
   vi.unstubAllGlobals()
   former.mockClear()
 })
@@ -64,7 +65,6 @@ it('leads to the chat with that person, not back to where it was opened', async 
   location.hash = personHref('!r', '@kim:x', null)
   await pageAbout('@kim:x', 'Send a message')
   expect(location.hash).toBe(roomHref('!with @kim:x'))
-  location.hash = ''
 })
 
 it('removes nobody without asking, and stays', async () => {
@@ -73,5 +73,4 @@ it('removes nobody without asking, and stays', async () => {
   const here = location.hash = personHref('!r', '@kim:x', null)
   expect((await pageAbout('@kim:x', 'Remove from this room')).heading, 'the chat here can’t even remove anybody').toEqual(['kim'])
   expect([confirm.mock.calls.length, location.hash]).toEqual([1, here])
-  location.hash = ''
 })
