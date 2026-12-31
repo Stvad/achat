@@ -35,9 +35,10 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
   const changed = vi.fn(async () => {})
   /** What there's of a photo that was loaded. */
   const forReminder = vi.fn(async (): ReturnType<LoadedPictures['forReminder']> => null)
-  const reminders = createReminders({engine, changed, onDispose: () => {}, userId} as unknown as ChatCore, {note: () => {}, forReminder})
+  const disposers: (() => void)[] = []
+  const reminders = createReminders({engine, changed, onDispose: (end: () => void) => { disposers.push(end) }, userId} as unknown as ChatCore, {note: () => {}, forReminder})
   reminders.list() // as achat does at its start
-  return {reminders, forReminder, tellOfCopy, server, setSealedData, setData, emit, changed, engine}
+  return {close: () => disposers.forEach(end => end()), reminders, forReminder, tellOfCopy, server, setSealedData, setData, emit, changed, engine}
 }
 const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
   const list = reminders.list()
@@ -374,6 +375,120 @@ describe('without a connection', () => {
     }
     await moving
     expect(reminders.list()![0].at).toBe(5)
+  })
+
+  describe('asks the server', () => {
+    const [offline, status] = [{type: 'sync_status', state: 'offline'}, {type: 'encryption_status', status: {}}] as const
+    const setUpCounted = async (over: Parameters<typeof setUp>[0]) => {
+      vi.useFakeTimers()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const world = setUp({state: 'sealed', content: NEW, ...over})
+      const asked = vi.spyOn(world.engine.rpc.account, 'sealedData')
+      await vi.advanceTimersByTimeAsync(0)
+      return {...world, asked}
+    }
+
+    it('no more often for being looked at, or for what the engine says of its keys, and at once when syncing works', async () => {
+      const {reminders, server, emit, asked} = await setUpCounted({isUnreachable: true, copy: OLD, sync: 'offline'})
+      emit(offline)
+      for (let i = 0; i < 30; i++) {
+        emit(status)
+        reminders.list()
+        await vi.advanceTimersByTimeAsync(1000)
+      }
+      expect(asked).not.toHaveBeenCalled()
+      Object.assign(server, {isUnreachable: false, sync: 'live'})
+      emit(live)
+      await vi.advanceTimersByTimeAsync(0)
+      expect([asked.mock.calls.length, ids(reminders), reminders.isCopy()]).toEqual([1, ['two'], false])
+    })
+
+    it('ever more rarely, and by itself, also if syncing never stopped or never works again', async () => {
+      for (const isOffline of [false, true]) {
+        const {reminders, server, emit, asked} = await setUpCounted({isUnreachable: true, copy: OLD})
+        if (isOffline) emit(offline)
+        await vi.advanceTimersByTimeAsync(3_600_000)
+        expect(asked.mock.calls.length).toBeGreaterThan(3)
+        expect(asked.mock.calls.length).toBeLessThan(15)
+        server.isUnreachable = false
+        await vi.advanceTimersByTimeAsync(3_600_000)
+        expect(ids(reminders)).toEqual(['two'])
+        asked.mockClear()
+        await vi.advanceTimersByTimeAsync(10 * 3_600_000)
+        expect(asked, 'it has the answer').not.toHaveBeenCalled()
+        vi.restoreAllMocks()
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+      }
+    })
+
+    it('again in seconds after a failure that syncing didn’t notice', async () => {
+      const {reminders, server} = await setUpCounted({isUnreachable: true, copy: OLD})
+      server.isUnreachable = false
+      await vi.advanceTimersByTimeAsync(2000)
+      expect([ids(reminders), reminders.isCopy()]).toEqual([['two'], false])
+    })
+
+    it('soon again if the connection that came back breaks off at once', async () => {
+      const {reminders, server, emit} = await setUpCounted({isUnreachable: true, copy: OLD})
+      emit(offline)
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      emit(live)
+      await vi.advanceTimersByTimeAsync(0)
+      server.isUnreachable = false
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(ids(reminders)).toEqual(['two'])
+    })
+
+    it('for news that it couldn’t get, as soon as syncing works', async () => {
+      const {reminders, server, emit} = await setUpCounted({content: OLD})
+      expect(ids(reminders)).toEqual(['one'])
+      Object.assign(server, {isUnreachable: true, copy: OLD, content: NEW})
+      emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+      emit(offline)
+      await vi.advanceTimersByTimeAsync(0)
+      server.isUnreachable = false
+      emit(live)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ids(reminders)).toEqual(['two'])
+    })
+
+    it('once more if the key came while it was asking', async () => {
+      const {reminders, engine, emit, server} = await setUpCounted({state: 'locked', can_seal: false, content: null})
+      expect(reminders.list()).toBeNull()
+      const {sealedData} = engine.rpc.account
+      let answer = () => {}
+      const asked = vi.fn(() => new Promise<never>(resolve => { answer = () => resolve({state: 'locked', can_seal: false, content: null} as never) }))
+      engine.rpc.account.sealedData = asked
+      for (let i = 0; i < 4; i++) emit(status)
+      expect(asked).toHaveBeenCalledOnce()
+      engine.rpc.account.sealedData = sealedData
+      Object.assign(server, {state: 'sealed', can_seal: true, content: NEW})
+      answer()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(ids(reminders)).toEqual(['two'])
+    })
+
+    it('or opens the copy, once the key is there', async () => {
+      const {reminders, server, emit} = await setUpCounted({isUnreachable: true, state: 'locked', can_seal: false, copy: null, sync: 'offline'})
+      emit(offline)
+      expect(reminders.list()).toBeNull()
+      Object.assign(server, {state: 'sealed', can_seal: true, copy: OLD})
+      emit(status)
+      await vi.advanceTimersByTimeAsync(0)
+      expect([ids(reminders), reminders.isCopy()]).toEqual([['one'], true])
+    })
+
+    it('no more once achat is closed', async () => {
+      for (const isAsking of [false, true]) {
+        const {close, asked, emit} = await setUpCounted({isUnreachable: true, copy: OLD})
+        if (isAsking) emit(live)
+        asked.mockClear()
+        close()
+        await vi.advanceTimersByTimeAsync(3_600_000)
+        expect(asked).not.toHaveBeenCalled()
+        vi.restoreAllMocks()
+      }
+    })
   })
 
   it('lets go of the copy if the list can’t be read any more', async () => {

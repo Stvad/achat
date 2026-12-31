@@ -3,6 +3,8 @@ import type {ChatCore} from './core'
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
 const ANSWER_MS = 15_000
+/** After a question that failed, twice as long each time. While syncing doesn't work either, that says when there's a connection again. */
+const [AGAIN_MS, AGAIN_OFFLINE_MS, LONGEST_MS] = [2_000, 60_000, 3_600_000]
 const OFFLINE = 'You’re offline. Try again when achat is connected.'
 
 /** For reading: the engine can wait for minutes, as after sleep, and every later change waits for this one. Not for
@@ -58,8 +60,15 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   let before: string | undefined
   const written = new Set<string | undefined>()
   let asked = false
-  let failed = false
   let reads = 0
+  /** Whether the last answer needs a key that this device doesn't have, and how often the engine said something about its keys. */
+  let needsKey = false
+  let keyNews = 0
+  /** How many questions failed, one after the other. */
+  let failures = 0
+  let isOffline = false
+  let isOver = false
+  let timer: ReturnType<typeof setTimeout> | undefined
   let last: Promise<unknown> = Promise.resolve()
 
   const parse = (content: unknown): SealedList<Item> | null => {
@@ -90,6 +99,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     throw new Error(OFFLINE)
   }
   const showCopy = ({state, content}: Answer) => {
+    needsKey = state === 'locked'
     const copy = state === 'sealed' ? parse(content) : null
     if (!copy || known !== undefined) return
     ;[known, isCopy] = [copy, true]
@@ -97,36 +107,66 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   }
   const fromServer = async (): Promise<SealedList<Item> | null | undefined> => {
     const {state, content, can_seal} = await ask(showCopy)
+    needsKey = state === 'locked' || !can_seal
     if (state === 'sealed') return parse(content)
     // One that isn't encrypted didn't come from achat. The server may have made it up.
     // And none at all counts only with a connection that works.
     return state === 'plain' && can_seal && await isLive() ? null : undefined
   }
+  const askAgainLater = () => {
+    clearTimeout(timer)
+    if (failures > 0 && !isOver) timer = setTimeout(refresh, Math.min(Math.max(AGAIN_MS * 2 ** (failures - 1), isOffline ? AGAIN_OFFLINE_MS : 0), LONGEST_MS))
+  }
   /** What counts now, and what the server has. Rejects if it can't be asked. */
   const read = async () => {
     const mine = ++reads
-    const synced = await fromServer()
-    const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
-    if (own && synced && (isNews || synced.revision >= own.revision)) own = null
-    const now = synced === undefined ? undefined : own ?? synced
-    // An earlier look can take longer.
-    if (mine === reads) {
-      ;[known, isCopy] = [now, false]
-      void core.changed()
+    const heard = keyNews
+    needsKey = false
+    try {
+      const synced = await fromServer()
+      const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
+      if (own && synced && (isNews || synced.revision >= own.revision)) own = null
+      const now = synced === undefined ? undefined : own ?? synced
+      // An earlier look can take longer.
+      if (mine === reads) {
+        ;[known, isCopy, failures] = [now, false, 0]
+        void core.changed()
+      }
+      return {now, synced}
+    } catch (error) {
+      failures++
+      throw error
+    } finally {
+      if (mine === reads) {
+        if (needsKey && heard !== keyNews) void refresh()
+        else askAgainLater()
+      }
     }
-    return {now, synced}
   }
-  const refresh = () => read().catch(error => {
-    failed = true
-    console.warn(`What’s kept as ${TYPE} couldn’t be read`, error)
-  })
+  const refresh = () => read().then(() => {}, error => console.warn(`What’s kept as ${TYPE} couldn’t be read`, error))
 
   core.onDispose(core.engine.onEvent(event => {
+    if (event.type === 'sync_status') {
+      const wasOffline = isOffline
+      isOffline = event.state === 'offline'
+      if (isOffline && !wasOffline) askAgainLater()
+    }
     if (!asked) return
     if (event.type === 'account_data_changed' && event.event_type === TYPE) void refresh()
-    // Entering the recovery key makes it readable.
-    if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && (known === undefined || isCopy)) void refresh()
+    // Entering the recovery key makes it readable. While it's asking, `read` looks at that. After a failure a key helps nothing.
+    if (event.type === 'encryption_status') {
+      keyNews++
+      if (needsKey) void refresh()
+    }
+    if (event.type === 'sync_status' && event.state === 'live' && (known === undefined || isCopy || failures > 0)) {
+      failures = 0
+      void refresh()
+    }
   }))
+  core.onDispose(() => {
+    isOver = true
+    clearTimeout(timer)
+  })
   core.onDispose(core.engine.onCopy(type => { if (type === TYPE) copiesGiven++ }))
 
   /** One after the other, each starting from the one before. */
@@ -159,9 +199,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   const change = (make: (now: readonly Item[]) => Item[]) => update(now => next(now, make(now?.items ?? NONE)))
 
   const look = () => {
-    if (asked && !failed) return
+    if (asked) return
     asked = true
-    failed = false
     void refresh()
   }
 
