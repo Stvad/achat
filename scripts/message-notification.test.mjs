@@ -371,6 +371,29 @@ it('shows the least while it can’t be read what was chosen, or what an extensi
   }
 })
 
+it('has the text also if the storage takes a while to wake up, and shows one, with one sound, if it takes too long', async () => {
+  for (const [ms, expected] of [[1000, ['Plans', 'Bob: secret']], [3000, ['achat', 'New message']]]) {
+    const {self, push, now, history} = device({decryptMessage: async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}})})
+    const {known} = self.keptForNotifications
+    const awake = Date.now() + ms
+    /** It gives up after a second, as `ANSWER_MS` in public/sw/kept.js has it do later. */
+    self.keptForNotifications.known = async () => {
+      if (Date.now() >= awake) return known()
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      throw new Error('The browser’s storage doesn’t answer.')
+    }
+    await push({roomId: SECRET, ...encrypted()}, 6000)
+    expect([now(SECRET), history.length]).toEqual([expected, 1])
+  }
+})
+
+it('shows a notification without the picture if that can’t be read', async () => {
+  const {push, now, breakAt} = device()
+  breakAt(`/picture/${encodeURIComponent(GROUP)}`)
+  await push(text('Hi'))
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
 it('leaves a notification there if it can’t be read afterwards whether it still may be', async () => {
   let made
   made = device({before: async () => made.breakAt('/show')})

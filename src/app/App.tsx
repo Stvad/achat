@@ -269,8 +269,6 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
-  // A version of achat that kept this elsewhere leaves it behind on signing out. Waited for, so that it can't meet the next login.
-  if (!ended) await forgetKept().catch(e => console.warn('What notifications knew is still here', e))
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error, hasKeys: !!ended}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes(() => true).catch(e => console.warn('Reminders may still arrive', e))
@@ -368,7 +366,11 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) await arrive(await findSession(started, error ?? undefined))
+      if (stopped) return
+      const found = await findSession(started, error ?? undefined)
+      // A version of achat that kept this elsewhere leaves it behind on signing out. Waited for, so that it can't meet the next login.
+      if (found.kind === 'signed-out' && !found.hasKeys && await mine.isHeld()) await forgetKept(() => !stopped).catch(e => console.warn('What notifications knew is still here', e))
+      await arrive(found)
     }
     run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()

@@ -22,11 +22,20 @@ const cachesOf = ({stored}) => ({
 })
 const start = (over = {}) => {
   const self = {}
-  new Function('self', 'indexedDB', 'caches', readFileSync('public/sw/kept.js', 'utf8'))(self, {open: (...given) => device.indexedDB.open(...given), deleteDatabase: name => device.indexedDB.deleteDatabase(name), ...over.indexedDB}, {...cachesOf(device), ...over.caches})
+  new Function('self', 'indexedDB', 'caches', readFileSync('public/sw/kept.js', 'utf8'))(self, {databases: () => device.indexedDB.databases(), open: (...given) => device.indexedDB.open(...given), deleteDatabase: name => device.indexedDB.deleteDatabase(name), ...over.indexedDB}, {...cachesOf(device), ...over.caches})
   return self.keptForNotifications
 }
 const json = async (place, path) => (await (await place).match(path))?.json()
-const names = async () => (await device.indexedDB.databases()).map(({name}) => name)
+/** What's in the database, by path. Null if there's none. */
+const left = async () => {
+  if (!(await device.indexedDB.databases()).length) return null
+  const opening = device.indexedDB.open('kept-for-notifications')
+  await new Promise(resolve => { opening.onsuccess = resolve })
+  const asked = opening.result.transaction('kept').objectStore('kept').getAllKeys()
+  await new Promise(resolve => { asked.onsuccess = resolve })
+  opening.result.close()
+  return asked.result
+}
 
 it('shows each side what the other has written, whichever was there first', async () => {
   const [page, worker] = [start(), start()]
@@ -36,7 +45,7 @@ it('shows each side what the other has written, whichever was there first', asyn
   expect(await json(page.make(), '/pushes')).toEqual([1])
   await (await page.make()).put('/show', Response.json({show: 'name'}))
   expect(await json(worker.open(), '/show')).toEqual({show: 'name'})
-  expect((await (await page.make()).keys()).map(({url}) => new URL(url).pathname)).toEqual(['/pushes', '/show'])
+  expect(await (await page.make()).keys()).toEqual(['/pushes', '/show'])
   await (await page.make()).delete('/pushes')
   expect(await json(worker.open(), '/pushes')).toBeUndefined()
 })
@@ -87,20 +96,18 @@ it('takes over all or nothing, and the rest at the next start', async () => {
     const cache = await real.open(name)
     return {...cache, match: async path => { if (path === '/rooms') throw new Error('The browser gave up.'); return cache.match(path) }}
   }
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const began = await start({caches: {open}}).make()
-  expect(await json(began, '/show')).toBeUndefined()
-  expect(warn).toHaveBeenCalledOnce()
-  warn.mockRestore()
+  await expect(start({caches: {open}}).make()).rejects.toThrow('gave up')
+  expect(await json(start().open(), '/show')).toBeUndefined()
+  expect(await start().known(), 'what’s there goes on counting').toEqual([{chosen: {show: 'name'}, rooms: {a: {}}}])
   const place = await start().make()
   expect(await Promise.all(['/show', '/rooms'].map(path => json(place, path)))).toEqual([{show: 'name'}, {a: {}}])
 })
 
-it('puts nothing old over what’s new, also if it was read before that', async () => {
-  await before({'/show': {show: 'message'}, '/texts': [1]})
+/** A start that has read both of what a version before has left, and hasn't written it yet. */
+const heldUp = async () => {
   let [asked, go] = [0]
   const held = new Promise(resolve => { go = resolve })
-  const slow = start({caches: {open: async name => {
+  const making = start({caches: {open: async name => {
     const cache = await cachesOf(device).open(name)
     return {...cache, match: async path => {
       const found = await cache.match(path)
@@ -110,6 +117,12 @@ it('puts nothing old over what’s new, also if it was read before that', async 
     }}
   }}}).make()
   await vi.waitFor(() => expect(asked).toBe(2))
+  return [making, go]
+}
+
+it('puts nothing old over what’s new, also if it was read before that', async () => {
+  await before({'/show': {show: 'message'}, '/texts': [1]})
+  const [slow, go] = await heldUp()
   const quick = await start().make()
   await quick.put('/show', Response.json({show: 'nothing'}))
   await quick.delete('/texts')
@@ -120,26 +133,12 @@ it('puts nothing old over what’s new, also if it was read before that', async 
 
 it('brings nothing of the last login back if somebody signs out while it’s taken over', async () => {
   await before({'/show': {show: 'message'}, '/rooms': {a: {}}})
-  let [asked, go] = [0]
-  const held = new Promise(resolve => { go = resolve })
-  const slow = start({caches: {open: async name => {
-    const cache = await cachesOf(device).open(name)
-    return {...cache, match: async path => {
-      const found = await cache.match(path)
-      asked++
-      await held
-      return found
-    }}
-  }}}).make()
-  await vi.waitFor(() => expect(asked).toBe(2))
+  const [slow, go] = await heldUp()
   await start().forget()
   await start().make() // the next login
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   go()
-  const place = await slow
-  warn.mockRestore()
+  await expect(slow).rejects.toThrow()
   expect(await start().known()).toEqual([])
-  await expect(place.put('/show', Response.json(1))).rejects.toThrow()
 })
 
 it('knows of what a version before has written since', async () => {
@@ -170,12 +169,12 @@ it('leaves nothing after signing out, and whoever still has it brings nothing ba
   await cachesOf(device).open(OLD)
   const [mine, theirs] = [await page.make(), await worker.open()]
   await page.forget()
-  expect([await names(), device.stored.size]).toEqual([[], 0])
+  expect([await left(), device.stored.size]).toEqual([[], 0])
   await expect(mine.put('/rooms', Response.json(1))).rejects.toThrow()
   await expect(theirs.put('/pushes', Response.json(1))).rejects.toThrow()
   await (await worker.open()).put('/pushes', Response.json(1))
   expect(await json(worker.open(), '/show')).toBeUndefined()
-  expect(await names()).toEqual([])
+  expect(await left()).toEqual([])
   await (await page.make()).put('/show', Response.json('the next login'))
   expect(await json(worker.open(), '/show')).toBe('the next login')
   for (const one of [mine, theirs]) {
@@ -191,46 +190,65 @@ it.each([['fails', FAILS], ['never answers', never]])('forgets the rest at signi
   useFakeTimers()
   vi.stubGlobal('document', {}) // a page waits longer for all else
   const asDatabase = instead === FAILS ? FAILS : () => ({})
-  for (const [over, left] of [[{caches: {delete: async () => instead()}}, [[], 1]], [{indexedDB: {open: asDatabase}}, [[], 0]]]) {
+  for (const [over, expected] of [[{caches: {delete: async () => instead()}}, [[], 1]], [{indexedDB: {open: asDatabase}}, [null, 0]]]) {
     await (await start().make()).put('/show', Response.json(1))
     await before({'/show': 1})
     await wait(6000, start(over).forget())
-    expect([await names(), device.stored.size]).toEqual(left)
+    expect([await left(), device.stored.size]).toEqual(expected)
   }
 })
 
-it('empties it at signing out also if the browser doesn’t delete it, and says so if neither works', async () => {
+it('says so if signing out leaves something, and holds up nobody with a deletion where emptying is enough', async () => {
   useFakeTimers()
-  const place = await start().make()
-  await place.put('/show', Response.json(1))
-  const deleteDatabase = () => ({})
+  vi.stubGlobal('document', {})
+  await (await start().make()).put('/show', Response.json(1))
+  const deleteDatabase = vi.fn(() => ({}))
   const [{reason}] = await wait(6000, start({indexedDB: {deleteDatabase, open: () => ({})}}).forget())
   expect(reason).toBeDefined()
-  const [{status}] = await wait(6000, start({indexedDB: {deleteDatabase}}).forget())
-  expect(status).toBe('fulfilled')
-  expect(await names()).toHaveLength(1)
-  expect(await start().known()).toEqual([])
-  await expect(place.put('/show', Response.json(1))).rejects.toThrow()
+  deleteDatabase.mockClear()
+  await start({indexedDB: {deleteDatabase}}).forget()
+  expect([deleteDatabase.mock.calls, await left(), await start().known()]).toEqual([[], [], []])
   await (await start().make()).put('/show', Response.json('the next login'))
   expect(await json(start().open(), '/show')).toBe('the next login')
 })
 
 it('takes nothing from the next login if it was held up', async () => {
   await (await start().make()).put('/show', Response.json('the next login'))
-  for (const asks of [0, 1, 2]) {
-    let left = asks
-    await before({'/show': 'the next login'})
-    await start({caches: {delete: async () => {}}}).forget(() => left-- > 0)
-    expect([asks, await names()]).toEqual([asks, ['kept-for-notifications']])
+  await before({'/show': 'the next login'})
+  // Asked before the cache goes, and once more after waiting for the database, also if that can't be emptied.
+  for (const [over, may] of [[{}, []], [{caches: {delete: async () => {}}}, [true]], [{caches: {delete: async () => {}}, indexedDB: {open: FAILS}}, [true]]]) {
+    const answers = [...may]
+    await start(over).forget(() => answers.shift() ?? false)
+    expect([await left(), device.stored.size]).toEqual([['/show', 'made'], 1])
   }
+})
+
+it('tries again what fails for a moment, but not once somebody has signed out', async () => {
+  let [begun, failing] = [0, 0]
+  const own = start({indexedDB: changed(transaction => {
+    begun++
+    if (failing-- > 0) transaction.abort()
+    return transaction
+  })})
+  failing = 3
+  const place = await own.make()
+  failing = 3
+  await place.put('/show', Response.json({show: 'name'}))
+  failing = 3
+  expect(await own.known()).toEqual([{chosen: {show: 'name'}, rooms: {}}])
+  failing = 3
+  await own.forget()
+  expect(await left()).toEqual([])
+  ;[begun, failing] = [0, 0]
+  await expect(place.match('/show')).rejects.toThrow('signed out')
+  expect(begun).toBe(1)
 })
 
 it('makes nothing where nobody has signed in', async () => {
   const worker = start()
   expect(await json(worker.open(), '/show')).toBeUndefined()
-  await expect((await worker.open()).keys()).resolves.toEqual([])
   await worker.forget()
-  expect([await names(), device.stored.size]).toEqual([[], 0])
+  expect([await left(), device.stored.size]).toEqual([null, 0])
 })
 
 it('gives up on a storage that never answers, and works again with the next one', async () => {
@@ -243,6 +261,24 @@ it('gives up on a storage that never answers, and works again with the next one'
   expect(second.reason.message).toContain('doesn’t answer')
   hangs = false
   expect(await json(worker.open(), '/show')).toBe(1)
+})
+
+it('waits no longer for the browser’s cache either, at whichever step it stops', async () => {
+  useFakeTimers()
+  await before({'/show': {show: 'name'}})
+  const old = await cachesOf(device).open(OLD)
+  for (const caches of [{has: never}, {open: never}, {open: async () => ({...old, match: never})}]) {
+    const [known, place] = await wait(4500, start({caches}).known(), json(start({caches}).open(), '/show').catch(() => null))
+    expect([known.status, place.value ?? null]).toEqual(['rejected', null])
+  }
+})
+
+it('has written the rooms also if what was before them can’t be dropped', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const place = await start({caches: {delete: async () => { throw new Error('The browser gave up.') }}}).make()
+  await place.put('/rooms', Response.json({a: {}}))
+  expect([await json(place, '/rooms'), warn.mock.calls.length]).toEqual([{a: {}}, 1])
+  warn.mockRestore()
 })
 
 it('writes nothing any more once it has given up, and lets go of it', async () => {

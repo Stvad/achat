@@ -129,7 +129,7 @@ it('shows no words that were hidden, and says what isn’t text', async () => {
 it('says nothing of the message if this device doesn’t have it, or can’t tell', async () => {
   const none = await device()
   await none.react('👍', {to: '$unknown'})
-  indexedDB.databases = async () => { throw new Error('no') }
+  indexedDB.open = () => { throw new Error('no') }
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   await none.react('🎉', {to: '$third'})
   expect(none.now().map(([, body]) => body)).toEqual(['Ann reacted 👍', 'Ann reacted 🎉'])

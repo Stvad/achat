@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {assertStill, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
+import {assertStill, chooseFiles, encryption, inConversation, isBesideRooms, keptPaths, openSettings, PASSWORD, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -312,7 +312,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
   await signOut(page)
-  const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name))
+  const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name).filter(name => name !== 'kept-for-notifications')) // that one is emptied
   // The sign-in screen has a new engine ready, with an empty place for the next session.
   assert.deepEqual(await databases(), ['achat-session'])
   assert.equal(await page.evaluate(() => new Promise(resolve => {
@@ -320,7 +320,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
       db.transaction('session').objectStore('session').count().onsuccess = event => { db.close(); resolve(event.target.result) }
     }
   })), 0)
-  assert.deepEqual(await page.evaluate(async () => [await caches.has('achat-room-names-v1'), (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')]), [false, false])
+  assert.deepEqual([await page.evaluate(() => caches.has('achat-room-names-v1')), await keptPaths(page)], [false, []])
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.quick-reactions')), null)
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.skin-tone')), null)
   step('signing out leaves no keys or messages behind')
