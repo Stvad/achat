@@ -84,7 +84,7 @@ it('counts again when somebody comes or goes, and goes by the last count', async
 })
 
 it('says it about a caption too', async () => {
-  const chat = standIn({...chatWith(), attachments: {refusal: async () => null, location: {look: async () => 'none'}}})
+  const chat = standIn({...chatWith(), attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}}})
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Attach roomId="!r" /></AppProvider>))
   await act(async () => stagingOf(chat).add('!r', [new File(['x'], 'notes.txt')], {body: 'read this, @room'}))
   expect(page.querySelector('dialog [role=status]')?.textContent).toBe('@room notifies all 2 others here.')
