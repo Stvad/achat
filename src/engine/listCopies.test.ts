@@ -1,17 +1,17 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {createCaches} from './caches.testing'
 import {forgetListCopies, keepListCopies} from './listCopies'
 
-const at = (type = 'dev.achat.reminders', person = '@me:x') => `https://one.example/_matrix/client/v3/user/${encodeURIComponent(person)}/account_data/${type}`
+const at = ({type = 'dev.achat.reminders', person = '@me:x', server = 'one'} = {}) => `https://${server}.example/_matrix/client/v3/user/${encodeURIComponent(person)}/account_data/${type}`
 const [FIRST, SECOND] = ['{"encrypted":{"k":{"ciphertext":"one"}}}', '{"encrypted":{"k":{"ciphertext":"two"}}}']
 const offline = async () => { throw new TypeError('Failed to fetch') }
 const says = (text: string, status = 200) => async () => new Response(text, {status})
 let answer: (request: Request) => Promise<Response>
 let fetching: typeof fetch
-let stored: Map<string, Map<string, Response>>
 const tell = vi.fn()
-const settle = () => new Promise(resolve => setTimeout(resolve))
-const get = async (url = at()) => {
-  const response = await fetching(url)
+const settle = () => new Promise(resolve => setImmediate(resolve))
+const get = async (url = at(), init?: RequestInit) => {
+  const response = await fetching(url, init)
   await settle() // it's kept a moment later
   return [response.status, await response.text(), response.url]
 }
@@ -20,20 +20,18 @@ const save = async (body: string) => {
   await settle()
   return ok
 }
+/** What there is without a connection. */
+const kept = async (url = at()) => {
+  answer = offline
+  return get(url).then(([, text]) => text, () => null)
+}
 beforeEach(() => {
-  stored = new Map()
-  vi.stubGlobal('caches', {
-    open: async (name: string) => {
-      const kept = stored.get(name) ?? new Map<string, Response>()
-      stored.set(name, kept)
-      return {put: async (key: string, response: Response) => void kept.set(key, response), match: async (key: string) => kept.get(key)?.clone(), delete: async (key: string) => kept.delete(key)}
-    },
-    delete: async (name: string) => stored.delete(name),
-  })
+  vi.stubGlobal('caches', createCaches())
   tell.mockClear()
   fetching = keepListCopies((async (input: Request | string) => answer(new Request(input))) as typeof fetch, tell)
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
@@ -54,31 +52,93 @@ it('has what this device saved, once the server has taken it', async () => {
   expect(await save(SECOND)).toBe(false)
   answer = offline
   await expect(save(SECOND)).rejects.toThrow('Failed')
-  expect((await get())[1]).toBe(FIRST)
-  answer = async request => new Response(await request.text() === SECOND ? '{}' : 'It came empty', {status: 200})
+  expect(await kept()).toBe(FIRST)
+  answer = async request => new Response('{}', {status: await request.text() === SECOND ? 200 : 400})
   expect(await save(SECOND)).toBe(true)
-  answer = offline
-  expect((await get())[1]).toBe(SECOND)
+  expect(await kept()).toBe(SECOND)
 })
 
-it('forgets it once the server has none, and not for another error', async () => {
+it('keeps no answer to what was asked before the last save', async () => {
+  const {promise, resolve} = Promise.withResolvers<Response>()
+  answer = () => promise
+  const asking = get()
+  answer = says('{}')
+  await save(SECOND)
+  resolve(new Response(FIRST))
+  expect((await asking)[1]).toBe(FIRST)
+  expect(await kept()).toBe(SECOND)
+})
+
+it('writes one after the other, also if the storage takes longer for the first', async () => {
+  const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
+  const storage = caches
+  let isFirst = true
+  answer = says(FIRST)
+  await save(FIRST) // the reading below has something to find
+  vi.stubGlobal('caches', {...storage, open: async (name: string) => {
+    const cache = await storage.open(name)
+    return {...cache, put: async (...given: Parameters<Cache['put']>) => {
+      if (isFirst) {
+        isFirst = false
+        await awake
+      }
+      return cache.put(...given)
+    }}
+  }})
+  await save(FIRST)
+  await save(SECOND)
+  wake()
+  await settle()
+  expect(await kept()).toBe(SECOND)
+})
+
+it('forgets it once Matrix itself says that there’s none, and goes by no other page or error', async () => {
   answer = says(FIRST)
   await get()
-  answer = says('{"errcode":"M_UNKNOWN"}', 502)
-  expect((await get())[0]).toBe(502)
-  answer = offline
-  expect((await get())[1]).toBe(FIRST)
+  for (const [text, status] of [['{"errcode":"M_UNKNOWN"}', 502], ['<html>Sign in to this wifi</html>', 200], ['<html>Not found</html>', 404], ['{"errcode":"M_UNRECOGNIZED"}', 404], ['null', 200]] as const) {
+    answer = says(text, status)
+    expect((await get()).slice(0, 2)).toEqual([status, text])
+    expect(await kept(), text).toBe(FIRST)
+  }
   answer = says('{"errcode":"M_NOT_FOUND"}', 404)
   expect((await get())[0]).toBe(404)
-  answer = offline
-  await expect(get()).rejects.toThrow('Failed')
+  expect(await kept()).toBeNull()
 })
 
-it('is for each person apart, and for no other entry', async () => {
+it('is for each person and server apart, and for no other entry', async () => {
   answer = says(FIRST)
-  for (const url of [at(), at('m.direct'), at('dev.achat.reminders.more')]) await get(url)
+  const others = [{type: 'm.direct'}, {type: 'dev.achat.reminders.more'}]
+  for (const one of [{}, ...others]) await get(at(one))
+  for (const one of [{person: '@you:x'}, {server: 'two'}, ...others]) expect(await kept(at(one)), JSON.stringify(one)).toBeNull()
+  expect(tell).not.toHaveBeenCalled()
+})
+
+it('takes the copy if the server lets it wait, and keeps what still comes', async () => {
+  answer = says(FIRST)
+  await get()
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const {promise, resolve} = Promise.withResolvers<Response>()
+  answer = () => promise
+  const told = vi.fn()
+  const asking = get().then(told)
+  await vi.advanceTimersByTimeAsync(11_000)
+  expect(told).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1000)
+  await asking
+  expect(told.mock.lastCall![0][1]).toBe(FIRST)
+  expect(tell).toHaveBeenCalledTimes(1)
+  resolve(new Response(SECOND))
+  await settle()
+  expect(await kept()).toBe(SECOND)
+})
+
+it('gives none to a request that was given up', async () => {
+  answer = says(FIRST)
+  await get()
   answer = offline
-  for (const url of [at('dev.achat.reminders', '@you:x'), at('m.direct'), at('dev.achat.reminders.more')]) await expect(get(url), url).rejects.toThrow('Failed')
+  const given = new AbortController()
+  given.abort()
+  await expect(get(at(), {signal: given.signal})).rejects.toThrow()
   expect(tell).not.toHaveBeenCalled()
 })
 
@@ -86,9 +146,8 @@ it('leaves nothing after signing out', async () => {
   answer = says(FIRST)
   await get()
   await forgetListCopies()
-  expect(stored.size).toBe(0)
-  answer = offline
-  await expect(get()).rejects.toThrow('Failed')
+  expect(await caches.keys()).toEqual([])
+  expect(await kept()).toBeNull()
 })
 
 it('goes on without if the browser’s storage fails or never answers', async () => {

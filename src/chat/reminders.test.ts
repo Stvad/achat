@@ -14,9 +14,9 @@ const message = (over: object = {}) => ({...about, kind: 'm.text', caption: null
 const reminder = (over: object = {}) => ({id: 'one', ...about, text: 'coming?', picture: null, at: 1000, ...over})
 const saved = (revision: number, ...reminders: object[]) => ({id: LIST, revision, reminders})
 
-const setUp = ({content = null as unknown, state = 'plain', can_seal = true, sync = 'live', ignored = [] as string[], userId = '@me:x', start = undefined as ((server: object) => void) | undefined, ignoredUsers = undefined as (() => Promise<string[]>) | undefined} = {}) => {
+const setUp = ({content = null as unknown, state = 'plain', can_seal = true, sync = 'live', ignored = [] as string[], userId = '@me:x', isUnreachable = false, copy = null as unknown, ignoredUsers = undefined as (() => Promise<string[]>) | undefined} = {}) => {
   /** While it `isUnreachable`, the engine gets this device's `copy`. */
-  const server = {content, state, can_seal, sync, ignored, isUnreachable: false, copy: null as unknown}
+  const server = {content, state, can_seal, sync, ignored, isUnreachable, copy}
   const setSealedData = vi.fn(async ({content}: {content: unknown}) => {
     Object.assign(server, {content, state: 'sealed'})
     return null
@@ -36,9 +36,8 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
   /** What there's of a photo that was loaded. */
   const forReminder = vi.fn(async (): ReturnType<LoadedPictures['forReminder']> => null)
   const reminders = createReminders({engine, changed, onDispose: () => {}, userId} as unknown as ChatCore, {note: () => {}, forReminder})
-  start?.(server)
   reminders.list() // as achat does at its start
-  return {reminders, forReminder, server, setSealedData, setData, emit, changed, engine}
+  return {reminders, forReminder, tellOfCopy, server, setSealedData, setData, emit, changed, engine}
 }
 const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
   const list = reminders.list()
@@ -316,14 +315,14 @@ describe('without a connection', () => {
   /** achat, started without one. */
   const startOffline = async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const world = setUp({state: 'sealed', content: NEW, start: server => Object.assign(server, {isUnreachable: true, copy: OLD, sync: 'offline'})})
+    const world = setUp({state: 'sealed', content: NEW, isUnreachable: true, copy: OLD, sync: 'offline'})
     await read(world.reminders)
     return world
   }
 
   it('shows this device’s copy, and what the server has as soon as that has answered', async () => {
     const {reminders, server, emit, changed} = await startOffline()
-    expect(ids(reminders)).toEqual(['one'])
+    expect([ids(reminders), reminders.isCopy()]).toEqual([['one'], true])
     changed.mockClear()
     for (let i = 0; i < 5; i++) {
       reminders.list()
@@ -333,7 +332,7 @@ describe('without a connection', () => {
     Object.assign(server, {isUnreachable: false, sync: 'live'})
     emit(live)
     await vi.waitFor(() => expect(changed, 'without anybody looking at the list').toHaveBeenCalled())
-    expect(ids(reminders)).toEqual(['two'])
+    expect([ids(reminders), reminders.isCopy()]).toEqual([['two'], false])
   })
 
   it('never makes a change from the copy, also if syncing works', async () => {
@@ -354,6 +353,27 @@ describe('without a connection', () => {
     emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
     await new Promise(resolve => setImmediate(resolve))
     expect(ids(reminders)).toEqual(['two'])
+  })
+
+  it('never gives up a list because a copy of it can’t be opened', async () => {
+    const {reminders, server, setData} = setUp({state: 'locked', isUnreachable: true, content: NEW})
+    await expect(reminders.dropUnreadable()).rejects.toThrow('You’re offline')
+    expect(setData).not.toHaveBeenCalled()
+    server.isUnreachable = false
+    await reminders.dropUnreadable()
+    expect(setData).toHaveBeenCalledTimes(1)
+  })
+
+  it('doesn’t mind a copy of something else', async () => {
+    const {reminders, tellOfCopy} = setUp({state: 'sealed', content: OLD})
+    await read(reminders)
+    const moving = reminders.move('one', 5)
+    for (let i = 0; i < 20; i++) {
+      tellOfCopy('m.direct')
+      await Promise.resolve()
+    }
+    await moving
+    expect(reminders.list()![0].at).toBe(5)
   })
 
   it('lets go of the copy if the list can’t be read any more', async () => {

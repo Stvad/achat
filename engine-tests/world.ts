@@ -1,11 +1,11 @@
 // One device with achat on it, without a browser. achat's own code runs unchanged, with the real engine and against a real homeserver: the page's part without its
 // screens, and the worker. Each has a world of its own here, with what a browser would give it. What's stored belongs to the device, and stays.
 import {Storage, Window} from 'happy-dom'
+import {createCaches} from '../src/engine/caches.testing.ts'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
-import {createCaches, createDatabases, DATABASES, openDatabases} from './storage.ts'
-
+import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
