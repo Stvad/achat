@@ -8,6 +8,7 @@ import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
 import {notePageErrors} from './problems.mjs'
+import {noteHere, noteRequest, notingRequests, watchContext} from './timeline.mjs'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -26,9 +27,14 @@ export const PASSWORD = 'test-password'
 
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
-  for (;;) {
+  const note = noteHere()
+  for (let looks = 0; ; looks++) {
     const value = await check()
-    if (value) return value
+    if (value) {
+      if (looks) note('test', `has seen ${what}`)
+      return value
+    }
+    if (!looks) note('test', `waits for ${what}`)
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
@@ -82,6 +88,7 @@ export const untilHeard = (client, what, check, ms) => {
 // function that gets the response to write to. Null is what a deploy leaves of a file: nothing. Our Worker isn't here:
 // `answerPush` stands in for it, and gets each path below /push/ with its body. `serveFrom` takes another folder than dist/.
 export const serveApp = async homeserver => {
+  const note = noteHere()
   let [refused, answerPush, folder] = [null, null, 'dist']
   const answers = new Map()
   const headers = readFileSync('public/_headers', 'utf8')
@@ -93,6 +100,7 @@ export const serveApp = async homeserver => {
   const port = await freePort()
   const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
+    if (/^\/(push\/|claude\/|$)/.test(pathname)) noteRequest(note, 'our Worker', request, response)
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname === '/claude/workshop') return response.writeHead(200).end(answers.get(pathname) ?? '{"room":null}')
     if (pathname.startsWith('/push/')) {
@@ -125,6 +133,7 @@ const asCloudflare = (response, status) => response.writeHead(status, {'content-
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
+  const [note, devices] = [noteHere(), []]
   const port = await freePort()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
@@ -145,6 +154,8 @@ export const startGate = async homeserver => {
   const server = createServer(async (incoming, response) => {
     const token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     gate.token = token
+    if (token && !devices.includes(token)) devices.push(token)
+    const noteAnswer = noteRequest(note, `device ${devices.indexOf(token) + 1}`, incoming, response)
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -195,10 +206,11 @@ export const startGate = async homeserver => {
         const sync = JSON.parse(body)
         gate.changeSync(sync)
         const changed = Buffer.from(JSON.stringify(sync))
+        noteAnswer(changed)
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
-      answer.pipe(response)
+      answer.on('data', noteAnswer).pipe(response)
     })
     outgoing.on('error', () => response.destroy())
     response.on('close', () => outgoing.destroy())
@@ -239,35 +251,15 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-/** Sends a client's requests, and notes in `news` what it asks and hears about devices. Its requests about
- *  keys go one after the other, so one without an answer holds up the rest. */
-const notingDevices = news => async (url, options) => {
-  const [, what] = /\/(sync|keys\/\w+|sendToDevice)/.exec(new URL(url).pathname) ?? []
-  if (!what) return fetch(url, options)
-  const note = text => news.push(`${new Date().toISOString().slice(14, 23)} ${what} ${text}`)
-  note('asked')
-  try {
-    const response = await fetch(url, options)
-    const about = await response.clone().json().then(
-      answer => what === 'sync' ? answer?.device_lists?.changed ?? '' : Object.values(answer?.device_keys ?? {}).flatMap(Object.keys),
-      error => `, but it can't be read: ${error.message}`)
-    note(`answered ${response.status} ${about}`)
-    return response
-  } catch (error) {
-    note(`failed: ${error.message} ${error.cause?.message ?? ''}`)
-    throw error
-  }
-}
-
-/** `named` is what other devices call it. `fetchFn` sends its requests. */
-export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
+/** `named` is what other devices call it. */
+export const device = async (homeserver, user, {register = false, named} = {}) => {
   let secret
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn, userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: notingRequests(noteHere(), `${user.split('-')[0]} ${login.device_id.slice(0, 3)}`), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -376,8 +368,7 @@ export const deviceIdOf = async (homeserver, token) =>
 
 const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
-  const newsForBob = []
-  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true, fetchFn: notingDevices(newsForBob)})])
+  const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
   const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])
   const {room_id: roomId} = await alice.createRoom({name: 'Secret plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(roomId)
@@ -386,7 +377,7 @@ const setUpPeople = async (homeserver, name) => {
   await until('Alice’s first device to read it', () => alice.getRoom(roomId)?.getLiveTimeline().getEvents()
     .some(e => e.getContent().body === 'written before achat existed'))
   await keysInBackup(alice, 1)
-  return {me, friend, alice, bob, newsForBob, recoveryKey, friendsRecoveryKey, roomId}
+  return {me, friend, alice, bob, recoveryKey, friendsRecoveryKey, roomId}
 }
 
 /** For the page: a film's picture always comes, and is white. On GitHub's machines WebKit now and then refuses to play any film, and then achat sends it without
@@ -424,11 +415,19 @@ const leavePreviewsEmpty = () => {
  */
 export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
   const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
-  const {me, alice, bob, newsForBob, recoveryKey} = people
+  const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
-  const openAgain = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+  const note = noteHere()
+  const openAgain = async () => {
+    const opened = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+    await watchContext(note, opened)
+    return opened
+  }
   const context = await openAgain()
+  // Those that a scenario opens for somebody else.
+  let others = 0
+  context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
   // Desktop WebKit plays through the speakers, even without a window.
   await context.addInitScript(() => {
     const hush = element => { element.volume = 0 }
@@ -444,7 +443,6 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   context.setDefaultTimeout(10_000 * PATIENCE)
   const page = await context.newPage()
   const problems = []
-  const logged = []
   notePageErrors(page, problems)
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
@@ -455,7 +453,6 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   if (!shots) page.on('console', message => /Content.Security.Policy|Refused to/i.test(message.text())
     && !message.text().includes('/localhost/.well-known/') && !isTooLate(message) && problems.push(message.text()))
   page.on('console', message => message.text().startsWith('achat refused a sync') && problems.push(message.text())) // src/engine/onlineAsks.ts
-  page.on('console', message => ['error', 'warning'].includes(message.type()) && logged.push(message.text().trim().slice(0, 300)))
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
@@ -466,7 +463,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
       const inTime = AbortSignal.timeout(5000)
       const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
         .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}. It is ${new Date().toISOString().slice(14, 23)}, and his app had this:\n${newsForBob.slice(-100).join('\n')}`)
+      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}.`)
     })
   }
   const unlock = async (on = page) => {
@@ -480,9 +477,12 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     /** Once `context` is closed. Only WebKit has everything that was in it: Chromium starts with nothing. */
     openAgain,
     shot: async (label, of = page) => shots && of.screenshot({path: join(shots, `${browserName}-${scenario}-${label}.png`)}),
-    step: text => console.log(`[${browserName}] ${scenario}: ${text}`),
-    /** What the pages show and logged, for a failure. */
-    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${[...problems, ...logged.slice(-20)].join('\n')}`,
+    step: text => {
+      note('test', `step done: ${text}`)
+      console.log(`[${browserName}] ${scenario}: ${text}`)
+    },
+    /** What the pages show, for a failure. */
+    describe: async () => `${(await Promise.all(context.browser().contexts().flatMap(each => each.pages()).map(each => each.locator('body').innerText().catch(() => '')))).join('\n---\n')}\n${problems.join('\n')}`,
     finish: async () => {
       bob.stopClient()
       alice.stopClient()

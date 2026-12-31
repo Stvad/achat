@@ -1,0 +1,101 @@
+// @vitest-environment node
+import {once} from 'node:events'
+import {createServer} from 'node:http'
+import {expect, it, vi} from 'vitest'
+import {startGate, until} from './browser/fixture.mjs'
+import {broughtBy, noteHere, notingRequests, startTimeline} from './browser/timeline.mjs'
+
+const SLIDING = '/_matrix/client/unstable/org.matrix.simplified_msc3575/sync'
+const message = id => ({type: 'm.room.message', event_id: id, content: {}})
+
+it('says what either kind of sync brought, and in which room', () => {
+  expect(broughtBy('/_matrix/client/v3/sync', JSON.stringify({
+    next_batch: 's1', device_lists: {changed: ['@bob:localhost']}, to_device: {events: [{type: 'm.room.encrypted', content: {}}, {type: 'm.room.encrypted', content: {}}]},
+    rooms: {join: {'!abcdefghij:localhost': {timeline: {events: [message('$123456789')]}, ephemeral: {events: [{type: 'm.receipt', content: {}}]}}}},
+  }))).toBe('devices of @bob; account: m.room.encrypted ×2; !abcdefg: m.room.message $12345, m.receipt')
+  expect(broughtBy(SLIDING, JSON.stringify({
+    pos: '1', lists: {all: {count: 3}}, rooms: {'!abcdefghij': {name: 'x', timeline: [message('$123456789')]}},
+    extensions: {e2ee: {device_lists: {changed: ['@bob:localhost']}}, receipts: {rooms: {'!other': {type: 'm.receipt', content: {}}}}},
+  }))).toBe('devices of @bob; !abcdefg: m.room.message $12345; !other: m.receipt')
+  expect(broughtBy(SLIDING, '{"pos":"2","rooms":{},"extensions":{}}')).toBe('nothing new')
+})
+
+it('says which devices the server knows, and why it refused', () => {
+  expect(broughtBy('/_matrix/client/v3/keys/query', '{"device_keys":{"@bob:localhost":{"ONE":{},"TWO":{}},"@eve:localhost":{}}}')).toBe('@bob has ONE, TWO; @eve has nothing')
+  expect(broughtBy('/_matrix/client/v3/devices', '{"errcode":"M_FORBIDDEN","error":"No"}')).toBe('M_FORBIDDEN No')
+})
+
+it.each(['', 'null', '[]', '7', '{"rooms":null}', '{"extensions":{"e2ee":null}}', '<html>'])('takes any answer: %s', body => {
+  expect(() => [SLIDING, '/_matrix/client/v3/keys/query', '/x'].map(path => broughtBy(path, body))).not.toThrow()
+})
+
+it('keeps the scenarios beside each other apart, and what came first above', async () => {
+  const [one, two] = [startTimeline(), startTimeline()]
+  await Promise.all([one, two].map((timeline, i) => timeline.during(async () => {
+    await Promise.resolve()
+    noteHere()('page', `in ${i}`)
+    noteHere()('page', `before ${i}`, Date.now() - 1000)
+  })))
+  expect(one.read()).toMatch(/^ +-?\d\.\d{3} page: before 0\n +\d\.\d{3} page: in 0$/)
+  expect(two.read()).not.toContain('0\n')
+  expect(() => noteHere()('page', 'outside of any')).not.toThrow()
+})
+
+it('leaves out what was long before, and the middle of a long line', () => {
+  const {note, read} = startTimeline()
+  for (let i = 0; i < 12_000; i++) note('page', `line ${i}`)
+  note('page', `BEGINNING${'x'.repeat(5000)}END`)
+  const lines = read(3).split('\n')
+  expect(lines).toHaveLength(4)
+  expect(lines[0]).toMatch(/^\(\d+ more before that\)$/)
+  expect(lines[2]).toMatch(/line 11999$/)
+  expect(lines[3]).toMatch(/BEGINNINGx+ … x+END$/)
+  expect(lines[3].length).toBeLessThan(500)
+})
+
+/** `work` gets a gate before a server that answers with `respond`. */
+const atGate = async (respond, work) => {
+  const server = createServer(respond).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const timeline = startTimeline()
+  await timeline.during(async () => {
+    const gate = await startGate(`http://127.0.0.1:${server.address().port}`)
+    try { await work(gate, timeline.read) } finally { gate.stop() }
+  })
+  server.closeAllConnections()
+  server.close()
+}
+
+it('notes what passes the gate, by device', () => atGate((_, response) => response.end('{"pos":"1","rooms":{"!room":{"timeline":[{"type":"m.reaction","content":{}}]}}}'), async (gate, read) => {
+  for (const token of ['one', 'two']) await (await fetch(`${gate.url}${SLIDING}?pos=0`, {method: 'POST', headers: {Authorization: `Bearer ${token}`}, body: '{}'})).text()
+  await vi.waitFor(() => expect(read()).toMatch(/device 2: ← #\d+ 200/))
+  expect(read()).toMatch(/device 1: → #(\d+) POST org\.matrix\.simplified_msc3575\/sync\n.*device 1: ← #\1 200 after \d+ ms !room: m\.reaction\n.*device 2: → /)
+}))
+
+it('notes what a scenario changed in a sync, and an answer that never came', () => atGate((_, response) => response.end('{"pos":"1"}'), async (gate, read) => {
+  gate.changeSync = sync => { sync.to_device = {events: [{type: 'made.up', content: {}}]} }
+  await (await fetch(`${gate.url}${SLIDING}?pos=0`, {method: 'POST', body: '{}'})).text()
+  gate.meddle = () => 'cut'
+  await fetch(`${gate.url}/_matrix/client/v3/devices`).catch(() => {})
+  await vi.waitFor(() => expect(read()).toMatch(/← #\d+ cut off/))
+  expect(read()).toMatch(/account: made\.up/)
+}))
+
+it('leaves a client’s answer to be read, and notes a request that failed', async () => {
+  const {note, read} = startTimeline()
+  const url = 'https://x.example/_matrix/client/v3/sync'
+  const answer = await notingRequests(note, 'bob', async () => new Response('{"next_batch":"s1"}'))(url)
+  expect(await answer.json()).toEqual({next_batch: 's1'})
+  await expect(notingRequests(note, 'bob', async () => { throw new Error('gone') })(url)).rejects.toThrow('gone')
+  expect(read()).toMatch(/← #\d+ 200 after \d+ ms nothing new\n.*→ .*\n.*failed after \d+ ms: gone/)
+})
+
+it('notes what a scenario waits for, unless it’s there already', async () => {
+  const timeline = startTimeline()
+  let looks = 0
+  await timeline.during(async () => {
+    await until('the first', () => true)
+    await until('the second', () => ++looks > 1)
+  })
+  expect(timeline.read()).toMatch(/^.*test: waits for the second\n.*test: has seen the second$/)
+})

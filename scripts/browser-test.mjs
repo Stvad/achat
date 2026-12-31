@@ -15,6 +15,7 @@ import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {setUp} from './browser/fixture.mjs'
+import {startTimeline} from './browser/timeline.mjs'
 
 const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'},
@@ -83,7 +84,7 @@ const stop = async () => {
 const LIMIT_S = 240
 const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 1000).then(() => { throw new Error(`It took over ${seconds}s.`) })])
 
-const attempt = async ({browserName, scenario}, homeserver) => {
+const attempt = async ({browserName, scenario}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
@@ -95,7 +96,7 @@ const attempt = async ({browserName, scenario}, homeserver) => {
     console.log(`browser-test: ${browserName} ${scenario} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true
   } catch (error) {
-    console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}`)
+    console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read()}`)
     await world.shot('failure')?.catch(() => {})
     return false
   } finally {
@@ -105,10 +106,16 @@ const attempt = async ({browserName, scenario}, homeserver) => {
   }
 }
 
-const results = await runCrowd(wanted.map(which => () => withHomeserver(homeserver => inTime(attempt(which, homeserver), LIMIT_S + 60)).catch(error => {
-  console.error('browser-test: a scenario could not start', error)
-  return false
-})))
+const tryOne = async which => {
+  const timeline = startTimeline()
+  try {
+    return await withHomeserver(homeserver => inTime(timeline.during(() => attempt(which, homeserver, timeline)), LIMIT_S + 60))
+  } catch (error) {
+    console.error(`[${which.browserName}] ${which.scenario} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read()}`)
+    return false
+  }
+}
+const results = await runCrowd(wanted.map(which => () => tryOne(which)))
 await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
 const passed = results.length === wanted.length && results.every(Boolean)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
