@@ -246,7 +246,8 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const latest = earlier.findLast(({state}) => state !== 'failed')
   const there = whoIsThere(earlier, addressed && isTheirs, now)
   // Only what was written after it can answer it, also if somebody has us look at an old message again.
-  let question = addressed || !earlier.length ? null : await runs.openQuestion(thread, event.sentAt)
+  // Whoever speaks says the name before an answer, too. To write the @Claude, somebody has to mean something new.
+  let question = (addressed && !isVoice(event)) || !earlier.length ? null : await runs.openQuestion(thread, event.sentAt)
   const isOpen = question !== null || earlier.some(run => run.ended_at === null || isPending(run))
   const listenIn = async (): Promise<void> => {
     if (latest) await overhear(desk, latest, there, event, request, others)
