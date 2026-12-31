@@ -12,7 +12,7 @@ working here:
 inner loop:
 - after merging `main` into your branch: `pnpm install --frozen-lockfile && pnpm engine:fetch`.
 - after each edit and before each commit: `pnpm quick`, a few seconds. Types, lint, and the unit tests of what the branch changes. Name browser scenarios to run those too: `pnpm quick reading core`. One test file: `pnpm vitest run <path>`.
-- everything else runs on GitHub: push, and it takes about two and a half minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
+- everything else runs on GitHub: push, and it takes about five minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
 - read the last line of `pnpm quick` and `pnpm check` (`quick: PASS`, or `FAIL` with what failed); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--only <scenario>] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - push alone: `pnpm build && pnpm test:push`. `@Claude` in the group chat alone: `pnpm build && pnpm test:claude`. Both run the real Worker here, with stand-ins for the services outside.
