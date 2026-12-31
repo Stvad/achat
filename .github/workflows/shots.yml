@@ -1,0 +1,44 @@
+name: Shots
+on:
+  push:
+    branches: [claude/smaller-pictures-shots]
+concurrency: {group: smaller-pictures-shots, cancel-in-progress: true}
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [after, before, chromium, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          browser: ${{ matrix.what == 'webkit' && 'webkit' || 'chromium' }}
+      - if: matrix.what == 'before'
+        run: git rm -rqf src/features/media src/chat && git checkout 14d5703e -- src
+      - run: pnpm build
+      - run: |
+          mkdir -p "$RUNNER_TEMP/photos"; cd "$RUNNER_TEMP/photos"
+          for f in "Apple iPhone 5" "Apple iPhone 6" "Apple iPhone 6 plus" "Google Pixel 2" "Samsung GT-I9505 (Galaxy S4)" "Samsung SM-G900F (Galaxy S5)" "Samsung SM-G935L (Galaxy S7 Edge)" "Samsung SM-G950F (Galaxy S8)" "Samsung SM-N910F (Galaxy Note 4)" "Samsung SM-N950F (Note 8)"; do
+            curl -sSf --retry 3 -G -o "$f.jpg" "https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/HEAD/jpg/$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1]))' "$f").jpg" || true
+          done; ls -la
+      - run: |
+          mkdir -p out
+          case ${{ matrix.what }} in
+            after|before) WHAT=${{ matrix.what }} node scripts/browser-test.mjs chromium --only smaller-pictures-shots --shots out 2>&1 | tee out/log.txt ;;
+            *) PHOTOS="$RUNNER_TEMP/photos" node scripts/browser-test.mjs ${{ matrix.what }} $(sed 's/^/--only /' scripts/shots-only.txt) --shots out 2>&1 | tee out/log.txt ;;
+          esac
+      - if: always()
+        run: |
+          mkdir -p shots/${{ matrix.what }} && cp -r out/* shots/${{ matrix.what }}/ || true
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from ${{ matrix.what }}" -- shots
+          git reset -q --hard
+          for i in 1 2 3 4 5; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; sleep $i; done
