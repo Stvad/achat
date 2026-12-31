@@ -2,7 +2,7 @@
 import {once} from 'node:events'
 import {createServer} from 'node:http'
 import {expect, it} from 'vitest'
-import {untilHeard} from './browser/fixture.mjs'
+import {until, untilHeard} from './browser/fixture.mjs'
 
 /** Like Synapse when two people's keys arrive at once: `told` turns true only once something else happens to the person. */
 const forgetful = async (work, answer = response => response.end('{}')) => {
@@ -35,3 +35,10 @@ it.concurrent('goes on waiting when it gets no answer', () => forgetful(async cl
   let looks = 0
   await untilHeard(client, 'the news', () => ++looks === 23) // just over two seconds
 }, () => {}))
+
+it.concurrent('takes a check that fails for one that says no, and tells why in the end', async () => {
+  let room
+  setTimeout(() => { room = {members: 2} }, 150)
+  expect(await until('the room', () => room.members === 2)).toBe(true)
+  await expect(until('another', () => null.members, 200)).rejects.toThrow(/^Timed out waiting for another: Cannot read properties of null/)
+})

@@ -7,6 +7,7 @@ import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+import {lateHere, lateRequests} from './lateness.mjs'
 import {notePageErrors} from './problems.mjs'
 import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
 
@@ -14,8 +15,8 @@ import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './ti
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
-/** CI machines are slow, and every scenario loads the whole engine. */
-export const PATIENCE = process.env.CI ? 4 : 1
+/** CI machines are slow, and every scenario loads the whole engine. With `LATE`, answers are held back as well. */
+export const PATIENCE = process.env.CI || process.env.LATE ? 4 : 1
 /** An extension as they were before all actions were in one list. */
 export const OLD_EXTENSION = `/** @name From before */
 export default ({messageActionsFacet, roomStatusFacet, change, React: {createElement: h}}) => [
@@ -25,17 +26,28 @@ export default ({messageActionsFacet, roomStatusFacet, change, React: {createEle
 ]`
 export const PASSWORD = 'test-password'
 
+/** A check that fails says "not yet", as when a client hasn't heard of the room that it's asked about. If it stays so, that's in the error. */
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
   const note = noteHere()
   note('test', `waits for ${what}`)
+  let last
+  const look = async () => {
+    try {
+      const value = await check()
+      last = undefined
+      return value
+    } catch (error) {
+      last = error
+    }
+  }
   for (let looks = 0; ; looks++) {
-    const value = await (looks ? unnoted(check) : check())
+    const value = await (looks ? unnoted(look) : look())
     if (value) {
       note('test', `has seen ${what}`)
       return value
     }
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`, {cause: last})
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
@@ -134,7 +146,7 @@ const asCloudflare = (response, status) => response.writeHead(status, {'content-
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const note = noteHere()
+  const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const gate = {url: `http://localhost:${port}`, token: '', /** Of each device, in the order in which they came. */ tokens: [], pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
@@ -157,7 +169,10 @@ export const startGate = async homeserver => {
     const token = own ?? gate.token
     gate.token = token
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
-    const say = noteRequest(note, own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody', incoming, response)
+    const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
+    const say = noteRequest(note, who, incoming, response)
+    await late(who, 'request', incoming.method, incoming.url)
+    if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -199,6 +214,7 @@ export const startGate = async homeserver => {
       return
     }
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
+      await late(who, 'answer', incoming.method, incoming.url)
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
@@ -256,12 +272,13 @@ export const post = (url, token, body = {}) => fetch(url, {method: 'POST', heade
 /** `named` is what other devices call it. `fetchFn` sends its requests. */
 export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
+  const [who] = user.split('-')
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn: notingRequests(noteHere(), `${user.split('-')[0]} ${login.device_id.slice(0, 3)}`, fetchFn), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`, fetchFn)), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),

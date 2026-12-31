@@ -114,6 +114,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await line.getByText('and a lamp').waitFor()
   await (await menuOf(page, 'and a lamp')).getByRole('button', {name: 'Unpin for everyone'}).click()
   await until('one to be unpinned', async () => (await pinned()).join() === one)
+  await page.getByRole('dialog').waitFor({state: 'detached'}) // only once achat has the server's answer, too
   await line.getByText('bring towels').waitFor()
   await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
   await onScreen(row('and a lamp'))

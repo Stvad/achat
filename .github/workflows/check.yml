@@ -45,7 +45,7 @@ jobs:
         browser: [chromium, webkit]
         part: [1/3, 2/3, 3/3]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     # Runs with an odd number take turns, and so do those with an even one. Not by the number of the pull request:
     # many odd ones in a row would wait while half of the machines had nothing to do.
     concurrency:
@@ -55,12 +55,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2 # to see what changed
       - uses: ./.github/actions/setup
         timeout-minutes: 4 # it takes half a minute
         with:
           browser: ${{ matrix.browser }}
       - run: pnpm build
-      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}
+      # In a pull request, the scenarios that it adds or changes run many more times. What's checked there is the merge, which comes right after `main`.
+      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} ${{ github.event_name == 'pull_request' && '--again HEAD^1' || '' }}
 
   # Says whether all of it passed. Runs whatever happened to the others, because a job that is skipped counts as passed.
   check:
