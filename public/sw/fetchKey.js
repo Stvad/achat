@@ -182,12 +182,13 @@
       const found = await lookIn(event, own)
       if (found) return found
     }
-    // Anybody can send any number that take long. Each device can only use up its own share, so that it doesn't hide what others have sent.
+    // Anybody can send any number that take long, also under the name of another's device. So who sent it, which the homeserver says, is part of whose
+    // share it uses up, and nobody can hide what others have sent.
     const shares = new Map()
     for (const event of onlyCertain ? [] : all.filter(({sender: from}) => from !== sender)) {
-      const {sender_key: device} = event.content
-      if (!shares.has(device)) shares.set(device, {steps: STEPS_AT_MOST})
-      const found = await lookIn(event, shares.get(device))
+      const whose = JSON.stringify([event.sender, event.content.sender_key])
+      if (!shares.has(whose)) shares.set(whose, {steps: STEPS_AT_MOST})
+      const found = await lookIn(event, shares.get(whose))
       if (found?.session) return found
     }
     // The next ones could only be asked for from a later position, which would delete these.

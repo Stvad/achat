@@ -216,6 +216,11 @@ describe('whatever others send that takes long', () => {
     expect((await (await flooded(MANY)).read({sender: '@fay:x'})).session).toBeDefined()
   })
 
+  it('gives the key also if they name the device that it comes from', async () => {
+    const {read} = await phone({before: Array.from({length: 99}, () => one => ({...forged(1999)(one), sender: OTHER}))})
+    expect((await read({sender: '@fay:x'})).session).toBeDefined()
+  })
+
   it('asks the server again for a key that wasn’t there the last time', async () => {
     const {read, asked, wanted} = await flooded(6)
     expect((await read({sessionId: 'another key'})).why).toBe('only achat')
