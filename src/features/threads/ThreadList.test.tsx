@@ -75,6 +75,7 @@ it('stops at a failure, and the button goes on', async () => {
   expect([names(), further.mock.calls.length]).toEqual([['By $new', 'Another thread'], 1])
   await act(async () => page.querySelector('button')!.click())
   await vi.waitFor(() => expect(names()).toEqual(['By $new', 'By $old']))
+  expect([...page.querySelectorAll('.thread-about')].map(({textContent}) => textContent), 'what each is about').toEqual(['$new', '$old'])
 })
 
 it('has drafts without news first, and looks no further for them', async () => {
