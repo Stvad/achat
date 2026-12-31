@@ -1,6 +1,7 @@
 {
  "chromium": {
-  "asleep": 95,
+  "asleep": 50,
+  "asleep-thread": 50,
   "beside": 16,
   "bridged-chats": 59,
   "busy-server": 27,
@@ -120,7 +121,8 @@
   "writing": 14
  },
  "webkit": {
-  "asleep": 88,
+  "asleep": 50,
+  "asleep-thread": 50,
   "beside": 21,
   "bridged-chats": 63,
   "busy-server": 26,
