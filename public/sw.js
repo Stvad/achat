@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/onScreen.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/onScreen.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -461,7 +461,7 @@ const handleReminder = async ({id}) => {
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+const openWindows = () => self.notes.openWindows()
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */
@@ -593,8 +593,9 @@ let turn = Promise.resolve()
  *  gets stuck or fails doesn't hold up the next. */
 const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChangeQuietly() ? 0 : PATIENCE_MS))]).then(show, show))
 
-/** How many notifications the browser was given, and what the last of each tag says until it shows. */
+/** Goes up whenever the browser is given a notification or one is taken down, so that whoever has looked at what's there knows to look again. */
 let given = 0
+/** By tag, what the last one says until it shows. */
 const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
  *  that sound, not from the last message, or a long conversation would never make another. */
@@ -706,14 +707,12 @@ const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.
 /** Takes down the notifications with this tag, or only those of the message that `arrived`. Safari keeps several with the same tag. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  let these, areOfThisRun, before
-  do {
-    before = given
-    these = (await self.registration.getNotifications({tag})).filter(({data}) => !arrived || data?.arrived === arrived)
-    areOfThisRun = await Promise.all(these.map(self.onScreen.isOfThisRun))
-  } while (given !== before) // One that came later didn't wait for this any more, and mustn't go in its place.
+  const before = given
+  const these = (await self.registration.getNotifications({tag})).filter(({data}) => !arrived || data?.arrived === arrived)
+  const canClose = await Promise.all(these.map(self.onScreen.canClose))
+  if (given !== before) return takeDown(tag, arrived) // One that came later didn't wait for this any more, and mustn't go in its place.
   await Promise.all(these.map((one, at) => inOrder(tag, async () => {
-    const {gone} = await self.onScreen.takeDown(one, areOfThisRun[at]) ?? {}
+    const {gone} = await self.onScreen.takeDown(one, canClose[at]) ?? {}
     if (gone) goOnWith(gone)
   })))
 }
@@ -769,13 +768,15 @@ const give = async (tag, data, options) => {
   }
 }
 
+/** Whether somebody has the room or the thread of this one open. */
+const isBeingRead = ({roomId, threadId}, reading) => roomId === reading?.roomId && (!threadId || threadId === reading.threadId)
 /** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
- *  those of the room or thread that somebody is `reading`: they're taken down any moment. */
+ *  those of what somebody is `reading`: they're taken down any moment. */
 const miscounted = async ({isSure, reading}, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
-    if (!data?.had || done.has(tag) || coming.has(tag) || (data.roomId === reading?.roomId && (!data.threadId || data.threadId === reading.threadId))) continue
+    if (!data?.had || done.has(tag) || coming.has(tag) || isBeingRead(data, reading)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
@@ -992,7 +993,7 @@ self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.brin
 
 self.addEventListener('notificationclick', event => {
   const {notification} = event
-  self.onScreen.wasTapped(notification)
+  if (notification.tag) self.onScreen.wasTapped(notification)
   const isDone = () => {
     if (notification.tag) goOnWith(inTurn(() => takeDown(notification.tag, notification.data?.arrived)))
     else notification.close()

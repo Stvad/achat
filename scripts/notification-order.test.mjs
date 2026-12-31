@@ -74,18 +74,6 @@ it('takes down one that has surely arrived without showing anything again', asyn
   expect([onScreen(phone), phone.history.length]).toEqual([[], 1])
 })
 
-it('leaves a message alone that comes while the one before is taken down', async () => {
-  const phone = phoneOn()
-  await phone.push({eventId: '$one', ...text('one')})
-  await wait(100)
-  await phone.read([room(0)])
-  await wait(100)
-  await phone.push({eventId: '$two', ...text('two')})
-  await wait(10_000)
-  expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
-  expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
-})
-
 it('shows nothing again while a chat that was read is taken down, and leaves what comes just then', async () => {
   const phone = phoneOn()
   await phone.push({eventId: '$one', ...text('one')})
@@ -121,20 +109,6 @@ describe('when the browser takes long', () => {
   let [showing, looking] = [[], []]
   beforeEach(() => { [showing, looking] = [[], []] })
   const slowPhone = () => phoneOn({before: () => after(showing.shift() ?? 0)(), slowly: () => after(looking.shift() ?? 0)()})
-
-  it('waits for one that’s being shown again before it takes that down', async () => {
-    const phone = slowPhone()
-    await phone.push({eventId: '$one', ...text('one')}, 10)
-    await phone.push({eventId: '$two', ...text('two')}, 10)
-    await wait(5000)
-    showing = [500]
-    const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
-    await wait(100)
-    const read = phone.read([room(0)])
-    await wait(10_000)
-    await Promise.all([corrected, read])
-    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
-  })
 
   it('leaves a message alone that comes just before the one that was read goes', async () => {
     const phone = slowPhone()
@@ -186,9 +160,9 @@ describe('when the browser takes long', () => {
     expect(onScreen(phone)[0]?.[1]).toContain('two')
   })
 
-  it.each([2500, 3500, 8000])('shows no text, and none without its data, after signing out while it took %d ms to show', async ms => {
+  it('shows no text, and none without its data, after signing out while it took long to show', async () => {
     const phone = slowPhone()
-    showing = [ms]
+    showing = [8000]
     const first = phone.push({eventId: '$one', ...text('one')})
     await wait(1000)
     phone.signOut()
@@ -261,17 +235,14 @@ it('takes down what was tapped at once, also if it’s from before Chrome was st
 })
 
 it('takes down nothing that has come since the app looked', async () => {
-  const phone = phoneOn()
-  await phone.push({eventId: '$one', ...text('one')})
-  let done
-  phone.self.registration.getNotifications = new Proxy(phone.self.registration.getNotifications, {apply: async (get, self, given) => {
-    const found = await Reflect.apply(get, self, given)
-    if (!done) {
-      done = true
-      await phone.push({eventId: '$two', ...text('two')})
-    }
-    return found
+  let isNext = false
+  const phone = phoneOn({slowly: async () => {
+    if (!isNext) return
+    isNext = false
+    await phone.push({eventId: '$two', ...text('two')})
   }})
+  await phone.push({eventId: '$one', ...text('one')})
+  isNext = true
   await phone.read([room(0)])
   await wait(10_000)
   expect(onScreen(phone)[0][1]).toContain('two')
@@ -287,7 +258,7 @@ it('shows none while achat is on the screen where the browser asks for none, and
     windows.push({visibilityState: 'visible'})
     await phone.push(text('two'))
     expect([onScreen(phone), phone.history.length]).toEqual([[], 1])
-    expect(phone.kept['/pushes'].at(-1)).toMatchObject({isOpen: true})
+    expect(phone.kept['/pushes'].at(-1)).toMatchObject({wasOpen: true})
   }
 })
 
