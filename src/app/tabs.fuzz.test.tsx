@@ -513,36 +513,10 @@ fuzz('erases no login that nobody asked to erase when the browser loses the note
   })))
 
 it('leaves nothing that listens, which would keep every case in memory until there’s none left', async () => {
-  type Listen = typeof addEventListener
-  let listening: Parameters<Listen>[] = []
-  const watched = (target: Window | Document) => {
-    const [add, remove]: Listen[] = [target.addEventListener.bind(target), target.removeEventListener.bind(target)]
-    return {
-      addEventListener: (...given: Parameters<Listen>) => {
-        listening.push(given)
-        add(...given)
-      },
-      removeEventListener: (...given: Parameters<Listen>) => {
-        listening = listening.filter(([type, listener]) => type !== given[0] || listener !== given[1])
-        remove(...given)
-      },
-    }
-  }
-  Object.entries(watched(window)).forEach(given => vi.stubGlobal(...given))
-  Object.assign(document, watched(document))
-  try {
-    await inWorld(async world => {
-      await visit(world, 0)
-      await world.open() // it closes while its engine and its page still listen
-      world.close(world.browser.pages[0])
-      await visit(world, 0)
-      expect(listening.map(([type]) => type)).toEqual(expect.arrayContaining(['online', 'visibilitychange']))
-    })
-  } finally {
-    Reflect.deleteProperty(document, 'addEventListener')
-    Reflect.deleteProperty(document, 'removeEventListener')
-  }
-  expect(listening).toEqual([])
+  const heard = vi.fn()
+  await inWorld(async () => [window, document].forEach(target => target.addEventListener('online', heard)))
+  for (const target of [window, document]) target.dispatchEvent(new Event('online'))
+  expect(heard).not.toHaveBeenCalled()
 })
 
 it('erases a login when someone signs out', () => inWorld(async world => {

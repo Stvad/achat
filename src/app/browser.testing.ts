@@ -284,16 +284,13 @@ export class Browser {
       return task
     })
     vi.stubGlobal('clearTimeout', (task: Task) => { browser.tasks = browser.tasks.filter(other => other !== task) })
-    const listen = addEventListener
-    vi.stubGlobal('addEventListener', (...given: Parameters<typeof listen>) => {
-      browser.leaving.push(() => removeEventListener(...given))
-      listen(...given)
-    })
-    const listenToPage = document.addEventListener.bind(document)
-    vi.spyOn(document, 'addEventListener').mockImplementation((...given: Parameters<typeof listenToPage>) => {
-      browser.leaving.push(() => document.removeEventListener(...given))
-      listenToPage(...given)
-    })
+    for (const target of [window, document] as EventTarget[]) {
+      const listen = target.addEventListener.bind(target)
+      vi.spyOn(target, 'addEventListener').mockImplementation((...given: Parameters<typeof listen>) => {
+        browser.leaving.push(() => target.removeEventListener(...given))
+        listen(...given)
+      })
+    }
     vi.stubGlobal('confirm', (question: string) => browser.on.confirm(browser.current!, question))
     vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
