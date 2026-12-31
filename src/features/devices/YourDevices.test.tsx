@@ -61,6 +61,18 @@ it('offers nothing from an old list when the new one can’t be had', async () =
   expect(page.textContent).toContain('can’t be shown right now')
 })
 
+it('says what gets lost before it leads to the server’s page, and looks again once somebody comes back from there', async () => {
+  const press = (words: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === words)!.click())
+  await show({hasKeys: true, page: PAGE}, [HERE, {...PHONE, signOutPage: `${PAGE}?device_id=PHONE`}])
+  expect(links()).toEqual([])
+  await press('Sign out')
+  expect(page.textContent).toContain('Messages that only it can read will be lost.')
+  expect(links()).toEqual([`${PAGE}?device_id=PHONE`])
+  list = async () => ({hasKeys: true, page: PAGE, devices: [HERE]})
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  expect([...page.querySelectorAll('.devices b')].map(({textContent}) => textContent)).toEqual(['achat'])
+})
+
 const verifiable = () => [...page.querySelectorAll('[aria-label^="Verify"]')].map(button => button.getAttribute('aria-label'))
 it('offers to verify a device again only while one asks, because its keys may never have come', async () => {
   const devices = [HERE, {...PHONE, canVerify: true}, {...PHONE, id: 'OLD', name: 'Old', canVerify: false}]
