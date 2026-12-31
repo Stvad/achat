@@ -333,7 +333,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
   const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {isLeaving?: unknown; arrived?: unknown; ids?: readonly unknown[]} | null}] : []))
   // The browser ended the service worker while it was taking these down (public/sw/onScreen.js).
   const leaving = there.filter(({isLeaving}) => isLeaving === true)
-  const read = there.filter(one => !leaving.includes(one) && isRead(one.tag))
+  const read = there.filter(({tag}) => isRead(tag))
   const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => goesByNumber(tag) === is))
   // Not with a message that has come since.
   const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))

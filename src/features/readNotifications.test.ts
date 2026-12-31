@@ -5,12 +5,15 @@ import {pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
 let shown: {tag: string; data: object; close(): void}[]
 let areRead: ReturnType<typeof vi.fn<ChatApi['threads']['areRead']>>
+/** How often anybody looked at what's on the screen. */
+let looks: number
 let news: ReturnType<ChatApi['threads']['news']>
 beforeEach(() => {
   shown = [{tag: '!lake:x $boat', data: {roomId: '!lake:x', threadId: '$boat', arrived: '$2', ids: ['$1', '$2']}, close: () => { shown = [] }}]
   news = []
   areRead = vi.fn(async () => false)
-  return pretendBrowser({there: () => shown})
+  looks = 0
+  return pretendBrowser({there: () => (looks++, shown)})
 })
 const start = () => startFollowing({threads: {news: () => news, areRead}})
 const see = (state: 'visible' | 'hidden') => {
@@ -27,8 +30,10 @@ it('leaves one about which nothing is known, and takes it down once it was read,
   areRead.mockResolvedValue(true)
   await pass(1000)
   expect(shown).toEqual([])
+  await pass(60_000) // it could have been shown again just then
+  looks = 0
   await pass(60 * 60_000)
-  expect(areRead, 'nobody is asked about what’s gone').toHaveBeenCalledTimes(2)
+  expect([looks, areRead.mock.calls.length], 'nobody asks about what’s gone').toEqual([0, 2])
 })
 
 it('asks less and less often, and anew with each change', async () => {
