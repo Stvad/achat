@@ -10,22 +10,26 @@ const PHONE = {device_id: 'PHONE/1', display_name: 'My phone', is_own: false, is
 const HERE = {device_id: 'HERE', display_name: null, is_own: true, is_verified: true, has_keys: true, last_seen_ts: 9}
 const PAGE = {account_management_uri: 'https://account.test/me/?lang=en'}
 const ACTIONS = ['org.matrix.device_delete', 'org.matrix.devices_list']
-const LOGINS = [{user_id: '@me:x', device_id: 'OLD', homeserver: 'https://old.test'}, {user_id: '@me:x', device_id: 'HERE', homeserver: 'https://hs.test/'}]
+const LOGINS = [{user_id: '@me:x', device_id: 'OLD', homeserver: 'https://old.test'}, {user_id: '@you:x', device_id: 'HERE', homeserver: 'https://yours.test'}, {user_id: '@me:x', device_id: 'HERE', homeserver: 'https://hs.test/'}]
 const says = vi.fn<(url: string) => Promise<Response>>()
 beforeEach(() => {
   says.mockReset().mockImplementation(async () => Response.json({account_management_actions_supported: ACTIONS}))
   vi.stubGlobal('fetch', says)
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
-const list = (over: {status?: object; devices?: object[]; page?: object | null} = {}) => {
-  const {status = UNLOCKED, devices = [HERE, PHONE], page = PAGE} = over
+const setUp = (over: {status?: object; devices?: object[]; page?: object | null; logins?: () => Promise<object[]>} = {}) => {
+  const {status = UNLOCKED, devices = [HERE, PHONE], page = PAGE, logins = async () => LOGINS} = over
   const {engine} = fakeEngine({
     encryption: {devices: async () => ({devices}), status: async () => status},
-    session: {oauthMetadata: async () => page, listAccounts: async () => LOGINS},
+    session: {oauthMetadata: async () => page, listAccounts: logins},
   })
-  return createDevices({engine, userId: '@me:x', deviceId: 'HERE'} as ChatCore).list()
+  return createDevices({engine, userId: '@me:x', deviceId: 'HERE'} as ChatCore)
 }
+const list = (over?: Parameters<typeof setUp>[0]) => setUp(over).list()
 
 it('leads to the server’s page for signing out exactly that device', async () => {
   const {devices: [here, phone], page} = await list()
@@ -39,12 +43,45 @@ it.each<[string, () => Promise<Response>]>([
   ['says that it can do nothing more', async () => Response.json({account_management_actions_supported: []})],
   ['doesn’t say what it can do', async () => Response.json({account_management_actions_supported: 'org.matrix.device_delete'})],
   ['answers with nothing', async () => Response.json(null)],
+  ['answers with a page of somebody else’s', async () => new Response('<!doctype html>')],
   ['refuses', async () => Response.json({account_management_actions_supported: ACTIONS}, {status: 500})],
   ['can’t be reached', async () => { throw new TypeError('Failed to fetch') }],
 ])('leads to the page itself where the server %s', async (_, answer) => {
   says.mockImplementation(answer)
   const {devices: [, phone], page} = await list()
   expect([phone.signOutPage, page]).toEqual([PAGE.account_management_uri, PAGE.account_management_uri])
+})
+
+it.each<[string, () => Promise<object[]>]>([['fails', async () => { throw new Error('storage') }], ['never answers', () => new Promise(() => {})]])(
+  'still leads to the page when looking up this login %s', async (_, logins) => {
+    vi.useFakeTimers()
+    const listed = list({logins})
+    await vi.advanceTimersByTimeAsync(5000)
+    expect((await listed).page).toBe(PAGE.account_management_uri)
+  })
+
+it('waits only a while for a server that doesn’t answer, and asks no more once it has', async () => {
+  vi.useFakeTimers()
+  let answer: (response: Response) => void = () => {}
+  says.mockImplementation(() => new Promise(resolve => { answer = resolve }))
+  const devices = setUp()
+  const first = devices.list()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect((await first).page).toBe(PAGE.account_management_uri)
+  answer(Response.json({account_management_actions_supported: ACTIONS}))
+  await vi.advanceTimersByTimeAsync(0)
+  says.mockClear().mockRejectedValue(new TypeError('Failed to fetch'))
+  expect((await devices.list()).page).toContain('action=org.matrix.devices_list')
+  expect(says).not.toHaveBeenCalled()
+})
+
+it.each<[string, () => Promise<Response>]>([
+  ['couldn’t be reached', async () => { throw new TypeError('Failed to fetch') }], ['had an error', async () => new Response('{}', {status: 502})], ['was behind a hotel’s page', async () => new Response('<!doctype html>')],
+])('asks again after the server %s', async (_, answer) => {
+  const devices = setUp()
+  says.mockImplementationOnce(answer)
+  expect((await devices.list()).page).toBe(PAGE.account_management_uri)
+  expect((await devices.list()).page).toContain('action=org.matrix.devices_list')
 })
 
 it.each([null, {...PAGE, account_management_uri: null}, {...PAGE, account_management_uri: 'javascript:alert(1)'}, {...PAGE, account_management_uri: 'http://account.test/'}, {...PAGE, account_management_uri: 'account'}])(

@@ -24,13 +24,13 @@ const resolve = async (typed: string): Promise<string> => {
 }
 
 const metadataOf = (homeserver: string) => `${homeserver.replace(/\/+$/, '')}/_matrix/client/v1/auth_metadata`
-const ACTIONS_WITHIN_MS = 5000
 
 /** What the server's page for an account can be opened for (https://spec.matrix.org/latest/client-server-api/#account-management-url-discovery).
- *  Nothing if the server doesn't say, or not in time. */
+ *  Empty if the server says nothing about it. Rejects if it gave no answer. */
 export const readAccountActions = async (homeserver: string): Promise<readonly unknown[]> => {
-  const metadata = await fetch(metadataOf(homeserver), {signal: AbortSignal.timeout(ACTIONS_WITHIN_MS)}).then(readJson).catch(() => null)
-  const actions = metadata?.account_management_actions_supported
+  const metadata = await readJson(await fetch(metadataOf(homeserver)))
+  if (!metadata) throw new Error('The server didn’t say how to sign in.')
+  const actions = metadata.account_management_actions_supported
   return Array.isArray(actions) ? actions : []
 }
 
