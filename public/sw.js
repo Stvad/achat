@@ -510,7 +510,9 @@ const handleReminder = async ({id}) => {
     ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
     : {title: where || 'achat', body: 'Reminder about a message'}
   const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
-  await self.onScreen.show(saying.title, {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)})
+  const options = {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)}
+  await self.onScreen.show(saying.title, options)
+  await ifForgotten(tag, how => self.onScreen.show(saying.title, {...options, ...how}))
   if (said) await checkAgain(tag, data)
 }
 
@@ -850,21 +852,29 @@ const inOrder = async (tag, act) => {
     if (!--race.running) races.delete(tag)
   }
 }
+/** Shows one anew if the browser has forgotten it, unless something was shown or taken down meanwhile. Once is enough: it takes the place of what's on the
+ *  screen by now, and that's never forgotten. */
+const ifForgotten = async (tag, showAgain) => {
+  const before = given
+  if (await self.onScreen.isForgotten(tag) && given === before) await showAgain({renotify: false, silent: true})
+}
 /** A newer one replaces the last with this tag. */
 const give = async (tag, data, options) => {
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
   const race = races.get(tag)
   if (race && race.over === data.arrived) race.over = null // it's wanted again, such as with less in it
+  const show = how => inOrder(tag, async () => {
+    await self.onScreen.show(title, {...options, ...how, body, tag, data})
+    given++ // whoever looked while it was being shown may not have seen it
+    return {data, options}
+  })
   try {
-    await inOrder(tag, async () => {
-      await self.onScreen.show(title, {...options, body, tag, data})
-      given++ // whoever looked while it was being shown may not have seen it
-      return {data, options}
-    })
+    await show()
   } finally {
     if (onItsWay.get(tag) === data) onItsWay.delete(tag)
   }
+  await ifForgotten(tag, show) // only now, or an older one that gets over this one meanwhile would stay
 }
 
 /** Whether somebody has the room or the thread of this one open. */

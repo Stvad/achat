@@ -14,7 +14,6 @@
    *  change it any more then, or take it down, and a tap on it does nothing. */
   const canBeForgotten = !!userAgentData && !isAndroid
   const LISTS_MS = 1000
-  const isForgotten = async tag => canBeForgotten && (await within(LISTS_MS, self.registration.getNotifications({tag})))?.length === 0
 
   /** By tag, those that this service worker has shown. It never outlives the browser, so the browser can take them down. */
   const shown = new Map()
@@ -36,8 +35,6 @@
     try {
       const noted = canStayBehind && {data: {...data, shown: {arrivedBy: Date.now() + ANSWERS_MS + ARRIVES_MS, pages: await pagesOpen()}}}
       await self.registration.showNotification(title, {...options, ...noted})
-      // Once is enough: this one takes the place of what's on the screen by now, and that's never forgotten.
-      if (await isForgotten(tag)) await self.registration.showNotification(title, {...options, renotify: false, silent: true})
     } finally {
       state.arrivedBy = Date.now() + ARRIVES_MS
       const last = shown.get(tag) // one that began later may have been answered first, and this one can still take its place
@@ -57,6 +54,8 @@
 
   self.onScreen = {
     show,
+    /** For one that was just shown. Not if the browser doesn't say in time what's there. */
+    isForgotten: async tag => canBeForgotten && (await within(LISTS_MS, self.registration.getNotifications({tag})))?.length === 0,
     /** Chrome asks for no notification for a push while achat is visible (`push_messaging_notification_manager.cc`). Safari does. */
     needsNoneWhileVisible: !!userAgentData,
     /** Whether all that a notification says can be seen. Others than Android show a few lines. */

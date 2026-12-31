@@ -519,6 +519,28 @@ describe('on a computer, where Chromium forgets one that somebody asks for while
     expect(onScreen(computer)).toEqual([])
   })
 
+  it('does the same with a reminder', async () => {
+    const computer = device({computer: {display: after(20)}})
+    await computer.remind('one')
+    await wait(10)
+    await computer.self.registration.getNotifications()
+    await wait(1000)
+    expect(computer.shown.get('reminder:one')).toBe(computer.screen.get('reminder:one'))
+    expect(computer.history.map(({silent = false, renotify}) => [silent, renotify])).toEqual([[false, true], [true, false]])
+  })
+
+  it('doesn’t put it over a message that has come while the browser took long to say what’s there', async () => {
+    const [takes, computer] = [[1500, 0], device({computer: {display: () => after(takes.shift() ?? 0)()}, slowly: tag => tag && after(900)()})]
+    const first = computer.push(text('one'))
+    await wait(100)
+    const second = computer.push(text('two')) // waits its turn, but not for ever
+    await wait(900)
+    await computer.self.registration.getNotifications()
+    await wait(10_000)
+    await Promise.all([first, second])
+    expect(onScreen(computer)).toEqual([['Dinner', expect.stringContaining('two')]])
+  })
+
   it('shows it once if nobody asked, or if the browser doesn’t say what’s there', async () => {
     const [computer, broken] = [{}, {slowly: tag => (tag ? new Promise(() => {}) : undefined)}].map(over => device({computer: {display: after(20)}, ...over}))
     for (const one of [computer, broken]) {
