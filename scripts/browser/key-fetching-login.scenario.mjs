@@ -72,7 +72,7 @@ export const run = async world => {
   /** Opens achat. It has to get the newest key by itself, still with the login it had. Not by what the list shows: that can miss a key (#721). */
   const opens = async () => {
     await page.goto(app)
-    await page.getByRole('link', {name: /Secret plans/}).waitFor().catch(async error => { throw new Error(`${error.message}\n${auth.log.slice(-25).join('\n')}\nOn the device: ${await beside.evaluate(onDisk).then(({now, before}) => `${auth.nameOf(now)}, and ${auth.nameOf(before?.refresh_token)} before ${auth.nameOf(before?.of)}`)}`) })
+    await page.getByRole('link', {name: /Secret plans/}).waitFor().catch(async error => { throw new Error(`${error.message}\nOn the device: ${await beside.evaluate(onDisk).then(({now, before}) => `${auth.nameOf(now)}, and ${auth.nameOf(before?.refresh_token)} before ${auth.nameOf(before?.of)}`)}`) })
     await untilKnown(beside, 'achat to have the newest key', newest, {mayBeUnsure: true})
     assert.equal(auth.refusals, 0, 'a login that was already used was used again')
   }

@@ -155,7 +155,7 @@ export const startGate = async homeserver => {
     const token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
     gate.token = token
     if (token && !devices.includes(token)) devices.push(token)
-    const noteAnswer = noteRequest(note, `device ${devices.indexOf(token) + 1}`, incoming, response)
+    noteRequest(note, `device ${devices.indexOf(token) + 1}`, incoming, response)
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -206,11 +206,10 @@ export const startGate = async homeserver => {
         const sync = JSON.parse(body)
         gate.changeSync(sync)
         const changed = Buffer.from(JSON.stringify(sync))
-        noteAnswer(changed)
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
-      answer.on('data', noteAnswer).pipe(response)
+      answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
     response.on('close', () => outgoing.destroy())
@@ -251,15 +250,15 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-/** `named` is what other devices call it. */
-export const device = async (homeserver, user, {register = false, named} = {}) => {
+/** `named` is what other devices call it. `fetchFn` sends its requests. */
+export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn: notingRequests(noteHere(), `${user.split('-')[0]} ${login.device_id.slice(0, 3)}`), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: notingRequests(noteHere(), `${user.split('-')[0]} ${login.device_id.slice(0, 3)}`, fetchFn), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),

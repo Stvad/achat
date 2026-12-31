@@ -43,12 +43,12 @@ it('keeps the scenarios beside each other apart, and what came first above', asy
 
 it('leaves out what was long before, and the middle of a long line', () => {
   const {note, read} = startTimeline()
-  for (let i = 0; i < 12_000; i++) note('page', `line ${i}`)
+  for (let i = 0; i < 9; i++) note('page', `line ${i}`)
   note('page', `BEGINNING${'x'.repeat(5000)}END`)
   const lines = read(3).split('\n')
   expect(lines).toHaveLength(4)
-  expect(lines[0]).toMatch(/^\(\d+ more before that\)$/)
-  expect(lines[2]).toMatch(/line 11999$/)
+  expect(lines[0]).toBe('(7 more before that)')
+  expect(lines[2]).toMatch(/line 8$/)
   expect(lines[3]).toMatch(/BEGINNINGx+ … x+END$/)
   expect(lines[3].length).toBeLessThan(500)
 })
@@ -75,6 +75,9 @@ it('notes what passes the gate, by device', () => atGate((_, response) => respon
 it('notes what a scenario changed in a sync, and an answer that never came', () => atGate((_, response) => response.end('{"pos":"1"}'), async (gate, read) => {
   gate.changeSync = sync => { sync.to_device = {events: [{type: 'made.up', content: {}}]} }
   await (await fetch(`${gate.url}${SLIDING}?pos=0`, {method: 'POST', body: '{}'})).text()
+  gate.meddle = () => ({status: 403, json: {errcode: 'M_MADE_UP'}})
+  await fetch(`${gate.url}/_matrix/client/v3/devices`)
+  await vi.waitFor(() => expect(read()).toMatch(/← #\d+ 403 after \d+ ms M_MADE_UP/))
   gate.meddle = () => 'cut'
   await fetch(`${gate.url}/_matrix/client/v3/devices`).catch(() => {})
   await vi.waitFor(() => expect(read()).toMatch(/← #\d+ cut off/))
@@ -87,7 +90,7 @@ it('leaves a client’s answer to be read, and notes a request that failed', asy
   const answer = await notingRequests(note, 'bob', async () => new Response('{"next_batch":"s1"}'))(url)
   expect(await answer.json()).toEqual({next_batch: 's1'})
   await expect(notingRequests(note, 'bob', async () => { throw new Error('gone') })(url)).rejects.toThrow('gone')
-  expect(read()).toMatch(/← #\d+ 200 after \d+ ms nothing new\n.*→ .*\n.*failed after \d+ ms: gone/)
+  expect(read()).toMatch(/← #\d+ 200 after \d+ ms nothing new\n.*→ .*\n.*failed: gone after \d+ ms/)
 })
 
 it('notes what a scenario waits for, unless it’s there already', async () => {

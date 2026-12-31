@@ -3,7 +3,6 @@
 // (#808), and only the order shows that.
 import {AsyncLocalStorage} from 'node:async_hooks'
 
-const KEPT = 5000
 const SHOWN = 300
 const [BEGINNING, END] = [100, 300]
 const current = new AsyncLocalStorage()
@@ -13,10 +12,9 @@ const shorten = text => text.length > BEGINNING + END ? `${text.slice(0, BEGINNI
 
 export const startTimeline = () => {
   const start = Date.now()
-  let kept = []
+  const kept = []
   const note = (who, text, at = Date.now()) => {
     kept.push({who, text: shorten(String(text).replace(/\s+/g, ' ').trim()), at})
-    if (kept.length > KEPT * 2) kept = kept.slice(-KEPT)
   }
   return {
     note,
@@ -57,36 +55,41 @@ export const broughtBy = (path, body) => {
   return [...(changed.length ? [`devices of ${changed.map(who => who.split(':')[0]).join(', ')}`] : []), ...inRooms].join('; ') || 'nothing new'
 }
 
-const isTelling = path => /\/(sync|keys\/query)$/.test(path)
+const isTelling = url => /\/(sync|keys\/query)(\?|$)/.test(url)
 const inShort = url => decodeURIComponent(new URL(url, 'http://x').pathname).replace(/^\/_matrix\/(client|media)\/(unstable\/)?/, '').replace(/([!$][^/:]{8})[^/]*/g, '$1…')
 
 let requests = 0
-/** Notes a request that reached a server of ours, and when all of its answer was sent. Gives where to put the parts of the answer. */
-export const noteRequest = (note, who, incoming, response) => {
-  if (incoming.method === 'OPTIONS') return () => {}
-  const [path] = incoming.url.split('?')
-  const [nth, asked, parts] = [++requests, Date.now(), []]
-  note(who, `→ #${nth} ${incoming.method} ${inShort(incoming.url)}`)
-  response.once('close', () => {
-    const brought = parts.length ? broughtBy(path, Buffer.concat(parts).toString()) : ''
-    note(who, `← #${nth} ${response.writableFinished ? response.statusCode : 'cut off'} after ${Date.now() - asked} ms ${brought}`)
-  })
-  return part => { if (isTelling(path) || response.statusCode >= 400) parts.push(part) }
+/** Notes a request, and gives what notes how it ended. */
+const noteAsked = (note, who, method, url) => {
+  const [nth, at, path] = [++requests, Date.now(), new URL(url, 'http://x').pathname]
+  note(who, `→ #${nth} ${method} ${inShort(url)}`)
+  return (how, body = '') => note(who, `← #${nth} ${how} after ${Date.now() - at} ms ${broughtBy(path, body)}`)
 }
 
-/** Sends a client's requests, and notes them. */
+/** Notes a request that reached a server of ours, and when all of its answer was sent, whoever gave it. */
+export const noteRequest = (note, who, incoming, response) => {
+  if (incoming.method === 'OPTIONS') return
+  const answered = noteAsked(note, who, incoming.method, incoming.url)
+  const parts = []
+  for (const name of ['write', 'end']) {
+    const send = response[name]
+    response[name] = function (part, ...more) {
+      if (part && typeof part !== 'function' && (isTelling(incoming.url) || response.statusCode >= 400)) parts.push(Buffer.from(part))
+      return send.call(this, part, ...more)
+    }
+  }
+  response.once('close', () => answered(response.writableFinished ? response.statusCode : 'cut off', Buffer.concat(parts).toString()))
+}
+
+/** Sends a client's requests with `send`, and notes them. */
 export const notingRequests = (note, who, send = fetch) => async (url, options) => {
-  const path = new URL(url).pathname
-  const [nth, asked] = [++requests, Date.now()]
-  const after = text => note(who, `← #${nth} ${text}`)
-  note(who, `→ #${nth} ${options?.method ?? 'GET'} ${inShort(url)}`)
+  const answered = noteAsked(note, who, options?.method ?? 'GET', url)
   try {
     const response = await send(url, options)
-    const brought = isTelling(path) || !response.ok ? broughtBy(path, await response.clone().text()) : ''
-    after(`${response.status} after ${Date.now() - asked} ms ${brought}`)
+    answered(response.status, isTelling(url) || !response.ok ? await response.clone().text() : '')
     return response
   } catch (error) {
-    after(`failed after ${Date.now() - asked} ms: ${error.message} ${error.cause?.message ?? ''}`)
+    answered(`failed: ${error.message} ${error.cause?.message ?? ''}`)
     throw error
   }
 }
