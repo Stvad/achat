@@ -15,7 +15,7 @@ import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
-import {setUp} from './browser/fixture.mjs'
+import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {startTimeline} from './browser/timeline.mjs'
 
@@ -90,6 +90,8 @@ const stop = async () => {
 const LIMIT_S = 240
 const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 1000).then(() => { throw new Error(`It took over ${seconds}s.`) })])
 
+/** More than the longest that a test usually waits for something. */
+const SHOWN_MS = 15_000 * PATIENCE + 10_000
 const seeded = seed => seed === null ? '' : ` with LATE=${seed}`
 const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
@@ -103,7 +105,8 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true
   } catch (error) {
-    console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read()}`)
+    timeline.note('test', `failed: ${error.message}`)
+    console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     await world.shot('failure')?.catch(() => {})
     return false
   } finally {
@@ -120,7 +123,7 @@ const tryOne = async which => {
   try {
     return await withHomeserver(`${browserName} ${scenario}`, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
   } catch (error) {
-    console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read()}`)
+    console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     return false
   }
 }

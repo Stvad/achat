@@ -4,6 +4,7 @@
 import {AsyncLocalStorage} from 'node:async_hooks'
 import {createHash} from 'node:crypto'
 import {setTimeout as sleep} from 'node:timers/promises'
+import {isAskedAgain} from './timeline.mjs'
 
 const current = new AsyncLocalStorage()
 
@@ -46,8 +47,9 @@ export const withLateness = (seed, note, work) => {
 /** For the scenario that this is called from: waits before a request goes on, and before its answer does. Nothing waits outside of `withLateness`. */
 export const lateHere = () => current.getStore() ?? (() => {})
 
-/** The same for what a client sends by itself. */
+/** The same for what a client sends by itself. Not for what a test asks over and over: how often would change all delays after it. */
 export const lateRequests = (late, who, send) => async (url, options) => {
+  if (isAskedAgain()) return send(url, options)
   const method = options?.method ?? 'GET'
   await late(who, 'request', method, url)
   const answer = await send(url, options)

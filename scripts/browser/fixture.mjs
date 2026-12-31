@@ -9,7 +9,7 @@ import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
 import {lateHere, lateRequests} from './lateness.mjs'
 import {notePageErrors} from './problems.mjs'
-import {noteHere, noteRequest, notingRequests, watchContext} from './timeline.mjs'
+import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -29,13 +29,13 @@ export const PASSWORD = 'test-password'
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
   const note = noteHere()
+  note('test', `waits for ${what}`)
   for (let looks = 0; ; looks++) {
-    const value = await check()
+    const value = await (looks ? unnoted(check) : check())
     if (value) {
-      if (looks) note('test', `has seen ${what}`)
+      note('test', `has seen ${what}`)
       return value
     }
-    if (!looks) note('test', `waits for ${what}`)
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
@@ -102,6 +102,7 @@ export const serveApp = async homeserver => {
   const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (/^\/(push\/|claude\/|$)/.test(pathname)) noteRequest(note, 'our Worker', request, response)
+    else response.once('close', () => { if (response.statusCode >= 400) note('our Worker', `${response.statusCode} for ${pathname}`) })
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname === '/claude/workshop') return response.writeHead(200).end(answers.get(pathname) ?? '{"room":null}')
     if (pathname.startsWith('/push/')) {
@@ -153,11 +154,12 @@ export const startGate = async homeserver => {
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
-    const token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    const own = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1]
+    const token = own ?? gate.token
     gate.token = token
-    if (token && !devices.includes(token)) devices.push(token)
-    const who = `device ${devices.indexOf(token) + 1}`
-    const noteAnswer = noteRequest(note, who, incoming, response)
+    if (own && !devices.includes(own)) devices.push(own)
+    const who = own ? `device ${devices.indexOf(own) + 1}` : 'nobody'
+    const say = noteRequest(note, who, incoming, response)
     await late(who, 'request', incoming.method, incoming.url)
     if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
@@ -192,6 +194,7 @@ export const startGate = async homeserver => {
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
+    if (told) say(`is for the scenario: ${typeof told === 'string' ? told : Object.keys(told).join(', ')}`)
     if (told === 'cut') return response.destroy()
     if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
@@ -211,11 +214,10 @@ export const startGate = async homeserver => {
         const sync = JSON.parse(body)
         gate.changeSync(sync)
         const changed = Buffer.from(JSON.stringify(sync))
-        noteAnswer(changed)
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
-      answer.on('data', noteAnswer).pipe(response)
+      answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
     response.on('close', () => outgoing.destroy())
@@ -256,8 +258,8 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
-/** `named` is what other devices call it. */
-export const device = async (homeserver, user, {register = false, named} = {}) => {
+/** `named` is what other devices call it. `fetchFn` sends its requests. */
+export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
   const [who] = user.split('-')
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
@@ -265,7 +267,7 @@ export const device = async (homeserver, user, {register = false, named} = {}) =
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn: lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`)), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`, fetchFn)), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
