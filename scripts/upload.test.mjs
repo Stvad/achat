@@ -187,10 +187,11 @@ describe('the key that deploys', () => {
     expect(jobs.check).toContain("github.ref == 'refs/heads/main'")
     expect(jobs.upload).toContain('environment: production')
     const read = name => readFileSync(`.github/workflows/${name}`, 'utf8')
-    // The nightly tests have an environment of their own, for a token that can't deploy (fuzz-issues.test.mjs).
-    const nightly = read('fuzz-nightly.yml').replace(/^ {4}environment:\n {6}name: fuzz-triage\n|\$\{\{ secrets\.FUZZ_TRIAGE_FIRE_(URL|TOKEN) \}\}/gm, '')
-    const others = readdirSync('.github/workflows').filter(name => !['deploy.yml', 'fuzz-nightly.yml'].includes(name)).map(read)
-    for (const other of [nightly, ...others]) expect(other).not.toMatch(/secrets\b|environment:|pull_request_target|workflow_run|issue_comment/)
+    // The tests at night and every hour have an environment of their own, for a token that can't deploy (test-issues.test.mjs).
+    const ofTests = ['fuzz-nightly.yml', 'browser-round.yml']
+    const without = ofTests.map(name => read(name).replace(/^ {4}environment:\n {6}name: fuzz-triage\n|\$\{\{ secrets\.FUZZ_TRIAGE_FIRE_(URL|TOKEN) \}\}/gm, ''))
+    const others = readdirSync('.github/workflows').filter(name => !['deploy.yml', ...ofTests].includes(name)).map(read)
+    for (const other of [...without, ...others]) expect(other).not.toMatch(/secrets\b|environment:|pull_request_target|workflow_run|issue_comment/)
   })
 
   it('brings back no older version: not on a re-run, and not when there is something newer', () => {

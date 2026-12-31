@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {encryption, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
 
+export const failsLate = 'https://github.com/Stvad/achat/issues/881'
+
 export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
   await alice.joinRoom(other)
