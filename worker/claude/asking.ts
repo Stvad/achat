@@ -82,7 +82,7 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
 const UNSURE = '(a message that apps may show in different ways, so what it says isn’t passed on)'
 
 /** Nobody sees what was deleted, though a server may still have its last edit, nor an edit as a message of its own. */
-const isShown = ({original}: MatrixEvent) => !!original.body && fields(original['m.relates_to']).rel_type !== 'm.replace'
+const isShown = ({original}: MatrixEvent) => original.msgtype !== undefined && fields(original['m.relates_to']).rel_type !== 'm.replace'
 const ifThere = (error: unknown) => {
   if (error instanceof Refusal) return null // somebody can link to anything
   throw error
@@ -92,7 +92,7 @@ const withinOne = (texts: string[]): string[] => {
   let left = MOST_READ
   return texts.map(text => {
     const beginning = beginningOf(text, left)
-    left -= beginning.length
+    left -= [...beginning].length
     return beginning.length < text.length ? `${beginning}…` : text
   })
 }

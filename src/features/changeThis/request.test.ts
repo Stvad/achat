@@ -66,8 +66,8 @@ it('sends the code of an extension along with what should be different', () => {
 })
 
 it('keeps that code in its block, whatever the person wrote before it', () => {
-  const source = '/** @name Cake */\n// @room\n// End\n'
+  const source = '/** @name Cake */\n```\n// @room\n// End\n'
   const request = suggestionFor({words: 'it says\n```\nfoo', source})
   expect(toOutgoing({body: request}).mentions_room).toBe(false)
-  expect(toOutgoing({body: request}).formatted).toContain('@name Cake')
+  expect(extensionsIn(request)).toEqual([source])
 })

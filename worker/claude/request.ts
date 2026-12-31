@@ -34,14 +34,14 @@ const wholeTextOf = (content: Fields): string => {
 const MARKS_OF_BLOCKS = /^[ \t]*`{3}/gm
 /** With thousands that nothing closes, looking for their ends would take seconds, and anybody can send that. */
 const MOST_MARKS = 100
+const hasTooManyMarks = (text: string) => (text.match(MARKS_OF_BLOCKS)?.length ?? 0) > MOST_MARKS
 /** The same without what achat shows as code. That isn't said to anybody: it may be an extension that somebody shares,
  *  or how to ask. The rest stays where it is, so that what's cut off is the same. */
 const wordsOf = (content: Fields): string => {
   const text = wholeTextOf(content)
   const start = text.length - text.trimStart().length // cut off only now: a block's end is indented like its first line
-  const isTooMuch = (text.match(MARKS_OF_BLOCKS)?.length ?? 0) > MOST_MARKS
   const blank = (code: string) => ' '.repeat(code.length)
-  return (isTooMuch ? text : text.replace(BLOCK_OF_CODE, blank)).replace(CODE_IN_LINE, blank).slice(start, start + MOST_READ)
+  return (hasTooManyMarks(text) ? text : text.replace(BLOCK_OF_CODE, blank)).replace(CODE_IN_LINE, blank).slice(start, start + MOST_READ)
 }
 
 const isAnswer = (content: Fields) => 'm.in_reply_to' in fields(content['m.relates_to'])
@@ -92,9 +92,16 @@ export const hasLink = ({formatted_body: html}: Fields, claude: string): boolean
 /** Where a block of code begins and ends, until the rest of the text is done. Nobody can write these: they're taken out before. */
 const PRE = ['\uE000', '\uE001'] as const
 const PRE_MARKS = /[\uE000\uE001]/g
-const inFence = (code: string) => {
+const inFence = (written: string) => {
+  const code = written.replace(INVISIBLE, '') // now, or what's taken out later could make it end early
   const fence = '`'.repeat(Math.max(3, ...(code.match(/`+/g) ?? []).map(run => run.length + 1)))
   return `\n${fence}\n${code.replace(/^\n|\n$/g, '')}\n${fence}\n`
+}
+
+/** What's outside of such blocks. Marks that are only words there must not begin one. */
+const aroundCode = (text: string, hasCode: boolean) => {
+  const words = text.replace(INVISIBLE, '').replace(/\n\s*\n/g, '\n').replace(/^\n|\n$/g, '')
+  return hasCode ? words.replace(/^([ \t]*)(?=`{3})/gm, '$1\\') : words
 }
 
 /** What apps display of a formatted message, and the addresses of its links, or null if the first may
@@ -114,7 +121,8 @@ const display = (html: string, claude: string): string | null => {
   // What's left of a tag wasn't a tag we understand.
   if (!isKnown || /[<>]/.test(text)) return null
   // Every other part is what was in such a block. It stays as it is, because somebody may go on with that code.
-  return text.split(/\uE000([^\uE000\uE001]*)\uE001/).map((part, i) => (i % 2 ? inFence(decode(part)) : decode(part).replace(/\n\s*\n/g, '\n').replace(/^\n|\n$/g, ''))).join('')
+  const parts = text.split(/\uE000([^\uE000\uE001]*)\uE001/)
+  return parts.map((part, i) => (i % 2 ? inFence(decode(part)) : aroundCode(decode(part.replace(PRE_MARKS, '\n')), parts.length > 1))).join('')
 }
 
 /** The text of a message as people see it, and where its links go, which is all that the session gets
@@ -129,7 +137,7 @@ export const seenText = (content: Fields, claude: string): string | null => {
 }
 
 /** Only what an id can have, so that the end of a sentence isn't taken for a part of it, and what's asked of the homeserver is an id. */
-const MESSAGE_LINK = /https:\/\/matrix\.to\/#\/([^\s/?()<>"]{1,400})\/((?:\$|%24)[\w.:+=%~-]{0,400}[\w+=%~-])/g
+const MESSAGE_LINK = /https:\/\/matrix\.to\/#\/([^\s/?()<>"]{1,400})\/((?:\$|%24)[\w.:+=%-]{0,400}[\w+=%-])/g
 const linksIn = (text: string, room: string): string[] => [...text.matchAll(MESSAGE_LINK)].flatMap(([, where, message]) => {
   try {
     const id = decodeURIComponent(message)
@@ -142,6 +150,7 @@ const linksIn = (text: string, room: string): string[] => [...text.matchAll(MESS
 const MOST_LINKED = 3
 /** The messages of this room that one links to, where people see the link. Not in code, which somebody else may have written. */
 export const linkedMessages = (content: Fields, claude: string, room: string): string[] => {
+  if (hasTooManyMarks(wholeTextOf(content))) return [] // then there's no telling what's code
   const shown = linksIn(seenText(content, claude) ?? '', room)
   return [...new Set(linksIn(wordsOf(content), room))].filter(id => shown.includes(id)).slice(0, MOST_LINKED)
 }
