@@ -3,28 +3,28 @@ import {readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
-const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=\w+:$)/m)
+const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=[\w-]+:$)/m)
 const jobCalled = name => jobs.find(job => job.startsWith(`${name}:`))
-const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)?.[1].split(', ') ?? []
-const draftJobs = readFileSync('.github/workflows/draft.yml', 'utf8').split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(Boolean)
+const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)?.[1].split(', ') ?? [null]
+const draftJobs = readFileSync('.github/workflows/draft.yml', 'utf8').split('\njobs:\n')[1].split(/^ {2}(?=[\w-]+:$)/m).filter(Boolean)
+const commandsOf = job => [...job.matchAll(/^ {6}- run: (.*)$/gm)].map(([, command]) => command)
 /** What each of a job's machines is told to do. */
-const machinesOf = job => {
-  const [browsers, parts] = [listIn(job, 'browser'), listIn(job, 'part')]
-  return (parts.length ? parts : [null]).flatMap(part => (browsers.length ? browsers : [null]).map(browser => ({browser, part})))
-}
+const machinesOf = job => listIn(job, 'part').flatMap(part => listIn(job, 'browser').map(browser => ({browser, part})))
 
 it('leaves nothing out on GitHub', () => {
-  expect(jobCalled('rest')).toContain('- run: pnpm check --without test --without test:browser\n')
-  expect(jobCalled('unit')).toContain('- run: pnpm test --shard ${{ matrix.part }}\n')
+  // With these tests here: they'd be missing, too, if they were only in a part that's left out.
+  expect(commandsOf(jobCalled('rest'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --without test --without test:browser'])
+  expect(commandsOf(jobCalled('unit'))).toEqual(['pnpm test --shard ${{ matrix.part }}'])
   const browser = jobCalled('browser')
-  expect(browser).toContain('- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}\n')
-  expect(browser).toContain('        browser: [chromium, webkit]\n')
+  expect(commandsOf(browser)).toEqual(['pnpm build', 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}'])
+  expect(listIn(browser, 'browser')).toEqual(['chromium', 'webkit'])
   for (const job of [jobCalled('unit'), browser]) {
     const parts = listIn(job, 'part')
     expect(parts.length).toBeGreaterThan(1)
     expect(parts).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`))
     expect(job).not.toMatch(/\b(exclude|include):/)
   }
+  expect(workflow).not.toContain('shell: ')
   // What is skipped counts as passed. For a draft it's every job, and then the run says that it was skipped.
   for (const job of jobs) expect(job).toMatch(/^ {4}if: \$\{\{ (!cancelled\(\) && )?!github\.event\.pull_request\.draft \}\}$/m)
   expect(workflow.match(/\bif: /g)).toHaveLength(jobs.length)
@@ -37,23 +37,23 @@ it('never has a run that leaves everything out cancel one that doesn’t', () =>
   expect([groupOf('pull_request', false), groupOf('pull_request', true), groupOf('push'), groupOf('workflow_dispatch')]).toEqual(['the pull request', 'this run', 'this run', 'this run'])
 })
 
-it('gives pull requests and drafts thirteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
+it('gives pull requests and drafts sixteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
   const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
     return runs.flatMap(run => machinesOf(job).map(matrix =>
-      new Function('github', 'matrix', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run}, matrix)))
+      new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, (text, end) => String(text).endsWith(end))))
   })
-  const [runs, checking] = [[201, 202, 203], jobs.filter(job => !job.startsWith('check:'))]
-  const ofOne = new Set(groupsIn('pull_request', [201], checking))
-  expect(ofOne.size).toBe(13)
-  expect(groupsIn('pull_request', [201], checking)).toHaveLength(13) // its own don't wait for each other
-  expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs]))).toEqual(ofOne)
+  const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), jobs.filter(job => !job.startsWith('check:'))]
+  expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(13) // its own don't wait for each other
+  expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(16)
+  // Two in a row do without the browsers at the same time, as drafts are.
+  for (const run of runs) expect(new Set(groupsIn('pull_request', [run, run + 1], draftJobs)).size, `runs ${run} and ${run + 1}`).toBe(6)
   for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(13 * runs.length)
 })
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
-  const without = (job, what) => job.split('\n').filter(line => !what.test(line)).join('\n').trim()
-  expect(draftJobs.map(job => without(job, /^ {4}if: /))).toEqual([jobCalled('rest'), jobCalled('unit')].map(job => without(job, /^ {4}if: /)))
+  const withoutIf = job => job.replace(/^ {4}if: .*\n/m, '').trim()
+  expect(draftJobs.map(withoutIf)).toEqual([jobCalled('rest'), jobCalled('unit')].map(withoutIf))
   for (const job of draftJobs) expect(job).toContain('    if: github.event.pull_request.draft\n')
   expect(draftJobs.some(job => job.startsWith('check:'))).toBe(false)
 })
@@ -63,6 +63,7 @@ it('passes on GitHub only if every job did', () => {
   const last = jobCalled('check')
   expect(listIn(last, 'needs')).toEqual(others)
   expect(last).toContain('    if: ${{ !cancelled() && ')
-  expect(last).toContain(`[ "$RESULTS" = "${others.map(() => 'success').join(' ')}" ]`)
+  expect(commandsOf(last)).toEqual([`'[ "$RESULTS" = "${others.map(() => 'success').join(' ')}" ]'`])
+  expect(last).toContain("          RESULTS: ${{ join(needs.*.result, ' ') }}\n")
   expect(workflow).not.toContain('continue-on-error')
 })

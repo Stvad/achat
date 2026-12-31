@@ -15,17 +15,17 @@ concurrency:
   group: check-${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && github.ref || github.run_id }}
   cancel-in-progress: true
 
-# GitHub gives this account twenty machines at a time, and no way to say what goes first. So of pull requests, drafts
-# included, each job runs for one at a time, on thirteen machines in all, and the others wait in order. The rest is for deploys and
-# for what's checked before it goes to main: those never wait for a turn. Without `queue: max`, GitHub would cancel all that wait but
-# the newest. More parts are faster only while nobody else needs machines (docs/decisions/0016-fast-requests.md).
+# GitHub gives this account twenty machines at a time, and no way to say what goes first. So pull requests, drafts
+# included, get sixteen at most, and wait for each other in order: one at a time with the browser tests, and with the
+# others one with an odd number and one with an even one. Deploys and what's checked before it goes to main never wait
+# for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
 jobs:
   rest:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: rest-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
+      group: rest-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -35,6 +35,7 @@ jobs:
         timeout-minutes: 4 # it takes half a minute
         with:
           browser: chromium
+      - run: pnpm test scripts/check.test.mjs
       - run: pnpm check --without test --without test:browser
 
   unit:
@@ -47,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: unit-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
+      group: unit-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

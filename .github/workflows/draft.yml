@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: rest-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
+      group: rest-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -27,6 +27,7 @@ jobs:
         timeout-minutes: 4 # it takes half a minute
         with:
           browser: chromium
+      - run: pnpm test scripts/check.test.mjs
       - run: pnpm check --without test --without test:browser
 
   unit:
@@ -39,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: unit-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
+      group: unit-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -23,7 +23,7 @@ The machine was ready after 13 seconds, and thinking took two to five minutes. S
 
 | | |
 |---|---|
-| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything once it's ready for review, on many machines at once ([how many](#many-sessions-at-once)) |
+| **One full check** | The session runs `pnpm quick` and the browser scenarios its change concerns. GitHub runs everything once it's ready for review, on many machines at once ([how many](#six-times-as-many-browser-tests)) |
 | **Review meanwhile** | Other agents review the change as soon as it's written, while it's tried in a browser and GitHub checks what needs none. They have three minutes each, but no limit for anything delicate, such as keys, messages, sign-in, the server part or the engine. It stays a draft until the review is dealt with, so nobody is asked to approve it before |
 | **Not the same code twice** | A deploy leaves the checks out if exactly this code has passed them ([decision 8](0008-deploying.md)) |
 | **A faster upload** | The release is built during the checks, and large files are fetched eight at a time |
@@ -72,7 +72,7 @@ The review stays: it found a real fault in this very change.
 GitHub gives this account twenty machines at a time, and a check took seven. On the evening of 2026-12-26, about 13 sessions pushed at once: a check took 10 minutes instead of 3, and a deploy 12 instead of 4.
 
 - **A draft gets no browser tests** (`draft.yml`), because those took 37% of all machine time, mostly for commits that the next push replaced. All checks run once it's ready. That costs a request whose review finds nothing up to three minutes, and nothing if the review leads to a new commit.
-- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). There's one for each job of a check, so pull requests get as many machines as one check takes. At first two checks could run at once, on seven machines each ([why no longer](#six-times-as-many-browser-tests)). A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
+- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). [Below](#six-times-as-many-browser-tests) is how many machines that makes. Where there are two groups, runs with an odd number take one and those with an even one the other. It doesn't go by the number of the pull request: then nine odd ones once waited while the machines for even ones had nothing to do. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
 - **An urgent fix goes first** with `gh workflow run check.yml --ref <its branch>`: what's started by hand never waits for a turn, and `pnpm merge` goes by it.
 - **Pull requests that only change documents** get no rule of their own. They took 5%.
 - **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
@@ -83,22 +83,24 @@ GitHub gives this account twenty machines at a time, and a check took seven. On 
 By 2026-12-31 there were 133 browser scenarios instead of 23, still on three machines for each browser, and a check took 8.6 minutes again (median since 28 December, waiting included). What changed (#871):
 
 - **Parts that take equally long.** They went by name, and the slowest took one and a half times as long as the fastest. Now each scenario's time in earlier runs decides (`scripts/browser/times.json`, written by `node scripts/browser-times.mjs <run>...`). One without a time counts as the longest. Old times only make the parts less even: nothing is left out.
-- **Five parts for each browser instead of three, and one check of a pull request at a time instead of two.** Each is done sooner, and the second one in a row isn't later than before. That's thirteen machines, so seven are always free of pull requests.
-- **The unit tests have machines of their own.** They were most of `rest`: over 200 seconds on a machine that did all the rest too.
+- **Five parts for each browser instead of three, and the browser tests of one pull request at a time instead of two.** Each check is done sooner. But when many wait in a row, those at the end wait longer than before: the sixth is done after 29 minutes instead of 23.
+- **The unit tests have machines of their own,** two of them. They were most of `rest`: over 200 seconds on a machine that did all the rest too. They and `rest` still have two turns, because drafts need nothing else.
 
-The number of parts comes from a replay of three days of checks, drafts, merges and deploys with measured times. In minutes, median and slowest tenth:
+So pull requests take sixteen machines at most, and one check takes thirteen. A deploy or a check before a merge never waits for a turn, but on a busy day some of its jobs wait for a machine. That's why merges get hardly any faster.
+
+The numbers come from a replay of three days of checks, drafts, merges and deploys with measured times. In minutes, median and slowest tenth:
 
 | Parts for each browser | Check | Draft | Before a merge | Deploy with checks |
 |---|---|---|---|---|
-| 3, two at a time (before) | 7.7 / 13.8 | 5.4 / 10.5 | 7.7 / 12.6 | 8.1 / 8.4 |
-| 4, two at a time | 5.9 / 9.2 | 3.0 / 5.9 | 7.6 / 11.9 | 6.2 / 8.4 |
-| **5, one at a time** | 5.0 / 10.2 | 3.0 / 5.9 | 7.5 / 11.1 | 5.4 / 8.8 |
-| 6, one at a time | 4.5 / 9.7 | 3.0 / 6.2 | 7.8 / 12.5 | 4.8 / 8.5 |
-| 8, one at a time | 4.0 / 9.2 | 3.2 / 6.6 | 7.4 / 15.1 | 4.1 / 11.7 |
+| 3, two at a time (before) | 7.7 / 13.8 | 5.4 / 10.5 | 7.7 / 12.6 | 8.1 / 10.6 |
+| 4, two at a time | 5.9 / 9.1 | 3.0 / 5.7 | 7.1 / 10.9 | 6.2 / 8.2 |
+| **5, one at a time** | 5.3 / 10.2 | 3.0 / 5.8 | 7.8 / 10.8 | 5.4 / 8.2 |
+| 6, one at a time | 4.8 / 9.1 | 3.0 / 5.9 | 7.7 / 11.9 | 4.8 / 8.5 |
+| 7, one at a time | 4.3 / 9.4 | 3.0 / 6.5 | 7.6 / 13.0 | 4.4 / 9.2 |
 
-More than five help only while nobody else needs machines, and make merges and deploys wait on a busy day. The replay is a model: for how it was before, it says 7.7 minutes for a check where it really was 8.6. It has to be worked out anew once the scenarios that need no browser have moved (#808).
+Between four and six it's too close to tell. Five leaves four machines free of pull requests, six would leave two, and four at two turns none. The replay is a model. For how it was before, it says 7.7 and 13.8 minutes for a check where it really was 8.6 and 16.4, and before a merge 12.6 for the slowest tenth where it was 8.3, from only 19 runs. It has to be done anew when scenarios have moved (#808), or when a check gets longer for another reason, such as scenarios that run many times.
 
-Installing WebKit's libraries takes about 25 of the 35 to 60 seconds before its tests begin. Doing that with less writing to the disk saved four, so it stayed as it is.
+Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
 
 ## What Codex finds
 

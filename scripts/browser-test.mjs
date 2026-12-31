@@ -16,7 +16,7 @@ import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {partOf} from './browser/parts.mjs'
-import times from './browser/times.json' with {type: 'json'}
+import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 
 const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
@@ -30,7 +30,7 @@ const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 
 const wanted = partOf((only ?? all.filter(name => !APART.includes(name)))
-  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario}))), part, times)
+  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario}))), part, tookBefore)
 if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
