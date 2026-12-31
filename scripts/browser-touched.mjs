@@ -3,7 +3,7 @@
 // such a file has it run for that change (scripts/browser/selection.mjs). From a run of .github/workflows/browser-touched.yml, which records it:
 //   gh workflow run browser-touched.yml, and once it's done: node scripts/browser-touched.mjs <run>
 import {execFileSync} from 'node:child_process'
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
@@ -87,7 +87,10 @@ const readRecorded = folder => Object.fromEntries(readdirSync(folder).filter(nam
 export const write = folder => {
   const parts = readdirSync(folder).map(name => join(folder, name))
   const recorded = Object.assign({}, ...parts.map(readRecorded))
-  const build = readBuild(parts.find(part => existsSync(join(part, 'assets'))))
+  // A name has a hash of what's in the file. With files of two builds, half of what ran would count as nothing.
+  const [names, ...others] = parts.map(part => readdirSync(join(part, 'assets')).sort().join())
+  if (others.some(other => other !== names)) throw new Error('The parts aren’t of the same build.')
+  const build = readBuild(parts[0])
   const scenarios = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
   const rare = scenarios.filter(name => whyRare(readFileSync(new URL(`browser/${name}.scenario.mjs`, import.meta.url), 'utf8')))
   const {links, ran, seen} = linksOf(recorded, rare, build.originOf)
@@ -99,9 +102,11 @@ export const write = folder => {
     stylesheets.set(sheet, [...stylesheets.get(sheet) ?? [], file])
   }
   const files = filesOf({ours, links, ran, seen, stylesheets, elsewhere: new Set(build.paths.filter(path => !usedInPages.has(path)).flatMap(build.sourcesOf))})
-  const known = rare.filter(name => Object.keys(recorded[name] ?? {}).length)
+  // Hardly any runs nothing of its own, so something may have gone wrong. Then it always runs.
+  const linked = new Set(Object.values(files).flat())
+  const known = rare.filter(name => recorded[name] && linked.has(name))
   writeFileSync(new URL('browser/touched.json', import.meta.url), `${JSON.stringify({at: new Date().toISOString().slice(0, 10), scenarios: known, files}, null, 1).replaceAll(/\[\n\s+([^\]]*?)\n\s+\]/g, (_, inner) => `[${inner.replaceAll(/\n\s+/g, ' ')}]`)}\n`)
-  console.log(`${Object.keys(recorded).length} scenarios recorded, ${rare.length} are left to the round. ${Object.keys(files).length} of ${ours.length} files are known.${known.length < rare.length ? ` Not recorded, so they always run: ${rare.filter(name => !known.includes(name)).join(', ')}.` : ''}`)
+  console.log(`${Object.keys(recorded).length} scenarios recorded, ${rare.length} are left to the round. ${Object.keys(files).length} of ${ours.length} files are known.${known.length < rare.length ? ` Not linked to anything, so they always run: ${rare.filter(name => !known.includes(name)).join(', ')}.` : ''}`)
 }
 
 if (import.meta.main) {
