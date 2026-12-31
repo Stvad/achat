@@ -150,8 +150,8 @@
       }
       const before = login.before?.of === had ? login.before.refresh_token : undefined
       const isUnsure = login.before === null
-      // Only since there's one keeper it's noted `at` what time a login came. Without that, an older achat has renewed it, and may still be open:
-      // `isOlderThere` can't tell on an iPad, where a push may come to processes that don't see its locks.
+      // Only since there's one keeper it's noted `at` what time a login came. Without that, nobody has renewed it since signing in, or an older achat
+      // has. That one may still be open: `isOlderThere` can't tell on an iPad, where a push may come to processes that don't see its locks.
       if (needsBefore && !(before && login.before.at)) return isUnsure ? NOT : OLD
       if (await isOlderThere()) return OPEN
       for (const refresh of before ? [had, before] : [had]) {
