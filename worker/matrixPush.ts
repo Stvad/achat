@@ -36,6 +36,11 @@ const MAX_NAME = 100
 const MAX_TEXT = 500
 const MAX_MENTIONS = 10
 const cut = (value: unknown, length: number) => (typeof value === 'string' && value ? [...value.slice(0, 2 * length)].slice(0, length).join('') : undefined)
+/** Between two words, and says so. The notification has no other way to know that there was more. */
+const cutText = (value: unknown) => {
+  const text = cut(value, MAX_TEXT)
+  return text === undefined || text === value ? text : `${text.replace(/\s+\S{0,30}$/, '')}…`
+}
 
 /** Not encrypted, even if the message is, because the homeserver keeps count for each thread. */
 const threadIn = (content: Fields): string | null => {
@@ -53,6 +58,9 @@ const mentionsIn = (content: Fields): Fields | undefined => {
   return userIds.length ? {user_ids: userIds} : undefined
 }
 
+/** All that's passed on of formatted text: that some of its words are hidden (`hidesWords` in public/sw/words.js). */
+const HIDES_WORDS = '<span data-mx-spoiler>'
+
 /** The parts of a message that public/sw.js and public/sw/ use. JSON leaves out those that are undefined. */
 const partsOf = (type: string, content: Fields): Fields => {
   // Only that it is a reply, for taking the quote off its text.
@@ -65,9 +73,9 @@ const partsOf = (type: string, content: Fields): Fields => {
     const {event_id: about, key} = fields(content['m.relates_to'])
     return {'m.relates_to': {event_id: isId(about) ? about : undefined, key: cut(key, MAX_NAME)}, [REACTS_TO]: isId(content[REACTS_TO]) ? content[REACTS_TO] : undefined}
   }
-  const {msgtype, body, format, filename, membership} = content
+  const {msgtype, body, format, formatted_body: html, filename, membership} = content
   return {
-    msgtype: cut(msgtype, MAX_NAME), body: cut(body, MAX_TEXT), format: cut(format, MAX_NAME), filename: cut(filename, MAX_TEXT), membership: cut(membership, MAX_NAME),
+    msgtype: cut(msgtype, MAX_NAME), body: cutText(body), format: cut(format, MAX_NAME), formatted_body: typeof html === 'string' && /data-mx-spoiler/i.test(html) ? HIDES_WORDS : undefined, filename: cutText(filename), membership: cut(membership, MAX_NAME),
     'm.relates_to': relation, 'm.mentions': mentionsIn(content), 'org.matrix.msc3245.voice': 'org.matrix.msc3245.voice' in content ? {} : undefined,
   }
 }

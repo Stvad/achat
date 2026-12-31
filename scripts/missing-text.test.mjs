@@ -232,9 +232,9 @@ describe('a key that achat gets itself while it’s closed', () => {
     for (let i = 0; i < 3; i++) await phone.push(encrypted)
     expect(phone.now(SECRET)).toEqual(['Plans (3)', '3 new messages from Bob'])
     await vi.advanceTimersByTimeAsync(2300)
-    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'New message from Bob\nBob: Number 2\n\u2002\u2002New message'])
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'New message from Bob\nBob: Number 2\n\u200E \u200E \u200E \u200E New message'])
     await vi.advanceTimersByTimeAsync(5000)
-    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: Number 1\n\u2002\u2002Number 2\n\u2002\u2002New message'])
+    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: Number 1\n\u200E \u200E \u200E \u200E Number 2\n\u200E \u200E \u200E \u200E New message'])
   })
 
   it('holds up nobody else’s message, because a browser delivers the next push only after this one', async () => {
