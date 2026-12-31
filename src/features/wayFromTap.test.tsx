@@ -123,6 +123,21 @@ it('knows after a start what was there before, and asks about nothing twice', as
   expect(askedAbout()).toBeNull()
 })
 
+it('waits for the next time if achat goes away again at once', async () => {
+  await start()
+  await leave()
+  const one = shown('!lake:x', Date.now())
+  show(one)
+  goneFrom(one)
+  visibility = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  await pass(100)
+  await leave()
+  expect([askedAbout(), fronts(), location.hash]).toEqual([null, undefined, '#/room/!home:x'])
+  await come()
+  expect([askedAbout(), fronts()?.length]).toEqual([one, 1])
+})
+
 it('tells what has gone from what never was there, and a sure tap from a clock that was put back', () => {
   const [a, b] = [shown('!a:x', 100), shown('!b:x', 200)]
   expect(goneSince([a, b], new Set(), {at: 150, there: []})).toEqual([b])
@@ -147,7 +162,14 @@ it('asks in a line that names the chat, for as long as there’s something to re
   const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
   await press('No')
   expect(page.textContent).toBe('')
+  const go = (hash: string) => act(async () => {
+    location.hash = hash
+    await new Promise(resolve => setTimeout(resolve))
+  })
   await act(async () => ask(one))
+  await go('#/room/!lake:x')
+  expect(page.textContent, 'somebody went there by hand').toBe('')
+  await go('#/')
   await press('Open chat')
   expect([page.textContent, decodeURIComponent(location.hash)]).toEqual(['', '#/room/!lake:x/arrived/$1'])
   location.hash = '#/'
