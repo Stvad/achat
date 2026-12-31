@@ -21,7 +21,7 @@ let page: HTMLElement
 let answers: ((page: SearchPage) => void)[]
 /** For the next pages. */
 let further: ((page: SearchPage) => void)[]
-let messages = 1
+let changes = 1
 let known = true
 let version = 0
 const listeners = new Set<() => void>()
@@ -32,7 +32,7 @@ const chat = standIn({
   },
   version: () => version,
   search: {
-    index: () => (known ? {reach: 'everything', messages} : null),
+    index: () => (known ? {reach: 'everything', messages: 1, changes} : null),
     messages: () => new Promise<SearchPage>(answer => answers.push(answer)),
   },
 })
@@ -47,7 +47,7 @@ const answer = (at: number, ...bodies: string[]) => act(async () => answers[at](
 const moreResults = () => act(async () => page.querySelector<HTMLButtonElement>('button.chip')!.click())
 const indexMore = async () => {
   await act(async () => {
-    messages++
+    changes++
     version++
     listeners.forEach(listener => listener())
   })
@@ -78,7 +78,7 @@ it('shows the answer to the last search, whichever comes back last', async () =>
   expect(page.textContent).not.toContain('from ann')
 })
 
-it('looks again when more messages can be searched, but not under someone reading further pages', async () => {
+it('looks again when there may be something else, although there are as many messages as before, but not under someone reading further pages', async () => {
   await search('lake')
   await answer(0, 'the lake')
   await indexMore()

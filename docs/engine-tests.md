@@ -29,7 +29,7 @@
 **What it can't show**
 - How Safari's or Chromium's storage behaves. This one (`fake-indexeddb`) is in memory, and never fails or hangs by itself.
 - The service worker, and what's on the screen.
-- Searching in encrypted rooms, whose index has a worker of its own.
+- That the search index is on disk, and deleted with everything else: here it's only in memory.
 - What a browser draws or plays: photos and films go out without a size, a small picture or a length.
 - What a browser delivers in the background, or the service worker once achat is closed.
 - What a page may not see or load (CORS, the content security policy), and that a browser tells a page when it's hidden or closed.
