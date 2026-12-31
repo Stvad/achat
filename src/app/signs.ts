@@ -41,20 +41,17 @@ export const readableOn = (ground: readonly number[], colour: string): string =>
   const strengths = parts.map(part => (part - own) / (Math.min(own, 1 - own) || 1))
   /** 0 is black, and 1 white. */
   const at = (light: number) => toColour(strengths.map(strength => light + strength * Math.min(light, 1 - light)))
-  const found = [0, 1].flatMap(end => {
-    const step = (i: number) => own + (end - own) * i / STEPS
-    const isEnough = (i: number) => contrast(at(step(i)), ground) >= LEAST
-    if (!isEnough(STEPS)) return []
-    let [less, enough] = [0, STEPS]
-    while (enough - less > 1) {
-      const between = (less + enough) >> 1
-      if (isEnough(between)) enough = between
-      else less = between
-    }
-    return step(enough)
-  })
-  // In the middle there's most of a colour, and none at the ends.
-  return at(found.toSorted((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5))[0])
+  const isEnough = (light: number) => contrast(at(light), ground) >= LEAST
+  // Hardly ever both would do, and then neither has much colour left.
+  const end = isEnough(1) ? 1 : 0
+  const step = (i: number) => own + (end - own) * i / STEPS
+  let [less, enough] = [0, STEPS]
+  while (enough - less > 1) {
+    const between = (less + enough) >> 1
+    if (isEnough(step(between))) enough = between
+    else less = between
+  }
+  return at(step(enough))
 }
 
 const namesOf = <Name extends string>(all: Record<Name, unknown>) => Object.keys(all) as Name[]

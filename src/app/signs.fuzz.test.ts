@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import {expect, vi} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
 import {contrast, OWN} from './contrast'
 import {THEME_COLOURS} from './extensionPoints'
@@ -60,4 +60,4 @@ fuzz('that also holds for a conversation’s colours inside a person’s own, wi
     return both ? both[screen === 'light' ? 1 : 2] : value
   })
 }))
-fuzz('and most of those cases do have colours', 1, fc.property(fc.constant(null), () => { expect(applied).toBeGreaterThan(50) }))
+it('and most of those cases do have colours', () => expect(applied).toBeGreaterThan(50))

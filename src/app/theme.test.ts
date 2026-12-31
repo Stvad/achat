@@ -31,7 +31,11 @@ it('leaves the red of warnings where it can be read, and else makes it lighter o
   const {light, dark} = signsOn(red)['error-on-bg']
   expect(dark).toBe(OWN.error.dark)
   expect(contrast(light, '#c44')).toBeGreaterThanOrEqual(4.5)
-  expect(contrast(light, '#c44')).toBeLessThan(4.8)
+  for (const [bg, screen] of [['#3c3c3c', 'light'], ['#c8c8c8', 'dark']] as const) {
+    const found = contrast(signsOn({bg})['error-on-bg'][screen], bg)
+    expect(found, bg).toBeGreaterThanOrEqual(4.5)
+    expect(found, bg).toBeLessThan(4.8)
+  }
 })
 
 it('says nothing about colours while no theme counts', () => expect(styleOf([])).toEqual({}))

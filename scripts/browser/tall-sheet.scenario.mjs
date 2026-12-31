@@ -3,7 +3,8 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, openRoom, until} from './fixture.mjs'
+import {addExtension, encryption, openRoom, plainText, pressLong, until} from './fixture.mjs'
+import {contrastOfSigns} from './signs.mjs'
 
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
@@ -11,6 +12,12 @@ const CODE = `/** @name Quiet colours */
 export default ({themesFacet}) => themesFacet.of({id: 'quiet/colours', colours: {bg: {light: '${BACKGROUND}', dark: '#1a1512'}}})
 ${Array.from({length: 100}, (_, i) => `// ${i + 1}: something to read`).join('\n')}
 ${LAST_LINE}`
+/** So near to each other that it's just let through. achat's own red and green couldn't be read on any of it. */
+const FAINT = `/** @name Faint */
+export default ({themesFacet}) => themesFacet.of({id: 'faint/colours', colours: {
+  bg: {light: '#8f949a', dark: '#54595e'}, panel: {light: '#999fa5', dark: '#5b6065'}, mine: {light: '#949aa6', dark: '#525a66'}, ink: {light: '#33383d', dark: '#c9cdd1'},
+  quiet: {light: '#363b40', dark: '#c4c8cc'}, accent: {light: '#23404f', dark: '#b5d0dc'}, 'on-accent': {light: '#cfd5da', dark: '#2b3034'},
+}})`
 const SIZES = [[1700, 1400], [1200, 760], [1000, 420], [701, 500], [390, 844], [390, 500]]
 
 const boxOf = async locator => {
@@ -27,7 +34,7 @@ const clickThere = async (page, locator) => {
   await page.mouse.click(...(await boxOf(locator)).middle)
 }
 
-export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
   await page.goto(app)
   await signIn()
@@ -167,4 +174,34 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await shot('long')
   assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   step('and even that leaves room for the conversation')
+
+  await message.fill('')
+  const {event_id: clear} = await (await plainText(bob, roomId, 'nobody encrypted this')).json()
+  const answering = body => ({msgtype: 'm.text', body, 'm.relates_to': {'m.in_reply_to': {event_id: clear}}})
+  await bob.sendEvent(roomId, 'm.room.message', answering('his answer'))
+  await alice.sendEvent(roomId, 'm.room.message', answering('her answer'))
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body: 'four', 'dev.achat.by_extension': {name: 'Sums'}})
+  await page.getByText('Sent by an extension “Sums”').waitFor()
+  gate.sendsToForbid = 1
+  await message.fill('this can’t go out')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.locator('.not-sent').waitFor()
+  await addExtension(page, app, FAINT)
+  await openRoom(page, /Secret plans/)
+  await page.locator('.not-sent').waitFor()
+  await page.locator('.message.mine', {hasText: 'her answer'}).locator('.quote .trust').waitFor()
+  const assertReadable = async places => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme})
+      const found = await contrastOfSigns(page)
+      for (const place of places) assert.ok(place in found, `${place} is among ${Object.keys(found)}`)
+      for (const [place, contrast] of Object.entries(found)) assert.ok(contrast >= 4.5, `${place}, ${colorScheme}: ${contrast.toFixed(2)}`)
+      await shot(`signs-${places.length}-${colorScheme}`)
+    }
+  }
+  await assertReadable(['theirs trust', 'theirs quote trust', 'mine quote trust', 'theirs by-extension', 'mine not-sent'])
+  await pressLong(page, page.locator('.message', {hasText: 'nobody encrypted this'}).first().locator('.bubble'))
+  await assertReadable(['theirs sheet quote trust'])
+  await page.emulateMedia({colorScheme: null})
+  step('whatever colours a theme has, each small sign can be read on what’s behind it')
 }
