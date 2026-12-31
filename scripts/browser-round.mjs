@@ -7,21 +7,21 @@ import {join} from 'node:path'
 
 const nameOf = ({browserName, scenario, seed}) => `\`${scenario}\` in ${browserName === 'webkit' ? 'WebKit' : 'Chromium'}${seed === null ? '' : ` with \`LATE=${seed}\``}`
 const commandFor = ({browserName, scenario, seed}) => `${seed === null ? '' : `LATE=${seed} `}node scripts/browser-test.mjs ${browserName} --only ${scenario}`
-const inOneLine = text => text.split('\n', 1)[0].replaceAll('`', '’').slice(0, 300)
+const inOneLine = text => text.split(/[\r\n]/, 1)[0].replaceAll('`', '’').slice(0, 300)
 
 /** As code, because it can quote names with an @, and GitHub would tell whoever is called that. */
 const sectionOf = run => `${nameOf(run)}\n\n${saysOf(run)}\n\n> \`${inOneLine(run.failed)}\`\n\n\`\`\`bash\n${commandFor(run)}\n\`\`\``
 
-/** `parts` by name: how it went, and the tries after that. Null for what a part couldn't say. */
+/** `parts` are the reports of scripts/browser-test.mjs: the first run, and the tries after that. Null for what isn't there. */
 export const sumUp = (parts, expected, ended = 'success') => {
-  const [all, again] = [parts.flatMap(({went}) => went ?? []), parts.flatMap(({again}) => again ?? [])]
+  const [all, again] = [parts.flatMap(({first}) => first?.runs ?? []), parts.flatMap(({again}) => again?.runs ?? [])]
   const [went, leftOut] = [all.filter(run => !run.leftOut), all.filter(run => run.leftOut)]
   const failed = went.filter(run => run.failed !== null).map(run => {
     const tries = again.filter(one => nameOf(one) === nameOf(run))
     return {...run, tries: tries.length, failedAgain: tries.filter(one => one.failed !== null).length}
   })
-  const missing = expected - parts.filter(({went}) => went).length
-  return {runs: went.length, leftOut, failed, missing, isGood: !failed.length && !missing && ended === 'success'}
+  const missing = expected - parts.filter(({first}) => first?.isOver).length
+  return {runs: went.length, leftOut, failed, missing, isAlsoWrong: !missing && ended !== 'success', isGood: !failed.length && !missing && ended === 'success'}
 }
 
 /** Each time means the change is at fault, and not each time that the test or achat isn't steady. */
@@ -30,19 +30,19 @@ const saysOf = ({seed, tries, failedAgain}) => (!tries ? 'It wasn’t tried agai
   : `**Failed ${failedAgain} of ${tries} times again.** It isn’t steady: the test, or achat itself.`)
 
 /** What no scenario can be blamed for, or null. */
-const troubleOf = ({failed, missing, isGood}) => (missing ? `Parts that ended before they could say how it went: ${missing}.` : isGood || failed.length ? null : 'A part of the round went wrong apart from its tests. Its log says what.')
+const troubleOf = ({missing, isAlsoWrong}) => (missing ? `Parts that ended before they were through: ${missing}.` : isAlsoWrong ? 'A part of the round went wrong apart from its tests. Its log says what.' : null)
 
 export const show = ({runs, leftOut, failed, ...others}) => [
-  failed.length ? `${failed.length} of ${runs} runs failed.` : `All ${runs} runs passed.`,
+  failed.length ? `${failed.length} of ${runs} runs failed.` : runs ? `All ${runs} runs passed.` : 'Nothing ran.',
   troubleOf({failed, ...others}) ?? [],
   ...failed.map(run => `### ${sectionOf(run)}`),
   ...(leftOut.length ? [`Left out, because it’s known to fail:\n\n${leftOut.map(run => `- ${nameOf(run)}: ${run.leftOut}`).join('\n')}`] : []),
   ...(failed.length ? ['The log of its part ends with what happened, by seconds. What to do now: `docs/browser-rounds.md`.'] : []),
 ].flat().join('\n\n')
 
-/** For scripts/fuzz-issues.mjs: one for each scenario, whatever it failed with. */
-export const findsOf = round => [
-  ...round.failed.map(run => ({name: run.scenario, text: sectionOf(run)})),
+/** For scripts/test-issues.mjs: one for each scenario, whatever it failed with. */
+export const findsOf = (round, commit) => [
+  ...round.failed.map(run => ({name: run.scenario, text: `${sectionOf(run)}\n\nOn ${commit}.`})),
   ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
 ]
 
@@ -58,7 +58,8 @@ export const readReport = path => {
 if (import.meta.main) {
   const [folder, expected, ended, forIssues] = process.argv.slice(2)
   const names = existsSync(folder) ? readdirSync(folder).filter(file => file.endsWith('.json') && !file.endsWith('-again.json')) : []
-  const round = sumUp(names.map(file => ({went: readReport(join(folder, file)), again: readReport(join(folder, file.replace('.json', '-again.json')))})), Number(expected), ended)
+  const round = sumUp(names.map(file => ({first: readReport(join(folder, file)), again: readReport(join(folder, file.replace('.json', '-again.json')))})), Number(expected), ended)
   console.log(show(round))
-  if (!round.isGood) writeFileSync(forIssues, JSON.stringify(findsOf(round)))
+  if (!round.isGood) writeFileSync(forIssues, JSON.stringify(findsOf(round, process.env.GITHUB_SHA)))
+  if (troubleOf(round)) process.exitCode = 1 // not for tests that failed: those have their issues
 }
