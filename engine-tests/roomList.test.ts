@@ -1,8 +1,12 @@
 // What the list of rooms goes by, as the real engine counts it. How the list shows that is in src/app/RoomList.test.tsx, and in which order in arrangeRooms.test.ts.
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
+// @ts-expect-error A script without types.
+import * as fixture from '../scripts/browser/fixture.mjs'
 import {type Achat, people, soon} from './achat.ts'
 import {encryption, plainText} from './shared.ts'
+
+const {untilKnowsDevice} = fixture as {untilKnowsDevice(client: MatrixClient, id: string, deviceId: string): Promise<void>}
 
 const roomBy = async (bob: MatrixClient, alice: MatrixClient, options: object) => {
   const {room_id: id} = await bob.createRoom({invite: [alice.getUserId()!], ...options})
@@ -17,12 +21,15 @@ const newIn = ({chat}: Achat, id: string) => {
 
 it('tells a mention from other messages, in encrypted rooms too, and what makes no noise from what does', async () => {
   const {alice, bob, open} = await people()
-  const lake = await roomBy(bob, alice, {name: 'Lake house', initial_state: [encryption]})
+  const picture = 'mxc://localhost/lake'
+  const lake = await roomBy(bob, alice, {name: 'Lake house', initial_state: [encryption, {type: 'm.room.avatar', state_key: '', content: {url: picture}}]})
   const news = await roomBy(bob, alice, {name: 'Bulletin'})
   const attic = await roomBy(bob, alice, {name: 'Attic'})
   await alice.http.authedRequest('PUT' as never, `/pushrules/global/room/${encodeURIComponent(attic)}`, undefined, {actions: []}) // as “Mentions” is set in other apps
   const achat = await open()
   await Promise.all([...[lake, news, attic].map(achat.untilItHas), achat.untilBobKnowsIt()])
+
+  await soon(() => expect([achat.chat.room(lake), achat.chat.room(news)]).toMatchObject([{picture, direct: false}, {picture: null}]))
 
   await plainText(bob, news, 'just so you know')
   await bob.sendMessage(lake, {msgtype: 'm.text', body: `${alice.getUserId()} are you coming?`, 'm.mentions': {user_ids: [alice.getUserId()]}} as never)
@@ -45,7 +52,9 @@ it('doesn’t take what an extension answers by itself for reading, also after a
   const direct = await roomBy(bob, alice, {is_direct: true, preset: 'trusted_private_chat', initial_state: [encryption]})
   await alice.setAccountData('m.direct' as never, {[bob.getUserId()!]: [direct]} as never)
   let achat = await open()
-  await Promise.all([achat.untilItHas(direct), achat.untilBobKnowsIt()])
+  // Her other app answers here, too, and what it sends before it knows this device can't be read on it.
+  await Promise.all([achat.untilItHas(direct), achat.untilBobKnowsIt(), untilKnowsDevice(alice, alice.getUserId()!, achat.me.session.device_id)])
+  await soon(() => expect(achat.chat.room(direct)).toMatchObject({direct: true, personId: bob.getUserId()}))
   const isNew = (unread: number, preview: string) => soon(() => expect(newIn(achat, direct)).toMatchObject({unread, preview: expect.stringContaining(preview)}))
 
   await bob.sendTextMessage(direct, 'please call me')

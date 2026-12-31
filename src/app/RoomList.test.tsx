@@ -7,8 +7,9 @@ import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {roomMarksFeature} from '@/features/roomMarks'
 import {roomWordsFeature} from '@/features/roomWords'
+import {spacesFeature} from '@/features/spaces'
 import {AppProvider, composersOf} from './context'
-import {roomFiltersFacet, type RoomFilters, type RoomWordsSource} from './extensionPoints'
+import type {RoomWordsSource} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
 import {bring, type Extension} from './extensions/offer'
@@ -203,7 +204,7 @@ it('ends a search where the list stays beside what was opened, and only when som
 })
 
 describe('all of the list', () => {
-  const village: RoomFilters = {id: 'spaces', choices: () => [{id: 'v', label: 'Village', matches: ({id}) => id === '!Books:x'}]}
+  const marks = {favourite: vi.fn(async () => {}), lowPriority: vi.fn(async () => {}), unread: vi.fn(async () => {}), notify: vi.fn(async () => {})}
   const rooms = [
     {...room('Lake', 9), mentions: 1, unread: 2, picture: 'mxc://x/lake'}, room('Books', 8), {...room('Bea', 7), unread: 3, direct: true, personId: '@bea:x'}, {...room('Attic', 12), quietNews: true, notify: 'mentions' as const},
     {...room('Dusk', 1), favourite: true, markedUnread: true}, {...room('News', 10), lowPriority: true, quietNews: true, notify: 'none' as const},
@@ -211,8 +212,11 @@ describe('all of the list', () => {
   let page: HTMLElement
   let root: Root
   const draw = async (now: readonly RoomSummary[] = rooms) => {
-    const chat = standIn({rooms: () => now, outbox: {failed: () => []}, pictures: {url: async picture => `blob:${picture}`}})
-    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([roomMarksFeature, roomFiltersFacet.of(village)])}><RoomList selected={null} /></AppProvider>))
+    const chat = standIn({
+      rooms: () => now, outbox: {failed: () => []}, pictures: {url: async picture => `blob:${picture}`}, marks,
+      spaces: {list: () => [{id: '!v:x', name: 'Village', roomIds: new Set(['!Books:x'])}]},
+    })
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([roomMarksFeature, spacesFeature])}><RoomList selected={null} /></AppProvider>))
   }
   beforeEach(async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -267,6 +271,18 @@ describe('all of the list', () => {
     expect(names()).toEqual(['News'])
     await act(async () => typeInto(page.querySelector('input')!, ''))
     expect(names()).toEqual(['Bea'])
+  })
+
+  it.each<[string, string, () => unknown, unknown[]]>([
+    ['Books', 'Add to favourites', () => marks.favourite, ['!Books:x', true]], ['Dusk', 'Remove from favourites', () => marks.favourite, ['!Dusk:x', false]],
+    ['Books', 'Move to low priority', () => marks.lowPriority, ['!Books:x', true]], ['Books', 'Mark as unread', () => marks.unread, ['!Books:x']],
+    ['Books', 'Turn notifications off', () => marks.notify, ['!Books:x', 'none']],
+  ])('does with %s what its menu says: %s', async (name, action, mark, given) => {
+    vi.clearAllMocks()
+    await press(`Options for ${name}`)
+    await press(action)
+    expect(mark()).toHaveBeenCalledExactlyOnceWith(...given)
+    expect(page.querySelector('dialog')).toBeNull()
   })
 
   it('keeps the menu of a room open while rooms move', async () => {
