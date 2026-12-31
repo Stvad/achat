@@ -4,6 +4,7 @@ import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
 import {toMessage} from './message'
 import {toTrustIssue} from './trust'
+import {signingKeys} from '@/engine/status.testing'
 
 const read = (over: object) => toMessage(item('x', over), '!r:x', '@me:x')
 
@@ -263,7 +264,7 @@ it('asks to verify somebody where the engine does, and writes to them where they
   const [invite, requestVerification] = [vi.fn(async () => null), vi.fn(async () => 'flow')]
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => []}, timeline: {subscribeRoomList: async () => ({subscription: 1}), events: async () => []},
-    encryption: {status: async () => ({verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}), requestVerification},
+    encryption: {status: async () => ({verification: 'verified', signing_keys: signingKeys(true), recovery: 'enabled'}), requestVerification},
     rooms: {createDm: async () => '!old', invite},
     room_state: {fullState: async ({room_id}: {room_id: string}) => [ME, BEA].map(id => ({type: 'm.room.member', state_key: id, content: {membership: id === BEA && room_id === '!old' ? 'leave' : 'join'}}))},
   })

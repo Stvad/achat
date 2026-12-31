@@ -2,7 +2,12 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz, share} from '@/fuzz.testing'
 import {exif, heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
-import {hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceOf} from './placeInFile'
+import {hasLocation, LAST, PIECE, placeAndDateOf, sayPlaceAndDate, takeOutLocation, withoutLocation} from './placeInFile'
+
+const withPlaceAndDateOf = async (photo: File, jpeg: File) => {
+  const said = await placeAndDateOf(photo)
+  return said ? sayPlaceAndDate(jpeg, said) : jpeg
+}
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
 // outside the parts that say where it was taken. After it, nothing says that any more.
@@ -322,7 +327,7 @@ fuzz('gives a redrawn photo exactly the place it had, and nothing else about it'
   const photo = new File([joined(before, latin1('\0\0\0\0'), bytes)], 'a.heic')
   const start = latin1(hasStart ? '\xff\xd8\xff\xe0\0\x04ab' : '\xff\xd8')
   const drawn = joined(start, latin1('\xff\xdb'), picture)
-  const after = await bytesOf(await withPlaceOf(photo, new File([drawn], 'a.jpg')))
+  const after = await bytesOf(await withPlaceAndDateOf(photo, new File([drawn], 'a.jpg')))
   const place = valuesIn(bytes).filter(([kind]) => kind <= 6).sort(([a], [b]) => a - b)
   if (!place.some(([kind]) => kind === 2)) {
     expect(after).toEqual(drawn)

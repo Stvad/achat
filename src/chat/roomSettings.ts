@@ -1,6 +1,6 @@
 import type {ChatApi, Power, Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
-import {changeLevels, POWER_LEVELS} from './levels'
+import {changeLevels, levelFor, POWER_LEVELS} from './levels'
 import {LEVEL} from './people'
 import {toSquarePicture} from './shrink'
 import {toOutgoing} from '../../shared/markdown'
@@ -12,12 +12,12 @@ export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['
   const {rpc} = engine
   return {
     allowed: async roomId => {
-      const permissions = await rpc.members.permissions({room_id: roomId})
+      const [permissions, levels] = await Promise.all([rpc.members.permissions({room_id: roomId}), rpc.members.powerLevels({room_id: roomId})])
       const own = permissions.own_power_level
       const isBelow = (person: RoomPerson) => !person.me && person.level < own
       return {
         invite: permissions.can_invite,
-        change: permissions.can_change_settings,
+        change: own >= levelFor('m.room.name', levels),
         remove: person => permissions.can_kick && isBelow(person) && !person.banned,
         ban: person => permissions.can_ban && isBelow(person) && !person.banned,
         unban: person => person.banned && permissions.can_ban && permissions.can_kick && isBelow(person),
@@ -30,9 +30,8 @@ export const createRoomSettings = ({engine, userId, rooms}: ChatCore): ChatApi['
     },
     powers: async roomId => {
       const levels = await rpc.members.powerLevels({room_id: roomId})
-      const toSend = (type: string) => levels.events[type] ?? levels.state_default
       const needed: Record<Power, number> = {
-        remove: levels.kick, ban: levels.ban, delete: levels.redact, change: Math.max(toSend('m.room.name'), toSend('m.room.avatar')), roles: toSend(POWER_LEVELS),
+        remove: levels.kick, ban: levels.ban, delete: levels.redact, change: Math.max(levelFor('m.room.name', levels), levelFor('m.room.avatar', levels)), roles: levelFor(POWER_LEVELS, levels),
       }
       return who => (Object.keys(needed) as Power[]).filter(power => (typeof who === 'string' ? LEVEL[who] : who.level) >= needed[power])
     },

@@ -5,7 +5,9 @@ import {createRoomSettings} from './roomSettings'
 
 type Rights = {can_kick?: boolean; can_ban?: boolean; can_change_power_levels?: boolean; own_power_level: number}
 const settings = (members: object) => createRoomSettings({engine: {rpc: {members}}} as unknown as ChatCore)
-const allowed = (rights: Rights) => settings({permissions: async () => ({can_kick: true, can_ban: true, can_change_power_levels: true, ...rights})}).allowed('!r:x')
+const allowed = (rights: Rights, levels: object = {}) => settings({
+  permissions: async () => ({can_kick: true, can_ban: true, can_change_power_levels: true, ...rights}), powerLevels: async () => ({state_default: 50, events: {}, ...levels}),
+}).allowed('!r:x')
 const person = (level: number, over: Partial<RoomPerson> = {}) => ({level, role: level >= 100 ? 'admin' : level >= 50 ? 'moderator' : null, me: false, banned: false, ...over}) as RoomPerson
 const CREATOR = 2 ** 53
 
@@ -13,6 +15,15 @@ it.each(['remove', 'ban'] as const)('offers to %s only people with less say than
   const may = (await allowed({own_power_level: 50}))[act]
   expect([person(0), person(50), person(100), person(0, {me: true}), person(0, {banned: true})].map(may)).toEqual([true, false, false, false, false])
   expect((await allowed({own_power_level: 50, can_kick: false, can_ban: false}))[act](person(0))).toBe(false)
+})
+
+it('lets whoever may set the name change what a room is called, how it looks and what it’s about', async () => {
+  const may = async (own_power_level: number, levels?: object) => (await allowed({own_power_level}, levels)).change
+  expect(await Promise.all([0, 49, 50, 100, CREATOR].map(own => may(own)))).toEqual([false, false, true, true, true])
+  const own = {events: {'m.room.name': 75, 'm.room.topic': 0}}
+  expect(await Promise.all([50, 75].map(level => may(level, own)))).toEqual([false, true])
+  expect(await may(0, {events: {'m.room.name': 0}})).toBe(true)
+  expect(await may(CREATOR, {state_default: Number.MAX_SAFE_INTEGER}), 'nothing is out of reach for whoever made it').toBe(true)
 })
 
 it('takes a room for open to all unless its rule says that somebody has to let them in', () => {
