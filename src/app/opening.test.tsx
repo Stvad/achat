@@ -446,6 +446,16 @@ describe('when a thread falls behind while it’s open', () => {
     expect([goTo.mock.calls.length, opening.unreadFrom]).toEqual([0, '$new'])
   })
 
+  it('still goes where it was on its way to if nothing was missing', async () => {
+    await draw({drawn: false})
+    await find('$old')
+    await fallBehind({drawn: false})
+    await catchUp(false, '$old')
+    expect(goTo).not.toHaveBeenCalled()
+    await draw()
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
   it('doesn’t get in the way of a jump', async () => {
     await draw({jumping: true})
     await fallBehind({jumping: true})
