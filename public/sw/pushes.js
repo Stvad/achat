@@ -10,6 +10,6 @@
     const note = {at, agent: self.navigator.userAgent, ...(Number.isFinite(sentAt) && {late: from - sentAt})}
     const write = more => change(cache, '/pushes', (before = []) => withNote(before, {...note, ...more}))
     void write()
-    return () => write({shown: Date.now() - from})
+    return isLeftOut => write(isLeftOut ? {isLeftOut} : {shown: Date.now() - from})
   }
 }

@@ -109,10 +109,16 @@ export const releaseSubscription = async (user: User, wanted = () => true): Prom
   if (wanted()) await subscription?.unsubscribe()
 }
 
-/** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. */
-export const closeNotifications = async (matches: (tag: string, data: unknown) => boolean, wanted = () => true): Promise<void> => {
+/** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. `saysTooMuch` if nothing of
+ *  them may stay a moment longer. */
+export const closeNotifications = async (matches: (tag: string, data: unknown) => boolean, wanted = () => true, saysTooMuch = false): Promise<void> => {
+  const registration = await navigator.serviceWorker?.getRegistration()
   // Safari on an iPhone has no `getNotifications` until the app is installed.
-  const shown = await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []
+  const shown = await registration?.getNotifications?.() ?? []
   if (!wanted()) return
-  shown.filter(({tag, data}) => matches(tag, data)).forEach(notification => notification.close())
+  const over = shown.filter(({tag, data}) => matches(tag, data))
+  // On Android it takes a while until they're surely gone (public/sw/closing.js), and achat may be closed before.
+  if (/Android/.test(navigator.userAgent) && registration?.active && over.length) {
+    registration.active.postMessage({takeDown: over.map(({tag, ...one}) => ({tag, timestamp: (one as {timestamp?: number}).timestamp})), saysTooMuch})
+  } else over.forEach(notification => notification.close())
 }

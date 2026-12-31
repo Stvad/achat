@@ -134,7 +134,7 @@ export const forgetReminderPushes = async (wanted: () => boolean): Promise<void>
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(LIST_KEY)
   await Promise.all([
-    caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted),
+    caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted, true),
     // Its turn comes after a change that may still be telling the server.
     told && exclusively(async () => {
       const now = load() // the next login's, which can be the same list and device

@@ -114,7 +114,7 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
 export const showInNotifications = async (registrar: Registrar, show: Shown): Promise<void> => {
   save({...load(), wanted: true, show})
   await rememberShown()
-  await closeNotifications(isAboutMessages) // they may say more than is wanted now
+  await closeNotifications(isAboutMessages, undefined, true) // they may say more than is wanted now
   await exclusively(async () => {
     if (load()?.wanted) await connect(registrar) // not after signing out meanwhile
   })
@@ -124,7 +124,7 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
 export const showOnlyCertain = async (onlyCertain: boolean): Promise<void> => {
   save({...load(), wanted: load()?.wanted ?? false, onlyCertain})
   await rememberShown()
-  if (onlyCertain) await closeNotifications(isAboutMessages) // they may show what isn't
+  if (onlyCertain) await closeNotifications(isAboutMessages, undefined, true) // they may show what isn't
 }
 
 export const declineMessagePush = (): void => save({wanted: false})
@@ -242,7 +242,7 @@ export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' 
   if (most.size) await closeNotifications((tag, data) => {
     const {roomId, show} = (data ?? {}) as {roomId?: string; show?: unknown}
     return isAboutMessages(tag) && SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
-  })
+  }, undefined, true)
 }
 
 /** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */
@@ -290,7 +290,7 @@ const wipe = async (wanted = () => true): Promise<void> => {
   try {
     await caches.delete(KEPT)
   } finally {
-    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
+    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted, true), showUnreadCount([])])
   }
 }
 

@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/closing.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -703,10 +703,10 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
 const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
-/** Closes the notification with this tag, or only that of the message that `arrived`. */
-const takeDown = async (tag, arrived) => {
+/** Closes the notification with this tag, or only that of the message that `arrived`. `saysTooMuch` if nothing of it may stay a moment longer. */
+const takeDown = async (tag, {arrived, saysTooMuch = false} = {}) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  for (const one of await self.registration.getNotifications({tag})) if (!arrived || one.data?.arrived === arrived) one.close()
+  await self.closing.close((await self.registration.getNotifications({tag})).filter(one => !arrived || one.data?.arrived === arrived), goOnWith, saysTooMuch)
 }
 /** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own. */
 const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
@@ -718,9 +718,9 @@ const putRight = async (tag, race) => {
   const mayShow = await mayStillSay(race.there.data)
   if (onItsWay.has(tag)) return // That one has them all.
   const {data, options} = race.there
-  if (!mayShow || race.over === data.arrived) return takeDown(tag)
+  if (!mayShow || race.over === data.arrived) return takeDown(tag, {saysTooMuch: !mayShow})
   await give(tag, data, {...options, renotify: false, silent: true})
-  if (!await mayStillSay(data)) await takeDown(tag)
+  if (!await mayStillSay(data)) await takeDown(tag, {saysTooMuch: true})
 }
 /** A newer one replaces the last with this tag, also if the browser is done with the older one later. */
 const give = async (tag, data, options) => {
@@ -744,13 +744,14 @@ const give = async (tag, data, options) => {
 const miscounted = async (isSure, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
+    if (self.closing.isClosing(one)) continue
     const [{tag}, data] = [one, newestOf(one)]
     if (!data?.had || done.has(tag) || coming.has(tag)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) one.close()
+    if (known.left === 0 && data.isCorrected) await self.closing.close([one], goOnWith)
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
@@ -764,12 +765,12 @@ const countAgain = ({isSure}) => inTurn(async () => {
     if (!found) return
     const {one, tag, data, opensAddress} = found
     const look = isOpen(data.show) ? await lookIn(data.roomId) : LOOK
-    const [still] = await self.registration.getNotifications({tag})
+    const [still] = (await self.registration.getNotifications({tag})).filter(one => !self.closing.isClosing(one))
     if (given !== before) continue // One that came later didn't wait for this any more.
     done.add(tag)
     if (newestOf(still)?.arrived !== data.arrived) continue // dismissed or read
     await give(tag, data, {...look, ...addressFor(data, {opensAddress}), renotify: false, silent: true, actions: (one.actions ?? []).map(({action, title}) => ({action, title}))})
-    if (!await mayStillSay(data)) await takeDown(tag)
+    if (!await mayStillSay(data)) await takeDown(tag, {saysTooMuch: true})
   }
 })
 
@@ -825,7 +826,7 @@ const fillAll = async (tag, {roomId}, texts) => {
     const {room, show, onlyCertain} = known
     if (show !== 'message') return new Set()
     const coming = onItsWay.get(tag)
-    const [there] = await self.registration.getNotifications({tag}).catch(() => [])
+    const [there] = (await self.registration.getNotifications({tag}).catch(() => [])).filter(one => !self.closing.isClosing(one))
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
     let data = coming ?? newestOf(there) // none once it was read, dismissed or taken down
     const done = new Set()
@@ -840,7 +841,7 @@ const fillAll = async (tag, {roomId}, texts) => {
     await give(tag, data, {...look, ...addressFor(data, known), renotify: false, silent: true, actions: [REPLY]})
     const now = await knownOf(roomId)
     if (now.show === show && now.onlyCertain === onlyCertain) return done
-    await takeDown(tag) // signed out meanwhile, or chose to see less
+    await takeDown(tag, {saysTooMuch: true}) // signed out meanwhile, or chose to see less
     return new Set()
   }
 }
@@ -868,6 +869,8 @@ const handleMessage = async push => {
   })
   /** Whether it's the first notification for this message, and the person wants to see texts. */
   let isNotable = false
+  /** None, because somebody has achat on the screen. */
+  let isLeftOut = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
@@ -879,7 +882,7 @@ const handleMessage = async push => {
       const {room, show, onlyCertain} = known
       const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
-      const there = await self.registration.getNotifications().catch(() => [])
+      const there = (await self.registration.getNotifications().catch(() => [])).filter(one => !self.closing.isClosing(one))
       const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
       const mayTell = !onlyCertain || (await asked).onlyCertain // or it was read by the looser choice
@@ -897,16 +900,22 @@ const handleMessage = async push => {
       if (isInvitation(push)) data.invited = isSilent ? invited : now
       else if (last?.invited) data.invited = last.invited
       isNotable = show === 'message' && !isRepeated
+      // On screen the app shows the message itself, and how many are unread. A browser that can change notifications wants none for it then, and what's
+      // there of the same is over. Safari wants one for each push.
+      if (inUse && canChangeQuietly()) {
+        isLeftOut = true
+        return takeDown(tag)
+      }
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
-      // On screen the app shows the message itself, and how many are unread. A newer one stays.
-      if (isOutdated || inUse) await takeDown(tag, data.arrived)
+      // A newer one stays.
+      if (isOutdated || inUse) await takeDown(tag, {arrived: data.arrived, saysTooMuch: isOutdated})
       else if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
       if (!isOutdated) return
     }
   })
-  const noted = noteShown()
+  const noted = noteShown(isLeftOut)
   if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
@@ -914,6 +923,12 @@ const handleMessage = async push => {
   if (filled) goOnWith(filled)
   await Promise.all([noted, noteText?.({...read, soon: filled})])
 }
+
+/** What the app wants gone (src/features/pushSubscription.ts). Here, because that goes on when the app is closed. */
+const takeDownAll = ({takeDown: which, saysTooMuch}) => inTurn(async () => {
+  const wanted = new Set(which.map(({tag, timestamp}) => JSON.stringify([tag, timestamp])))
+  await self.closing.close((await self.registration.getNotifications()).filter(({tag, timestamp}) => wanted.has(JSON.stringify([tag, timestamp]))), goOnWith, saysTooMuch === true)
+})
 
 const handlePush = async (data, receivedAt) => {
   const push = readJson(data)
@@ -930,6 +945,7 @@ self.addEventListener('message', event => {
   if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
+  if (Array.isArray(event.data?.takeDown)) event.waitUntil(takeDownAll(event.data).catch(error => console.warn('Notifications may still be there', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
