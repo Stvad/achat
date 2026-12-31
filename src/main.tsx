@@ -4,6 +4,7 @@ import {App} from '@/app/App'
 import {makeRoomForKeyboard} from '@/app/keyboardRoom'
 import {followMatrixLinks} from '@/app/route'
 import {followNotificationTaps} from '@/app/taps'
+import {keepNewestWorker} from '@/app/updates'
 import {parseOAuthCallback} from '@/engine/oauth'
 
 document.getElementById('root')!.dataset.runs = '' // for public/start.js
@@ -15,7 +16,7 @@ if (callback) history.replaceState({}, '', '/')
 followNotificationTaps()
 followMatrixLinks()
 makeRoomForKeyboard()
-if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js')
+if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').then(keepNewestWorker)
 
 // No StrictMode: its double mount would open the encryption store twice.
 createRoot(document.getElementById('root')!).render(<App callback={callback} />)
