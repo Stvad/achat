@@ -219,7 +219,7 @@ export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().fo
 
 /** What the service worker noted about notifications (public/sw/notes.js). */
 const NOTES = ['/taps', '/texts', '/pushes']
-const OF_ONE_PERSON = [...NOTES, '/rooms']
+const OF_ONE_PERSON = [...NOTES, '/fronts', '/shown', '/looked', '/rooms']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
 const readKept = async (cache: Kept, path: string): Promise<unknown> => {

@@ -459,6 +459,13 @@ const stored = async (cache, path, key) => (await self.notes.within(READ_MS, sel
 /** Holds what the app writes for notifications (src/features/messagePush.ts) and the notes about them (public/sw/kept.js). Signing out empties it. */
 const openKept = () => self.keptForNotifications.open()
 
+/** How many of those that were shown the page can look up. */
+const SHOWN = 20
+/** Where each that was shown leads, for the page on an iPhone or iPad: it hears of no tap, but sees which have gone (src/features/wayFromTap.ts). */
+const noteShownThere = async ({opensAddress}, tag, {roomId, eventId, threadId, arrived}) => {
+  if (opensAddress && roomId) await self.notes.change(openKept(), '/shown', (before = []) => [...before, {at: Date.now(), tag, roomId, eventId, threadId: threadId ?? undefined, arrived}].slice(-SHOWN))
+}
+
 /** The room's picture, if the app has left one (src/features/notificationPictures.ts). */
 const lookIn = async roomId => {
   const icon = await stored(openKept(), `/picture/${encodeURIComponent(roomId)}`, 'icon')
@@ -490,6 +497,7 @@ const handleReminder = async ({id}) => {
   await self.onScreen.show(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
     body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
   })
+  await noteShownThere(known, `reminder:${id}`, {roomId, eventId})
 }
 
 const READ_MS = 1000
@@ -967,6 +975,7 @@ const handleMessage = async push => {
   /** Whether it's the first notification for this message, and the person wants to see texts. */
   let isNotable = false
   let wasOpen = false
+  let leads = Promise.resolve()
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
@@ -1009,11 +1018,14 @@ const handleMessage = async push => {
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (after.isUnsure) lookAgain(tag, data)
       if (isOutdated || inUse) await takeDown(tag, data.arrived)
-      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      else {
+        leads = noteShownThere(known, tag, data)
+        if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
+      }
       if (!isOutdated) return
     }
   })
-  const noted = noteShown(wasOpen)
+  const noted = Promise.all([noteShown(wasOpen), leads])
   if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
