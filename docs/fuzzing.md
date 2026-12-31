@@ -22,6 +22,8 @@ FUZZ_SEED=<seed> FUZZ_PATH="<path>" pnpm vitest run <file> -t "<name of the test
 
 `-t` matters: a path fits only the rule it came from. Without `FUZZ_PATH` it runs the whole round again, which helps if the single case passes. Then something in the test isn't decided by the case, such as the clock or `Math.random`, and that's what to fix first.
 
+“Property interrupted” means that a round took more than a minute. Its last case gets 30 more seconds to end. If the report says that it never ends, begin with that one: the random tests after it in the same file were skipped.
+
 Find out which is wrong, the code or the rule. Never loosen a rule only to make it pass. A bug gets a fix and an ordinary test with a name, because the next change to the generator makes different cases of the same seed.
 
 ## Adding one

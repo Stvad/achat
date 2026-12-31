@@ -317,39 +317,21 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
-/** Goes up with each test, which has a clock of its own. */
-let clock = 0
-const startClock = () => {
-  clock++
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-}
-/** The storage and `Response` go by the real event loop, so that has to turn between two steps of the time. fast-check cuts off a round that takes
- *  long, but the case in it goes on: it mustn't move the clock of the tests after it. */
+/** The storage and `Response` go by the real event loop, so that has to turn between two steps of the time. */
 const pass = async ms => {
-  const mine = clock
   let isOver = false
   setTimeout(() => { isOver = true }, ms)
   await settle()
   while (!isOver) {
-    if (mine !== clock) return never()
     await vi.advanceTimersToNextTimerAsync()
     await settle()
   }
 }
-beforeEach(startClock)
+beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => {
   endAll()
   vi.useRealTimers()
   vi.restoreAllMocks()
-})
-
-it('a case that was cut off leaves the clock of the next test alone', async () => {
-  void pass(1000)
-  startClock()
-  const next = vi.fn()
-  setTimeout(next, 1)
-  for (let i = 0; i < 5; i++) await settle()
-  expect(next).not.toHaveBeenCalled()
 })
 
 /** As this achat leaves it: the newest, with the one before beside it. */
