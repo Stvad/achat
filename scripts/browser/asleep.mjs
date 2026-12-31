@@ -1,6 +1,6 @@
 // A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed.
 import assert from 'node:assert/strict'
-import {assertStill, hold, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
+import {assertStill, hold, inThread, onScreen, openRoom, plainText, receiptsIn, rowsInSight, until} from './fixture.mjs'
 
 /** The same for a room and for a thread, each a scenario of its own, because both take too long together when the server is slow. */
 export const missedIn = kind => async ({page, gate, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
@@ -30,8 +30,9 @@ export const missedIn = kind => async ({page, gate, app, context, homeserver, al
       },
     }
   }
-  const room = place(page.locator('.conversation').first(), 'Message', async body => (await (await plainText(bob, roomId, body)).json()).event_id)
-  const thread = place(page.getByRole('region', {name: 'Thread', exact: true}), 'Reply in the thread', async body => (await sendInThread(bob, roomId, root, body)).event_id)
+  const send = async (body, more) => (await (await plainText(bob, roomId, body, more)).json()).event_id
+  const room = place(page.locator('.conversation').first(), 'Message', send)
+  const thread = place(page.getByRole('region', {name: 'Thread', exact: true}), 'Reply in the thread', body => send(body, inThread(root)))
 
   const look = to => page.evaluate(state => {
     Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state})
@@ -139,6 +140,7 @@ export const missedIn = kind => async ({page, gate, app, context, homeserver, al
     await here.say('half read', 30)
     await here.text('half read 29.').waitFor({state: 'attached'})
     await look('visible')
+    await here.timeline.locator('.unread-line + .message', {hasText: 'half read 0.'}).waitFor({state: 'attached'}) // and not the line from before
     await onScreen(here.line)
     // Gone again before the server has heard how far they got.
     await here.text('half read 14.').evaluate(element => new Promise(done => {
