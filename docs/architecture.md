@@ -52,7 +52,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 | Extension point | What it adds |
 |---|---|
-| `messageRenderersFacet` | How one kind of message looks |
+| `messageRenderersFacet` | How one kind of message looks, and with `width` how wide it is, such as a picture. A caption then keeps to that width |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageMarksFacet` | A small sign beside the time of a message, such as ✓✓ for one that was read. It has a word for screen readers, and can lead to an action by its id |

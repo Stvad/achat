@@ -11,7 +11,8 @@ export interface Measured {
 }
 
 export const UNMEASURED: Measured = {width: null, height: null, duration_ms: null, blurhash: null, thumbnail: null}
-const THUMBNAIL_PX = 800
+/** Twice as long as the longest side of a picture in a chat (`src/features/media/frame.ts`). */
+const THUMBNAIL_PX = 960
 /** A smaller picture needs no thumbnail. */
 const SMALL_FILE = 150_000
 const BLUR_PX = 32

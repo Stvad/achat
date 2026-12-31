@@ -3,10 +3,10 @@ import {frameOf} from './frame'
 import {FIT, keepInside, zoomAt} from './zoom'
 
 it('gives a picture the room it will need, whatever its shape', () => {
-  expect(frameOf({width: 4000, height: 3000})).toEqual({width: 320, height: 240})
-  expect(frameOf({width: 1000, height: 4000})).toEqual({width: 95, height: 380})
+  expect(frameOf({width: 4000, height: 3000})).toEqual({width: 480, height: 360})
+  expect(frameOf({width: 1000, height: 4000})).toEqual({width: 120, height: 480})
   expect(frameOf({width: 200, height: 100})).toEqual({width: 200, height: 100})
-  expect(frameOf({width: 9000, height: 10})).toEqual({width: 320, height: 72})
+  expect(frameOf({width: 9000, height: 10})).toEqual({width: 480, height: 72})
   expect(frameOf({width: 512, height: 512}, true)).toEqual({width: 160, height: 160})
   expect(frameOf({width: null, height: null})).toBeNull()
 })

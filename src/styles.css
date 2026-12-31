@@ -142,7 +142,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .sender { overflow-wrap: anywhere; padding: 0 .75rem; color: var(--quiet); font-size: .8rem; text-decoration: none; }
 /* Only for screen readers. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.bubble { position: relative; max-width: 100%; padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
+/* `--fits` is the width of a picture in it, which has 4px around it. A narrow one leaves its caption room for a few words in each line. */
+.bubble { position: relative; max-width: min(100%, max(14rem, var(--fits, 100%) + 8px)); padding: .45rem .75rem; border-radius: 14px; background: var(--panel); }
 .mine > .bubble { background: var(--mine); }
 .more { position: absolute; top: -.8rem; right: .3rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); opacity: 0; }
 .more:focus-visible { opacity: 1; }

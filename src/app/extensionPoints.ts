@@ -66,8 +66,11 @@ export interface MessageRenderer {
   id: string
   matches: (message: Message) => boolean
   Component: ComponentType<{message: Message}>
+  /** How many pixels wide this is at most, for something that has its own width, such as a picture. What else is in the
+   *  bubble, such as a caption, then goes on in the next line instead of making it wider. */
+  width?(message: Message): number | null
 }
-export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(yes, false), Component: component})
+export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(yes, false), Component: component, width: maybe(asks(orNothing(number), null))})
 
 /** A stretch of a text that becomes a link. */
 export interface TextLink {

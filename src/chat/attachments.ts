@@ -68,7 +68,7 @@ export interface Attachments {
 /** Larger claims are nonsense, and would make nonsense of the layout. */
 const MAX_SIDE = 100_000
 const MAX_WAVEFORM = 1024
-const PREVIEW_PX = 800
+const PREVIEW_PX = 960
 /** The engine has them already, unless the chat was never open. */
 const MEMBERS_MS = 3000
 const BLUR_PX = 32
