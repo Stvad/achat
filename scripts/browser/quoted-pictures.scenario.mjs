@@ -1,11 +1,12 @@
 // A small picture in the quote of a photo, a video or a sticker, also when the original isn't loaded.
 import assert from 'node:assert/strict'
-import {encryption, hold, menuOf, onScreen, openRoom, plainText, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
+import {encryption, hold, keysInBackup, onScreen, openRoom, plainText, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
 const nameOf = ({url}) => url.split('/').at(-1)
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
+  await bob.setDisplayName('Bob') // the usual one takes two lines beside a picture
   const {room_id: oldRoom} = await alice.createRoom({name: 'Old photos', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(oldRoom)
   await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(oldRoom))
@@ -24,6 +25,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, oldRoom, `more ${sent + i}`)))
   for (const [name, id] of Object.entries(ids)) await send(oldRoom, 'm.room.message', {msgtype: 'm.text', body: `about ${name}`, 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
 
+  await keysInBackup(alice, 2)
   gate.holdSecondPage()
   await page.goto(app)
   await signIn()
@@ -41,6 +43,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await quoteIn('about film').getByText('Video', {exact: true}).waitFor()
   await quoteIn('about wave').getByText('Sticker', {exact: true}).waitFor()
   await quoteIn('about words').getByText('Words').waitFor()
+  await quoteIn('about hidden').getByText('Photo', {exact: true}).waitFor()
   await until('all quotes', async () => await page.locator('.tiny-picture').count() === 4)
   const boxes = () => page.locator('.quote').evaluateAll(all => all.map(quote => { const {y, width, height} = quote.getBoundingClientRect(); return [y, width, height].map(Math.round) }))
   const before = await boxes()
@@ -54,7 +57,6 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await shot('not-loaded')
   step('a quote shows a small picture of a photo, a video or a sticker, without the original being loaded and without moving anything')
 
-  await quoteIn('about hidden').getByText('Photo', {exact: true}).waitFor()
   assert.equal(await quoteIn('about hidden').locator('.tiny-picture').count(), 0)
   assert.ok(!isFetched(behind), 'what’s hidden isn’t even fetched')
   await bob.sendEvent(oldRoom, 'm.room.message', {msgtype: 'm.image', body: '* light.png', 'm.new_content': {msgtype: 'm.image', body: 'light.png', file: light, info: {size: 40_000}, [HIDDEN]: true}, 'm.relates_to': {rel_type: 'm.replace', event_id: ids.light}})
@@ -74,12 +76,23 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByLabel('Message', {exact: true}).fill('this one!')
   await page.getByRole('button', {name: 'Send'}).click()
   await until('the picture', () => hasPicture(quoteIn('this one!')))
+  const [red, , blue] = await quoteIn('this one!').locator('.tiny-picture img').evaluate(image => {
+    const context = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d')
+    context.drawImage(image, 0, 0, 1, 1)
+    return [...context.getImageData(0, 0, 1, 1).data]
+  })
+  assert.ok(red > blue, 'the first one is orange, and the second one blue')
   await shot('answered')
   const {width, height} = await quoteIn('this one!').locator('.tiny-picture').boundingBox()
   assert.deepEqual([width, height], [40, 40])
-  await quoteIn('this one!').locator('.tiny-picture').click()
-  await onScreen(page.locator(`[data-event="${first}"]`))
+  for (let sent = 0; sent < 12; sent++) await plainText(bob, roomId, `after that ${sent}.`)
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the orange one', 'm.relates_to': {'m.in_reply_to': {event_id: first}}})
+  await onScreen(quoteIn('the orange one'))
+  const original = page.locator(`[data-event="${first}"]`)
+  assert.ok((await original.boundingBox()).y < -300, 'or it wouldn’t say that something led there')
+  await until('the picture there, too', () => hasPicture(quoteIn('the orange one')))
+  await quoteIn('the orange one').locator('.tiny-picture').click()
+  await onScreen(original)
   assert.equal(await page.locator('.viewer').count(), 0, 'a tap on it leads to the message, as anywhere in the quote')
-  await (await menuOf(page, 'this one!')).waitFor()
   step('an answer to one of two photos shows which')
 }

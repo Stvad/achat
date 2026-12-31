@@ -360,7 +360,7 @@ describe('the picture of a photo that’s quoted', () => {
 
   it('comes with the quote, whether the original is loaded or not', async () => {
     const content = {source: JSON.stringify(full), thumbnail: JSON.stringify(small)}
-    const picture = {roomId: '!r:x', kind: 'm.image', attachment: expect.objectContaining({width: 400, height: 300, size: 2_000_000, blurhash: BLUR, spoiler: null}), content}
+    const picture = {roomId: '!r:x', kind: 'm.image', attachment: expect.objectContaining({width: 400, height: 300, size: 2_000_000, blurhash: BLUR, spoiler: null}), content, address: 'mxc://x/small'}
     expect(loaded(content)).toMatchObject({text: 'Photo', picture})
     expect(await lookedUp(photo())).toMatchObject({text: 'Photo', picture})
     expect((await lookedUp(photo()))?.picture?.attachment).toEqual(loaded(content)?.picture?.attachment)
@@ -381,6 +381,39 @@ describe('the picture of a photo that’s quoted', () => {
     expect((await lookedUp({...photo(), ...relations}, edit({info: {...info, thumbnail_file: other}})))?.picture?.content.thumbnail).toBe(JSON.stringify(other))
     expect(await lookedUp({...photo(), ...relations}, edit({[HIDDEN]: true}))).toMatchObject({text: 'Photo', picture: null})
     expect((await lookedUp({...photo(), ...relations}, {...edit({[HIDDEN]: true}), sender: '@c:x'}))?.picture, 'by somebody else').not.toBeNull()
+  })
+
+  it('isn’t there while nobody can tell whether an edit hid it', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const edited = {...photo(), unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}}
+    expect(await lookedUp(edited, {type: 'm.room.encrypted', event_id: '$e', sender: '@b:x', content: {}}), 'its key is missing').toMatchObject({state: 'known', picture: null})
+    const covered = {...edited, content: photo({[HIDDEN]: true}).content}
+    const takenBack = {...photo(), event_id: '$e', content: {'m.new_content': photo().content, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}}
+    expect(await lookedUp(covered, takenBack), 'the engine may refuse that edit').toMatchObject({state: 'known', picture: null})
+  })
+
+  it('isn’t there any more if an edit has come and can’t be fetched', async () => {
+    let isOffline = false
+    const {quote, load, emit} = setUp({eventSource: async () => {
+      if (isOffline) throw new Error('offline')
+      return {source: JSON.stringify(photo()), encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}
+    }})
+    await load()
+    isOffline = true
+    emit(edits('$q'))
+    await vi.waitFor(() => expect(quote()).toMatchObject({state: 'known', text: 'Photo', picture: null}))
+    isOffline = false
+    await load()
+    expect(quote()?.picture).not.toBeNull()
+  })
+
+  it('is the same one for a file whose key is written in another order, and only smudges where there’s nothing small', () => {
+    const other = JSON.stringify(Object.fromEntries(Object.entries(small).toReversed()))
+    expect(loaded({source: 'mxc://x/full', thumbnail: other})?.picture?.address).toBe('mxc://x/small')
+    const encrypted = {source: JSON.stringify(full), size: 2_000_000}
+    expect(loaded(encrypted)?.picture?.attachment?.blurhash).toBe(BLUR)
+    expect(loaded({...encrypted, blurhash: null})?.picture).toBeNull()
   })
 
   it('goes with the message when that’s deleted', async () => {

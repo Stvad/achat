@@ -67,3 +67,12 @@ it('makes a space that nobody can find or join without an invitation', async () 
   expect(await spaces.create({name: 'Family', people: ['@bea:x']})).toBe('!new')
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({name: 'Family', kind: 'space', invite: ['@bea:x'], public: false}))
 })
+
+it('lets whoever may set a space’s name change what it’s called', async () => {
+  const change = async (own_power_level: number, levels: object) => {
+    const {engine} = fakeEngine({members: {permissions: async () => ({own_power_level, can_invite: true, can_manage_children: false}), powerLevels: async () => levels}})
+    return createSpaces({engine, userId: '@me:x', rooms: () => []} as unknown as ChatCore).allowed('space')
+  }
+  expect(await change(50, {state_default: 50, events: {}})).toEqual({rooms: false, invite: true, change: true})
+  expect(await change(50, {state_default: 50, events: {'m.room.name': 100}})).toEqual({rooms: false, invite: true, change: false})
+})

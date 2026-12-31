@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import {expect, it} from 'vitest'
-import {fileInEvent, quotedPicture, sourceOfTiny} from './quotedPictures'
+import {sourceOfTiny} from './attachments'
+import {pictureInEvent} from './quotedPictures'
 
 const odd = fc.oneof(fc.constant(undefined), fc.jsonValue())
 const address = fc.constantFrom('mxc://x/a', 'mxc://x/b', '')
@@ -16,8 +17,7 @@ const type = fc.oneof(fc.constantFrom('m.room.message', 'm.sticker'), odd)
 it('copes with whatever somebody wrote, and has nothing in it that they didn’t', () => {
   let [shown, small] = [0, 0]
   fc.assert(fc.property(type, content, (type, content) => {
-    const found = fileInEvent(type, content, false)
-    const picture = found && quotedPicture('!r:x', found)
+    const picture = pictureInEvent('!r:x', type, content, false)
     if (!picture) return
     shown++
     const written = content as {url?: unknown; file?: unknown; info?: {thumbnail_url?: unknown; thumbnail_file?: unknown} | null}
@@ -34,7 +34,6 @@ it('copes with whatever somebody wrote, and has nothing in it that they didn’t
 
 it('never has what its sender hid', () => {
   fc.assert(fc.property(type, content, (type, content) => {
-    const found = fileInEvent(type, content, true)
-    expect(found && quotedPicture('!r:x', found)).toBeNull()
+    expect(pictureInEvent('!r:x', type, content, true)).toBeNull()
   }))
 })

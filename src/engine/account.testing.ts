@@ -1,6 +1,7 @@
 import {EngineError, type Engine} from './engine'
 import type {Me} from './recovery'
 import {checkValue} from './recoveryKey'
+import {signingKeys} from './status.testing'
 
 /** One set of keys. Only the same object is the same key. */
 type Keys = object
@@ -129,7 +130,7 @@ export class Account {
         if (here.backup !== this.backup) here.backup = null
         return {cloud_keys: this.backup ? 0 : null, can_restore: here.backup !== null}
       }),
-      status: async () => ({verification: here.identity ? 'verified' : 'unverified', cross_signing_ready: here.identity !== null, backup_unlocked: here.backup !== null}),
+      status: async () => ({verification: here.identity ? 'verified' : 'unverified', signing_keys: signingKeys(here.identity !== null), backup_unlocked: here.backup !== null}),
       resetIdentity: async () => {
         if (await replace(false)) return {step: 'done', recovery_key: await enable()}
         pending = true

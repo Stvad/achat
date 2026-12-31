@@ -1,14 +1,14 @@
 // Both devices ask for a comparison at the same moment, before either has heard of the other. The engine calls off both.
 import assert from 'node:assert/strict'
 import {hold, openSettings, until} from './fixture.mjs'
-import {newDevice} from './newcomer.mjs'
+import {anotherOwnDevice} from './newcomer.mjs'
 
 export const run = async world => {
-  const {page, app, gate, me, signIn, unlock, step} = world
+  const {page, app, gate, signIn, unlock, step} = world
   await page.goto(app)
   await signIn()
   await unlock()
-  const {page: other, close} = await newDevice(world, me)
+  const {page: other, close} = await anotherOwnDevice(world)
   await other.getByRole('link', {name: 'Use another device'}).click()
   await openSettings(page)
   const verify = page.getByRole('region', {name: 'Your devices'}).getByRole('button', {name: 'Verify achat'})
