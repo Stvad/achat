@@ -123,11 +123,12 @@ describe('when that session is started', () => {
     expect(NOT_THEN.map(how => runs(job, {fuzz: {result: 'failure'}}, how))).toEqual([false, false, false])
   })
 
-  it('is once for each round of the browser tests that found something new, or what fails for hours would start one every hour', () => {
+  it('is once for each round of the browser tests that found something new, or what fails for hours would start one each time', () => {
     const job = jobIn('browser-round.yml')
     expect(job).toContain('\n    needs: say\n')
-    expect([{new: 'yes'}, {new: ''}, {}].map(outputs => runs(job, {say: {outputs}}))).toEqual([true, false, false])
-    expect([...NOT_THEN, {ref: 'refs/heads/claude/try'}].map(how => runs(job, {say: {outputs: {new: 'yes'}}}, how))).toEqual([false, false, false, false])
+    const ofPush = {event_name: 'push'}
+    expect([{new: 'yes'}, {new: ''}, {}].map(outputs => runs(job, {say: {outputs}}, ofPush))).toEqual([true, false, false])
+    expect([...NOT_THEN, {ref: 'refs/heads/claude/try'}].map(how => runs(job, {say: {outputs: {new: 'yes'}}}, {...ofPush, ...how}))).toEqual([false, false, false, false])
   })
 
   it.each([
