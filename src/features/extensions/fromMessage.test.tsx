@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
+import {roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {Identity, Message} from '@/chat/api'
@@ -49,6 +50,7 @@ afterEach(async () => {
   extensions.dispose()
   page.remove()
   location.hash = ''
+  history.replaceState({}, '') // or the next test would seem to come from there, too
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -328,6 +330,25 @@ describe('a new version', () => {
     encrypted = false
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(button('Update and turn on')).toBeDefined()
+  })
+
+  it('leads back once that’s done, if the person came from a conversation, unlike one that’s new', async () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    const pressHavingComeFrom = async (before: string, name: string) => {
+      history.replaceState({before}, '')
+      await press(name)
+    }
+    keepCopies()
+    await show(block(CODE), ANN)
+    await pressHavingComeFrom(roomHref('!a:x'), 'Turn on')
+    expect(back).not.toHaveBeenCalled()
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    const here = location.hash
+    await pressHavingComeFrom(settingsHref, 'Update')
+    expect([location.hash, back.mock.calls.length]).toEqual([here, 0])
+    await show(block(NEWER.replace('[0]', '[1]')), {...ANN, sentAt: 12})
+    await pressHavingComeFrom(roomHref('!a:x'), 'Update')
+    expect(back).toHaveBeenCalledOnce()
   })
 
   it('says so if it’s the one they had before', async () => {

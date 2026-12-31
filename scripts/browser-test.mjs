@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--again <report>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
-// Matrix server of its own that has these, too.
+// Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
+// LATE: then it's left out there, unless it's named with `--only`.
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
+// With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
-import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -22,8 +24,8 @@ import {partOf} from './browser/parts.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 
-const {values: {only, part, times, shots}, positionals} = parseArgs({allowPositionals: true, options: {
-  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, shots: {type: 'string'},
+const {values: {only, part, times, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, again: {type: 'string'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -33,9 +35,13 @@ const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-const wanted = partOf((only ?? all.filter(name => !APART.includes(name)))
+const usual = () => partOf((only ?? all.filter(name => !APART.includes(name)))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
+/** None if there's no report: then that run hasn't got as far. */
+const failedIn = report => (existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')).runs : []).filter(({failed}) => failed !== null)
+  .flatMap(({browserName, scenario, seed}) => Array.from({length: 3}, () => ({browserName, scenario, seed})))
+const wanted = again ? failedIn(again) : usual()
 if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
@@ -62,7 +68,7 @@ const withHomeserver = async (what, settings, use) => {
     return await use(await homeserver.started)
   } finally {
     homeserver.users--
-    if (times > 1 && !homeserver.users && homeservers.delete(homeserver)) await homeserver.started.then(({stop}) => stop(), () => {})
+    if ((times > 1 || again) && !homeserver.users && homeservers.delete(homeserver)) await homeserver.started.then(({stop}) => stop(), () => {})
   }
 }
 
@@ -93,6 +99,8 @@ const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 
 /** More than the longest that a test usually waits for something. */
 const SHOWN_MS = 15_000 * PATIENCE + 10_000
 const seeded = seed => seed === null ? '' : ` with LATE=${seed}`
+const messageOf = error => String(error?.message ?? error)
+/** Gives what failed, or null. */
 const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
@@ -101,14 +109,14 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     prepare: context => prepare?.(context, {browserName})})
   try {
     await inTime(run(world))
-    assert.deepEqual(world.problems, [])
+    assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
-    return true
+    return null
   } catch (error) {
-    timeline.note('test', `failed: ${error.message}`)
+    timeline.note('test', `failed: ${messageOf(error)}`)
     console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     await world.shot('failure')?.catch(() => {})
-    return false
+    return messageOf(error)
   } finally {
     await world.finish()
     await closeBrowser(world.context)
@@ -125,11 +133,28 @@ const tryOne = async which => {
     return await withHomeserver(`${browserName} ${scenario}`, settings, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
   } catch (error) {
     console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
-    return false
+    return messageOf(error)
   }
 }
-const results = await runCrowd(wanted.map(which => () => tryOne(which)))
+/** Whoever names a scenario wants to see it, also if it's known to fail. */
+const whyLeftOut = async ({scenario, seed}) => (seed === null || only ? undefined : (await import(`./browser/${scenario}.scenario.mjs`).catch(() => ({}))).failsLate) // one that can't be loaded fails when it's tried
+const goThrough = async which => {
+  const leftOut = await whyLeftOut(which)
+  if (!leftOut) return {...which, failed: await tryOne(which)}
+  console.log(`browser-test: ${which.browserName} ${which.scenario} is left out with LATE, because of ${leftOut}`)
+  return {...which, failed: null, leftOut}
+}
+const runs = []
+/** After each one, because whoever ended this from outside would lose them all otherwise. */
+const report = isOver => process.env.BROWSER_REPORT && writeFileSync(process.env.BROWSER_REPORT, JSON.stringify({isOver, runs}))
+const results = await runCrowd(wanted.map(which => async () => {
+  const run = await goThrough(which)
+  runs.push(run)
+  report(false)
+  return run
+}))
+report(true)
 await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
-const passed = results.length === wanted.length && results.every(Boolean)
+const passed = results.length === wanted.length && results.every(({failed}) => failed === null)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
 process.exit(passed ? 0 : 1)
