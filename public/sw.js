@@ -751,7 +751,7 @@ const miscounted = async (isSure, done) => {
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) await self.closing.close([one], goOnWith)
+    if (known.left === 0 && data.isCorrected) await self.closing.close([one], goOnWith, !await mayStillSay(data))
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
@@ -904,7 +904,7 @@ const handleMessage = async push => {
       // there of the same is over. Safari wants one for each push.
       if (inUse && canChangeQuietly()) {
         isLeftOut = true
-        return takeDown(tag)
+        return takeDown(tag, {saysTooMuch: !!last && !await mayStillSay({...last, roomId})})
       }
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
@@ -926,8 +926,10 @@ const handleMessage = async push => {
 
 /** What the app wants gone (src/features/pushSubscription.ts). Here, because that goes on when the app is closed. */
 const takeDownAll = ({takeDown: which, saysTooMuch}) => inTurn(async () => {
-  const wanted = new Set(which.map(({tag, timestamp}) => JSON.stringify([tag, timestamp])))
-  await self.closing.close((await self.registration.getNotifications()).filter(({tag, timestamp}) => wanted.has(JSON.stringify([tag, timestamp]))), goOnWith, saysTooMuch === true)
+  // What was only read is left alone once a newer one has taken its place. What says too much goes in any case, also if it was shown again since.
+  const nameOf = ({tag, timestamp}) => JSON.stringify(saysTooMuch ? [tag] : [tag, timestamp])
+  const wanted = new Set(which.map(nameOf))
+  await self.closing.close((await self.registration.getNotifications()).filter(one => wanted.has(nameOf(one))), goOnWith, saysTooMuch === true)
 })
 
 const handlePush = async (data, receivedAt) => {

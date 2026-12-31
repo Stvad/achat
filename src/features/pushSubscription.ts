@@ -119,6 +119,6 @@ export const closeNotifications = async (matches: (tag: string, data: unknown) =
   const over = shown.filter(({tag, data}) => matches(tag, data))
   // On Android it takes a while until they're surely gone (public/sw/closing.js), and achat may be closed before.
   if (/Android/.test(navigator.userAgent) && registration?.active && over.length) {
-    registration.active.postMessage({takeDown: over.map(({tag, ...one}) => ({tag, timestamp: (one as {timestamp?: number}).timestamp})), saysTooMuch})
+    registration.active.postMessage({takeDown: over.map(one => ({tag: one.tag, timestamp: (one as Notification & {timestamp?: number}).timestamp})), saysTooMuch})
   } else over.forEach(notification => notification.close())
 }
