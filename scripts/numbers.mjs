@@ -14,7 +14,7 @@ const BOT = 'github-actions[bot]'
 
 // ——— What the numbers are ———
 
-const median = values => {
+export const median = values => {
   if (!values.length) return null
   const sorted = values.toSorted((a, b) => a - b)
   const middle = sorted.length >> 1

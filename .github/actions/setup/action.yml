@@ -3,8 +3,7 @@
 name: Set up
 inputs:
   browser:
-    description: The browser to install, for Playwright
-    required: true
+    description: The browser to install, for Playwright. Without it, none is
 runs:
   using: composite
   steps:
@@ -38,7 +37,8 @@ runs:
       run: |
         install() { sudo env "PATH=$PATH" timeout --kill-after=5 60 node_modules/.bin/playwright install-deps webkit; }
         install || { sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt; sudo dpkg --configure -a; install; } || install
-    - run: pnpm exec playwright install $BROWSER
+    - if: inputs.browser
+      run: pnpm exec playwright install $BROWSER
       shell: bash
       env:
         BROWSER: ${{ inputs.browser }}

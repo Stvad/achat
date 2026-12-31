@@ -25,8 +25,8 @@ const stored = page => page.evaluate(async () => {
 })
 
 export const run = async world => {
-  const {homeserver, gate, bob, browserName, step, shot} = world
-  const {user, id} = await register(homeserver, `carol-${browserName}`)
+  const {homeserver, gate, alice, bob, step, shot} = world
+  const {user, id} = await register(homeserver, `carol-of-${alice.getUserIdLocalpart()}`)
   const sent = []
   gate.meddle = ({path, body}) => void sent.push(path, body)
   const first = await newDevice(world, user)
