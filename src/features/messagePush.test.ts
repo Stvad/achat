@@ -4,7 +4,7 @@ import {declineMessagePush, openKept, rememberRooms, showOnlyCertain, showsOnlyC
 const kept = new Map<string, Response>()
 beforeEach(() => {
   kept.clear()
-  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path), keys: async () => [...kept.keys()]})})
 })
 afterEach(() => void vi.unstubAllGlobals())
 const room = (looks: Record<string, KnownLook>, id = '!a:x'): KnownRoom => ({id, name: 'Dinner', personId: null, encrypted: true, look: Object.values(looks).at(0) ?? null, looks})
@@ -43,7 +43,7 @@ it('loses nothing that’s wanted when it’s told twice at once, nor after one 
 })
 
 it('keeps the notes about notifications for the same person, and not for the next one', async () => {
-  const notes = ['/taps', '/texts', '/pushes']
+  const notes = ['/taps', '/texts', '/pushes', '/picture/!a%3Ax']
   await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
   notes.forEach(path => kept.set(path, Response.json([])))
   await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])

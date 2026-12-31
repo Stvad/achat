@@ -415,7 +415,7 @@ const REPORTS = 'achat-push-reports-v1'
  *  bad connection it waits 90 seconds for them, and keeps the pushes that come meanwhile only in its memory. */
 const LOOK = self.pictures
 
-/** The service worker can't send anything: it uses the login only to get keys. So this opens the app. iPhones and iPads show no buttons. */
+/** The service worker can't send anything: encrypting takes the engine. So this opens the app. iPhones and iPads show no buttons. */
 const REPLY = {action: 'reply', title: 'Reply'}
 
 const readJson = data => {

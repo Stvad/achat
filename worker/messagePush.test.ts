@@ -236,6 +236,52 @@ describe('message notifications', () => {
     expect([late, stored.has('achat.notifications'), subscription]).toEqual([[], false, null])
   })
 
+  it('goes by a choice of less right away, also if the storage fails for a moment', async () => {
+    await messages.turnOnMessagePush(registrar)
+    let fails = 1
+    const put = vi.fn(async () => { if (fails-- > 0) throw new Error('The browser gave up.') })
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
+    shown = ['!a:x', 'reminder:1']
+    await messages.showInNotifications(registrar, 'nothing')
+    expect([shown, withContents, put.mock.calls.length > 1]).toEqual([['reminder:1'], false, true])
+    ;[fails, shown] = [1, ['!a:x']]
+    put.mockClear()
+    await messages.showOnlyCertain(true)
+    expect([shown, put.mock.calls.length]).toEqual([[], 2])
+  })
+
+  it('says so if a choice can’t be kept, and takes down what’s there all the same', async () => {
+    await messages.turnOnMessagePush(registrar)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('keptForNotifications', {make: async () => { throw new Error('The browser gave up.') }, forget: async () => true})
+    for (const choose of [() => messages.showInNotifications(registrar, 'nothing'), () => messages.showOnlyCertain(true)]) {
+      shown = ['!a:x']
+      await expect(choose()).rejects.toThrow('gave up')
+      expect(shown).toEqual([])
+    }
+    expect(withContents).toBe(false)
+  })
+
+  it('leaves nothing here after it was turned off, also if the browser can’t end the subscription', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const forget = vi.fn(async () => true)
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}}), forget})
+    shown = ['!a:x']
+    vi.spyOn(pushManager, 'getSubscription').mockResolvedValue({...asSubscription('key1'), unsubscribe: async () => { throw new Error('No connection') }})
+    await expect(messages.turnOffMessagePush(registrar)).rejects.toThrow('No connection')
+    vi.restoreAllMocks()
+    expect([shown, forget.mock.calls.length, server.size]).toEqual([[], 1, 0])
+  })
+
+  it('asks whether it’s still wanted before it empties what notifications need', async () => {
+    const forget = vi.fn<(wanted: () => boolean) => Promise<boolean>>(async () => true)
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}}), forget})
+    let isWanted = true
+    await messages.forgetNotifications(() => isWanted)
+    isWanted = false
+    expect(forget.mock.calls.map(([wanted]) => wanted())).not.toContain(true)
+  })
+
   it('leaves the next login’s choice alone when the homeserver answers late', async () => {
     await messages.turnOnMessagePush(registrar)
     const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
