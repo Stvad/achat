@@ -38,8 +38,8 @@ it('brings back the messages on a new device with the last key that was made, an
   const next = await carol.device().open()
   await next.untilItHas(roomId)
   await soon(() => expect(next.chat.messages(roomId).map(({kind}) => kind)).toContain('undecryptable'))
-  await expect(next.recovery.unlockWithRecoveryKey(next.me, lost)).rejects.toThrow(DOESNT_FIT)
-  expect(await next.recovery.unlockWithRecoveryKey(next.me, key)).toBe('opened')
+  await expect(next.unlockWith(lost)).rejects.toThrow(DOESNT_FIT)
+  expect(await next.unlockWith(key)).toBe('opened')
   await reads(next, roomId, 'written before there was a key')
 })
 
@@ -52,15 +52,18 @@ it('shows other apps that this device is hers', async () => {
   await untilHeard(bob, 'Bob’s app to see it too', () => seesAsVerified(bob, carol.id, device))
 })
 
-/** All that a device has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
-const storedOn = async ({databases, localStorage}: Awaited<ReturnType<typeof carolAndBob>>['phone']) => {
-  const read = (value: unknown): string => {
-    if (value instanceof ArrayBuffer) value = new Uint8Array(value)
-    if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('latin1')
-    if (Array.isArray(value) && value.every(item => typeof item === 'number')) return Buffer.from(value).toString('latin1')
-    return value && typeof value === 'object' ? Object.values(value).map(read).join('\n') : String(value)
-  }
-  const texts = [JSON.stringify(localStorage)]
+/** All that's in it, as text. Bytes are read as Latin-1, so a key among them still shows. */
+const read = (value: unknown, within: readonly object[] = []): string => {
+  if (value instanceof ArrayBuffer) value = new Uint8Array(value)
+  if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('latin1')
+  if (Array.isArray(value) && value.every(item => typeof item === 'number')) return Buffer.from(value).toString('latin1')
+  if (!value || typeof value !== 'object') return String(value)
+  if (within.includes(value)) return ''
+  const more = value instanceof Error ? [value.message, value.stack, value.cause] : value instanceof Map || value instanceof Set ? [...value] : []
+  return [...Object.values(value), ...more].map(item => read(item, [...within, value])).join('\n')
+}
+const storedOn = async ({databases, localStorage, sessionStorage}: Awaited<ReturnType<typeof carolAndBob>>['phone']) => {
+  const texts = [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]
   for (const {name} of await databases.databases()) {
     const database = await answerOf(databases.open(name!))
     for (const store of database.objectStoreNames) texts.push(read(await answerOf(database.transaction(store).objectStore(store).getAll())))
@@ -82,7 +85,7 @@ it('puts the key in no request, log or storage', async () => {
   const whileShown = await storedOn(phone)
   await achat.recovery.confirmKeySaved(achat.me, second)
   await achat.stop()
-  const places = {whileShown, stored: await storedOn(phone), sent: sent.join('\n'), said: JSON.stringify(said.flatMap(({mock}) => mock.calls.map(all => all.map(String))))}
+  const places = {whileShown, stored: await storedOn(phone), sent: sent.join('\n'), said: read(said.map(({mock}) => mock.calls))}
   expect([sent.length > 20, whileShown.includes(achat.me.session.user_id), places.stored.includes(achat.me.session.device_id)], 'or this looks in the wrong places').toEqual([true, true, true])
   const formsOf = (key: string) => {
     const bytes = Buffer.from(decodeRecoveryKey(key)!)
@@ -105,11 +108,13 @@ it('makes another key for the same account, which opens all that the old one did
   const before = await keysOf(achat)
   const key = await achat.recovery.replaceRecoveryKey(achat.me)
   await achat.recovery.confirmKeySaved(achat.me, key)
-  expect(await keysOf(achat), 'only the recovery key').toEqual({...before, recoveryKey: expect.not.stringMatching(before.recoveryKey!)})
+  const now = await keysOf(achat)
+  expect(now.recoveryKey).not.toBe(before.recoveryKey)
+  expect(now, 'only the recovery key').toEqual({...before, recoveryKey: now.recoveryKey})
   await achat.stop()
   const laptop = await another().open()
-  await expect(laptop.recovery.unlockWithRecoveryKey(laptop.me, old)).rejects.toThrow(DOESNT_FIT)
-  expect(await laptop.recovery.unlockWithRecoveryKey(laptop.me, key)).toBe('opened')
+  await expect(laptop.unlockWith(old)).rejects.toThrow(DOESNT_FIT)
+  expect(await laptop.unlockWith(key)).toBe('opened')
   await soon(() => expect(remindersOf(laptop)()).toEqual(['written before achat existed']))
   await reads(laptop, roomId, 'written before achat existed')
 })
@@ -125,6 +130,7 @@ it('starts over once that’s approved on the server’s page, and changes nothi
   await old.stop()
   const {phone, open: openLast} = another()
   const last = await openLast()
+  await last.untilServerKnowsIt()
   const before = await keysOf(last)
   let isApproved = false
   /** The identities that it wanted to upload, in the order of asking. */

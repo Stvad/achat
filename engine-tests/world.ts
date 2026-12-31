@@ -11,7 +11,7 @@ const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: a
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
-  const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
+  const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
@@ -82,8 +82,8 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
-      // Node has these, and no browser does. Only a page has `localStorage`.
-      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined,
+      // Node has these, and no browser does. Only a page has storage of that kind.
+      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined, sessionStorage: undefined,
       ...more,
     }
     // What isn't given is as in Node: `performance`, `Response` and so on.
@@ -136,11 +136,11 @@ export const createDevice = (bundles: Bundles) => {
   return {
     network,
     /** What's on the device, for tests that look at it or damage it. */
-    databases, localStorage,
+    databases, localStorage, sessionStorage,
     /** achat's page, freshly loaded. */
     openPage: () => {
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = new Window({url: ORIGIN}) // for the HTML in messages
-      const page = createWorld('Window', {localStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
+      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {

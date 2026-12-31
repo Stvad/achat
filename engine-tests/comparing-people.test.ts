@@ -145,7 +145,7 @@ const bothWithAchat = async () => {
   const {alice, bob, friend, friendsRecoveryKey, achat: hers, aliceId, bobId} = all
   const {phone: his, open} = deviceOf(friend)
   const theirs = await open()
-  await theirs.recovery.unlockWithRecoveryKey(theirs.me, friendsRecoveryKey)
+  await theirs.unlockWith(friendsRecoveryKey)
   const id = await directChat(alice, bob)
   await Promise.all(([[hers, bobId], [theirs, aliceId]] as const).map(([{chat}, other]) => soon(() => expect([chat.room(id)?.personId, chat.verifyPerson.canVerify()]).toEqual([other, true]))))
   return {...all, his, here: hers.chat.verifyPerson, there: theirs.chat.verifyPerson}
