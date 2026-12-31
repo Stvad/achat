@@ -21,3 +21,12 @@ it.each([
   for (const words of not) expect(page.textContent).not.toContain(words)
   await act(async () => root.unmount())
 })
+
+it.each([true, undefined])('offers to ask again only once that takes long: %s', async isSlow => {
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  const chat = standIn({verification: {current: () => ({step: 'waiting', asked: true, isSlow}), isKeyless: () => false, stop: () => {}, match: async () => {}, differ: async () => {}}})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><AnotherDevice /></AppProvider>))
+  expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(isSlow ? ['Ask again', 'Cancel'] : ['Cancel'])
+  await act(async () => root.unmount())
+})

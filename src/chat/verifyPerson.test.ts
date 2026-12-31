@@ -67,6 +67,28 @@ it('compares with the one who was picked, and says verified only once the engine
   expect(verify.current()!.now.step).toBe('done')
 })
 
+it('takes up what the other side said before the engine had answered with the request’s id', async () => {
+  const {verify, calls, encryption, hear} = await device()
+  let answer!: () => void
+  encryption.requestVerification.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve('mine1') }))
+  const started = verify.start(BEA)
+  await settle()
+  await hear('other', {phase: 'cancelled', reason: ''})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual([])
+  answer()
+  await started
+  expect(calls).toEqual(['emoji bea mine1'])
+})
+
+it('begins a comparison once, though the engine can say twice that it may', async () => {
+  const {verify, calls, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual(['request bea', 'emoji bea mine1'])
+})
+
 it('says that it failed when the engine never counts them as verified', async () => {
   const {verify, hear} = await device()
   await verify.start(BEA)
