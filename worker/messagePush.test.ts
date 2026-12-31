@@ -236,37 +236,38 @@ describe('message notifications', () => {
     expect([late, stored.has('achat.notifications'), subscription]).toEqual([[], false, null])
   })
 
-  it('goes by a choice of less right away, also if the storage fails for a moment', async () => {
+  it('takes down what says more than is wanted now also if the storage fails, and again what comes until it works', async () => {
     await messages.turnOnMessagePush(registrar)
-    let fails = 1
-    const put = vi.fn(async () => { if (fails-- > 0) throw new Error('The browser gave up.') })
-    vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
-    shown = ['!a:x', 'reminder:1']
-    await messages.showInNotifications(registrar, 'nothing')
-    expect([shown, withContents, put.mock.calls.length > 1]).toEqual([['reminder:1'], false, true])
-    ;[fails, shown] = [1, ['!a:x']]
-    put.mockClear()
-    await messages.showOnlyCertain(true)
-    expect([shown, put.mock.calls.length]).toEqual([[], 2])
-  })
-
-  it('tries no more to keep a choice once somebody signs out', async () => {
-    await messages.turnOnMessagePush(registrar)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const put = vi.fn(async () => {}).mockRejectedValueOnce(new Error('The browser gave up.'))
     vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
-    const [closing, closed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-    const {serviceWorker} = navigator
-    vi.stubGlobal('navigator', {...navigator, serviceWorker: {...serviceWorker, getRegistration: async () => {
-      closing.resolve()
-      await closed.promise
-      return serviceWorker.getRegistration()
-    }}})
-    const choosing = messages.showInNotifications(registrar, 'name')
-    await closing.promise
-    const forgotten = messages.forgetNotifications(() => true)
-    closed.resolve()
-    await Promise.all([choosing, forgotten])
-    expect([put.mock.calls.length, server.size]).toEqual([1, 1])
+    shown = ['!a:x', 'reminder:1']
+    let left: string[] = []
+    await messages.showInNotifications({...registrar, register: async about => {
+      left = shown
+      shown = [...shown, '!b:x'] // the service worker still went by the choice before
+      return registrar.register(about)
+    }}, 'nothing')
+    expect([left, shown, withContents]).toEqual([['reminder:1'], ['reminder:1'], false])
+  })
+
+  it.each(['signs out', 'turns them off'])('tries no more to keep a choice once somebody %s', async what => {
+    await messages.turnOnMessagePush(registrar)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const put = vi.fn(async () => {}).mockRejectedValue(new Error('The browser gave up.'))
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
+    const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<boolean>()]
+    const choosing = messages.showInNotifications({...registrar, isRegistered: () => {
+      asked.resolve()
+      return answered.promise
+    }}, 'name')
+    await asked.promise
+    const count = put.mock.calls.length
+    const over = what === 'signs out' ? messages.forgetNotifications(() => true) : messages.turnOffMessagePush(registrar)
+    if (what === 'turns them off') messages.declineMessagePush() // that one still waits for its turn
+    answered.resolve(true)
+    await Promise.all([choosing, over])
+    expect(put.mock.calls.length).toBe(count)
   })
 
   it('leaves what’s there when any text will do again', async () => {

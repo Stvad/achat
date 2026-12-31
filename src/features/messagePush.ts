@@ -126,25 +126,25 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
     }
   })
 
-/** Leaves the choice for the service worker, and takes down what may say more than that, also if the storage fails just then. After that it's tried
- *  once more, but not after signing out: that would leave the default one. */
+/** Leaves the choice for the service worker, and takes down what may say more than that, also if the storage fails just then. */
 const holdTo = async (isStricter: boolean): Promise<void> => {
-  const before = forgotten
-  const isKept = await rememberShown().then(() => true, () => false)
   try {
-    if (isStricter) await closeNotifications(isAboutMessages)
+    await rememberShown()
   } finally {
-    if (!isKept && forgotten === before) await rememberShown() // signing out ends one that has begun
+    if (isStricter) await closeNotifications(isAboutMessages)
   }
 }
 
 /** This device goes by it at once. If the homeserver can't be told now, this fails, and the next start tells it. */
 export const showInNotifications = async (registrar: Registrar, show: Shown): Promise<void> => {
   save({...load(), wanted: true, show})
-  const held = holdTo(true)
-  await held.catch(() => {}) // the homeserver has to hear of it all the same
-  await connectInTurn(registrar, () => load()?.wanted === true) // it can be turned off meanwhile
-  await held
+  const isWanted = () => load()?.wanted === true // it can be turned off meanwhile, and somebody can sign out
+  const isHeld = await holdTo(true).then(() => true, error => {
+    console.warn('What notifications show couldn’t be saved', error)
+    return false
+  })
+  await connectInTurn(registrar, isWanted) // the homeserver has to hear of it all the same
+  if (!isHeld && isWanted()) await holdTo(true) // also what came since then
 }
 
 /** Only this device goes by it, so the homeserver needn't know. */
