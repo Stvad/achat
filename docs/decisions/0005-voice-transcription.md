@@ -61,17 +61,21 @@ When does “Claude …” call Claude, and when is it about Claude? `worker/cla
 - What's said about Claude comes out word for word: “makes”, “fixed”, “has”. So the form of the verb tells it apart from “make” and “fix the”.
 - “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four. And “Claude put the button back” can be either. These do nothing.
 
-So after a pause nearly everything counts but thanks, questions about it (“Claude, does it even see …”) and what goes on about it (“Claude, by the way, has …”). Without a pause, it takes words that can't go on about it: “make”, “I want”, “the search is slow”.
+So after a pause nearly everything counts but thanks, questions about it (“Claude, does it even see …”) and what goes on about it (“Claude, by the way, has …”). Without a pause, it takes what can't go on about it (“make”, “I want”, “the search is slow”), and a longer message that later says “Can you …” or “Please …”.
 
-| Written by others who hadn't seen the rule | Before | Now |
-|---|---|---|
-| Said to Claude, with a pause: 135 recordings of 45 sentences, by three voices | 118 | 127 |
-| The same without a pause: 132 | 10 | 85 |
-| About Claude, taken for a call: 113 | 0 | 0 |
+How well that does was tried with 230 ordinary sentences, written by a model that hadn't seen the rule, and read as text, with the comma and without it:
 
-That's how the rule did on them the first time, when recordings of 7 sentences about Claude and all the thanks were still missing. A second set was made to be hard, and read as text: there it first took 29 of 120 sentences about Claude for a call, the old rule 10. It was changed because of that and now takes 4, but it has seen them. So expect it to be wrong now and then: “Claude we should ask about that later” still starts a session, which `stop` ends.
+| Taken for a call | Before | At first sight | After one more fix |
+|---|---|---|---|
+| Said to Claude, with a pause (of 100) | 89 | 87 | 100 |
+| Said to Claude, without a pause (of 100) | 16 | 73 | 84 |
+| About Claude (of 100) | 1 | 1 | 1 |
+| Thanks and other remarks, with a pause (of 30) | 10 | 10 | 11 |
+| The same without a pause (of 30) | 0 | 6 | 5 |
 
-In doubt it does nothing, because answering with `@Claude` still works. “Hey Claude, thanks” starts a session, too. No person's voice was tried.
+The last column flatters, because the fix came from these sentences. Of 120 sentences about Claude that were made to be hard, it takes 4 for a call (“Claude we should ask about that later”), and the rule before took 10.
+
+In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. “Hey Claude, thanks” starts one, and so do longer thanks. No person's voice was tried.
 
 ## Later
 

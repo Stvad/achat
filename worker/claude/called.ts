@@ -33,10 +33,10 @@ const FILLER = /^(?:(?:um+|uh+|er+m?|so|well(?! done)|ok(?:ay)?|hey|listen|sorry
 const SUBJECT = String.raw`(?:the|my|our|a|this|that|these|those|there|we|i|you)`
 /** What can't go on after “Claude” when somebody talks about it: it “makes”, “adds” and “fixed the search”. Some of these words are things, too,
  *  so they need more after them: “Claude change was merged”. */
-const TELLS = new RegExp(String.raw`^(?:please|make|add|show|remove|turn|try|tell|give|find|write|bring|create|delete|keep|send|undo|revert|explain|remind|allow|do(?: not)?|don['’]t|have a look|let['’]s(?! (?:just )?(?:say|see|hope))`
+const TELLS = new RegExp(String.raw`^(?:please|make|add|show|remove|turn|try|tell|give|take|find|write|bring|create|delete|keep|send|undo|revert|explain|remind|allow|do(?: not)?|don['’]t|have a look|let['’]s(?! (?:just )?(?:say|see|hope))`
   + String.raw`|(?:fix|change|build|move|check|use|open|hide|rename|update|replace|sort|test|stop) (?:by|whether|if|the|a|an|my|our|this|that|these|those|it|all|every|some|any|more|how|why)`
   + String.raw`|look (?:at|into|for)|help (?:me|us)|forget (?:what|the|about))\b(?!['’-])|^stop[.!]?$`, 'i')
-const ASKS = new RegExp(String.raw`^(?:(?:can|could|would|will|did|have|are) you|(?:is|are) there (?:a|an|any|some)|(?:is|would) it (?:be )?(?:possible|okay|ok|hard|easy|just me|on purpose|normal)|any (?:chance|way)`
+const ASKS = new RegExp(String.raw`^(?:(?:can|could|would|will|did|have|are) you|(?:is|are) there (?:a|an|any|some)|(?:is|would) it (?:be )?(?:possible|okay|ok|hard|easy|(?:just|only) me|on purpose|normal)|any (?:chance|way)`
   + String.raw`|(?:do|should|could|can|would) ${SUBJECT}|(?:why|how|where|what(?! a\b)|when(?= (?:is|are|was|will|can|do|does|did)\b)))\b`, 'i')
 /** What somebody wants or misses. Not all that begins with “I”: “Claude I know was right”, “Claude, I love it”. */
 const LACKS = new RegExp(String.raw`^(?:(?:i|we) ${HEDGE}(?:think )?(?:(?:i|we) ${HEDGE})?(?:want|need|would|should|can['’]t|cannot|could(?:n['’]t)?|get|lost|miss|wish|wonder|hate)|(?:i|we)['’]d|i ${HEDGE}(?:keep|have no)|i was wondering|i['’]m (?:thinking|missing|not (?:getting|seeing))`
@@ -56,7 +56,11 @@ const GOOD = String.raw`(?:great|good|nice|perfect|awesome|cool|lovely|amazing|e
 /** Said to Claude, but nothing is asked. */
 const IS_THANKS = new RegExp(String.raw`^(?!.*(?:n['’]t|\b(?:not|never|no|too|but|if|only|(?<!than )before|should|would|could)\b))(?:thanks?\b|thank you|cheers|well done|you['’]re (?:a|the)\b|you (?:were|are) right|good (?:job|work|morning)|${GOOD}[.!]*$`
   + String.raw`|(?:that|this|it|you)(?:['’](?:s|re)| is| was| are| looks?| did)? (?:[\w'’]+ ){0,3}${GOOD}(?: \w+){0,2}(?:[.!]+(?: \S+){0,2})?$|.*\b(?:works? (?:\w+ )?well|thanks|glad|happy|just so you know|cheers)\b)`
-  + String.raw`|^(?:no (?:worries|problem|need|hurry)|never ?mind(?! the)|forget it|let['’]s (?:just )?(?:say|see|hope)|it['’]s (?:all good|okay|fine))\b`, 'i')
+  + String.raw`|^(?:no (?:worries|problem|need|hurry)|don['’]t worry|nice (?:work|job|one)|happy (?:new|birthday)|never ?mind(?! the)|forget it|let['’]s (?:just )?(?:say|see|hope)|it['’]s (?:all good|okay|fine))\b`, 'i')
+
+/** “I have a problem with the photos. Can you …”: how such a message begins, and how it goes on. */
+const IS_STORY = /^(?:(?:[Ii]|[Ww]e|[Yy]ou|[Ii]f|[Ff]or|[Oo]n|[Ii]n|[Ww]ith)\b|[A-Z])/
+const ASKS_LATER = new RegExp(String.raw`[.?!]\s+(?:(?:and|so|then|but|maybe) )?(?:${POLITE})\b`, 'i')
 
 /** Whether what follows the name is said to Claude, though nobody greets it first. */
 const isToldSomething = (rest: string): boolean => {
@@ -66,7 +70,7 @@ const isToldSomething = (rest: string): boolean => {
   if (IS_NAMED.test(whole) || PEOPLE.test(whole) || IS_THANKS.test(whole)) return false
   if (TELLS.test(whole)) return true
   if (wordsIn(whole) < 2) return false
-  if (ASKS.test(whole) || LACKS.test(whole)) return true
+  if (ASKS.test(whole) || LACKS.test(whole) || (IS_STORY.test(whole) && ASKS_LATER.test(whole))) return true
   // What stands before a comma can be put in: “by the way, has finished”. Then the rest has to be a sentence, too.
   const [, first = '', after = ''] = /^([^,.;:!?]*),\s+(.*)$/su.exec(whole) ?? []
   if (LEADS_ON.test(first) || (pause && first && wordsIn(first) <= 5 && !VERB.test(first))) {
@@ -74,8 +78,8 @@ const isToldSomething = (rest: string): boolean => {
     if (pause && wordsIn(first) > 5) return !GOES_ON.test(sentence)
     return !IS_THANKS.test(sentence) && [TELLS, ASKS, LACKS, BEGINS, ...(LEADS_ON.test(first) ? [IS_THING] : [])].some(begins => begins.test(sentence))
   }
-  // After a pause, nearly everything is said to it.
-  return BEGINS.test(whole) || (!!pause && wordsIn(whole) > 2 && !GOES_ON.test(whole) && !/^(?:i|we|you|if)\b/i.test(whole))
+  // After a pause, nearly everything is said to it. A few words that begin with “I” often ask for nothing.
+  return BEGINS.test(whole) || (!!pause && wordsIn(whole) > (/^(?:i|we|you|if)\b/i.test(whole) ? 6 : 2) && !GOES_ON.test(whole))
 }
 
 /** Whether the word after the greeting is Claude being called, by what follows it. In doubt it isn't: then

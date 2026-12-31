@@ -102,7 +102,7 @@ it.each([
 
 it.each([
   // Nothing is asked.
-  'Claude, thanks.', 'Claude, thank you so much.', 'Claude, this is great.', 'Claude that was quick.', 'Claude, it works now.', 'Claude, well done.', 'Claude, you’re the best.', 'Claude, I love it.', 'Claude, that looks really good.', 'Claude, this is so much better than before.', 'Claude, well done on the search.', 'Claude, no worries. Take your time.', 'Claude, that works beautifully now. Cheers.', 'Claude, you\'re a star.',
+  'Claude, thanks.', 'Claude, thank you so much.', 'Claude, this is great.', 'Claude that was quick.', 'Claude, it works now.', 'Claude, well done.', 'Claude, you’re the best.', 'Claude, I love it.', 'Claude, that looks really good.', 'Claude, this is so much better than before.', 'Claude, well done on the search.', 'Claude, no worries. Take your time.', 'Claude, that works beautifully now. Cheers.', 'Claude, you\'re a star.', 'Claude, nice work on the search.', 'Claude don\'t worry about it, it\'s really not important.', 'Claude, happy new year to you too.',
   // About it, or it could be.
   'Claude fixed that.', 'Claude put the settings somewhere I can actually find them.', 'Claude moved the search to the top.', 'Claude added dark mode for tables.', 'Claude stopped the keyboard from covering the last message.',
   'Claude the bot made this for us.', 'Claude, my friend, has finished.', 'Claude did the dates.', 'Claude does the dates every morning.', 'Claude is there already.', 'Claude I know was right.', 'Claude if you ask me is too slow.',
@@ -117,6 +117,8 @@ it.each([
   'Claude, you said you\'d fix the badge, so please do that now.', 'Claude, I think the reactions should be sorted, like, most used first.', 'Claude, so Bob and I were talking, and we think the sidebar should just go away on small screens.',
   'Claude, in the list of rooms, sort by the newest message, not by name.', 'Claude before you do anything else, check whether the login still works.', 'Claude, never mind the colours, fix the scrolling first.',
   'Claude let\'s try the version with the round corners.', 'Claude a bit more space between the messages would be nice.', 'Claude any chance of getting a sleep timer for notifications?', 'Claude try again, but this time without touching the header.',
+  'Claude, I have a problem with the photos. When I send it, it is turned on the side.', 'Claude I made one mistake in the name of the room. Could you change it?', 'Claude I really like the new layout, but the names are so tiny. Can you bump them up a little?',
+  'Claude Ann sent me a video and it just spins, and then nothing. Can you find out what\'s going on there?', 'Claude on my computer the window is very wide and the text is all in the left side. Please make it in the middle.', 'Claude, is it only me, or has the app gotten slower since this morning?',
 ])('takes “%s” for a request, which is a hard one', heard => expect(afterName(heard)).not.toBeNull())
 
 it.each([
@@ -125,6 +127,7 @@ it.each([
   'Claude after midnight is a different animal, I swear.', 'Claude permitting, we\'ll have the new version by Friday.', 'Claude that we had in spring was way more careful.', 'Claude if you call it by name does listen, otherwise it doesn\'t.',
   'Claude, on the other hand, thought it was a great idea.', 'Claude, if I understood that right, only listens when you say its name first.', 'Claude, when I asked it to make it green, made everything green, like everything.', 'Claude, that\'s the one who built this, not me.', 'Claude, what a name, who picks that for a computer?',
   'Claude, never mind, I found it myself.', 'Claude, it\'s all good, false alarm, my wifi was off.', 'Claude, you were right about the sidebar, I have to admit.', 'Claude, that\'s what I thought too.', 'Claude, Ann is very happy with the folders, just so you know.', 'Claude, well, let\'s just say it tried.',
+  'Claude fixed the photos. Can you check?', 'Claude has a new idea for the photos. Can you believe it?',
 ])('leaves “%s” alone, which is a hard one', heard => expect(afterName(heard)).toBeNull())
 
 it('gives what follows the name, without the greeting', () => expect(afterName('Hey, Claude, make it blue.')).toBe(', make it blue.'))
