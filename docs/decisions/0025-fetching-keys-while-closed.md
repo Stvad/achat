@@ -28,7 +28,7 @@ That left out all chats from a bridge. Its bot encrypts with its own device what
 
 **What it doesn't.** Only those can do that who tell this device of the message: the homeserver, the sender's own if that's another one, and our Worker, which passes the push on. Others can send this device keys, but not put a message into a room that they aren't in, and what somebody in the room sends comes with their own name. Nor can they give out a false key in the place of a real one: a key's id is what signs it, and both readers compare that. Reasoned from the source, and tried only in parts.
 
-Since anybody's keys count, anybody could send some that take long to look through. So the sender's own come first, and each device can use up only its own share of the time.
+Since anybody's keys count, anybody could send some that take long to look through. So the sender's own come first, and each account can use up only its own share of the time.
 
 The choice is a new field in what achat leaves for the service worker. An achat from before it, open at the same time or after going back a version, leaves it out, and then the default counts again until somebody chooses anew.
 
@@ -61,7 +61,7 @@ So achat that a phone has put to sleep can wake up with an old login and lose no
 
 ## Switching it off
 
-`public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
+`public/sw/fetching.json` says `{"on": true}`. The service worker reads it each time before it uses the login to get a key, never from a cache, and does nothing if it says anything else or can't be read. With `false` there and a deploy, it's off on all phones from the next message on, also where achat isn't opened. A new service worker alone could take a day to reach a phone. It costs one small request to our own host, which can see from it that a phone is getting a key. Our Worker passes that phone's push on anyway.
 
 ## Not holding up other notifications
 

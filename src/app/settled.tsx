@@ -52,9 +52,13 @@ type Where = Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>
 const dropTaps = ({timeStamp, clientX, clientY}: Where, goOn: boolean) => {
   let until = timeStamp + SECOND_TAP_MS
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Whether that place was touched again. Until then, what has the same time still belongs to the first tap. */
+  let isNext = false
   const drop = (event: PointerEvent | globalThis.MouseEvent) => {
     const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
-    if (!isNear || event.timeStamp <= timeStamp || event.timeStamp >= until) return
+    if (isNear && event.type === 'pointerdown') isNext = true
+    const isLater = event.timeStamp > timeStamp || (isNext && event.timeStamp === timeStamp)
+    if (!isNear || !isLater || event.timeStamp >= until) return
     event.stopImmediatePropagation()
     if (event.type === 'click' || event.type === 'mousedown') event.preventDefault() // or a link would still lead away, and the text box lose the focus
     if (!goOn) return

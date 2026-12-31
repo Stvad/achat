@@ -13,12 +13,13 @@ const number = (name: string): number | undefined => {
   return Number(given)
 }
 
+/** The real ones: a test may have faked them by the time they're needed, and nobody would let that time pass. */
+const [now, nextTask] = [performance.now.bind(performance), setImmediate]
+
 /** Any fixed number: the gate tries the same cases every time, so it can't fail at random. */
 const GATE_SEED = 20261225
 /** Longer means that it hangs: `round` is for one round of cases, and making a failing one small, `one` for each case. */
 const LIMITS_MS = {round: 60_000, one: 30_000}
-/** The real one: a case can have another in its place. */
-const now = performance.now.bind(performance)
 /** After its round, that's one that never ends. Its clock and globals are still in place, so nothing can be tried beside it. */
 let isUnderWay = false
 
@@ -53,7 +54,7 @@ export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> |
     do {
       await fc.assert(property, {numRuns: cases, plugins, markInterruptAsFailure: true, includeErrorInReport: true})
       // Memory held weakly, such as happy-dom's documents, is given back only between two tasks.
-      await new Promise(resolve => setImmediate(resolve))
+      await new Promise(resolve => nextTask(resolve))
     } while (now() < end)
   }, (budget ?? 0) + 2 * LIMITS_MS.round)
 }
