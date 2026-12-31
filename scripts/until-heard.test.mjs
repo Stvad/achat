@@ -1,4 +1,5 @@
 // @vitest-environment node
+import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
 import {expect, it} from 'vitest'
@@ -42,3 +43,13 @@ it.concurrent('takes a check that fails for one that says no, and tells why in t
   expect(await until('the room', () => room.members === 2)).toBe(true)
   await expect(until('another', () => null.members, 200)).rejects.toThrow(/^Timed out waiting for another: Cannot read properties of null/)
 })
+
+it.concurrent('doesn’t wait for what can’t get better by that', async () => {
+  let looks = 0
+  await expect(until('taps', () => { looks++; assert.equal(looks, 2); return true })).rejects.toThrow('strictly equal')
+  expect(looks).toBe(1)
+})
+
+it.concurrent('hears of what the server forgot to tell also when the check fails until then', () => forgetful(async (client, state) => {
+  await untilHeard(client, 'the news', () => { if (!state.told) throw new Error('no such room'); return true })
+}))
