@@ -39,7 +39,7 @@ const openApp = async () => {
     if (!pushers) throw new Error('The homeserver didn’t answer')
     return pushers
   }}})
-  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
+  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore, async () => true)
   const reminderPush = await import('@/features/reminderPush')
   forgetReminderPushes = reminderPush.forgetReminderPushes
   sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)
@@ -120,7 +120,7 @@ it('takes down notifications only of reminders that were dealt with', async () =
   await sync(planned(reminder('one')))
   expect(shown, 'moved to a later time').toEqual(['!r:x'])
   shown = ['reminder:one', '!r:x']
-  await clearReadNotifications([{id: '!r:x', unread: 0, unreadInRoom: 0, unreadReactions: [], threads: []}])
+  await clearReadNotifications([{id: '!r:x', unread: 0, unreadInRoom: 0, unreadReactions: [], threads: []}], async () => true)
   expect(shown, 'reading the room isn’t dealing with the reminder').toEqual(['reminder:one'])
 })
 

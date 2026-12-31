@@ -41,7 +41,7 @@ export default tseslint.config(
     // Features are written against the same surface extensions will get. If one needs
     // something that isn't here, add it to the chat API or an extension point.
     files: ['src/features/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
+    ignores: ['**/*.{test,testing}.{ts,tsx}'],
     rules: only(
       '^(?!react$|mediabunny$|highlight\\.js/|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/(extension|workshop)$|@/chat/(api|withoutKeys|words)$|@/app/(actions|arrangeRooms|carefulJump|context|dates|extensionPoints|gestures|leave|route|save|sentMark|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting|useSuggestions)$|@/facets/)',
       'Features may import only react, mediabunny, highlight.js, emoji data, each other, @/chat/api, @/chat/withoutKeys, @/chat/words, @/facets, and actions, arrangeRooms, carefulJump, context, dates, extensionPoints, gestures, leave, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Instead, Picture, pictureText, QuoteWarning, RoomPicker, sentMark, SettingsSection, Sheet, TrustSign, When, settled, useLasting and useSuggestions from @/app, and shared/extension and shared/workshop.',
