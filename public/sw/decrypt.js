@@ -150,10 +150,18 @@
     return {event: (Decrypted ?? PlainText)?.event, wasEncrypted: !!Decrypted, isSure: !Decrypted || state === 'Verified' || state?.Unverified === 'UnverifiedIdentity'}
   }
   const isDeleted = ({content, unsigned}) => !!unsigned?.redacted_because || !content || !Object.keys(content).length
+  const keptAt = async (store, {roomId, eventId}) => {
+    const row = await answer(store.index('events_room').get([roomId, eventId]))
+    return row ? sentIn(row) : {}
+  }
+  /** Whether the engine has heard that this message was deleted. */
+  self.wasDeleted = async place => !!place.roomId && await findIn('event_cache', 'events', async store => {
+    const {event} = await keptAt(store, place)
+    return !!event && isDeleted(event)
+  }) === true
   /** A message of `sender`'s as it reads now, if the engine has kept it. Without content if it was deleted. `mayBePlain` in a room that isn't encrypted. */
   self.keptMessage = ({roomId, eventId, sender, mayBePlain}) => findIn('event_cache', 'events', async store => {
-    const row = await answer(store.index('events_room').get([roomId, eventId]))
-    const {event, wasEncrypted, isSure} = row ? sentIn(row) : {}
+    const {event, wasEncrypted, isSure} = await keptAt(store, {roomId, eventId})
     if (!sender || event?.sender !== sender) return undefined
     if (isDeleted(event)) return {type: event.type, content: {}} // its edits can still be there
     if (!isSure || !(wasEncrypted || mayBePlain)) return undefined

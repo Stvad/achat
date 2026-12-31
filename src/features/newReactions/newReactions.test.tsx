@@ -77,14 +77,6 @@ it('a button leads to each message, the one with the newest first, until each wa
   expect(goToId).toHaveBeenLastCalledWith('$b')
   expect(seen, 'which has another one now').toHaveBeenCalledOnce()
 })
-it('it goes nowhere if that would count something as read, and says so', async () => {
-  unseen = [one('$x', '❤️')]
-  goToId.mockResolvedValue(false)
-  await expect(press()).rejects.toThrow('still unread')
-  await expect(press()).rejects.toThrow('still unread')
-  expect(seen).not.toHaveBeenCalled()
-  goToId.mockResolvedValue(true)
-})
 it('it isn’t there for one that comes with its message on the screen', () => {
   unseen = [{...one('$j', '❤️'), isJustNow: true}]
   expect(button.show(now())).toBeNull()

@@ -85,6 +85,20 @@ it('notes what a scenario changed in a sync, and an answer that never came', () 
   expect(read()).toMatch(/account: made\.up/)
 }))
 
+it('knows what a device has taken in of a room, once it asks for what comes after', () => atGate((request, response) => {
+  const next = Number(new URL(request.url, 'http://x').searchParams.get('pos')) + 1
+  response.end(JSON.stringify({pos: `${next}`, extensions: {receipts: {rooms: {'!a': {type: 'm.receipt', content: {next}}, '!b': {type: 'm.receipt', content: {next: 'elsewhere'}}}}}}))
+}, async gate => {
+  const sync = async (pos, token = 'one') => void await (await fetch(`${gate.url}${SLIDING}?pos=${pos}`, {method: 'POST', headers: {Authorization: `Bearer ${token}`}, body: '{}'})).text()
+  await sync(0)
+  await sync(1, 'two')
+  expect(gate.heardOf('!a', 'm.receipt'), 'the answer can still be on its way').toEqual([])
+  await sync(1)
+  await sync(2)
+  expect(gate.heardOf('!a', 'm.receipt')).toEqual([{next: 1}, {next: 2}])
+  expect(gate.heardOf('!a', 'm.fully_read')).toEqual([])
+}))
+
 it('leaves a client’s answer to be read, and notes a request that failed', async () => {
   const {note, read} = startTimeline()
   const url = 'https://x.example/_matrix/client/v3/sync'
