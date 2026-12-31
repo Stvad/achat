@@ -29,7 +29,7 @@ export const createAnswerLimit = (userId: string) => {
 }
 
 /** What an extension gets to answer one message with: once, soon, and only while it may. `answersAs` gives its name then. */
-export const answerOnce = ({roomId}: Pick<Arrival, 'roomId'>, send: SendAnswer, {answersAs, tell}: {answersAs: (roomId: string) => string | null; tell: (problem: string) => void}) => {
+export const answerOnce = ({roomId, trustIssue}: Pick<Arrival, 'roomId' | 'trustIssue'>, send: SendAnswer, {answersAs, tell}: {answersAs: (roomId: string) => string | null; tell: (problem: string) => void}) => {
   const heard = Date.now()
   let isDone = false
   const nameNow = () => {
@@ -44,6 +44,12 @@ export const answerOnce = ({roomId}: Pick<Arrival, 'roomId'>, send: SendAnswer, 
     const by = nameNow()
     if (isDone) throw new ExtensionError('An extension can answer each message once.')
     isDone = true
-    await send(text, by, () => void nameNow())
+    if (trustIssue) tell('A message wasn’t answered, because this device can’t be sure who wrote it.')
+    try {
+      await send(text, by, () => void nameNow())
+    } catch (error) {
+      console.warn('An extension’s answer wasn’t sent', error) // most of them don't look at that themselves
+      throw error
+    }
   }
 }

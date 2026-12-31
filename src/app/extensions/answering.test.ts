@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {Arrival} from '@/chat/api'
 import {answerOnce, createAnswerLimit} from './answering'
 
 const HOUR = 60 * 60_000
@@ -34,10 +35,11 @@ it('sends nothing that it can’t count', () => {
   vi.unstubAllGlobals()
 })
 
-const start = (name: string | null = 'Away') => {
+const UNSURE = {text: 'Couldn’t check who sent this', level: 'warning'} as const
+const start = (name: string | null = 'Away', trustIssue: Arrival['trustIssue'] = null) => {
   const [send, tell] = [vi.fn(async (_: string, __: string, check: () => void) => check()), vi.fn()]
   let may = name
-  return {send, tell, answer: answerOnce({roomId: '!a:x'}, send, {answersAs: () => may, tell}), forbid: () => { may = null }}
+  return {send, tell, answer: answerOnce({roomId: '!a:x', trustIssue}, send, {answersAs: () => may, tell}), forbid: () => { may = null }}
 }
 
 it('answers a message once, by its name', async () => {
@@ -55,6 +57,19 @@ it('answers nothing without being allowed to, and says so', async () => {
   later.forbid()
   await expect(later.answer('at six')).rejects.toThrow('may not answer')
   expect([send, later.send].flatMap(({mock}) => mock.calls)).toEqual([])
+})
+
+it('says when it isn’t certain who wrote a message, because nobody would know why it wasn’t answered', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {answer, send, tell} = start('Away', UNSURE)
+  send.mockRejectedValue(new Error('not certain'))
+  await expect(answer('at six')).rejects.toThrow('not certain')
+  expect(tell).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('who wrote it'))
+  expect(warned).toHaveBeenCalledWith(expect.stringContaining('wasn’t sent'), expect.objectContaining({message: 'not certain'}))
+  const sure = start()
+  await sure.answer('at six')
+  expect(sure.tell).not.toHaveBeenCalled()
+  expect(warned).toHaveBeenCalledTimes(1)
 })
 
 it('can’t finish an answer once that isn’t allowed any more, or it’s too late', async () => {
