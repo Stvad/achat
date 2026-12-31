@@ -139,12 +139,14 @@ const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect
   return {join, joinIf}
 }
 
+/** Opening a room takes several answers of the server, one after the other. Meanwhile the button says that it's being declined, and nothing else waits for it. */
+const DECLINED_WITHIN_MS = 30_000
 /** Whether `rooms.leave` would leave no other room. It goes by the first claim that the engine ever heard. The events in its store
  *  aren't that, because a second invitation to the same room replaces them: they say only that it has heard at all. */
 const replacesNone = async (rpc: Rpc, roomId: string): Promise<boolean> => {
   const [created, opened] = await Promise.all([
-    inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], PATIENCE_MS),
-    inTime(rpc.rooms.open({room_id: roomId}), null, PATIENCE_MS),
+    inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], DECLINED_WITHIN_MS),
+    inTime(rpc.rooms.open({room_id: roomId}), null, DECLINED_WITHIN_MS),
   ])
   return created.length > 0 && opened?.predecessor === null
 }
@@ -169,7 +171,7 @@ const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatAp
   const isSafe = await replacesNone(rpc, roomId)
   if (!isInvited()) return // another device can have accepted a new one meanwhile
   if (isSafe) await rpc.rooms.leave({room_id: roomId})
-  else if (refusal) throw refusal
+  else if (refusal) throw new Error('This invitation is gone already, but achat couldn’t take it off the list. Try again in a moment.', {cause: refusal})
 }
 
 /** `isOwnBridge`: whether this person named that server as one of their own. */
