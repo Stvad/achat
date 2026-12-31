@@ -108,6 +108,28 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await context.setOffline(false)
   step('and opens the version before when a deploy’s new one isn’t all there')
 
+  // The new page is here already, and its script asked for.
+  answers.set('/assets/index-newer.js', async response => {
+    await context.setOffline(true)
+    response.destroy()
+  })
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`, {waitUntil: 'commit'})
+  await until('the new page to be given up', () => page.evaluate(own => document.querySelector('script[type=module][src]')?.getAttribute('src') === own, own).catch(() => false), 30_000)
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('also by itself when the connection goes after the new page has come, and before its script has')
+
+  await page.evaluate(async own => (await caches.open('achat-shell-v1')).delete(own), own)
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`, {waitUntil: 'commit'})
+  await page.getByText('achat didn’t start.').waitFor()
+  await shot('did-not-start')
+  answers.clear()
+  await context.setOffline(false)
+  await page.getByRole('button', {name: 'Try again'}).click()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('and says so, with a button, when the browser has lost a part of the one that’s kept')
+
   // WebKit calls it an error of the page that a script isn't there.
-  problems.splice(0, Infinity, ...problems.filter(problem => !problem.includes('/assets/index-newer.js')))
+  problems.splice(0, Infinity, ...problems.filter(problem => ![own, '/assets/index-newer.js'].some(path => problem.includes(path))))
 }

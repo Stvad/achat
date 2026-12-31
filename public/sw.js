@@ -361,6 +361,27 @@ const asset = async (event, path) => {
   return (await answerWhileItComes(answer)).clone()
 }
 
+/** What helps when achat's own script doesn't start (public/start.js). The server's while there's a connection, because its address never changes. */
+const HELP = '/start.js'
+const keepHelp = async response => {
+  const text = await response.text()
+  if (!response.ok || await keptText(HELP) === text) return
+  const cache = await caches.open(CACHE)
+  await cache.delete(HELP) // rule 10
+  await cache.put(HELP, new Response(text, {headers: {'Content-Type': 'text/javascript'}}))
+}
+const help = event => {
+  const fresh = download(event.request)
+  event.waitUntil(whileItComes(fresh.then(response => keepHelp(response.clone())).catch(() => {})))
+  return fresh.catch(async error => {
+    const kept = await keptPart(HELP)
+    if (kept) return kept
+    throw error
+  })
+}
+/** The page of the very first visit didn't ask for it through here. */
+const keepFirstHelp = async () => { if (!await isHere(HELP)) await keepHelp(await download(HELP, {cache: 'no-store'})) }
+
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
 // waits here until the person picks a conversation for it (src/features/shareTarget/shared.ts).
 // Any website can post here too, so nothing may be sent without asking.
@@ -400,6 +421,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
+  else if (url.pathname === HELP) event.respondWith(help(event))
 })
 
 // Push. iOS takes the subscription away from an app that receives a push without showing a
@@ -1083,7 +1105,7 @@ self.addEventListener('message', event => {
   if (event.data === 'deliver') event.waitUntil(Promise.race([self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)), new Promise(resolve => setTimeout(resolve, DELIVERS_MS))]))
   if (event.data === 'how-notes-go') event.waitUntil(self.notes.sayHowNotesGo(event.ports[0], openKept(), stored(caches.open(CACHE), SINCE, 'at')))
   if (event.data === 'keep-newest') event.waitUntil(whileItComes(keepNewest().catch(() => {}))) // no connection
-  if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
+  if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)).then(keepFirstHelp).catch(() => {})))
 })
 
 const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {fuzz, mostly} from '../src/fuzz.testing'
 
 // Opening achat again and again, while deploys go out, the connection drops, hangs or crawls at any request,
@@ -96,6 +96,10 @@ const setUp = () => {
   const network = async request => {
     // Where it had got to when it was asked: a deploy doesn't change an answer that's on its way.
     const {version: servedVersion, engine: servedEngine, urgent} = world
+    if (pathOf(request) === '/start.js') {
+      if (!world.isOnline) throw new TypeError('offline')
+      return new Response(`help ${servedVersion}`, {headers: {'content-type': 'text/javascript'}})
+    }
     engineOf.set(servedVersion, servedEngine)
     const fate = world.fate.shift() ?? 'works'
     world.asked?.(pathOf(request))
@@ -726,6 +730,41 @@ it.each(['fails', 'hangs', 'breaks off'])('opens the version before when the con
     if (version) expect(offline, 'not an older one than has run').toBeGreaterThanOrEqual(version)
   }
   vi.restoreAllMocks()
+})
+
+describe('has what says that achat didn’t start, public/start.js,', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+  /** As a page does that doesn't start. */
+  const help = ({ask}) => ask('/start.js').catch(() => null)
+
+  it('without a connection too, already after the very first visit', async () => {
+    const phone = setUp()
+    await phone.sayStarted(1)
+    phone.world.isOnline = false
+    expect(await help(phone)).toBe('help 1')
+  })
+  it('when the connection goes between a new page and its script, and opens the version before next', async () => {
+    const phone = setUp()
+    expect(await phone.open()).toBe(1)
+    await turns(60)
+    phone.world.version = 2
+    expect(await phone.ask('/', 'navigate')).toMatch(/^page 2/)
+    phone.world.isOnline = false
+    await expect(phone.ask('/assets/index-2.js')).rejects.toThrow('offline')
+    expect(await help(phone)).toBe('help 1')
+    expect(await phone.open()).toBe(1)
+  })
+  it('and always the server’s while there’s a connection', async () => {
+    const phone = setUp()
+    await phone.open()
+    await turns(60)
+    phone.world.version = 2
+    expect(await help(phone)).toBe('help 2')
+    await turns(10)
+    phone.world.isOnline = false
+    expect(await help(phone)).toBe('help 2')
+  })
 })
 
 it('waits for a slow server when there is nothing to show meanwhile, with broken storage too', async () => {
