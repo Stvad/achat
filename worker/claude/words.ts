@@ -1,10 +1,15 @@
 // How Claude's messages carry their words: as text, and formatted for apps that show that.
 import {othersWordsToHtml, plainToHtml} from '../../shared/markdown'
+import {MOST_SAID} from '../../shared/workshop'
 import type {Fields} from './matrix'
 
 const MARK = '│ '
-/** Homeservers refuse an event of more than 65,536 bytes, and it carries the text as well. */
-const MAX_HTML = 30_000
+/** Homeservers refuse an event of more than 65,536 bytes. This leaves room for what else is in it. */
+const MOST_BYTES = 58_000
+/** What a session says has to fit even without formatting, with our own words around it. */
+const MOST_BYTES_SAID = 50_000
+
+const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** Without what nobody sees but programs may go by. The last are those that `markdown.ts` removes. */
 const visible = (text: string) =>
@@ -12,6 +17,13 @@ const visible = (text: string) =>
 
 /** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
 export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
+
+/** As much of a session's words as a message can carry. */
+export const withinMessage = (text: string): string => {
+  let most = MOST_SAID
+  while (bytesOf(quote(text.slice(0, most))) > MOST_BYTES_SAID) most = Math.floor(most * 0.9)
+  return text.length > most ? `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…` : text // not half a character
+}
 
 /** What's left without the lines that `quote` marked: only our own words. */
 export const withoutQuotes = (text: string): string => text.split('\n').filter(line => !line.startsWith(MARK)).join('\n')
@@ -39,8 +51,9 @@ export const readable = (words: string): string => {
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
  *  that it can't get out of. Everything else is shown as it is: some of it, such as the start of a message
- *  that got lost, has somebody else's words in it, too. */
-export const inWords = (body: string): Fields => {
+ *  that got lost, has somebody else's words in it, too. Without formatting if both don't fit, because every app needs the text.
+ *  `taken`: bytes that the message needs for something else. */
+export const inWords = (body: string, taken = 0): Fields => {
   const parts: {quoted: boolean; lines: string[]}[] = []
   for (const line of body.split('\n')) {
     const quoted = line.startsWith(MARK)
@@ -50,5 +63,6 @@ export const inWords = (body: string): Fields => {
   if (!parts.some(({quoted}) => quoted)) return {body}
   const html = parts.map(({quoted, lines}) => ({quoted, text: lines.join('\n')})).filter(({text}) => text.trim())
     .map(({quoted, text}) => (quoted ? `<blockquote>${othersWordsToHtml(text)}</blockquote>` : plainToHtml(text))).join('')
-  return new TextEncoder().encode(html).length > MAX_HTML ? {body} : {body, format: 'org.matrix.custom.html', formatted_body: html}
+  const content = {body, format: 'org.matrix.custom.html', formatted_body: html}
+  return bytesOf(content) + taken > MOST_BYTES ? {body} : content
 }

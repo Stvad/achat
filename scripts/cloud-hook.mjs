@@ -30,7 +30,7 @@ const LEAVE = Number(process.env.ACHAT_LEAVE_MS ?? 3 * 60_000)
 /** Between two steps nobody should wait long for us, nor again right after that. */
 const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
 const BACK_OFF = 60_000
-const MAX_WORDS = 6000 // as many as our Worker posts
+const MAX_WORDS = 20_000 // as many as our Worker posts (`MOST_SAID` in shared/workshop.ts)
 const [MAX_SHOWN, MAX_SHOWN_SIZE] = [4, 3_000_000] // as many and as large as our Worker takes
 const MAX_CONTEXT = 9000 // Claude Code cuts off more than 10,000 characters
 
@@ -130,9 +130,12 @@ const refuse = why => {
   process.exitCode = 1
 }
 
+const tooLong = words => `that has ${words.length} characters, and a message can have ${MAX_WORDS}. Say it in fewer.`
+
 const answerNow = key => {
-  const words = readFileSync(0, 'utf8').trim().slice(0, MAX_WORDS)
+  const words = readFileSync(0, 'utf8').trim()
   if (!words) return refuse(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
+  if (words.length > MAX_WORDS) return refuse(`Nothing was posted: ${tooLong(words)}`)
   answer(words, {midway: true})
   try {
     callBetweenSteps(key, {state: 'busy'})
@@ -302,6 +305,12 @@ const persist = async (act, tries) => {
 }
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
+  // Once, so that it can't go on for ever. Cut off, an extension would have no button, and nobody would know why.
+  if (message?.length > MAX_WORDS && !existsSync(file('was-too-long'))) {
+    writeFileSync(file('was-too-long'), '')
+    return print({decision: 'block', reason: `Your last words weren’t posted in the chat: ${tooLong(message)} They come in place of these, so say all that matters again. If there’s an extension in them, its code has to be whole, up to “// End”.`})
+  }
+  rmSync(file('was-too-long'), {force: true})
   const words = message?.slice(0, MAX_WORDS)
   // Something in the background will wake it, and couldn't while we wait here. Words before that only say
   // that it's waiting, unless somebody asked something. But only a subagent is sure to wake it. A forgotten

@@ -5,6 +5,7 @@ import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+import {MOST_CODE, MOST_SAID} from '../shared/workshop'
 
 const KEY = 'a'.repeat(64)
 const PROMPT = `Do this. \`chat_key\`: keep it.\n<routine-fire-payload>\n${JSON.stringify({chat_key: KEY, request: `"chat_key": "${'b'.repeat(64)}"`}, null, 2)}\n</routine-fire-payload>`
@@ -572,11 +573,28 @@ describe('when Claude is done', () => {
     expect(reports).toEqual([{key: KEY, seen: 0, state: 'listening', doing: 'Which one?', asked: true}])
   })
 
-  it('posts no more than our Worker takes', async () => {
+  it('has Claude shorten what doesn’t fit into a message, once, and then posts as much as our Worker takes', async () => {
     await begin()
-    answers = [{follow_ups: [], stop: true}]
-    await stop({last_assistant_message: 'x'.repeat(50_000)})
-    expect(reports[0].said.text).toHaveLength(6000)
+    const last_assistant_message = 'x'.repeat(50_000)
+    for (let turn = 0; turn < 2; turn++) {
+      reports = []
+      expect((await stop({last_assistant_message})).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('50000 characters')})
+      expect(reports).toEqual([])
+      answers = [{follow_ups: [], stop: true}]
+      await stop({last_assistant_message, stop_hook_active: true})
+      expect(reports[0].said.text).toHaveLength(MOST_SAID)
+    }
+  })
+
+  it('posts no answer that doesn’t fit, and says so', async () => {
+    await begin()
+    expect(await run(['answer'], 'x'.repeat(MOST_SAID + 1))).toEqual({code: 1, answer: expect.stringContaining('Nothing was posted')})
+    expect(reports).toEqual([])
+    expect((await run(['answer'], 'x'.repeat(MOST_SAID))).code).toBe(0)
+  })
+
+  it('has instructions with the same limits', () => {
+    expect(readFileSync('worker/claude/task-prompt.md', 'utf8')).toContain(`at most ${MOST_CODE.toLocaleString('en')} characters, comments included, and ${MOST_SAID.toLocaleString('en')} with`)
   })
 
   it.each([['reviewers', []], ['reviewers and a command', [{id: 'y', type: 'shell', command: 'sleep 60'}]]])('neither waits nor says anything while %s work, which wake it', async (_, others) => {

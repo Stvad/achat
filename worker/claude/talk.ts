@@ -8,14 +8,13 @@ import {messageAbout} from './early'
 import {withoutInvisible} from './request'
 import {showSoFar} from './screenshots'
 import {BY_A_FRIEND, type Run} from './runs'
-import {endsInQuestion, inWords, quote, readable} from './words'
+import {endsInQuestion, inWords, quote, readable, withinMessage} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
 const SILENCE = 20 * MINUTE
 const KEY_LASTS = 3 * 24 * 60 * MINUTE
 const MAX_STEP = 200
-const MAX_SAID = 6000
 
 /** With the key, a session can write in its request's thread and read what's written there for it. Nothing else.
  *  The database has only its hash. */
@@ -106,7 +105,7 @@ const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean>
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
   const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
-  const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
+  const words = readable(withoutInvisible(withinMessage(text)).trim())
   const isMidway = midway === true
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)

@@ -1,4 +1,6 @@
 // @vitest-environment node
+import {extensionsIn} from '../../shared/extension'
+import {MOST_CODE} from '../../shared/workshop'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {ADMIN, createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.testing'
 
@@ -160,8 +162,15 @@ describe('what a session says', () => {
     expect(world.last().body).toBe('│ Done')
   })
 
+  it('carries the longest extension that it may send whole, with its button', async () => {
+    const start = '/** @name Cake */\n'
+    const code = `${start}${'const a = "<b>" && 1\n'.repeat(1000)}`.slice(0, MOST_CODE - 7).trimEnd() + '\n// End'
+    await world.session({said: {id: 'first', text: `Here it is.\n\n\`\`\`\n${code}\n\`\`\``}})
+    expect(extensionsIn(world.last().body as string)).toEqual([`${code}\n`])
+  })
+
   it('says whose words they are when they’re too long for formatting, which would show that', async () => {
-    await world.session({said: {id: 'first', text: `https://x.y/${'&'.repeat(3000)} Ready, and the checks passed.`}})
+    await world.session({said: {id: 'first', text: `https://x.y/${'&'.repeat(10_000)} Ready, and the checks passed.`}})
     expect(world.last().content).not.toHaveProperty('formatted_body')
     expect(world.last().body).toMatch(/^The session says:\n│ /)
   })
@@ -1203,12 +1212,25 @@ describe('a new session', () => {
   it('gets the latest of a long talk', async () => {
     for (let i = 0; i < 9; i++) {
       pass(1)
-      await world.session({said: {id: `n${i}`, text: `${i}${'x'.repeat(5000)}`}})
+      await world.session({said: {id: `n${i}`, text: `${i}${'x'.repeat(15_000)}`}})
     }
     await world.session({state: 'leaving'})
     await add(OWNER, '@Claude in green')
     const [{said_since: said}] = world.briefs[1].earlier_requests_in_this_thread as {said_since: {text: string}[]}[]
-    expect(said.map(({text}) => text[0])).toEqual(['6', '7', '8'])
+    expect(said.map(({text}) => [text[0], text.length]), 'and of those before it at least how they begin').toEqual([...['0', '1', '2', '3', '4'].map(i => [i, 501]), ...['5', '6', '7', '8'].map(i => [i, 15_001])])
+  })
+
+  it('starts with no more than Anthropic takes, and shortens what matters least', async () => {
+    const long = (letter: string) => `${letter}${'"'.repeat(17_000)}`
+    const {id} = await add(OWNER, `like ${long('a')}`)
+    await world.session({said: {id: 'one', text: long('b')}, seen: 9})
+    await world.session({state: 'leaving', seen: 9})
+    const before = world.briefs.length
+    await add(OWNER, `@Claude ${long('c')}`, {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    const brief = world.briefs[before]
+    expect(JSON.stringify(brief, null, 2).length).toBeLessThan(65_536)
+    expect(brief.request).toBe(`@Claude ${long('c')}`)
+    expect((brief.refers_to as string[]).at(-1)).toMatch(/^like a"+…$/)
   })
 
   it.each(['the first message', 'something Claude said', 'something you wrote'])('goes on with an earlier task when you answer %s from the room, in that thread', async what => {
@@ -1450,7 +1472,7 @@ describe('the key', () => {
     expect(await world.session({key})).toBe(401)
   })
 
-  it.each([['no JSON', '{'], ['too much', JSON.stringify({key: 'x'.repeat(40_000)})]])('is needed: %s', async (_, body) => {
+  it.each([['no JSON', '{'], ['too much', JSON.stringify({key: 'x'.repeat(140_000)})]])('is needed: %s', async (_, body) => {
     expect((await world.post('/claude/session', body)).status).toBe(400)
   })
 

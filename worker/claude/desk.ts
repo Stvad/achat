@@ -46,7 +46,7 @@ export const mention = async (desk: Desk, run: Run, occasion: string, body: stri
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string, more: Fields = {}): Promise<string> =>
   matrix.send(`claude-${txn}`, {
     msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
-    'm.new_content': {msgtype: 'm.text', ...inWords(body), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
+    'm.new_content': {msgtype: 'm.text', ...inWords(body, new TextEncoder().encode(JSON.stringify(body)).length), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
 
 /** What one of Claude's messages quotes, so that it can stay there when the rest of it changes. Nothing

@@ -527,7 +527,7 @@ describe('for an extension that a conversation has', () => {
   it('doesn’t send what Claude would get only the beginning of', async () => {
     await draw(null)
     await suggest('/** @name Cake */')
-    await write('a pie '.repeat(1500))
+    await write('a pie '.repeat(4000))
     expect([page.textContent, send()!.disabled]).toEqual([expect.stringContaining('That’s too long'), true])
   })
 
@@ -554,7 +554,7 @@ describe('for an extension that a conversation has', () => {
 
   it('says so if it’s longer than what Claude can send back', async () => {
     await draw(null)
-    await suggest(`/** @name Cake */${'x'.repeat(5000)}`)
+    await suggest(`/** @name Cake */${'x'.repeat(18_000)}`)
     expect([page.textContent, send()]).toEqual([expect.stringContaining('too long for Claude'), undefined])
   })
 
