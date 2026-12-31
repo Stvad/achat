@@ -308,7 +308,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
 
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await page.evaluate(async () => (await self.keptForNotifications.open()).put('/rooms', new Response('{}')))
+  await page.evaluate(async () => (await self.keptForNotifications.make()).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
   await signOut(page)
