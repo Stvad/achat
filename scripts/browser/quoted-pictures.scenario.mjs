@@ -26,12 +26,18 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   for (const [name, id] of Object.entries(ids)) await send(oldRoom, 'm.room.message', {msgtype: 'm.text', body: `about ${name}`, 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
 
   await keysInBackup(alice, 2)
-  gate.holdSecondPage()
+  // A browser opens only six connections to one server, and the four pictures keep four of them later. Older pages that are held, and syncs that
+  // wait for long, would keep the others, and the last quotes couldn't be asked for.
+  gate.hasShortSyncs = true
+  const fetched = []
+  let pages = 0
+  gate.meddle = ({method, path}) => {
+    if (method === 'GET' && /\/media\//.test(path)) fetched.push(path)
+    if (/\/messages\?/.test(path) && ++pages > 1) return {status: 429, json: {errcode: 'M_LIMIT_EXCEEDED', error: 'Not before the end', retry_after_ms: 600_000}}
+  }
   await page.goto(app)
   await signIn()
   await unlock()
-  const fetched = []
-  gate.meddle = ({method, path}) => { if (method === 'GET' && /\/media\//.test(path)) fetched.push(path) }
   const isFetched = file => fetched.some(path => path.includes(nameOf(file)))
   const quoteIn = text => page.locator('.message', {has: page.locator('.text', {hasText: text})}).locator('.quote')
   /** Whether it's drawn, and not only there. */
@@ -48,6 +54,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const boxes = () => page.locator('.quote').evaluateAll(all => all.map(quote => { const {y, width, height} = quote.getBoundingClientRect(); return [y, width, height].map(Math.round) }))
   const before = await boxes()
   assert.equal(new Set(before.map(([, , height]) => height)).size, 1, `one with a picture is as high as one with words: ${before.join(' | ')}`)
+  assert.ok(![small, still, light].some(isFetched), 'the pictures still wait')
   letGo()
   for (const name of ['lake', 'light', 'film', 'wave']) await until(`the picture of ${name}`, () => hasPicture(quoteIn(`about ${name}`)))
   assert.deepEqual(await boxes(), before, 'nothing moves')
