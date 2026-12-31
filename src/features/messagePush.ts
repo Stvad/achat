@@ -131,7 +131,7 @@ const holdTo = async (isStricter: boolean): Promise<void> => {
   try {
     await rememberShown()
   } finally {
-    if (isStricter) await closeNotifications(isAboutMessages)
+    if (isStricter) await closeNotifications(saysOfMessages)
   }
 }
 
@@ -288,14 +288,16 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me:
 /** Takes down those that say more of a room than its `look` wants by now. */
 export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' | 'look'>[]): Promise<void> => {
   const most = new Map(rooms.flatMap(({id, look}) => (look?.show ? [[id, SAYS.indexOf(look.show)]] : [])))
-  if (most.size) await closeNotifications((tag, data) => {
+  if (most.size) await closeNotifications((_, data) => {
     const {roomId, show} = (data ?? {}) as {roomId?: string; show?: unknown}
-    return isAboutMessages(tag) && SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
+    return SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
   })
 }
 
 /** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */
 const isAboutMessages = (tag: string) => tag.startsWith('!')
+/** Also a reminder that says who wrote or what. Then it has `show`, as a message has. */
+const saysOfMessages = (tag: string, data: unknown) => isAboutMessages(tag) || (data as {show?: unknown} | null)?.show !== undefined
 
 /** The tag of one about reactions (`reactionTag` in public/sw.js), with the room. */
 const REACTIONS = /^(\S+) reactions( |$)/
@@ -342,7 +344,7 @@ const wipe = async (wanted = () => true): Promise<void> => {
   try {
     await forgetKept(wanted)
   } finally {
-    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
+    if (wanted()) await Promise.all([closeNotifications(saysOfMessages, wanted), showUnreadCount([])])
   }
 }
 

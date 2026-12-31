@@ -1405,6 +1405,16 @@ describe('how a person’s own extension wants a conversation’s notifications'
     await quiet.act(() => closeWhatSaysTooMuch([wanted(GROUP, 'nothing')]))
     expect(!!quiet.now(GROUP)).toBe(false)
   })
+
+  it('takes down a reminder only if it says more than is wanted by now', async () => {
+    const {kept, remind, shown, act} = device()
+    const about = {roomId: GROUP, eventId: '$e', roomName: 'Dinner'}
+    kept['/reminders'] = {plain: about, telling: {...about, who: 'Bob', text: 'hello'}}
+    for (const id of ['plain', 'telling']) await remind(id)
+    expect(shown.size).toBe(2)
+    await act(() => closeWhatSaysTooMuch([{id: GROUP, look: {show: 'name'}}]))
+    expect([...shown.keys()]).toEqual(['reminder:plain'])
+  })
 })
 
 it('carries the address of its conversation or thread where the system opens that itself, and nowhere else', async () => {
