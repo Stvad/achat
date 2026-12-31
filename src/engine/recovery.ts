@@ -37,14 +37,19 @@ export const toEncryptionStatus = (status: EncryptionStatusView): EncryptionStat
   return holdsKeys(status) ? 'unopened' : 'locked'
 }
 
+/** With all three of the account's signing keys, a device can sign others. */
+const canSign = ({signing_keys: {master, self_signing, user_signing}}: EncryptionStatusView): boolean => master && self_signing && user_signing
+
 /** Whether this device can verify others, which then get the account's keys from it. */
-export const holdsKeys = ({verification, cross_signing_ready}: EncryptionStatusView): boolean => verification === 'verified' && cross_signing_ready
+export const holdsKeys = (status: EncryptionStatusView): boolean => status.verification === 'verified' && canSign(status)
 
 /** Whether this device needs the account's keys from another one. A verified one does only if the engine's status names none, because a
  *  comparison ended before they came. The status leaves some out: the key of a backup that was deleted or replaced, those of rooms, and
  *  that of a dehydrated device. Whoever would get them has to show the same emoji first. */
-export const lacksKeys = ({verification, cross_signing_ready, backup_unlocked, signing_keys, account_data_key}: EncryptionStatusView): boolean =>
-  !cross_signing_ready && (verification === 'unverified' || (verification === 'verified' && !backup_unlocked && !account_data_key && !Object.values(signing_keys).some(Boolean)))
+export const lacksKeys = (status: EncryptionStatusView): boolean => {
+  const {verification, backup_unlocked, signing_keys, account_data_key} = status
+  return !canSign(status) && (verification === 'unverified' || (verification === 'verified' && !backup_unlocked && !account_data_key && !Object.values(signing_keys).some(Boolean)))
+}
 
 /** What the engine says about this device's keys, now and whenever it changes. */
 export const watchEncryption = (engine: Engine, report: (status: EncryptionStatusView) => void): (() => void) => {
@@ -172,7 +177,7 @@ const readAccount = async (me: Me) => {
   const hasBackup = backup.cloud_keys !== null
   // Account data can't be deleted, so one that was taken away is an empty object.
   const hasRecoveryKey = recoveryKey !== null && JSON.stringify(recoveryKey) !== '{}'
-  const holdsIdentity = status.verification === 'verified' && status.cross_signing_ready && identity.signedThisDevice
+  const holdsIdentity = holdsKeys(status) && identity.signedThisDevice
   return {
     hasNothing: !identity.exists && !hasBackup && !hasRecoveryKey,
     hasRecoveryKey,

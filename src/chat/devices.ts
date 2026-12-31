@@ -1,14 +1,12 @@
-import type {OAuthMetadataView} from '@/engine/generated/protocol'
+import {readAccountActions} from '@/engine/homeserver'
 import {holdsKeys, toEncryptionStatus} from '@/engine/recovery'
 import type {ChatApi} from './api'
 import type {ChatCore} from './core'
 
-/** The server's page for an account, opened where it does one thing, if it says that it can
- *  (https://spec.matrix.org/latest/client-server-api/#account-management-url-discovery). */
-const accountPage = (metadata: OAuthMetadataView | null, action: string, more: Record<string, string> = {}): string | null => {
-  const address = metadata?.account_management_uri
+/** The server's page for an account, opened where it does one thing, if it says that it can. */
+const accountPage = (address: string | null | undefined, actions: readonly unknown[], action: string, more: Record<string, string> = {}): string | null => {
   if (!address || !URL.canParse(address) || new URL(address).protocol !== 'https:') return null
-  if (!metadata.account_management_actions_supported.includes(action)) return address
+  if (!actions.includes(action)) return address
   const page = new URL(address)
   Object.entries({action, ...more}).forEach(([name, value]) => page.searchParams.set(name, value))
   return page.href
@@ -18,21 +16,27 @@ const accountPage = (metadata: OAuthMetadataView | null, action: string, more: R
 const clean = (name: string | null) => name?.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() || null
 
 /** achat only leads to the server's page. The engine's `deleteDevice` signs a device out by itself on some servers. */
-export const createDevices = ({engine}: ChatCore): ChatApi['devices'] => ({
+export const createDevices = ({engine, userId, deviceId}: ChatCore): ChatApi['devices'] => ({
   list: async () => {
     const {encryption, session} = engine.rpc
-    const [{devices}, metadata, status] = await Promise.all([encryption.devices(), session.oauthMetadata(), encryption.status()])
+    // The engine knows the page, but not what it can be opened for.
+    const findPage = async () => {
+      const address = (await session.oauthMetadata())?.account_management_uri
+      const login = address && (await session.listAccounts()).find(({user_id, device_id}) => user_id === userId && device_id === deviceId)
+      return {address, actions: login ? await readAccountActions(login.homeserver) : []}
+    }
+    const [{devices}, {address, actions}, status] = await Promise.all([encryption.devices(), findPage(), encryption.status()])
     const state = toEncryptionStatus(status)
     const hasKeys = state === null ? null : state === 'ready'
     const verifiedHere = devices.some(device => device.is_own && device.is_verified)
     return {
       hasKeys,
-      page: accountPage(metadata, 'org.matrix.devices_list'),
+      page: accountPage(address, actions, 'org.matrix.devices_list'),
       devices: devices.map(({device_id: id, display_name, last_seen_ts: lastSeen, is_own: current, is_verified, has_keys}) => ({
         id, name: clean(display_name), lastSeen, current,
         verified: current || verifiedHere ? is_verified : null,
         canVerify: !current && has_keys && holdsKeys(status),
-        signOutPage: current || !hasKeys ? null : accountPage(metadata, 'org.matrix.device_delete', {device_id: id}),
+        signOutPage: current || !hasKeys ? null : accountPage(address, actions, 'org.matrix.device_delete', {device_id: id}),
       })),
     }
   },
