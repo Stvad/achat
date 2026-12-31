@@ -4,6 +4,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
 import {WAIT_MS} from './connection'
+import {signingKeys} from '@/engine/status.testing'
 
 // The signed-in app with its real features, but without an engine: what goes on while nobody opens
 // Settings, and what Settings shows.
@@ -58,7 +59,7 @@ vi.mock('@/engine/engine', () => ({
         throw new Error(broken.reason)
       }, listAccounts: async () => [...(account.wasSignedOut ? [{user_id: '@me:x', needs_reauth: true}] : []), ...account.others]},
       encryption: {
-        status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
+        status: async () => ({verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
       },
     }}
