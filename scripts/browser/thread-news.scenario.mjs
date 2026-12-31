@@ -27,7 +27,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const list = page.getByRole('region', {name: 'Threads'})
   const inThread = page.getByLabel('Reply in the thread', {exact: true})
   const inRoom = page.getByLabel('Message', {exact: true})
-  const news = page.getByRole('link', {name: /^Threads?, /})
+  const news = page.getByRole('button', {name: /^Threads, /})
   const rowIn = (where, text) => where.locator('.message', {has: page.locator('.text', {hasText: text})})
   const room = page.locator('.conversation')
   /** Only what's near the screen is drawn, so what's further up has to be scrolled to. */
@@ -73,7 +73,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await back(thread)
   await rowIn(room, 'who brings what?').waitFor()
   await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
-  await page.getByRole('link', {name: 'Threads', exact: true}).click()
+  await page.getByRole('button', {name: 'Threads', exact: true}).click()
   await list.getByRole('link', {name: /who brings what\?/}).waitFor()
   await back(list)
   await toList()
@@ -85,7 +85,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(room, 'when do we meet?').waitFor()
   const {event_id: dressingId} = await sendInThread(bob, roomId, rootId, 'and the dressing')
   const {event_id: noonId} = await sendInThread(bob, roomId, otherId, 'at noon')
-  await page.getByRole('link', {name: 'Threads, 2 new', exact: true}).click()
+  await page.getByRole('button', {name: 'Threads, 2 new', exact: true}).click()
   const [salad, meeting] = [list.getByRole('link', {name: /who brings what\?/}), list.getByRole('link', {name: /when do we meet\?/})]
   for (const one of [salad, meeting]) await one.getByText('New', {exact: true}).waitFor()
   await shot('list')
@@ -96,7 +96,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await salad.getByText('New', {exact: true}).waitFor({state: 'detached'})
   await meeting.getByText('New', {exact: true}).waitFor() // the list can take a moment to be there again
   await back(list)
-  await page.getByRole('link', {name: 'Thread, 1 new', exact: true}).click()
+  await page.getByRole('button', {name: 'Threads, 1 new', exact: true}).click()
   await rowIn(thread, 'at noon').waitFor()
   await readInThread(noonId, otherId)
   await back(thread)
@@ -293,7 +293,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(room, 'who brings what?').getByText('Not sent').waitFor()
   await sendInThread(bob, roomId, otherId, 'or at one')
   await rowIn(room, 'when do we meet?').getByText('1 new').waitFor() // the only one with news, and not the one meant
-  await page.getByRole('link', {name: 'Threads, something wasn’t sent'}).click()
+  await page.getByRole('button', {name: 'Threads, something wasn’t sent'}).click()
   await list.getByRole('link', {name: /who brings what\?/}).getByText('Not sent').waitFor()
   await list.getByRole('link', {name: /who brings what\?/}).click()
   await thread.getByRole('button', {name: 'Not sent'}).click()

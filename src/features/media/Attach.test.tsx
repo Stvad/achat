@@ -42,6 +42,38 @@ const open = async ({refused = null, keeps = false, more = []}: {refused?: strin
   return {chat, send, found: (place: PlaceIn) => act(async () => found(place))}
 }
 
+it('plays a chosen video only until it has a picture, jumps a little where it may not play, and shows its name and size if it can’t', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+  const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const plays = [Promise.resolve(), Promise.reject(new DOMException('', 'NotAllowedError')), Promise.reject(new DOMException('', 'AbortError'))]
+  plays.forEach(play => void play.catch(() => {}))
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => plays.shift()!)
+  const pictures: (() => void)[] = []
+  HTMLVideoElement.prototype.requestVideoFrameCallback = then => pictures.push(() => then(0, {} as VideoFrameCallbackMetadata))
+  onTestFinished(() => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback')
+  })
+  const {chat} = await open()
+  await act(async () => void stagingOf(chat).add('!r', ['lake.mp4', 'hill.mp4', 'sea.mp4'].map(name => new File(['x'], name, {type: 'video/mp4'}))))
+  const videos = [...page.querySelectorAll<HTMLVideoElement>('.staged-files video')]
+  expect([play.mock.contexts, videos.map(({muted}) => muted), pause.mock.calls.length]).toEqual([videos, [true, true, true], 0])
+  expect(videos.map(({currentTime}) => currentTime)).toEqual([0, 0.001, 0])
+  pictures[0]()
+  expect(pause.mock.contexts).toEqual([videos[0]])
+  await act(async () => void videos[2].dispatchEvent(new Event('error')))
+  expect([page.querySelectorAll('.staged-files video').length, [...page.querySelectorAll('.staged-file')].at(-1)?.textContent]).toEqual([2, 'sea.mp41 B'])
+})
+
+it('leaves a chosen video alone in a browser that doesn’t tell when there’s a picture', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  onTestFinished(() => void vi.restoreAllMocks())
+  const {chat} = await open()
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'lake.mp4', {type: 'video/mp4'})]))
+  expect([page.querySelectorAll('.staged-files video').length, play.mock.calls.length]).toEqual([1, 0])
+})
+
 it('says that a caption goes as typed where an extension would change a message', async () => {
   const says = () => page.textContent.includes('This goes as you typed it')
   const {chat} = await open({more: beforeSendingFacet.of({id: 'arrows', words: typed => typed.replace('->', '→')})})

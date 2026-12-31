@@ -108,6 +108,50 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await until('the focus in the text box', () => box.evaluate(element => element === document.activeElement))
   step('keys reach both, and Escape closes the page only from there')
 
+  const icon = conversation.getByRole('button', {name: /^(Close threads|Threads)/})
+  let clickedAt = 0
+  const clickIcon = async (how = 'click') => {
+    await until('the next click not to count as the second of a double click', () => Date.now() - clickedAt > 500)
+    await icon[how]()
+    clickedAt = Date.now()
+  }
+  const isShown = async where => {
+    for (const one of [threads, thread, about]) await one.waitFor({state: one === where ? 'visible' : 'detached'})
+    assert.equal((await icon.getAttribute('aria-label')).startsWith('Close threads'), [threads, thread].includes(where))
+  }
+  await clickIcon()
+  await isShown(threads)
+  await shot('icon-open')
+  await clickIcon()
+  await isShown(null)
+  assert.equal(await page.evaluate(() => location.hash), `#/room/${encodeURIComponent(id)}`)
+  assert.ok(await box.evaluate(element => element !== document.activeElement), 'on a tablet, that would bring up its keyboard')
+  await clickIcon('dblclick')
+  await isShown(threads)
+  await threads.getByRole('link', {name: /Who brings the boat/}).click()
+  await isShown(thread)
+  await threadBox.fill('half a thought')
+  await clickIcon()
+  await isShown(null)
+  step('the icon opens the threads and closes them, also from a thread that the list led to')
+
+  const keys = 'ControlOrMeta+Shift+T'
+  await box.focus()
+  await page.keyboard.press(keys)
+  await isShown(threads)
+  await page.keyboard.press(keys)
+  await isShown(null)
+  await until('the focus in the text box', () => box.evaluate(element => element === document.activeElement))
+  await inConversation(page, 'Who brings the boat?').scrollIntoViewIfNeeded()
+  await conversation.locator('.thread-replies').click()
+  await isShown(thread)
+  await threadBox.focus()
+  assert.equal(await threadBox.inputValue(), 'half a thought')
+  await page.keyboard.press(keys)
+  await isShown(null)
+  await until('the focus in the text box of the conversation', () => box.evaluate(element => element === document.activeElement))
+  step('so do its keys, from the conversation and from a thread’s text box, which keeps what was written')
+
   await openAbout()
   await about.waitFor()
   await page.setViewportSize({width: 1000, height: 800})

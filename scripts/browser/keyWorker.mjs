@@ -14,7 +14,7 @@ const BREAKS = {
   old: ['login', 'if (needsBefore && !before) return OLD', ''], // scripts/login-orders.fuzz.test.mjs
   beside: ['login', 'store.put({of: after.refresh_token, refresh_token: before}, BEFORE)', ''],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
-  sender: ['fetchKey', 'if (!await isTheirs(keysIn, sender, userId, told, device)) return', 'if (false) return'],
+  sender: ['fetchKey', '(!onlyCertain || await isTheirs(keysIn, sender, userId, told, device))', 'true'],
   signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],
   close: ['fetchKey', '    const response = await fetch(`${homeserver}', '    const held = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith("::matrix-sdk-crypto")).name))\n    setTimeout(() => held.close(), 4000)\n    const response = await fetch(`${homeserver}'], // open while the server is asked
 }
@@ -30,8 +30,8 @@ export const serveWorker = (answers, {without = [], changes = []} = {}) => {
   answers.set('/sw.js', script(`${readFileSync('public/sw.js', 'utf8')}
 self.addEventListener('message', event => {
   if (!event.data?.readWithKey) return
-  const {roomId, sender, content, besideEngine = false} = event.data.readWithKey
-  event.waitUntil(self.fetchKey({roomId, sessionId: content.session_id, sender, besideEngine}).then(async ({session, ...how}) => ({...how, text: session && (await self.openMessage(session, {roomId, ciphertext: content.ciphertext}))?.content.body})).then(read => event.ports[0].postMessage(read)))
+  const {roomId, sender, content, onlyCertain, besideEngine = false} = event.data.readWithKey
+  event.waitUntil(self.fetchKey({roomId, sessionId: content.session_id, sender, onlyCertain, besideEngine}).then(async ({session, ...how}) => ({...how, text: session && (await self.openMessage(session, {roomId, ciphertext: content.ciphertext}))?.content.body})).then(read => event.ports[0].postMessage(read)))
 })
 `))
 }
