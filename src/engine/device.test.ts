@@ -35,8 +35,8 @@ const never = () => new Promise(() => {})
 type Forget = ((wanted: () => boolean) => Promise<void>)[]
 /** By default no other tab has taken over. */
 const alone = async () => true
-const wipe = (engine: Engine, forget: Forget, isMine = alone) => device.wipe(engine, forget, isMine)
-const signOut = (engine: Engine, forget: Forget, isMine = alone) => device.signOut(engine, forget, isMine)
+const wipe = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.wipe(engine, forget, isMine, atOnce)
+const signOut = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.signOut(engine, forget, isMine, atOnce)
 const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing(forget, isMine)
 
 // In Safari the note is kept by the process that also has the databases, and goes when that ends.
@@ -226,6 +226,44 @@ it('erases after a sign-out that the server never answers, or that a closed page
   await vi.advanceTimersByTimeAsync(30_000)
   await done
   expect(deleted).toEqual(['achat-account-a1'])
+})
+
+it.each(['signing out', 'erasing'])('has what can’t wait forgotten at once when %s, and goes on whatever comes of that', async how => {
+  databasesNamed()
+  const done: string[] = []
+  const answered = Promise.withResolvers<void>()
+  const slow = async () => {
+    await answered.promise
+    done.push('the server or the engine')
+  }
+  const atOnce: Forget = [async wanted => void done.push(`at once: ${wanted()}`), async () => { throw new Error('no push service') }]
+  const forget: Forget = [async () => void done.push('the rest')]
+  const ended = how === 'erasing' ? wipe({stop: slow} as unknown as Engine, forget, alone, atOnce) : signOut(signedIn({logout: slow, listAccounts: async () => []}), forget, alone, atOnce)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(done).toEqual(['at once: true'])
+  answered.resolve()
+  await ended
+  expect(done).toEqual(['at once: true', 'the server or the engine', 'the rest'])
+})
+
+it('isn’t done before what it began at once is over', async () => {
+  databasesNamed()
+  const over = Promise.withResolvers<void>()
+  let isDone = false
+  const ended = signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, [() => over.promise]).then(() => { isDone = true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect([isDone, isErasing()]).toEqual([false, true])
+  over.resolve()
+  await ended
+  expect(isErasing()).toBe(false)
+})
+
+it('stops what was to be forgotten at once when another tab has finished erasing', async () => {
+  databasesNamed()
+  let isWanted = () => true
+  const logout = () => finishErasing([])
+  await signOut(signedIn({logout, listAccounts: async () => []}), [], async () => false, [async wanted => { isWanted = wanted }])
+  expect(isWanted()).toBe(false)
 })
 
 it('leaves alone what came after another tab had finished erasing', async () => {
