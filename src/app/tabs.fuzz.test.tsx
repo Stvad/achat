@@ -512,6 +512,13 @@ fuzz('erases no login that nobody asked to erase when the browser loses the note
     for (const each of happenings) await happen(world, each)
   })))
 
+it('leaves nothing that listens, which would keep every case in memory until there’s none left', async () => {
+  const heard = vi.fn()
+  await inWorld(async () => [window, document].forEach(target => target.addEventListener('online', heard)))
+  for (const target of [window, document]) target.dispatchEvent(new Event('online'))
+  expect(heard).not.toHaveBeenCalled()
+})
+
 it('erases a login when someone signs out', () => inWorld(async world => {
   const {page, button} = (await visit(world, 0))!
   await world.click(page, button)

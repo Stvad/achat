@@ -148,3 +148,21 @@ it('drops all that go on as fast after a double tap, for however long, and none 
   expect(heard).toEqual([6900, 7200, 7300])
   button.remove()
 })
+
+it('leaves the rest of the double tap itself, also after a touch elsewhere, and drops what touches there next, all at the same time', () => {
+  const heard: string[] = []
+  const all = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']
+  const button = document.body.appendChild(document.createElement('button'))
+  all.forEach(type => button.addEventListener(type, () => heard.push(type)))
+  button.addEventListener('pointerup', () => dropFurtherTaps({timeStamp: 1000, clientX: 100, clientY: 0}), {once: true})
+  const send = (types: string[], clientX = 100) => {
+    heard.length = 0
+    types.forEach(type => button.dispatchEvent(Object.defineProperty(new PointerEvent(type, {bubbles: true, clientX}), 'timeStamp', {value: 1000})))
+    return [...heard]
+  }
+  expect(send(all)).toEqual(all)
+  expect(send(all, 300)).toEqual(all)
+  expect(send(['click'])).toEqual(['click'])
+  expect(send(all)).toEqual([])
+  button.remove()
+})

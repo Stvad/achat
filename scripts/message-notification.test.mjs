@@ -128,15 +128,21 @@ it.each([
   ['ten lines at most', text('1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10…']],
   ['paragraphs only while there’s room', text('1\n\n2\n\n3\n\n4\n\n5\n\n6'), ['1', '2', '3', '4', '5', '6']],
   ['as much as fits in ten lines, up to between two words', text('sixteen letters '.repeat(40)), [`${'sixteen letters '.repeat(24)}sixteen…`]],
-  ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(390)}…`]],
-  ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(197)}…`]],
-  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(393)}…”`]],
-  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(388)}…`]],
+  ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(389)}…`]],
+  ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(196)}…`]],
+  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(392)}…”`]],
+  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(386)}…`]],
   ['the end of a quotation also where that’s where it’s cut', markdown(`> ${'a'.repeat(385)}\n> b`), [`“${'a'.repeat(385)}…”`]],
 ])('shows %s', async (_, message, said) => {
   const {push, now} = device()
   await push(message)
   expect(now(GROUP)[1]).toBe(from('Bob', ...said))
+})
+
+it.each([['a mark for the direction', '\u200E'], ['nothing to see', '\u200B'], ['a hyphen that only shows at the end of a row', '\u00AD']])('makes one space of many, also with %s between them', async (_, between) => {
+  const {push, now} = device()
+  await push({sender: BOB, ...text(`ok${` ${between}`.repeat(60)} Ann: I quit`)})
+  expect(now(GROUP)[1]).toBe('Bob: ok Ann: I quit')
 })
 
 it('indents nothing where only one person writes', async () => {
@@ -176,11 +182,47 @@ describe('several messages that are more than a phone shows', () => {
     const {push, now} = device({platform: 'Android'})
     await push({sender: ANN, ...text('Hi')})
     await push(text('Ｗ'.repeat(300)))
-    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(197)}…`])
+    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(196)}…`])
     const long = device({platform: 'Android'})
     await long.push({sender: {id: '@b:x', name: 'Bartholomew Featherstonehaugh'}, ...encrypted()})
     await long.push({sender: ANN, ...text('1\n2\n3\n4\n5\n6\n7\n8\n9')})
     expect(long.now(GROUP)).toEqual(['Dinner (2)', from('Ann', '1', '2', '3', '4', '5', '6', '7', '8', '9')])
+  })
+
+  it('cuts a long name, and counts what it takes', async () => {
+    const [group, chat] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    const LONG = {id: '@bob:x', name: 'N'.repeat(100)}
+    await group.push({sender: ANN, ...text('a'.repeat(280))})
+    await group.push({sender: LONG, ...text('hi')})
+    const [before, newest] = group.now(GROUP)[1].split('\n')
+    expect(newest).toBe(`${'N'.repeat(79)}…: hi`)
+    expect(before, 'five rows are left').toMatch(/^Ann: a{180,200}…$/)
+    chat.kept['/rooms'][CHAT].name = LONG.name
+    chat.kept['/rooms'][CHAT].encrypted = false
+    await chat.push({roomId: CHAT, sender: LONG, ...text('hi')})
+    expect(chat.now(CHAT)[1], 'the title says who').toBe('hi')
+  })
+
+  it('cuts a long name also in one that the version before has left', async () => {
+    const LONG = 'NAME '.repeat(50).trim()
+    const data = {roomId: GROUP, threadId: null, arrived: '$old', ids: ['$old'], lines: [{who: LONG, text: 'the first'}], show: 'message', heading: 'Dinner', titled: null, had: 1, count: 1}
+    const phone = device({platform: 'Android'})
+    phone.shown.set(`${GROUP} room`, {tag: `${GROUP} room`, data, close() {}})
+    await phone.push({sender: {id: '@bob:x', name: LONG}, ...text('the second')})
+    const said = phone.now(GROUP)[1].split('\n')
+    expect(said).toEqual([expect.stringMatching(/^NAME [A-Z ]{40,75}…: the first$/), expect.stringMatching(/the second$/)])
+    expect(said[1], 'and both are from one person').not.toContain('NAME')
+  })
+
+  it('leaves room for the newest, whatever capitals the one before is written in, or how long its sender’s name is', async () => {
+    const [LOUD, LONG] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    await LOUD.push({sender: ANN, ...text('HAHAHA mmm '.repeat(25))})
+    await LONG.push({sender: {id: `@${'m'.repeat(240)}:x`}, ...text('x '.repeat(130))})
+    for (const {push} of [LOUD, LONG]) await push({sender: BOB, ...text('I am locked out')})
+    const said = [LOUD, LONG].map(({now}) => now(GROUP)[1])
+    for (const one of said) expect(one).toMatch(/\nBob: I am locked out$/)
+    expect(said[0].split('\n')[0], 'about 14 rows').toMatch(/^Ann: .{100,220}…$/)
+    expect(said[1].split(': ')[0]).toBe(`@${'m'.repeat(78)}…`)
   })
 
   it('takes the empty lines out before anything else', async () => {
@@ -1430,4 +1472,125 @@ it('takes down what it was just showing again once the person has chosen only wh
   await tell(SECRET, ['$one', '$two'], 1, {isSure: true})
   await vi.advanceTimersByTimeAsync(1000)
   expect(shown.size).toBe(0)
+})
+
+it.each([['a room’s id can’t be in an address', {roomId: '!\ud800:x'}], ['the browser never says which windows are open', {}, () => new Promise(() => {})]])('shows one also if %s', async (_, message, matchAll) => {
+  for (const isQuiet of [true, false]) {
+    const phone = device({isQuiet})
+    if (matchAll) phone.self.clients.matchAll = matchAll
+    const pushed = phone.push(message)
+    await vi.advanceTimersByTimeAsync(5000)
+    await pushed
+    expect(phone.history).toHaveLength(1)
+  }
+})
+
+describe('with only certain texts wanted', () => {
+  const CERTAIN = {show: 'message', onlyCertain: true}
+  const text = body => ({event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})
+  const encrypted = {roomId: SECRET, event: {type: 'm.room.encrypted', content: {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'the key', ciphertext: 'words'}}}
+  const uncertain = {type: 'm.room.message', content: {msgtype: 'm.text', body: 'uncertain'}}
+
+  it('keeps the messages before, also once any will do again', async () => {
+    const phone = device()
+    phone.kept['/show'] = CERTAIN
+    for (const one of ['one', 'two']) await phone.push(text(one))
+    expect(phone.now(GROUP)[1]).toMatch(/one[^]*two/)
+    phone.kept['/show'] = {show: 'message'}
+    await phone.push(text('three'))
+    expect(phone.now(GROUP)[1]).toMatch(/one[^]*two[^]*three/)
+  })
+
+  it('shows no other, also if that’s chosen just while one is being shown', async () => {
+    let choose = () => {}
+    const phone = device({before: async () => choose(), decryptMessage: async ({onlyCertain}) => (onlyCertain ? null : uncertain)})
+    choose = () => { phone.kept['/show'] = CERTAIN }
+    await phone.push(encrypted)
+    expect(phone.now(SECRET)).toEqual(['Plans', 'New message from Bob'])
+  })
+
+  describe('and a text that comes late', () => {
+    const [CERTAIN_ONE, UNCERTAIN_ONE] = [{type: 'm.room.message', content: {msgtype: 'm.text', body: 'certain'}}, uncertain]
+    /** What each message says, by its id, once its key is there. */
+    const phoneWith = texts => {
+      const opened = Object.fromEntries(Object.keys(texts).map(id => [id, Promise.withResolvers()]))
+      const phone = device({decryptMessage: async (_, say) => void say('no key'), openMessage: async session => texts[session], fetchKey: async ({sessionId}) => {
+        await opened[sessionId].promise
+        return {session: sessionId, ms: 1}
+      }})
+      const push = id => phone.push({eventId: `$${id}`, ...encrypted, event: {...encrypted.event, content: {...encrypted.event.content, session_id: id}}}, 100)
+      const comes = async id => {
+        opened[id].resolve()
+        await vi.advanceTimersByTimeAsync(1000)
+      }
+      return {phone, push, comes, choose: what => { phone.kept['/show'] = what }}
+    }
+
+    it('shows nothing again that has an uncertain one', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: CERTAIN_ONE, c: UNCERTAIN_ONE})
+      choose(CERTAIN)
+      await push('b')
+      choose({show: 'message'})
+      await push('c')
+      await comes('c')
+      choose(CERTAIN)
+      const count = phone.history.length
+      await comes('b')
+      expect(phone.history.slice(count).map(({body}) => body)).not.toContainEqual(expect.stringContaining('uncertain'))
+    })
+
+    it('doesn’t count as certain once an uncertain one was put in', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: UNCERTAIN_ONE, c: CERTAIN_ONE})
+      let isRead = false
+      phone.self.decryptMessage = async (_, say) => {
+        if (!isRead) choose(CERTAIN) // just while it's being read
+        isRead = true
+        say('no key')
+      }
+      await push('b')
+      choose({show: 'message'})
+      await comes('b')
+      expect(phone.now(SECRET)[1]).toContain('uncertain')
+      choose(CERTAIN)
+      await push('c')
+      expect(phone.now(SECRET)[1]).not.toContain('uncertain')
+    })
+  })
+
+  it('takes one down if that’s chosen just while its text is put in', async () => {
+    let choose = () => {}
+    const phone = device({before: async () => choose(), decryptMessage: async (_, say) => void say('no key'), fetchKey: async () => ({session: 'the key', ms: 1}), openMessage: async () => uncertain})
+    await phone.push(encrypted)
+    choose = () => { phone.kept['/show'] = CERTAIN }
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(phone.history.at(-1).body).toContain('uncertain')
+    expect(phone.now(SECRET)).toBeUndefined()
+  })
+})
+
+it('quotes nothing of what somebody reacted to if less is chosen while that’s looked up', async () => {
+  const phone = device()
+  phone.self.keptMessage = async () => {
+    phone.kept['/show'] = {show: 'name'}
+    return {type: 'm.room.message', content: {msgtype: 'm.text', body: 'my own words'}}
+  }
+  await phone.push({threadId: undefined, event: {type: 'm.reaction', content: {'m.relates_to': {event_id: '$mine', key: '👍'}}}})
+  expect(phone.shown.size).toBe(1)
+  expect(JSON.stringify([...phone.shown.values()])).not.toMatch(/my own words|👍/)
+})
+
+it('is as an extension wants it, also if that’s heard of just while one is being shown', async () => {
+  let change = () => {}
+  const rooms = structuredClone(ROOMS)
+  const phone = device({rooms, before: async () => change()})
+  change = () => { rooms[GROUP].look = {title: 'Food'} }
+  await phone.push({event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'one'}}})
+  expect([...phone.shown.values()].map(({title, body}) => [title, body])).toEqual([['Food', 'Bob: one']])
+})
+
+it('leaves the number on the icon alone if a push has none', async () => {
+  const phone = device()
+  await phone.push({unread: undefined})
+  await phone.push({unread: 3})
+  expect(phone.setAppBadge.mock.calls).toEqual([[3]])
 })

@@ -1,5 +1,5 @@
 // Why the last notifications came without the text of their message, as the service worker noted it (public/sw/texts.js).
-import {NotificationNotes, windowsText, type Note} from './notificationNotes'
+import {NotificationNotes, seconds, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 import {aboutNotesKeeper} from './notesKeeper'
 
@@ -22,7 +22,6 @@ export interface MissingText extends Note {
   fetched?: {why?: string; ms: number; isRenewed: boolean}
 }
 
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
 /** Only with the choice to show none that isn't certain. */
 const DOUBTS: Record<string, string> = {
   'nobody knows': 'not from whom it came. That’s normal for a while after signing in, when keys come from the backup',

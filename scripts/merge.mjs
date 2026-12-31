@@ -169,7 +169,7 @@ export const merge = async ({number, dryRun = false, approved = null}, tools) =>
         await startCheck(branch)
         return true
       })
-      say('Main has moved since, so GitHub checks both together. That takes about three minutes.')
+      say('Main has moved since, so GitHub checks both together. That takes five to eight minutes.')
       await waitForCheck(commit, 'both together', tools)
     } finally {
       try {

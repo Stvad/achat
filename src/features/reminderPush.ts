@@ -133,13 +133,15 @@ export const forgetReminderPushes = async (wanted: () => boolean): Promise<void>
   const told = load()
   localStorage.removeItem(STORAGE_KEY)
   localStorage.removeItem(LIST_KEY)
+  const tellServer = async () => { if (told) await post('forget', told) }
   await Promise.all([
     caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted),
+    tellServer().catch(() => {}), // now, because somebody can close achat before its turn comes
     // Its turn comes after a change that may still be telling the server.
     told && exclusively(async () => {
       const now = load() // the next login's, which can be the same list and device
       if (now?.list === told.list && now.endpoint === told.endpoint) return
-      await post('forget', told).catch(error => console.warn('The server still has this device’s reminders', error))
+      await tellServer().catch(error => console.warn('The server still has this device’s reminders', error))
     }),
   ])
 }

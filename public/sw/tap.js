@@ -72,6 +72,14 @@
     return {pages, upBy, isThere}
   }
 
+  /** A page that's on the screen answers in a moment, unless it's very busy. */
+  const SEEN_MS = 1000
+  /** Whether achat is on the screen, and not only visible by the browser's word. */
+  self.isSeen = async () => {
+    const end = Date.now() + SEEN_MS
+    return !!await within(SEEN_MS, askPages({}, () => true, () => false).upBy(() => end)) // the clock can be set back
+  }
+
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))
 
