@@ -359,7 +359,7 @@ describe('the picture of a photo that’s quoted', () => {
   }
 
   it('comes with the quote, whether the original is loaded or not', async () => {
-    const content = {source: JSON.stringify(full), thumbnail: JSON.stringify(small)}
+    const content = {source: JSON.stringify({file: full}), thumbnail: JSON.stringify({file: small})}
     const picture = {roomId: '!r:x', kind: 'm.image', attachment: expect.objectContaining({width: 400, height: 300, size: 2_000_000, blurhash: BLUR, spoiler: null}), content, address: 'mxc://x/small'}
     expect(loaded(content)).toMatchObject({text: 'Photo', picture})
     expect(await lookedUp(photo())).toMatchObject({text: 'Photo', picture})
@@ -378,7 +378,7 @@ describe('the picture of a photo that’s quoted', () => {
     const relations = {unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}}
     const edit = (over: object) => ({...photo(), event_id: '$e', content: {body: '*', 'm.new_content': {...photo(over).content}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}})
     const other = {...small, url: 'mxc://x/other'}
-    expect((await lookedUp({...photo(), ...relations}, edit({info: {...info, thumbnail_file: other}})))?.picture?.content.thumbnail).toBe(JSON.stringify(other))
+    expect((await lookedUp({...photo(), ...relations}, edit({info: {...info, thumbnail_file: other}})))?.picture?.content.thumbnail).toBe(JSON.stringify({file: other}))
     expect(await lookedUp({...photo(), ...relations}, edit({[HIDDEN]: true}))).toMatchObject({text: 'Photo', picture: null})
     expect((await lookedUp({...photo(), ...relations}, {...edit({[HIDDEN]: true}), sender: '@c:x'}))?.picture, 'by somebody else').not.toBeNull()
   })
@@ -409,9 +409,9 @@ describe('the picture of a photo that’s quoted', () => {
   })
 
   it('is the same one for a file whose key is written in another order, and only smudges where there’s nothing small', () => {
-    const other = JSON.stringify(Object.fromEntries(Object.entries(small).toReversed()))
+    const other = JSON.stringify({file: Object.fromEntries(Object.entries(small).toReversed())})
     expect(loaded({source: 'mxc://x/full', thumbnail: other})?.picture?.address).toBe('mxc://x/small')
-    const encrypted = {source: JSON.stringify(full), size: 2_000_000}
+    const encrypted = {source: JSON.stringify({file: full}), size: 2_000_000}
     expect(loaded(encrypted)?.picture?.attachment?.blurhash).toBe(BLUR)
     expect(loaded({...encrypted, blurhash: null})?.picture).toBeNull()
   })

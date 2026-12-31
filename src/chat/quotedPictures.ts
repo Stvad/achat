@@ -23,9 +23,9 @@ export const quotedPicture = (roomId: string, {kind, attachment, content: {sourc
   return small !== null || attachment.blurhash ? {...file, roomId, address: addressOf(small ?? '')} : null
 }
 
-/** As written, for the engine. */
+/** As the engine has it. Anything else with an address in it, the engine fetches without decrypting it. */
 const sourceIn = (file: unknown, url: unknown): string | null => {
-  if (typeof fieldsOf(file).url === 'string') return JSON.stringify(file)
+  if (typeof fieldsOf(file).url === 'string') return JSON.stringify({file})
   return typeof url === 'string' ? url : null
 }
 

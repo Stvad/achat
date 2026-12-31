@@ -14,7 +14,7 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 }
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard} = fixture as {
+export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted} = fixture as {
   PASSWORD: string
   encryption: {type: string; state_key: string; content: object}
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
@@ -22,5 +22,7 @@ export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUp
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
+  /** What a message has as its `file`. */
+  uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
 }
