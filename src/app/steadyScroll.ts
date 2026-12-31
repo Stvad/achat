@@ -1,4 +1,4 @@
-import {Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject} from 'react'
+import {Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 
 const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before, below the day that stays at the top. */
@@ -58,14 +58,14 @@ const belowOf = ({scrollHeight, clientHeight, scrollTop}: Element) => scrollHeig
 const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
 const areGone = (rows: readonly HTMLElement[]) => rows.length > 0 && rows.every(row => !row.isConnected)
 
-/** Around what's drawn in the conversation: calls `look` right before that changes, which no hook can. */
-export class BeforeDrawing extends Component<{look: () => void; children: ReactNode}> {
+/** Beside the conversation, drawn whenever that is: calls `look` right before anything on the page changes, which no hook can. */
+export class BeforeDrawing extends Component<{look: () => void}> {
   getSnapshotBeforeUpdate() {
     this.props.look()
     return null
   }
   componentDidUpdate() {} // React wants one with the other
-  render() { return this.props.children }
+  render() { return null }
 }
 
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages

@@ -67,7 +67,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       scroller.current = found
       if (found && !element) layOut(element = found, rounds)
     }
-    return <div ref={place}><ol><BeforeDrawing look={steady.look}>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</BeforeDrawing></ol></div>
+    return <><BeforeDrawing look={steady.look} /><div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div></>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} isAway={isAway} line={line} />))
@@ -254,6 +254,8 @@ describe('just as somebody scrolls, before the browser tells of it,', () => {
     same([...start, {act: 'scroll', by}, {act: 'loads', id: 3, height: 300, isTold: false}, {act: 'older', height: 60}]))
   it('something above comes after an older message did the last time: the place is the new one', () =>
     same([...start, {act: 'scroll', by: -9999}, {act: 'older', height: 600}, {act: 'tell'}, {act: 'scroll', by: -9999}, {act: 'barGoes', by: -86}]))
+  it('an image loads in a message that they scrolled past: the place is one that’s still in sight', () =>
+    same([...start, {act: 'scroll', by: 250}, {act: 'loads', id: 19, height: 250, isTold: true}]))
   it('something else is drawn, and an image loads once they scrolled on: the place is the last one', () =>
     same([...start, {act: 'scroll', by: -300}, {act: 'redraw'}, {act: 'scroll', by: -200}, {act: 'loads', id: 3, height: 300, isTold: true}]))
 })

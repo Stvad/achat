@@ -398,21 +398,20 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   return (
     <div className="timeline-frame">
+      <BeforeDrawing look={look} />
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={onAct} onWheel={onAct} onKeyDown={onAct} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
         <ol>
-          <BeforeDrawing look={look}>
-            <li ref={top} className="edge">
-              {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
+          <li ref={top} className="edge">
+            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
+          </li>
+          <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
+          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={line} />
+          {isOld && (
+            <li ref={bottom} className="edge">
+              {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
+                : <button className="chip" disabled={isGoing} onClick={() => void goOn(last)}>Go on to the newest messages</button>}
             </li>
-            <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
-            <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={line} />
-            {isOld && (
-              <li ref={bottom} className="edge">
-                {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
-                  : <button className="chip" disabled={isGoing} onClick={() => void goOn(last)}>Go on to the newest messages</button>}
-              </li>
-            )}
-          </BeforeDrawing>
+          )}
         </ol>
       </div>
       {settled && <TimelineButtons roomId={roomId} messages={messages} seen={seen} away={away} canGoBack={canGoBack || cameFrom !== undefined} ways={ways} />}
