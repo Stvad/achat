@@ -39,6 +39,7 @@ export const createDevice = (bundles: Bundles) => {
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
     const send = async (request: Request) => {
       if (!connection) throw new TypeError('Failed to fetch')
+      ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
       return fetch(request, {signal: AbortSignal.any([request.signal, connection.signal, ended.signal])})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
