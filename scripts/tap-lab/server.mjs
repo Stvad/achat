@@ -1,5 +1,5 @@
 // Finds out what a tap on a notification does on a real iPhone or iPad, with a small page of its own, without achat, an account or anything private.
-//   node scripts/tap-lab/server.mjs --into <folder outside of the repository> [--port 5290]
+//   node scripts/tap-lab/server.mjs --into <folder outside of the repository> [--port 5290] [--origin https://<where the device finds it>]
 // Serves the page to this computer only. For a device, something has to give it an https address. What the page and its service worker see comes
 // into <folder>/log.jsonl, one line for each event. The steps are in steps.mjs, and README.md says how to read the outcome.
 import {appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
@@ -10,7 +10,8 @@ import {crc32, deflateSync} from 'node:zlib'
 import {createVapidKey, parseTarget, sendPush, vapidPublicKey} from '../../worker/webpush.ts'
 import {STEPS} from './steps.mjs'
 
-const {values: {into, port}} = parseArgs({options: {into: {type: 'string'}, port: {type: 'string', default: '5290'}}})
+const {values: {into, port, origin: given}} = parseArgs({options: {into: {type: 'string'}, port: {type: 'string', default: '5290'}, origin: {type: 'string'}}})
+const {origin} = new URL(given ?? `http://localhost:${port}`)
 if (!into) throw new Error('Say where the log goes: --into <folder>')
 const folder = resolve(into)
 mkdirSync(folder, {recursive: true})
@@ -44,7 +45,7 @@ const icon = (() => {
 
 let target = null
 let count = 0
-const send = async (origin, step) => {
+const send = async step => {
   const {way, waitsMs} = STEPS[step]
   const n = ++count
   note({from: 'server', what: 'will send', step, n, way, inMs: waitsMs})
@@ -63,18 +64,16 @@ const read = async request => {
 }
 const PAGES = {'/sw.js': ['sw.js', 'text/javascript'], '/page.js': ['page.js', 'text/javascript'], '/steps.mjs': ['steps.mjs', 'text/javascript']}
 createServer(async (request, response) => {
-  const {pathname} = new URL(request.url, 'http://x')
+  const {pathname} = URL.parse(request.url, origin) ?? {}
   const answer = (body, type = 'application/json', status = 200) => response.writeHead(status, {'content-type': type, 'cache-control': 'no-store'}).end(body)
   try {
-    const proto = request.headers['x-forwarded-proto'] ?? 'http'
-    const origin = `${proto}://${request.headers.host}`
     if (request.method === 'POST') {
       const body = await read(request)
       if (pathname === '/log') note(body)
       else if (pathname === '/subscribe') {
         target = await parseTarget(body)
         note({from: 'server', what: target ? 'can send now' : 'that’s no subscription'})
-      } else if (pathname === '/go' && target && STEPS[body?.step]) void send(origin, body.step).catch(error => note({from: 'server', what: 'failed', why: String(error)}))
+      } else if (pathname === '/go' && target && STEPS[body?.step]) void send(body.step).catch(error => note({from: 'server', what: 'failed', why: String(error)}))
       else return answer('{}', undefined, 400)
       return answer('{}')
     }

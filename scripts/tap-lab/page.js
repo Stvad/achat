@@ -81,7 +81,9 @@ const setUp = async () => {
   const registration = await navigator.serviceWorker.ready
   const subscribe = async () => {
     const key = await (await fetch('/key')).json()
-    const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key})
+    const subscribing = registration.pushManager.getSubscription().then(there => there ?? registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key}))
+    const late = new Promise((_, reject) => { setTimeout(() => reject(new Error('The system’s push service doesn’t answer.')), 15_000) }) // as in the simulator, which has none
+    const subscription = await Promise.race([subscribing, late])
     await fetch('/subscribe', {method: 'POST', body: JSON.stringify(subscription)})
     draw()
     look('loaded')
@@ -91,10 +93,12 @@ const setUp = async () => {
   Object.assign(press, {hidden: false, textContent: 'Allow notifications', onclick: async () => {
     const answer = await Notification.requestPermission()
     void tell('permission', {answer})
-    if (answer === 'granted') await subscribe()
+    if (answer === 'granted') await subscribe().catch(fail)
   }})
 }
-setUp().catch(error => {
+const fail = error => {
   void tell('failed', {why: String(error)})
+  press.hidden = true
   say.textContent = `That didn’t work: ${error.message}`
-})
+}
+setUp().catch(fail)
