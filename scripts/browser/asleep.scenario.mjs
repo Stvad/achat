@@ -98,7 +98,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await onScreen(here.line)
     step(`${name}: a few that fit on the screen are all there, and read`)
 
-    // An answer to the app brings twenty at most. If there are more, it goes to the first one that was left out, as after a break.
+    // An answer to the app brings twenty at most. If there are more, a thread goes to the first one that was left out, as after a break.
     for (const what of ['watching', 'still watching', 'watching on']) {
       await here.say(what, 10)
       await here.text(`${what} 9.`).waitFor()
