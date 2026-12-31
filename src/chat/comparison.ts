@@ -8,7 +8,7 @@ export const CROSSED = /another ongoing request/
 const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
 
 /** Longer than the last two messages take on a slow connection, unless the other person is still looking. */
-const SLOW_MS = 15_000
+export const SLOW_MS = 15_000
 /** The engine gives up a minute after the last message, when it next hears from the server, which can take half a minute. Without a
  *  connection it doesn't. */
 const LONGEST_MS = 100_000
@@ -81,8 +81,8 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       if (of === flows.current && !isOver(of.now) && of.id) void flows.callOff(of.userId, of.id)
       flows.show(of, {step: 'ended', why: 'failed'})
     },
-    whenStuck: (of: F, ms: number, act: () => void) => void setTimeout(() => {
-      if (of === flows.current && of.now.step === 'matched' && !of.isEnding) act()
+    whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {
+      if (of === flows.current && of.now.step === step && !of.isEnding) act()
     }, ms),
     match: async () => {
       const mine = flows.current

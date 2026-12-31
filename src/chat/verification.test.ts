@@ -486,6 +486,22 @@ it.each([HOLDS, NEEDS])('says after a while that it takes long, and gives up in 
   expect(calls.at(-1)).toBe('cancel mine1')
 })
 
+it('offers to ask again once nobody has answered for a while, and only then', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const {verification, calls, hear} = await device(NEEDS)
+  await verification.join()
+  await vi.advanceTimersByTimeAsync(14_000)
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(verification.current()).toEqual({step: 'waiting', asked: true, isSlow: true})
+  await verification.join()
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  expect(calls).toEqual(['request', 'cancel mine1', 'request'])
+  await hear('mine2', EMOJI)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(verification.current()).toMatchObject({step: 'compare'})
+})
+
 it('counts anew for the next comparison', async () => {
   const {verification, hear} = await matched(HOLDS)
   await vi.advanceTimersByTimeAsync(10_000)

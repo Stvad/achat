@@ -1,7 +1,7 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, lacksKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
-import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, toCompare, type Flow} from './comparison'
+import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 
 interface WithDevice extends Flow {
@@ -57,7 +57,9 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
       const id = await mine.sending
       heard.add(id)
-      if (mine === flows.current) mine.id ??= id
+      if (mine !== flows.current) return
+      mine.id ??= id
+      flows.whenStuck(mine, SLOW_MS, () => show(mine, {step: 'waiting', asked: !!mine.id, isSlow: true}), 'waiting')
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String(error))) {
