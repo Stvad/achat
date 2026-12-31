@@ -633,7 +633,7 @@ export interface ChatApi {
     isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
-    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    /** Whether messages may be missing among the ones loaded, until the server was asked. In a room only after its list has started over (`Timeline.isBehind`). */
     isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>

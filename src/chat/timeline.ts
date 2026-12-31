@@ -106,11 +106,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
-  const isRoom = threadId === null && centre === null
   /** One's own can be here before what others wrote just before it. */
   const idsOfOthers = () => idsIn(items.filter(item => !item.is_own))
-  /** What a room had of others before its list started over. */
-  let idsBefore: ReadonlySet<string> = new Set()
+  /** What a room had of others before its list started over, until somebody has asked for `whole`. */
+  let idsBefore: ReadonlySet<string> | null = null
   /** The answer to whoever asks whether that left some out. */
   let leftOut: Promise<boolean> | null = null
   /** Since it fell behind. */
@@ -144,10 +143,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       // The list starts over, and there may be older messages again. The engine says so only later.
       const isNew = startsOver(event.diffs)
       if (isNew) {
-        if (isRoom && !isBehind && idsIn(items).length) {
-          idsBefore = new Set(idsOfOthers())
-          isBehind = true
-        }
+        if (threadId === null && centre === null && idsIn(items).length) idsBefore ??= new Set(idsOfOthers())
         reachedStart = false
         hasNewer = centre !== null
         starts++
@@ -331,8 +327,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     await changed(true) // whoever shows it has to see that it's behind, also if somebody else asked first
     if (!isOpen) throw new Error('It was closed before anybody knew what’s missing.')
     const others = idsOfOthers()
-    const known = others.findLastIndex(id => idsBefore.has(id))
-    ;[isBehind, leftOut] = [false, null]
+    const known = others.findLastIndex(id => idsBefore?.has(id))
+    ;[idsBefore, leftOut] = [null, null]
     void changed(true)
     return wasEmpty ? known < others.length - 1 : known < 0
   }
@@ -354,8 +350,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     },
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
-      if (isRoom) return isBehind ? leftOut ??= findLeftOut() : false
-      if (threadId === null) return false
+      if (threadId === null) return idsBefore ? leftOut ??= findLeftOut() : false
       while (isBehind && isOpen) await isWhole.promise
       if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
       return gotMissing
@@ -364,7 +359,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     get loads() { return loads },
     get hasNewer() { return hasNewer },
     get isCutOff() { return isCutOff },
-    get isBehind() { return isBehind },
+    get isBehind() { return isBehind || idsBefore !== null },
     get isHeldUp() { return isHeldUp },
   }
 }

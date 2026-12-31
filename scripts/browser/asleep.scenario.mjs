@@ -21,7 +21,7 @@ export const run = async ({page, gate, app, context, homeserver, alice, bob, sig
       line: where.locator('.unread-line'),
       text: body => timeline.getByText(body, {exact: true}),
       last: () => last,
-      say: async (what, many) => { for (let i = 0; i < many; i++) last = await send(`${what} ${i}.`) },
+      say: async (what, many, from = 0) => { for (let i = from; i < many; i++) last = await send(`${what} ${i}.`) },
       isOpen: () => until('it to open', async () => await timeline.count() === 1 && !(await where.locator('.timeline[data-opening]').count())),
       readAll: async () => {
         if (await below() >= 2) await newer.click()
@@ -107,10 +107,12 @@ export const run = async ({page, gate, app, context, homeserver, alice, bob, sig
     assert.ok(await here.below() < 2)
     step(`${name}: what comes while somebody looks still scrolls in`)
 
-    const letGo = hold(gate, 'syncsHeld')
-    await here.say('at once', 40)
+    const [letGo, held] = [hold(gate, 'syncsHeld'), gate.answersHeld]
+    await here.say('at once', 1)
+    await until('the request that was already waiting to have its answer', () => gate.answersHeld > held)
+    await here.say('at once', 40, 1)
     letGo()
-    await isAtFirst(here, 'at once', {heardOne: true}) // as above
+    await isAtFirst(here, 'at once', {heardOne: true})
     await here.readAll()
     step(`${name}: stops at the first one if more came at once than one answer brings`)
 

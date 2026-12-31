@@ -367,10 +367,10 @@ describe('when what was missed hasn’t arrived yet', () => {
 })
 
 describe('when a thread falls behind while it’s open', () => {
-  const fallBehind = async () => {
+  const fallBehind = async (props?: Parameters<typeof draw>[0]) => {
     isBehind = true
     missed = Promise.withResolvers()
-    await draw()
+    await draw(props)
   }
   const catchUp = (any: boolean, first: string | null) => act(async () => {
     search = Promise.withResolvers()
@@ -417,6 +417,7 @@ describe('when a thread falls behind while it’s open', () => {
     goTo.mockClear()
     ;[atBottom.current, above] = [false, where]
     await fallBehind()
+    for (const id of ['$new', '$old']) say(id)
     await catchUp(true, '$new')
     isOpen(true, '$new')
     expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
@@ -432,6 +433,24 @@ describe('when a thread falls behind while it’s open', () => {
     if (when === 'after') await doSomething()
     await catchUp(true, '$new')
     expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('stays at the line that somebody reads at when what was missed is further down', async () => {
+    await draw()
+    await find('$old')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, -60]
+    await fallBehind()
+    for (const id of ['$old', '$new']) say(id)
+    await catchUp(true, '$new')
+    expect([goTo.mock.calls.length, opening.unreadFrom]).toEqual([0, '$new'])
+  })
+
+  it('doesn’t get in the way of a jump', async () => {
+    await draw({jumping: true})
+    await fallBehind({jumping: true})
+    await catchUp(true, '$new')
+    expect(goTo).not.toHaveBeenCalled()
   })
 
   it('leaves somebody alone who has scrolled up', async () => {

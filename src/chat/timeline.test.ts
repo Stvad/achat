@@ -95,6 +95,20 @@ describe('a room whose list starts over', () => {
     expect([await timeline.whole(), timeline.isBehind]).toEqual([true, false])
   })
 
+  it('can’t have left any out if there were none', async () => {
+    const {timeline, change} = await open()
+    change(start, bring('y', 'z'))
+    expect([timeline.isBehind, await timeline.whole()]).toEqual([false, false])
+  })
+
+  it('isn’t behind if that’s only what’s around a message', async () => {
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [one('a')]})}})
+    const timeline = openTimeline(engine, '!r:x', async () => {}, null, {centre: 'a'})
+    await timeline.opened
+    emit({type: 'timeline_diff', subscription: 7, diffs: [start, bring('y')]})
+    expect([timeline.isBehind, await timeline.whole()]).toEqual([false, false])
+  })
+
   it('has left none out if one from before is still there', async () => {
     const {timeline, change} = await open('a', 'b')
     change(start, bring('b', 'c'))

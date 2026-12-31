@@ -170,7 +170,7 @@ export const startGate = async homeserver => {
   const keysTold = new Map()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
-    syncsHeld: null, stop: () => server.close(),
+    syncsHeld: null, answersHeld: 0, stop: () => server.close(),
     /** The requests that have no answer yet. */
     unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -254,7 +254,10 @@ export const startGate = async homeserver => {
     }
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       await late(who, 'answer', incoming.method, incoming.url)
-      if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      if (/\/sync\?/.test(incoming.url)) {
+        if (gate.syncsHeld) gate.answersHeld++
+        await gate.syncsHeld
+      }
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))

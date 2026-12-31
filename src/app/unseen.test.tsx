@@ -324,6 +324,35 @@ it.each(['only looks on', 'has written there before'])('goes to the first one th
   expect([shown(), told]).toEqual([['↓31'], ['$107']])
 })
 
+it.each(['sending', 'waiting'])('leaves somebody with what they have just written if others wrote more meanwhile than one answer brings (%s)', async status => {
+  await open(lines(100))
+  await act(async () => void dispatchEvent(new Event('input')))
+  const mine = line(140, {mine: true, eventId: null, status} as Partial<Message>)
+  await load([...messages, mine])
+  await pause()
+  ;[isBehind, unreadFrom] = [true, Promise.resolve('$100')]
+  await load([...lines(140).slice(120), mine])
+  await load([...lines(140), mine])
+  await wait(2000)
+  expect(isOnScreen(140)).toBe(true)
+})
+
+it('stays with who reads at the line, though more comes at once than one answer brings', async () => {
+  unreadFrom = '$50'
+  await open(lines(100))
+  const at = () => whereIs(page.querySelector('[data-event="$50"]')!)
+  expect([at(), told.at(-1)]).toEqual([60, '$57'])
+  const late = Promise.withResolvers<string>()
+  ;[isBehind, unreadFrom] = [true, late.promise]
+  await load(lines(140).slice(120))
+  await load(lines(140))
+  await wait(2000)
+  await act(async () => late.resolve('$58'))
+  await wait(2000)
+  expect(isOnScreen(50)).toBe(true)
+  expect(Math.abs(at() - 60)).toBeLessThan(HEIGHT)
+})
+
 it('has nothing count as read that came while a page lay over the conversation, but what’s on the screen after that', async () => {
   await open(lines(100))
   told = []
