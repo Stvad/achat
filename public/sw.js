@@ -702,18 +702,19 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 /** By tag, how many are on their way at once, the newest of them that's there already, and the message whose notification was taken down. */
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
-const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
+const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
 /** Takes down the notification with this tag, or only that of the message that `arrived`. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  let one, before
+  let one, isOfThisRun, before
   do {
     before = given
     ;[one] = await self.registration.getNotifications({tag})
+    isOfThisRun = !!one && await self.onScreen.isOfThisRun(one)
   } while (given !== before) // One that came later didn't wait for this any more, and mustn't go in its place.
   if (!one || (arrived && one.data?.arrived !== arrived)) return
   given++ // whoever has just looked has to look again
-  const {gone} = await self.onScreen.takeDown(one) ?? {}
+  const {gone} = await self.onScreen.takeDown(one, isOfThisRun) ?? {}
   if (gone) goOnWith(gone)
 }
 /** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
@@ -738,14 +739,17 @@ const putRight = async (tag, race) => {
 const give = async (tag, data, options) => {
   const number = ++given
   onItsWay.set(tag, data)
-  const race = races.get(tag) ?? {running: 0}
+  const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
   const {title, body} = sayingOf(data)
   try {
     await self.onScreen.show(title, {...options, body, tag, data})
     if (race.there?.number > number) await putRight(tag, race)
-    else race.there = {number, data, options}
+    else {
+      race.there = {number, data, options}
+      if (race.over === data.arrived) await takeDown(tag, data.arrived) // while it was being shown
+    }
   } finally {
     if (onItsWay.get(tag) === data) onItsWay.delete(tag)
     if (!--race.running) races.delete(tag)
@@ -753,12 +757,12 @@ const give = async (tag, data, options) => {
 }
 
 /** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
- *  those of the room that somebody is `reading`: they're taken down any moment. */
+ *  those of the room or thread that somebody is `reading`: they're taken down any moment. */
 const miscounted = async ({isSure, reading}, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
-    if (!data?.had || done.has(tag) || coming.has(tag) || data.roomId === reading) continue
+    if (!data?.had || done.has(tag) || coming.has(tag) || (data.roomId === reading?.roomId && (!data.threadId || data.threadId === reading.threadId))) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)

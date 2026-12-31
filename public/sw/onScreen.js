@@ -7,6 +7,8 @@
 {
   /** Until one has surely arrived. On a phone, one came 0.13 seconds after the `close` that had overtaken it. */
   const ARRIVES_MS = 3000
+  /** What's noted with one has to be said before anybody knows how long the browser takes to answer. */
+  const ANSWERS_MS = 30_000
   /** Only browsers made from Chromium have it. */
   const {userAgentData} = self.navigator
   const canStayBehind = userAgentData?.platform === 'Android'
@@ -26,9 +28,14 @@
   const isLeaving = ({data}) => data?.isLeaving === true
   const show = async (title, options) => {
     const {tag, data} = options
-    const arrivedBy = Date.now() + ARRIVES_MS
-    shown.set(tag, {arrivedBy})
-    await self.registration.showNotification(title, canStayBehind ? {...options, data: {...data, shown: {arrivedBy, pages: await pagesOpen()}}} : options)
+    const state = {arrivedBy: Infinity}
+    shown.set(tag, state)
+    try {
+      const noted = canStayBehind && {data: {...data, shown: {arrivedBy: Date.now() + ANSWERS_MS + ARRIVES_MS, pages: await pagesOpen()}}}
+      await self.registration.showNotification(title, {...options, ...noted})
+    } finally {
+      state.arrivedBy = Date.now() + ARRIVES_MS
+    }
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
   const closeOnceArrived = async (tag, mine) => {
@@ -42,13 +49,13 @@
     needsNoneWhileVisible: !!userAgentData,
     /** It was on the screen, and the browser can take down what was tapped. */
     wasTapped: ({tag}) => { if (tag && !shown.has(tag)) shown.set(tag, {arrivedBy: 0}) },
-    /** Resolves once it says nothing any more, to `gone`: a promise for when it's off the screen. */
-    takeDown: async one => {
+    isLeaving, isOfThisRun,
+    /** Resolves once it says nothing any more, to `gone`: a promise for when it's off the screen. Whether it `isOfThisRun` is asked before, because
+     *  another one could take its place meanwhile. */
+    takeDown: async (one, isOfThisRun) => {
       const {tag} = one
-      if (!canStayBehind || !tag) return one.close()
-      const isKnown = await isOfThisRun(one)
-      const state = shown.get(tag) // after that, or it could be shown again meanwhile
-      if (state ? hasArrived(state) : isKnown) return one.close()
+      const state = shown.get(tag)
+      if (!canStayBehind || !tag || (state ? hasArrived(state) : isOfThisRun)) return one.close()
       if (state && isLeaving(one)) return
       // With an `arrived` of its own, as each message has: whoever wants this one gone doesn't mean the message that takes its place.
       const showing = show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})

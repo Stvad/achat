@@ -42,6 +42,12 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
   }
   const setAppBadge = vi.fn()
   let listeners, self, end
+  /** What the service worker told the browser to wait for. Without any of that, the browser can end it. */
+  const awaited = new Set()
+  const keepAwake = work => {
+    awaited.add(work)
+    void Promise.allSettled([work]).then(() => awaited.delete(work))
+  }
   /** Runs the service worker anew, as the browser does once it has ended it. The one before does and hears nothing any more. */
   const start = () => {
     end?.()
@@ -59,7 +65,7 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
       location: {origin: 'https://achat.example'},
       addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform: android ? 'Android' : 'macOS'}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
       registration: {
-        active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: () => {}})},
+        active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
           if ([icon, badge].some(picture => picture && !picture.startsWith('data:'))) await network()
           await before(tag)
@@ -144,10 +150,17 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
     start()
   }
   /** Somebody taps on it, and achat comes up at once. */
-  const tap = async tag => {
-    self.bringUp = async (to, cache, onUp) => onUp()
+  const tap = async (tag, notification = shown.get(tag), comesUp = async () => {}) => {
+    self.bringUp = async (to, cache, onUp) => {
+      await comesUp()
+      onUp()
+    }
     known.add(tag)
-    await listeners.notificationclick({notification: shown.get(tag), action: '', waitUntil: () => {}})
+    listeners.notificationclick({notification, action: '', waitUntil: keepAwake})
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const remind = async id => {
+    listeners.push({data: {json: () => ({type: 'reminder', id})}, waitUntil: keepAwake})
     await vi.advanceTimersByTimeAsync(0)
   }
   /** Somebody swipes it away. */
@@ -167,5 +180,5 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, restartBrowser, tap, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
 }

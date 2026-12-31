@@ -49,7 +49,7 @@ it('takes down what was shown before Chrome was started anew, and has it say not
 })
 
 it('takes one down at once, also after the service worker was ended, if a page shows that Chrome wasn’t started anew since', async () => {
-  for (const [stays, restart, waits] of [[true, 'start', 5000], [false, 'start', 5000], [true, 'start', 100], [false, 'restartBrowser', 5000]]) {
+  for (const [stays, restart, waits] of [[true, 'start', 40_000], [false, 'start', 40_000], [true, 'start', 100], [false, 'restartBrowser', 40_000]]) {
     const windows = [{id: 'before', visibilityState: 'hidden'}]
     const phone = phoneOn({windows})
     await phone.push(text('one'))
@@ -163,6 +163,71 @@ describe('when the browser takes long', () => {
     expect(onScreen(phone)[0][1]).toContain('two')
   })
 
+  it('leaves a message alone that comes while it asks which pages are open', async () => {
+    const windows = [{id: 'before', visibilityState: 'hidden'}]
+    const phone = phoneOn({windows})
+    await phone.push({eventId: '$one', ...text('one')})
+    await wait(5000)
+    const matchAll = phone.self.clients.matchAll
+    let isFirst = true
+    phone.self.clients.matchAll = async (...given) => {
+      if (isFirst) {
+        isFirst = false
+        await after(2500)()
+      }
+      return matchAll(...given)
+    }
+    const read = phone.read([room(0)])
+    await wait(100)
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(10_000)
+    await Promise.all([read, second])
+    expect(onScreen(phone)[0]?.[1]).toContain('two')
+  })
+
+  it.each([2500, 3500, 8000])('shows no text, and none without its data, after signing out while it took %d ms to show', async ms => {
+    const phone = slowPhone()
+    showing = [ms]
+    const first = phone.push({eventId: '$one', ...text('one')})
+    await wait(1000)
+    phone.signOut()
+    await wait(20_000)
+    await first
+    // Every push has one, so there's one that says nothing.
+    expect(onScreen(phone)).toEqual([['achat', 'New message']])
+    expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
+  })
+
+  it('doesn’t take one that’s leaving for the message that it replaced', async () => {
+    const phone = slowPhone()
+    showing = [9000]
+    const pushes = [phone.push({eventId: '$one', ...text('one')})]
+    await wait(100)
+    pushes.push(phone.push({eventId: '$two', ...text('two')}))
+    await wait(3000)
+    const read = phone.read([room(0)])
+    await wait(100)
+    pushes.push(phone.push({eventId: '$three', ...text('three')}))
+    await wait(1000)
+    expect(onScreen(phone)).toEqual([['Dinner', 'Bob: three']])
+    await wait(20_000)
+    await Promise.all([...pushes, read])
+  })
+
+  it('takes down one that was read while it took long to be shown again', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    await phone.push({eventId: '$two', ...text('two')}, 10)
+    await wait(5000)
+    showing = [3000]
+    const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
+    await wait(50)
+    const read = phone.read([room(0)])
+    await wait(20_000)
+    await Promise.all([corrected, read])
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  })
+
   it('brings nothing back that was taken down while a message looked for what’s there', async () => {
     const phone = slowPhone()
     await phone.push({eventId: '$one', ...text('one')}, 10)
@@ -235,13 +300,19 @@ it('doesn’t show one again for its number in the chat that somebody is reading
   const phone = phoneOn()
   await phone.push({eventId: '$one', ...text('one')})
   await phone.push({eventId: '$two', ...text('two')})
-  await phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true, reading: GROUP})
+  await phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true, reading: {roomId: GROUP, threadId: null}})
   expect(phone.history).toHaveLength(2)
-  await phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true, reading: '!other:x'})
+  await phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true, reading: {roomId: '!other:x', threadId: null}})
   expect(phone.history).toHaveLength(3)
+  for (const eventId of ['$three', '$four']) await phone.push({eventId, threadId: '$t', ...text(eventId)})
+  const tellThread = reading => phone.tell(GROUP, ['$one', '$two'], 1, {threads: {$t: {left: 1, heard: ['$three', '$four']}}, isSure: true, reading})
+  await tellThread({roomId: GROUP, threadId: '$t'})
+  expect(phone.history).toHaveLength(5)
+  await tellThread({roomId: GROUP, threadId: null})
+  expect(phone.now(GROUP, '$t')[0], 'a thread that isn’t open').toBe('Thread in Dinner')
 })
 
-it.each([['doesn’t know how', () => {}, 3000], ['is ended meanwhile', ({ports: [port]}) => port.postMessage('heard'), 10_000]])('has the page close them itself if the service worker %s', async (_, message, ms) => {
+it.each([['doesn’t know how', () => {}, 3000], ['is ended meanwhile', ({ports: [port]}) => port.postMessage('heard'), 5000]])('has the page close them itself if the service worker %s', async (_, message, ms) => {
   const close = vi.fn()
   vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => ({
     active: {postMessage: (data, ports) => message({data, ports})}, getNotifications: async () => [{tag: '!a:x', close}, {tag: 'reminder:1', close: () => { throw new Error('not this one') }}],
@@ -252,4 +323,50 @@ it.each([['doesn’t know how', () => {}, 3000], ['is ended meanwhile', ({ports:
   await wait(200)
   await closed
   expect(close).toHaveBeenCalledOnce()
+})
+
+it('leaves a message alone that comes while the page waits for a service worker that doesn’t answer, and all once that isn’t wanted any more', async () => {
+  for (const [isWanted, newer, expected] of [[true, true, 0], [true, false, 1], [false, false, 0]]) {
+    const close = vi.fn()
+    let [arrived, wanted] = ['$one', true]
+    vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => ({active: {postMessage: () => {}}, getNotifications: async () => [{tag: '!a:x', data: {arrived}, close}]})}})
+    const closed = closeNotifications(() => true, () => wanted)
+    await wait(1000)
+    if (newer) arrived = '$two'
+    wanted = isWanted
+    await wait(5000)
+    await closed
+    expect(close, `${isWanted} ${newer}`).toHaveBeenCalledTimes(expected)
+  }
+})
+
+it('keeps the service worker awake until it’s gone', async () => {
+  const phone = phoneOn()
+  await phone.push(text('one'))
+  await phone.read([room(0)])
+  await wait(2000)
+  expect([phone.isAwake(), phone.shown.size]).toEqual([true, 1])
+  await wait(3000)
+  expect([phone.isAwake(), phone.shown.size]).toEqual([false, 0])
+})
+
+it('takes down only what was tapped, not a message that came before achat was up, and one without a tag, too', async () => {
+  const phone = phoneOn()
+  await phone.push({eventId: '$one', ...text('one')})
+  await wait(5000)
+  void phone.tap(TAG, undefined, after(1000))
+  await phone.push({eventId: '$two', ...text('two')})
+  await wait(10_000)
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
+  const close = vi.fn()
+  await phone.tap('', {tag: '', data: null, close})
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it('takes down a reminder that was only just shown so that it’s gone', async () => {
+  const phone = phoneOn()
+  await phone.remind('one')
+  await phone.act(() => closeNotifications(tag => tag.startsWith('reminder:')))
+  await wait(10_000)
+  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
 })
