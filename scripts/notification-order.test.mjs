@@ -537,6 +537,33 @@ describe('on a computer, where Chromium forgets one that somebody asks for while
     expect(computer.shown.get('reminder:one')).toBe(computer.screen.get('reminder:one'))
   })
 
+  it('leaves the newer one there, with both messages, if the older took longer than its turn', async () => {
+    const takes = [2200, 100]
+    const computer = device({computer: {display: () => after(takes.shift() ?? 20)()}})
+    const first = computer.push(text('one'))
+    await wait(100)
+    const second = computer.push(text('two'))
+    await wait(2050)
+    await computer.self.registration.getNotifications()
+    await wait(10_000)
+    await Promise.all([first, second])
+    expect(onScreen(computer)).toEqual([['Dinner (2)', expect.stringMatching(/one[^]*two/)]])
+    expect(computer.shown.get(TAG)).toBe(computer.screen.get(TAG))
+  })
+
+  it('brings nothing back that was read while it took long to be shown again', async () => {
+    const holds = [0, 0, 2600]
+    const computer = device({computer: {display: after(20)}, before: () => after(holds.shift() ?? 0)()})
+    await computer.push({eventId: '$one', ...text('one')}, 1000)
+    await computer.push({eventId: '$two', ...text('two')}, 1000)
+    const corrected = computer.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
+    await wait(50)
+    const read = computer.read([room(0)])
+    await wait(20_000)
+    await Promise.all([corrected, read])
+    expect(onScreen(computer)).toEqual([])
+  })
+
   it('doesn’t put it over a message that has come while the browser took long to say what’s there', async () => {
     const [takes, computer] = [[1500, 0], device({computer: {display: () => after(takes.shift() ?? 0)()}, slowly: tag => tag && after(900)()})]
     const first = computer.push(text('one'))
