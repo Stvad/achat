@@ -27,7 +27,7 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
         {replies > 0 && <><b>{replies === 1 ? '1 reply' : `${replies} replies`}</b> <When at={lastAt} className="quiet" /></>}
         {unread > 0 && <span className="badge">{mayBeFewer ? 'New' : `${unread} new`}</span>}
         {hasDraft && <b>Draft</b>}
-        {failed && <span className="error">Not sent</span>}
+        {failed && <span className="unsent-sign">Not sent</span>}
       </span>
       {last && <LastReply last={last} />}
     </a>

@@ -3,6 +3,7 @@ import {GONE} from '../actions'
 import {useApart, useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
 import {RECOVERY, routeNow, useRoute} from '../route'
+import {isDropped} from '../settled'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
 import {bind, pick, pressed, type Bound, type KeyAction} from './bind'
@@ -140,7 +141,8 @@ export const Shortcuts = () => {
       noteFocus(event)
     }
     const onInput = (event: Event) => { if (event.isTrusted) noteInput(event) }
-    const onPointerDown = (event: Event) => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (isDropped(event)) return // or a double click would keep the cursor from what the first half opens
       noteUse(event)
       noteMouse(event)
       takeFocus()

@@ -11,6 +11,8 @@ import {signingKeys} from '@/engine/status.testing'
 
 const chat = vi.hoisted(() => ({
   listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  /** Messages of which nobody can say yet that they were read. */
+  unproven: new Set<string>(),
 }))
 /** Whether those about reactions are on for the account, and what was asked of them. */
 const reactions = vi.hoisted(() => ({
@@ -33,6 +35,7 @@ vi.mock('@/chat/engineChat', () => ({
     notifications: {
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
       register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
+      areRead: async ({eventIds}: {eventIds: readonly string[]}) => eventIds.length > 0 && !eventIds.some(id => chat.unproven.has(id)),
     },
     reactionNotifications: {
       isSettled: () => reactions.isSettled, isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
@@ -87,7 +90,9 @@ let needsTap: boolean
 let names: string | null
 /** What the notification test told the server. */
 let testReports: string[]
-let shown: {tag: string; close(): void}[]
+let shown: {tag: string; data: object; close(): void}[]
+/** Each is about one message, which is called like the notification here. */
+const notices = (tags: readonly string[], close: (tag: string) => void) => tags.map(tag => ({tag, data: {arrived: tag, ids: [tag]}, close: () => close(tag)}))
 
 const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, onLine: true, setAppBadge: async () => {}, storage: {},
@@ -143,6 +148,7 @@ beforeEach(() => {
   chat.settled = true
   chat.live = true
   chat.threads = {}
+  chat.unproven.clear()
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
@@ -237,17 +243,19 @@ describe('notifications about reactions', () => {
     expect([reactions.asked, box()?.checked]).toEqual([[], true])
   })
 
-  it('keep a message’s notification while nobody knows whether what’s new is one', async () => {
+  it('stay while nobody knows whether what’s new is one, and a message’s own goes only with its proof', async () => {
     reactions.isSettled = false
     wantNotifications()
-    shown = [{tag: '!a:x room', close: () => { shown = [] }}]
+    chat.unproven.add('!a:x $unproven')
+    shown = notices(['!a:x room', '!a:x $unproven', '!a:x reactions $mine'], tag => { shown = shown.filter(one => one.tag !== tag) })
+    const tags = () => shown.map(({tag}) => tag)
     chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 0}]
     await open()
-    expect(shown).toHaveLength(1)
+    expect(tags()).toEqual(['!a:x $unproven', '!a:x reactions $mine'])
     reactions.isSettled = true
     await changeRooms([...chat.rooms])
     await settle()
-    expect(shown).toEqual([])
+    expect(tags()).toEqual(['!a:x $unproven'])
   })
 
   it('end with the last device that has notifications on', async () => {
@@ -405,6 +413,43 @@ describe('when syncing gets into trouble', () => {
     }, 5000)
   })
 
+  describe('with extensions, whose code stays in the page', () => {
+    const [OWN, OF_ACHAT] = ['achat.extension own @me:x', 'achat-extensions-v1']
+    const reload = vi.fn()
+    beforeEach(() => { vi.spyOn(location, 'reload').mockImplementation(reload.mockReset()) })
+    afterEach(() => {
+      extensions.haveRun = false
+      account.signedIn = true
+    })
+
+    it.each([[true, 1], [false, 0]])('deletes their code and what was decided about them, and goes on in a new page if one ran here: %s', async (haveRun, times) => {
+      await open('#/screen/settings')
+      extensions.haveRun = haveRun
+      const drop = vi.fn(async (name: string) => name !== '')
+      vi.stubGlobal('caches', {delete: drop, has: async () => false, open: async () => ({match: async () => undefined, keys: async () => []})})
+      vi.stubGlobal('confirm', () => true)
+      vi.stubGlobal('indexedDB', {databases: async () => []})
+      localStorage.setItem(OWN, '{}')
+      const before = engines.length
+      await press('Sign out')
+      await vi.waitFor(async () => {
+        await settle()
+        expect(reload.mock.calls.length + engines.length - before, 'a new page, or the next to sign in').toBe(1)
+      }, 5000)
+      expect([localStorage.getItem(OWN), drop.mock.calls.flat().includes(OF_ACHAT), reload.mock.calls.length]).toEqual([null, true, times])
+    })
+
+    it('lets nobody sign in on such a page, however it got there', async () => {
+      await open()
+      extensions.haveRun = true
+      ;[account.signedIn, account.wasSignedOut] = [false, false]
+      await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 5000)
+      account.wasSignedOut = true
+      expect(page.textContent).not.toContain('Server')
+    })
+  })
+
   it('says so over everything else when text isn’t kept', async () => {
     chat.textsAreKept = false
     await open()
@@ -467,7 +512,7 @@ describe('without Settings open', () => {
     const closed: string[] = []
     const kept = () => JSON.parse(names ?? 'null', (key, value: unknown) => (key === 'counts' ? undefined : value)) as unknown
     chat.threads = {$new: 1, $quiet: 0}
-    shown = ['!a:x', '!a:x $new', '!a:x $quiet', '!a:x $read', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    shown = notices(['!a:x', '!a:x $new', '!a:x $quiet', '!a:x $read', '!b:x'], tag => closed.push(tag))
     wantNotifications()
     await open()
     await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Dinner'}, '!b:x': {name: 'Work', person: '@w:x'}}))
@@ -478,7 +523,7 @@ describe('without Settings open', () => {
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
-  it('takes down only what it knew to be unread until it has heard from the server', async () => {
+  it('takes down only what was read for certain, also before it has heard from the server', async () => {
     const closed: string[] = []
     const counts: number[] = []
     vi.stubGlobal('navigator', {...navigator, setAppBadge: async (count: number) => { counts.push(count) }})
@@ -486,11 +531,14 @@ describe('without Settings open', () => {
     wantNotifications()
     await open()
     await vi.waitFor(() => expect(names).not.toBeNull())
-    shown = ['!a:x', '!b:x'].map(tag => ({tag, close: () => closed.push(tag)}))
+    chat.unproven.add('!b:x')
+    shown = notices(['!a:x', '!b:x'], tag => closed.push(tag))
     await changeRooms([{id: '!a:x', name: 'Dinner', unread: 0}, {id: '!b:x', name: 'Work', unread: 0}])
     await vi.waitFor(() => expect(names).toContain('Work'))
-    expect([closed, counts]).toEqual([['!a:x'], []])
+    await vi.waitFor(() => expect(closed).toEqual(['!a:x']))
+    expect(counts).toEqual([])
     chat.live = true
+    chat.unproven.clear()
     await changeRooms(chat.rooms)
     await vi.waitFor(() => expect(closed).toContain('!b:x'))
     expect(counts).toEqual([0])
@@ -542,7 +590,7 @@ describe('without Settings open', () => {
     await vi.waitFor(() => expect(counts).toEqual([1, 0, 1]))
   })
 
-  it('takes down in the background only what it knew to be unread, and the rest once someone looks', async () => {
+  it('does so in the background, too, whether or not it knew that something was unread there', async () => {
     const closed: string[] = []
     const look = (state: string) => act(async () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state as DocumentVisibilityState)
@@ -553,17 +601,19 @@ describe('without Settings open', () => {
     await look('hidden')
     await open()
     await vi.waitFor(() => expect(names).not.toBeNull())
-    shown = ['!a:x $known', '!a:x $sooner'].map(tag => ({tag, close: () => closed.push(tag)}))
+    chat.unproven.add('!a:x $unsure')
+    shown = notices(['!a:x $known', '!a:x $sooner', '!a:x $unsure'], tag => closed.push(tag))
     chat.threads = {}
     await changeRooms([{id: '!a:x', name: 'Dinner', unread: 1}])
-    await vi.waitFor(() => expect(closed).toEqual(['!a:x $known']))
+    await vi.waitFor(() => expect(new Set(closed)).toEqual(new Set(['!a:x $known', '!a:x $sooner'])))
+    chat.unproven.clear()
     await look('visible')
-    await vi.waitFor(() => expect(closed).toContain('!a:x $sooner'))
+    await vi.waitFor(() => expect(closed).toContain('!a:x $unsure'))
   })
 
   it('leaves names and notifications alone until the rooms have loaded', async () => {
     const close = vi.fn()
-    shown = [{tag: '!a:x', close}]
+    shown = notices(['!a:x'], close)
     chat.rooms = []
     wantNotifications()
     await open()

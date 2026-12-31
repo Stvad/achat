@@ -62,7 +62,7 @@ const quiet = (): ChatApi => ({
   ownExtensions: {list: none, update: none, load: none, save: none, forget: none, dropUnreadable: none},
   search: {messages: none, index: none},
   spaces: {list: none, invitations: none, create: none, roomsIn: none, allowed: none, add: none, remove: none},
-  notifications: {session: 'session', register: none, unregister: none, isRegistered: none, registeredKeys: none},
+  notifications: {session: 'session', register: none, unregister: none, isRegistered: none, registeredKeys: none, areRead: none},
   newReactions: {unseen: () => [], seen: none, lookingAt: () => {}},
   reactionNotifications: {isSettled: none, isOn: none, isBlocked: none, set: none, keep: none, leave: none},
 })

@@ -175,9 +175,14 @@ describe('in the thread of a session at work, a voice message', () => {
     expect(await world.session()).toEqual({follow_ups: [], stop: true})
   })
 
-  it.each(['@Claude, stop.', 'Claude stop.', 'Hey Claude, stop.', 'Okay Claude stop.', 'Hey clot, stop.'])('stops it with the name, too: %s', async words => {
+  it.each(['@Claude, stop.', 'Claude stop.', 'Hey Claude, stop.', 'Okay Claude stop.', 'Hey clot, stop.', 'Claude, please stop.', 'Stop it.', 'Claude, no, stop now, please.'])('stops it with the name, too: %s', async words => {
     await transcribe(OWNER, await speak(OWNER, inThread(thread)), words)
     expect(await world.session()).toEqual({follow_ups: [], stop: true})
+  })
+
+  it('isn’t stopped by a wish that begins like that', async () => {
+    await transcribe(OWNER, await speak(OWNER, inThread(thread)), 'Claude, stop the animation.')
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '(transcript) Claude, stop the animation.'}], stop: false})
   })
 
   it('is marked as somebody else’s if they didn’t ask', async () => {

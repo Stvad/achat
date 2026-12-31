@@ -94,6 +94,6 @@ export const SentBy = ({message}: {message: Message}) => {
     })
     return () => { left = true }
   }, [chat, kind, roomId, eventId])
-  if (failed) return <small className="quiet by-extension">Sent by a program</small> // which every notice is
-  return by !== null && <small className="quiet by-extension">Sent by {mine ? 'your extension' : 'an extension'} “<Theirs text={by} />”</small>
+  if (failed) return <small className="by-extension">Sent by a program</small> // which every notice is
+  return by !== null && <small className="by-extension">Sent by {mine ? 'your extension' : 'an extension'} “<Theirs text={by} />”</small>
 }

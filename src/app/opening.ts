@@ -75,8 +75,11 @@ const firstAfter = (messages: readonly Message[], before: Before, unreadFrom: st
   return first > unread ? messages[first].eventId : null
 }
 
-/** Another text if there are others, or more. */
-const allIn = (messages: readonly Message[]) => `${messages.length} ${newestIn(messages)}`
+/** Nothing of others' has come since, wherever in between. */
+const areAllIn = (before: readonly Message[], messages: readonly Message[]) => {
+  const known = new Set(before.map(({eventId}) => eventId))
+  return messages.every(({eventId, mine}) => mine || known.has(eventId))
+}
 
 const isInView = (row: Element, scroller: Element) => {
   const [{top, bottom}, frame] = [row.getBoundingClientRect(), scroller.getBoundingClientRect()]
@@ -117,7 +120,6 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   /** Since it was last known whether something was missed. */
   const wasHidden = useRef(isHidden)
   useEffect(() => { if (isHidden) wasHidden.current = true }, [isHidden])
-  const all = useChatData(c => allIn(c.messages(roomId)), [roomId])
   /** What was here before somebody was away. Nobody has seen what isn't drawn yet. */
   const before = useRef<Before>(undefined)
   const here = useChatData(c => c.messages(roomId), [roomId])
@@ -125,10 +127,15 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = {messages: here, isWhole: !hasOlder} }, [isAway, behind, isAllDrawn, here, hasOlder])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  const latest = useRef({isAway, isHidden, isAllDrawn, all, jumping, behind})
-  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, all, jumping, behind} })
+  const latest = useRef({isAway, isHidden, isAllDrawn, here, jumping, behind, showing: opening.showing, wasAway: opening.absence !== null})
+  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, jumping, behind, showing: opening.showing, wasAway: opening.absence !== null} })
   /** What was on the page when somebody last did something in the conversation. */
-  const vouchedFor = useRef<string | null>(null)
+  const vouchedFor = useRef<readonly Message[] | null>(null)
+  const vouch = useCallback(() => {
+    if (!latest.current.showing) return
+    vouchedFor.current = latest.current.isAllDrawn ? latest.current.here : null
+    setOpening(now => (now.sure && !now.marked ? now : {...now, sure: true, marked: false}))
+  }, [])
   /** The view has gone where it should, or can't. */
   const arrive = useCallback((part: Partial<Opening> = {}) => setOpening(now => ({...now, ...part, view: 'there'})), [])
   // Noticed while drawing: in an effect, what came with the mark would count as read first. It has a state of its own, because
@@ -188,7 +195,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       setBehind(false)
       const messages = chat.messages(roomId)
       // They can have been quicker than the news that this is all.
-      const isVouched = vouchedFor.current === allIn(messages)
+      const isVouched = vouchedFor.current !== null && areAllIn(vouchedFor.current, messages)
       // It can have been opened while it was hidden. Then nobody knows what it was before.
       const were = before.current
       const hasMore = arrived || (were === undefined ? wasHidden.current : newestIn(were.messages) !== newestIn(messages))
@@ -286,10 +293,13 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       const wasAtEnd = isStopped()
       setOpening(now => ({...now, ...(now.absence && wasAtEnd ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
     }, [isStopped]),
-    vouch: useCallback(() => {
-      vouchedFor.current = latest.current.isAllDrawn ? latest.current.all : null
-      setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false}))
-    }, []),
-    clear: useCallback(() => setOpening(now => ({...now, ...DONE, absence: now.absence})), []),
+    vouch,
+    /** `isTheirDoing`: whether the person has just done it themselves. */
+    clear: useCallback((isTheirDoing: boolean) => {
+      // One that waited can go out by itself, above all that they missed.
+      const {isAway, wasAway} = latest.current
+      if (isTheirDoing && !isAway && !wasAway && !wasHidden.current) vouch()
+      setOpening(now => ({...now, ...DONE, absence: now.absence}))
+    }, [vouch]),
   }
 }

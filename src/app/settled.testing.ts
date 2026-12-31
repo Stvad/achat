@@ -35,3 +35,7 @@ export const stopClock = () => {
 export const passTime = (ms: number) => { now += ms }
 /** As long as it can be between the two halves of a double tap. */
 export const HALF_TO_HALF_MS = SECOND_TAP_MS - 1
+
+/** A press at one point, at a time of its own. */
+export const pressAt = (type: string, timeStamp: number, {clientX = 50, detail = 1} = {}) =>
+  Object.defineProperty(new PointerEvent(type, {bubbles: true, cancelable: true, clientX, clientY: 50, detail}), 'timeStamp', {value: timeStamp})
