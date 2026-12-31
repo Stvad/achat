@@ -979,7 +979,8 @@ const handleMessage = async push => {
   let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
-    const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
+    const isVisible = (await openWindows()).some(self.notes.isVisible)
+    const inUse = isVisible && (!self.onScreen.needsNoneWhileVisible || await self.isSeen()) // or nobody would hear of this message
     const actions = isAboutReaction || isInvitation(push) ? [] : [REPLY]
     for (;;) {
       const before = given
