@@ -56,6 +56,20 @@ it('compares with exactly the device that was picked, and confirms only when tol
   expect(calls).toHaveLength(3)
 })
 
+it('takes up what the other side said before the engine had answered with the request’s id', async () => {
+  const {verification, calls, encryption, hear} = await device(NEEDS)
+  let answer!: () => void
+  encryption.requestVerification.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve('mine1') }))
+  const started = verification.join()
+  await settle()
+  await hear('other', {phase: 'cancelled', reason: ''})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual([])
+  answer()
+  await started
+  expect(calls).toEqual(['emoji mine1'])
+})
+
 it('begins a comparison once, though the engine can say twice that it may', async () => {
   const {verification, calls, hear} = await device(HOLDS)
   await verification.start('PHONE')

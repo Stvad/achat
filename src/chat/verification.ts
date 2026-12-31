@@ -58,7 +58,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       const id = await mine.sending
       heard.add(id)
       if (mine !== flows.current) return
-      mine.id ??= id
+      goOnWith(mine, id)
       flows.whenStuck(mine, SLOW_MS, () => show(mine, {step: 'waiting', asked: !!mine.id, isSlow: true}), 'waiting')
     } catch (error) {
       if (mine !== flows.current) return
@@ -96,7 +96,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     if (heard.has(id)) return
     heard.add(id)
     if (initiated_by_us) {
-      if (flows.current?.sending) flows.current.id ??= id // before that, it's one that was left
+      if (flows.current?.sending) goOnWith(flows.current, id) // before that, it's one that was left
       return
     }
     if (!is_self) return
@@ -138,6 +138,11 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     }
   }
 
+  const goOnWith = (mine: WithDevice, id: string) => {
+    const state = flows.identify(mine, id)
+    if (state && isHeard(mine, state)) advance(mine, state)
+  }
+
   onDispose(watchEncryption(engine, status => {
     hasKeys = holdsKeys(status) ? true : lacksKeys(status) ? false : null
     const wasKeyless = isKeyless
@@ -164,6 +169,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       void changed()
     }
     if (flows.current && id === flows.current.id) return isHeard(flows.current, state) ? advance(flows.current, state) : undefined
+    flows.keepEarly(id, state)
     if (state.phase === 'cancelled' && !heard.has(id)) askAgainAfterCrossing()
   }))
 

@@ -32,6 +32,8 @@ export interface Flow {
   id: string | null
   /** The request on its way to the engine. */
   sending?: Promise<string>
+  /** The newest of each request that the engine told of meanwhile. The other side's answer can come before the engine's own. */
+  early?: Map<string, VerificationView>
   /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
   begins: boolean
   hasBegun?: boolean
@@ -81,6 +83,18 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       console.warn('A comparison failed', error)
       if (of === flows.current && !isOver(of.now) && of.id) void flows.callOff(of.userId, of.id)
       flows.show(of, {step: 'ended', why: 'failed'})
+    },
+    /** News of a request that isn't the current one's, as far as is known yet. */
+    keepEarly: (id: string, state: VerificationView) => {
+      const flow = flows.current
+      if (flow?.sending && !flow.id) (flow.early ??= new Map()).set(id, state)
+    },
+    /** Which request it is. Gives what the engine has said of it already. */
+    identify: (of: F, id: string): VerificationView | undefined => {
+      of.id ??= id
+      const state = of.early?.get(of.id)
+      of.early = undefined
+      return state
     },
     /** Only once: the engine follows a request that it hears back from the server a second time, and says each thing twice then. Two
      *  comparisons that begin at the same moment it calls off. */

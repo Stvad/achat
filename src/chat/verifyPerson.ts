@@ -67,7 +67,7 @@ export const createVerifyPerson = (
       })
       const id = await mine.sending
       heard.add(keyOf(personId, id))
-      if (mine === flows.current) mine.id ??= id
+      if (mine === flows.current) goOnWith(mine, id)
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String((error as Error).cause))) return show(mine, CALLED_OFF)
@@ -81,7 +81,7 @@ export const createVerifyPerson = (
     heard.add(keyOf(personId, id))
     const mine = flows.current?.userId === personId ? flows.current : null
     if (initiated_by_us) {
-      if (mine?.sending) mine.id ??= id // before that, it's one that was left
+      if (mine?.sending) goOnWith(mine, id) // before that, it's one that was left
       return
     }
     // While nothing of ours is open yet, theirs does as well.
@@ -112,6 +112,11 @@ export const createVerifyPerson = (
     }
   }
 
+  const goOnWith = (mine: WithPerson, id: string) => {
+    const state = flows.identify(mine, id)
+    if (state && isHeard(mine, state)) advance(mine, state)
+  }
+
   onDispose(watchEncryption(engine, status => {
     hasKeys = holdsKeys(status) || (status.recovery === 'unknown' ? null : false)
     if (!hasKeys) leave()
@@ -126,7 +131,9 @@ export const createVerifyPerson = (
       void changed()
     }
     const flow = flows.current
-    if (flow?.userId === personId && id === flow.id && isHeard(flow, state)) advance(flow, state)
+    if (flow?.userId !== personId) return
+    if (id !== flow.id) flows.keepEarly(id, state)
+    else if (isHeard(flow, state)) advance(flow, state)
   }))
 
   const asked = () => {
