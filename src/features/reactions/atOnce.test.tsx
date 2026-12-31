@@ -5,6 +5,8 @@ import {AppProvider} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, settingsFacet, type MessageAction} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {reactionsFeature} from '.'
 import {defaultReaction, forgetDefaultReaction, saveDefaultReaction} from './defaultReaction'
@@ -36,6 +38,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('navigator', Object.create(navigator, {maxTouchPoints: {value: 5}}))
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  stopClock()
   vi.spyOn(console, 'warn').mockReturnValue()
   localStorage.clear()
   toggle.mockClear()
@@ -132,7 +135,13 @@ it('is kept until somebody signs out, and a heart if what was kept is no emoji',
   expect(defaultReaction()).toBe('❤️')
 })
 
-const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+const click = (name: string) => act(async () => button(name)!.click())
+/** So long after what came before that it isn't the second half of a double tap. */
+const press = (name: string) => {
+  passTime(SECOND_TAP_MS)
+  return click(name)
+}
 it('is chosen and turned off in Settings', async () => {
   await show(Setting)
   expect(page.textContent).toContain('react with ❤️')
@@ -154,6 +163,15 @@ it('stays as it was if it can’t be saved, and Settings says so', async () => {
   await press('Turn off')
   expect(page.textContent).toContain('react with ❤️')
   expect(page.querySelector('[role=alert]')!.textContent).toContain('couldn’t be saved')
+})
+
+it('doesn’t begin choosing with the second half of a double tap on “Turn off”, whose place the other button takes', async () => {
+  await show(Setting)
+  await press('Turn off')
+  await click('Choose an emoji')
+  expect(page.querySelector('dialog')).toBeNull()
+  await press('Choose an emoji')
+  expect(page.querySelector('dialog')).not.toBeNull()
 })
 
 it('isn’t offered where there’s no finger to tap with', async () => {

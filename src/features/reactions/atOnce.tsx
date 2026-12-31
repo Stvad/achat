@@ -1,6 +1,7 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useChat} from '@/app/context'
 import type {Subjects} from '@/app/extensionPoints'
+import {useSettled} from '@/app/settled'
 import {SettingsSection} from '@/app/SettingsSection'
 import {Sheet} from '@/app/Sheet'
 import type {Message} from '@/chat/api'
@@ -62,6 +63,7 @@ const Setting = () => {
   const [emoji, setEmoji] = useState(defaultReaction)
   const [isChoosing, setChoosing] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
+  const settled = useSettled<HTMLDivElement>()
   const choose = (chosen: string | null) => {
     setUnsaved(!saveDefaultReaction(chosen))
     setEmoji(defaultReaction())
@@ -69,7 +71,7 @@ const Setting = () => {
   return (
     <SettingsSection title="Default reaction">
       <p>{emoji === null ? 'Off. Tapping a message twice does nothing.' : `Tap a message twice to react with ${emoji}. Twice again takes it back.`}</p>
-      <div className="choices">
+      <div className="choices" {...settled}>
         <button className="secondary" aria-haspopup="dialog" onClick={() => setChoosing(true)}>{emoji === null ? 'Choose an emoji' : 'Change'}</button>
         {emoji !== null && <button className="secondary" onClick={() => choose(null)}>Turn off</button>}
       </div>
