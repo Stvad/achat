@@ -51,11 +51,27 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 When does “Claude …” call Claude, and when is it about Claude? `worker/claude/called.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
 
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
-- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”. Without a greeting a pause isn't enough (“Claude, by the way, has finished”): it also takes words that begin a request.
+- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”.
 - “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
-- The others made clot, clod, cloud and more of the name. Those count only after a greeting, and with words that begin a request.
+- The others made clot, clod, cloud and more of the name. Those that are words of their own count only after a greeting or a pause, and with words that begin a request.
 
-In doubt it does nothing, because answering with `@Claude` still works. It can still be wrong: “Hey Claude, thanks” would start a session, which `stop` ends. No person's voice was tried.
+**Without a greeting** (2026-12-31). The owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. Six English voices said 57 sentences, each call once with a pause after the name and once without:
+
+- The model writes the comma only if there is a pause. Without one it writes “Claude make the dates bold”.
+- What's said about Claude comes out word for word: “makes”, “fixed”, “has”. So the form of the verb tells it apart from “make” and “fix the”.
+- “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four. And “Claude put the button back” can be either. These do nothing.
+
+So after a pause nearly everything counts but thanks, questions about it (“Claude, does it even see …”) and what goes on about it (“Claude, by the way, has …”). Without a pause, it takes words that can't go on about it: “make”, “I want”, “the search is slow”.
+
+| Written by others who hadn't seen the rule | Before | Now |
+|---|---|---|
+| Said to Claude, with a pause: 135 recordings of 45 sentences, by three voices | 118 | 127 |
+| The same without a pause: 132 | 10 | 85 |
+| About Claude, taken for a call: 113 | 0 | 0 |
+
+That's how the rule did on them the first time, when recordings of 7 sentences about Claude and all the thanks were still missing. A second set was made to be hard, and read as text: there it first took 29 of 120 sentences about Claude for a call, the old rule 10. It was changed because of that and now takes 4, but it has seen them. So expect it to be wrong now and then: “Claude we should ask about that later” still starts a session, which `stop` ends.
+
+In doubt it does nothing, because answering with `@Claude` still works. “Hey Claude, thanks” starts a session, too. No person's voice was tried.
 
 ## Later
 

@@ -111,12 +111,31 @@ it.each([
   'Cloud the size of a house.', 'Cloud, there is a big one over the lake.',
 ])('leaves “%s” alone, as nothing that’s surely asked', heard => expect(afterName(heard)).toBeNull())
 
+// Written by somebody who hadn't seen the rule and was asked for hard ones (2026-12-31).
+it.each([
+  'Claude, when somebody replies to me I want to see it straight away, even if the room is muted.', 'Claude, whenever I open a link it takes me out of the app, and I don\'t want that.', 'Claude, I was wondering whether we could have, um, different backgrounds for different rooms.',
+  'Claude, you said you\'d fix the badge, so please do that now.', 'Claude, I think the reactions should be sorted, like, most used first.', 'Claude, so Bob and I were talking, and we think the sidebar should just go away on small screens.',
+  'Claude, in the list of rooms, sort by the newest message, not by name.', 'Claude before you do anything else, check whether the login still works.', 'Claude, never mind the colours, fix the scrolling first.',
+  'Claude let\'s try the version with the round corners.', 'Claude a bit more space between the messages would be nice.', 'Claude any chance of getting a sleep timer for notifications?', 'Claude try again, but this time without touching the header.',
+])('takes “%s” for a request, which is a hard one', heard => expect(afterName(heard)).not.toBeNull())
+
+it.each([
+  'Claude said make it bigger, so I made it bigger.', 'Claude said, add a button for that, and I was like, no.', 'Claude goes, please try again later.', 'Claude suggested we remove the sidebar, what do you guys think?', 'Claude always makes everything purple, have you noticed?',
+  'Claude, does it even see the pictures we send?', 'Claude, is it down for you as well?', 'Claude, has anyone asked it about the calls yet?', 'Claude or no Claude, we need to decide what this app is for.', 'Claude is it, there\'s nobody else who can fix this at night.',
+  'Claude after midnight is a different animal, I swear.', 'Claude permitting, we\'ll have the new version by Friday.', 'Claude that we had in spring was way more careful.', 'Claude if you call it by name does listen, otherwise it doesn\'t.',
+  'Claude, on the other hand, thought it was a great idea.', 'Claude, if I understood that right, only listens when you say its name first.', 'Claude, when I asked it to make it green, made everything green, like everything.', 'Claude, that\'s the one who built this, not me.', 'Claude, what a name, who picks that for a computer?',
+  'Claude, never mind, I found it myself.', 'Claude, it\'s all good, false alarm, my wifi was off.', 'Claude, you were right about the sidebar, I have to admit.', 'Claude, that\'s what I thought too.', 'Claude, Ann is very happy with the folders, just so you know.', 'Claude, well, let\'s just say it tried.',
+])('leaves “%s” alone, which is a hard one', heard => expect(afterName(heard)).toBeNull())
+
 it('gives what follows the name, without the greeting', () => expect(afterName('Hey, Claude, make it blue.')).toBe(', make it blue.'))
 
 it('isn’t kept busy by a text made for that', () => {
-  const many = (part: string) => part.repeat(8000 / part.length)
-  const texts = ['Claude,', 'Hey Claude,', 'Claude', 'Hey Claude', 'Hey', ''].flatMap(start => [' ', 'a', 'a ', ', ', ' ,', 'when ', 'i still ', 'i think i really ', '. ', '\u00A0', '’'].flatMap(part => [`${start}${many(part)}`, `${start} ${many(part)}`, `${start} when ${many(part)}`]))
-  const began = performance.now()
-  for (const text of texts) afterName(text)
-  expect((performance.now() - began) / texts.length).toBeLessThan(5)
+  const parts = [' ', 'a', 'a ', ', ', ' ,', 'when ', 'i still ', 'i think i really ', '. ', '\u00A0', '’', 'so ', 'i think a ']
+  const texts = ['Claude', 'Claude,', 'Hey Claude,', 'Hey', ''].flatMap(start => ['', ' when ', ' if a, ', ' i think '].flatMap(middle => parts.map(part => start + middle + part.repeat(8000 / part.length))))
+  const took = (text: string) => {
+    const began = performance.now()
+    afterName(text)
+    return performance.now() - began
+  }
+  for (const text of texts) expect(Math.min(took(text), took(text), took(text)), JSON.stringify(text.slice(0, 30))).toBeLessThan(10) // the least, because the computer can be busy
 })
