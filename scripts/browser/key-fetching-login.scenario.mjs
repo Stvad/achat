@@ -16,33 +16,40 @@ const onDisk = async () => {
   database.close()
   return {now: /"refresh_token":"([^"]+)"/.exec(new TextDecoder().decode(now))?.[1], before}
 }
-/** Nothing goes on in the engine's worker until this is called, as when a phone has stopped its page. */
+/** Nothing goes on in achat's workers until this is called, as when a phone has stopped its page. */
 const sleep = async ({page, answers}) => {
   const {promise: awake, resolve: wakeUp} = Promise.withResolvers()
-  let isAsleep = false
-  answers.set('/asleep', async response => {
-    isAsleep = true
-    await awake
-    response.writeHead(200).end()
-  })
-  for (const worker of page.workers()) {
-    void worker.evaluate(() => {
+  const workers = page.workers()
+  assert.ok(workers.length, 'achat has no worker')
+  // Each of them: the engine's can be busy, and the one for searching asleep long before it.
+  const stillAwake = new Set(workers)
+  for (const [i, worker] of workers.entries()) {
+    const path = `/asleep/${i}/`
+    answers.set(path, async response => {
+      stillAwake.delete(worker)
+      await awake
+      response.writeHead(200).end()
+    })
+    void worker.evaluate(path => {
       const waiting = new XMLHttpRequest()
-      waiting.open('GET', '/asleep', false) // nothing else stops a whole worker
+      waiting.open('GET', path, false) // nothing else stops a whole worker
       waiting.send()
-    }).catch(() => {}) // it can be closed meanwhile
+    }, path).catch(() => stillAwake.delete(worker)) // it can be closed meanwhile
   }
-  await until('the engine to sleep', () => isAsleep)
+  await until('achat to sleep', () => !stillAwake.size)
   return wakeUp
 }
-/** In a page beside it: whether the engine's keys can be read, and its login. Not while it sleeps in the middle of writing them, or with the lock for the login. */
-const canReadKeys = () => Promise.race([new Promise(resolve => setTimeout(resolve, 2000, false)), (async () => {
+/** In a page beside it: whether the engine's keys can be read, and its login read and renewed. Not while it sleeps in the middle of writing them, or with the lock for the login. */
+const canUse = () => Promise.race([new Promise(resolve => setTimeout(resolve, 2000, false)), (async () => {
   if ((await navigator.locks.query()).held.some(({name}) => name === 'achat-login')) return false
   const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
-  const database = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto')).name))
-  const reading = answer(database.transaction('core').objectStore('core').get('account'))
-  database.close()
-  await reading
+  for (const {name} of (await indexedDB.databases()).filter(({name}) => name === 'achat-session' || name.endsWith('::matrix-sdk-crypto'))) {
+    const database = await answer(indexedDB.open(name))
+    const stores = [...database.objectStoreNames]
+    const reading = answer(database.transaction(stores, name === 'achat-session' ? 'readwrite' : 'readonly').objectStore(stores[0]).count())
+    database.close()
+    await reading
+  }
   return true
 })()])
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
@@ -143,11 +150,14 @@ export const run = async world => {
     await opens()
     step('while achat is open, the worker leaves the login alone')
     await until('achat to have a login that works', async () => auth.renewals > sofar && (await beside.evaluate(onDisk)).now === auth.newest)
+    let inTheMiddle = 0
     const fallAsleep = async () => {
       for (;;) {
         const wakeUp = await sleep(world)
-        if (await beside.evaluate(canReadKeys)) return wakeUp
+        if (await beside.evaluate(canUse)) return wakeUp
+        inTheMiddle++
         wakeUp()
+        await until('achat to finish writing', () => beside.evaluate(canUse)) // or it would get one step further each time
       }
     }
     const wakeUp = await fallAsleep()
@@ -182,7 +192,7 @@ export const run = async world => {
     await untilKnown(beside, 'achat to wake up again', await say('awake again'), {mayBeUnsure: true})
     assert.deepEqual([auth.renewals, auth.triedInVain.has(runsOut)], [before + 4, false], [...auth.triedInVain].join())
     await opens()
-    step('while achat sleeps, the worker reads and renews the login, and achat goes on with that and has every key once it wakes up')
+    step(`while achat sleeps, the worker reads and renews the login, and achat goes on with that and has every key once it wakes up. It fell asleep in the middle of writing ${inTheMiddle} times before`)
     await closes()
   }
 

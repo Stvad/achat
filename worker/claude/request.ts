@@ -1,6 +1,7 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
 import {MOST_READ} from '../../shared/workshop'
+import {afterName} from './called'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
 const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
@@ -169,7 +170,7 @@ export interface Request {
   text: string | null
   /** The first message of the thread it was written in, or itself: answers go to that thread. */
   thread: string
-  /** Whether Claude is mentioned. Without that, it's only for a session that is at work in that thread. */
+  /** Whether Claude is called, by a mention or by name in a voice message. Without that, it's only for a session that is at work in that thread. */
   addressed: boolean
   /** The message it answers, if it was written as an answer. */
   answers: string | null
@@ -186,16 +187,17 @@ export const answeredBy = (content: Fields): string | null => {
   return typeof id === 'string' && !(relation === 'm.thread' && isFallback === true) ? id : null
 }
 
-/** Of a voice message, only `withFirstWords` tells whether its words count. */
-export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): Request | null => {
+/** What a message says as a request, whether or not it's for Claude. Null if it can't be one. */
+export const readRequest = (event: MatrixEvent, claude: string): Request | null => {
+  const {id, type, content} = event
   const {rel_type: relation, event_id: related} = fields(content['m.relates_to'])
   if (type !== 'm.room.message' || !REQUESTS.includes(content.msgtype as string)) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
   if (relation !== undefined && relation !== 'm.thread') return null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
-  const addressed = addresses(content, claude)
-  if (!addressed && !root) return null
+  // Nobody says the @. Until 2026-12-31, achat wrote it for them.
+  const addressed = addresses(content, claude) || (isVoice(event) && afterName(textOf(content)) !== null)
   const reply = answeredBy(content)
   return {
     text: seenText(content, claude),
@@ -204,6 +206,12 @@ export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): 
     answers: reply,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
+}
+
+/** Null if it isn't for Claude. Of a voice message, only `withFirstWords` tells whether its words count. */
+export const parseRequest = (event: MatrixEvent, claude: string): Request | null => {
+  const request = readRequest(event, claude)
+  return request && (request.addressed || request.thread !== event.id) ? request : null
 }
 
 // Pickers offer several, and nobody means to say something else with another one. Not 👍: that's also "seen".

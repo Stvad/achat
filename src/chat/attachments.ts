@@ -39,6 +39,8 @@ export interface OutgoingAttachment {
   caption?: string
   /** Sends it although it may say where it was taken in a way that can't be taken out. Only after asking. */
   evenWithPlace?: boolean
+  /** Whoever sends it was told that its place stays out. So it does, also if the room keeps places by now. */
+  withoutPlace?: boolean
   /** Others see it only after a tap, if their app knows of that. */
   spoiler?: boolean
   /** As for a text, for the caption. */
@@ -60,7 +62,7 @@ export interface Attachments {
   /** src/chat/smallerPhotos.ts */
   smallerPhotos: SmallerPhotos
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
-   *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
+   *  a file whose place is `unclear`, unless it goes with its place or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: FileOf): Promise<Blob | null>
@@ -167,7 +169,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     limit: uploadLimit,
     smallerPhotos,
-    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
+    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, withoutPlace, spoiler, voice, replyTo, threadId}) => {
       const began = performance.now()
       const redrawn = await showable(chosen)
       // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
@@ -177,7 +179,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
         if (why) throw new Error(why)
       }
       refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
-      const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
+      const keepsPlace = !withoutPlace && await location.isKept(roomId) // asked last: drawing takes a while
       const {file, unclear} = keepsPlace ? {file: redrawn, unclear: false} : await takeOutLocation(redrawn)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
       refuseTooLarge(file) // a PNG can have grown
