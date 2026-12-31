@@ -36,6 +36,19 @@ const fromCamera = async page => {
   return Buffer.concat([drawn.subarray(0, 2), Buffer.from([0xff, 0xe1]), size, said, drawn.subarray(2)])
 }
 
+/** A picture of a screen with nothing but words, as a PNG. */
+const fullOfWords = page => page.evaluate(() => {
+  const canvas = Object.assign(document.createElement('canvas'), {width: 1440, height: 3200})
+  const context = canvas.getContext('2d')
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, 1440, 3200)
+  context.fillStyle = '#222'
+  context.font = '30px sans-serif'
+  const words = 'tomorrow at seven works for me and I can bring the tent two chairs our big pot'.split(' ')
+  for (let line = 0; line < 84; line++) context.fillText(Array.from({length: 30}, (_, i) => words[(line * 7 + i * i) % words.length]).join(' '), 20 + line % 5, 40 + line * 38)
+  return canvas.toDataURL('image/png').split(',')[1]
+}).then(base64 => Buffer.from(base64, 'base64'))
+
 /** What a page makes of a picture: its size, and the colour in the middle of each of three corners. */
 const seen = (page, bytes) => page.evaluate(async base64 => {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), letter => letter.charCodeAt(0))]), {imageOrientation: 'from-image'})
@@ -111,7 +124,8 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.ok((await sent()).bytes.equals(high.bytes))
   step('one that was made smaller already loses nothing when it’s sent on')
 
-  const screen = Buffer.concat([await page.screenshot(), Buffer.alloc(600_000)])
+  const screen = await fullOfWords(page)
+  assert.ok(screen.length > 500_000, `${screen.length}`)
   await pick('screen.png', screen, 'image/png')
   const drawing = await sent()
   assert.deepEqual([drawing.body, drawing.bytes.length, drawing.info.mimetype], ['screen.png', screen.length, 'image/png'])
