@@ -66,11 +66,11 @@ export interface MessageRenderer {
   id: string
   matches: (message: Message) => boolean
   Component: ComponentType<{message: Message}>
-  /** How many pixels wide this is at most, for something that has its own width, such as a picture. What else is in the
-   *  bubble, such as a caption, then goes on in the next line instead of making it wider. */
-  width?(message: Message): number | null
+  /** How many pixels wide the bubble gets at most, its padding included. For what has a width of its own, such as a picture: a
+   *  caption then wraps instead of making the bubble wider. Less than 14rem counts as that, so that there are a few words in each line. */
+  bubbleWidth?(message: Message): number | null
 }
-export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(yes, false), Component: component, width: maybe(asks(orNothing(number), null))})
+export const messageRenderersFacet = listFacet<MessageRenderer>('message-renderers', 'room', {matches: asks(yes, false), Component: component, bubbleWidth: maybe(asks(orNothing(number), null))})
 
 /** A stretch of a text that becomes a link. */
 export interface TextLink {
@@ -758,16 +758,18 @@ export interface ShortcutKeys {
 export const shortcutKeysFacet = listFacet<ShortcutKeys>('shortcut-keys', 'room', {keys})
 
 /** Messages are written by others, so a feature can meet content it didn't expect. */
-export const judge = (check: () => boolean): boolean => {
+const answered = <Answer>(ask: () => Answer, otherwise: Answer): Answer => {
   try {
-    return check()
+    return ask()
   } catch (error) {
     console.warn('A feature couldn’t judge a message or room', error)
-    return false
+    return otherwise
   }
 }
+export const judge = (check: () => boolean): boolean => answered(check, false)
 
 export const pickRenderer = (renderers: readonly (MessageRenderer & Fixed)[], message: Message): MessageRenderer | undefined => {
   const matching = renderers.filter(renderer => judge(() => renderer.matches(message)))
   return matching.findLast(({fixed}) => fixed) ?? matching.at(-1)
 }
+export const bubbleWidth = (renderer: MessageRenderer | undefined, message: Message): number | null => answered(() => renderer?.bubbleWidth?.(message) ?? null, null)

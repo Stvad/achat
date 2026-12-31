@@ -9,7 +9,7 @@ import {formatDuration, formatSize} from '../format'
 import {Blur} from './Blur'
 import {Cover} from './Cover'
 import {uncovering, useCovered} from './covered'
-import {frameOf, isRoomy} from './frame'
+import {frameOf, isRoomy, videoFrameOf} from './frame'
 import {OpenFile} from './OpenFile'
 import {SaveFile} from './SaveFile'
 import {altOf, pictureId} from './Viewer'
@@ -48,8 +48,6 @@ const Frame = ({message, preview: {ref, url, isCovered}, size, children, onError
   </span>
 )
 
-const photo = (size: ReturnType<typeof frameOf>) => (isRoomy(size) ? 'photo roomy' : 'photo')
-
 export const Picture = ({message}: {message: Message}) => {
   const {threads} = useChat()
   const preview = usePreview(message)
@@ -61,7 +59,7 @@ export const Picture = ({message}: {message: Message}) => {
   const frame = <Frame message={message} preview={preview} size={size} onError={() => setBroken(true)} />
   if (sticker) return frame
   const open = {'aria-label': `Open ${message.body}`, onClick: () => { location.hash = panelHref(message.roomId, 'photo', pictureId(message), threads.here) }}
-  return <button className={photo(size)} data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : open)}>{frame}</button>
+  return <button className={isRoomy(size) ? 'photo roomy' : 'photo'} data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : open)}>{frame}</button>
 }
 
 /** `isNotYet`: whoever sent it is still sending the file. */
@@ -81,7 +79,7 @@ export const Video = ({message}: {message: Message}) => {
   const [isNotYet, setIsNotYet] = useState(false)
   const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message, () => setIsNotYet(true)), {version: addressOf(message)})
   if (wanted && preview.isCovered) setWanted(false) // an edit can hide it while it plays
-  const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
+  const size = videoFrameOf(message.attachment!)
   const {durationMs} = message.attachment!
   if (!preview.isCovered && (broken || hasFailed(error, message))) {
     return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
@@ -93,7 +91,7 @@ export const Video = ({message}: {message: Message}) => {
     setWanted(true)
   }}
   return (
-    <button className={photo(size)} data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : play)}>
+    <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : play)}>
       <Frame message={message} preview={preview} size={size}>
         {wanted ? <Coming isNotYet={isNotYet} /> : <>
           <span className="video-play"><svg viewBox="0 0 24 24" aria-hidden><path d="M8 4.8v14.4L19.5 12z" /></svg></span>

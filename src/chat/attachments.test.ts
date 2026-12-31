@@ -251,6 +251,8 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   }
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/png'})).toEqual(['image/jpeg', 'small'])
   expect(await preview('m.image', {source: 'full', mime: 'image/png'})).toEqual(['image/png', 'full', 960])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 600_000})).toEqual(['image/png', 'full', 960])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
 })
