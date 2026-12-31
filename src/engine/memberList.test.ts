@@ -7,6 +7,7 @@ const ROOM = '!room:hs.example'
 const V3 = 'https://hs.example/_matrix/client'
 const [LIST, SYNC] = [`${V3}/v3/rooms/${encodeURIComponent(ROOM)}/members`, `${V3}/unstable/org.matrix.simplified_msc3575/sync?pos=1`]
 const saying = (roomId: string, type = 'm.room.member', more = {}) => JSON.stringify({pos: '2', rooms: {[roomId]: {timeline: [{type, state_key: '@bob:x', content: {}}], ...more}}})
+const rooms = (sync: string) => (JSON.parse(sync) as {rooms: object}).rooms
 /** Each request waits until the test answers it. */
 const setUp = () => {
   const asked: {url: string; signal: AbortSignal | null; answer: (text: string, status?: number) => Promise<void>}[] = []
@@ -42,6 +43,7 @@ it.each([
 it.each([
   ['of another room', saying('!other:hs.example')],
   ['about something else', saying(ROOM, 'm.room.message')],
+  ['about something else, together with somebody who came to another', JSON.stringify({rooms: {...rooms(saying(ROOM, 'm.room.message')), ...rooms(saying('!other:hs.example'))}})],
 ])('doesn’t for a sync %s', async (_, news) => {
   const {asked, heard, list, sync} = setUp()
   list()
