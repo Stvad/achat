@@ -1,9 +1,8 @@
 // Replies that came while achat was closed or offline, in a thread that was opened before. The engine hears only of those that its next sync brings,
-// so achat asks for the others. Where a conversation then stands on the screen, and what counts as read, is in src/app/opening.test.tsx.
+// so achat asks for the others. Where a conversation then stands on the screen, and what counts as read, is in src/app/opening.test.tsx. A server that says it was asked too much: busyServer.test.ts.
 import {expect, it} from 'vitest'
 import type {ChatApi} from '../src/chat/api.ts'
 import {type Achat, people, soon} from './achat.ts'
-import {answerTo, isBusy} from './answering.ts'
 import {plainText, sendInThread} from './shared.ts'
 
 const MORE_THAN_A_SYNC = 40
@@ -47,10 +46,7 @@ const start = async () => {
   return {...all, room, say, achat, threadIn, answer, begin, elsewhere, openAgain}
 }
 
-it.each([
-  ['the server is busy', (request: Request) => isBusy(request, {retry_after_ms: 300})],
-  ['something on the way refuses', (request: Request) => answerTo(request, 403)], // as a firewall says it, without a word about Matrix
-])('has a reply that no sync brought once its thread opens, also if at first %s', async (_, refusal) => {
+it('has a reply that no sync brought once its thread opens, also if something on the way refuses at first', async () => {
   const {room, phone, achat, threadIn, answer, begin, elsewhere, openAgain} = await start()
   const lunch = await begin('lunch?', 'noodles', 'or soup')
   await achat.stop()
@@ -61,7 +57,7 @@ it.each([
   phone.network.between = async (request, send) => {
     if (!isRefused || !request.url.includes('/relations/')) return send(request)
     refused++
-    return refusal(request)
+    return Response.json({}, {status: 403}) // as a firewall says it, without a word about Matrix
   }
   const thread = threadIn(again, lunch)
   const saved = ['lunch?', 'noodles', 'or soup']
@@ -130,31 +126,4 @@ it('gets what an open thread missed once there’s a connection again', async ()
   await soon(() => expect(wordsIn(achat.chat, room).at(-1)).toBe(`meanwhile ${MORE_THAN_A_SYNC - 1}.`))
   expect(wordsIn(achat.chat, room), 'or the sync brought the reply, too').not.toContain('what does she want?')
   await soon(() => expect(wordsIn(threadIn(achat, gift), room)).toEqual(['what does she want?', 'a book', 'or a plant']))
-})
-
-it('has the newest messages of a room that starts over while the server refuses older ones, says that those are held up, and goes on asking', async () => {
-  const {room, say, phone, achat, elsewhere} = await start()
-  const {chat} = achat
-  await say('read before')
-  await soon(() => expect(wordsIn(chat, room)).toContain('read before'))
-  await chat.reading.markRead(room)
-  phone.network.setOnline(false)
-  await elsewhere('meanwhile')
-  let [asked, isRefused] = [0, true]
-  phone.network.between = async (request, send) => {
-    if (!isRefused || !request.url.includes('/messages?')) return send(request)
-    asked++
-    return isBusy(request)
-  }
-  phone.network.setOnline(true)
-  await soon(() => expect(wordsIn(chat, room).at(-1)).toBe(`meanwhile ${MORE_THAN_A_SYNC - 1}.`))
-  expect(wordsIn(chat, room), 'or it hasn’t started over').not.toContain('read before')
-  const first = chat.reading.firstUnread(room)
-  await soon(() => expect([chat.history.isHeldUp(room), asked > 2]).toEqual([true, true]))
-  expect(wordsIn(chat, room).at(-1), 'the rest stays there').toBe(`meanwhile ${MORE_THAN_A_SYNC - 1}.`)
-  isRefused = false
-  const firstNew = await first
-  const all = chat.messages(room)
-  expect(all[all.findIndex(({body}) => body === 'read before') + 1]?.eventId).toBe(firstNew)
-  expect(chat.history.isHeldUp(room)).toBe(false)
 })

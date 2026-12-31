@@ -1,16 +1,12 @@
-// What extensions hear of, and what they answer by themselves. Which of them hears it, and whether it may answer, is in src/app/arrivals.test.ts.
-import {expect, it} from 'vitest'
-import type {Arrival, Message} from '../src/chat/api.ts'
+// Which messages are told of as they come. Which extension then hears it is in src/app/arrivals.test.ts, and what one answers in answers.test.ts.
+import {expect, it, onTestFinished} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
-import {plainText, sendInThread} from './shared.ts'
+import {hold} from './network.ts'
 
-/** Tells of everything that comes there, as to an extension of that conversation. */
-const hearIn = ({chat}: Achat, roomId: string, hear: (arrival: Arrival) => void = () => {}) => {
+/** What's told of in a conversation from now on, as to an extension of it. */
+const hearIn = ({chat}: Achat, roomId: string) => {
   const heard: string[] = []
-  chat.arrivals.watch(arrival => {
-    heard.push(arrival.text)
-    hear(arrival)
-  }, id => id === roomId)
+  onTestFinished(chat.arrivals.watch(({text}) => heard.push(text), id => id === roomId))
   return heard
 }
 const shown = ({chat}: Achat, roomId: string, body: string) => soon(() => {
@@ -18,11 +14,6 @@ const shown = ({chat}: Achat, roomId: string, body: string) => soon(() => {
   expect(message, `“${body}”`).toBeDefined()
   return message!
 })
-/** A reaction to a message of hers, as achat sends it. */
-const reactTo = async ({alice, bob}: Pick<Awaited<ReturnType<typeof people>>, 'alice' | 'bob'>, achat: Achat, message: Message, key: string) => {
-  await bob.sendEvent(message.roomId, 'm.reaction' as never, {'m.relates_to': {rel_type: 'm.annotation', event_id: message.eventId, key}, 'dev.achat.reacts_to': alice.getUserId()} as never)
-  await soon(() => expect(achat.chat.messages(message.roomId).find(({eventId}) => eventId === message.eventId)!.reactions.map(one => one.key)).toEqual([key]))
-}
 
 /** The engine first tries for seconds to read what's new and has no key here, and only then tells of the next. */
 const readEarlier = async ({alice, roomId}: Pick<Awaited<ReturnType<typeof people>>, 'alice' | 'roomId'>) => {
@@ -50,27 +41,21 @@ it('tells of each new message in a conversation once, open or not, also where it
   await soon(() => expect(heard).toEqual(['one', 'two']))
 
   // The engine asks the server about each. By the time that's answered, someone who is looking has read it.
-  const [asked, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-  phone.network.between = async (request, send) => {
-    if (request.url.includes('/context/')) {
-      asked.resolve()
-      await answer.promise
-    }
-    return send(request)
-  }
+  const letGo = hold(phone, ({url}) => url.includes('/context/'))
   const slowly = await say('slowly')
   await shown(achat, room, 'slowly')
   await achat.chat.reading.markRead(room)
   await soon(async () => expect(await achat.chat.reading.position(room)).toContain(slowly))
-  await asked.promise
+  await letGo.asked
   expect(heard, 'or this says nothing').not.toContain('slowly')
-  phone.network.between = null
-  answer.resolve()
+  letGo()
   await soon(() => expect(heard).toEqual(['one', 'two', 'slowly']))
 
   await achat.chat.sendText(room, {body: 'said by Alice'})
   await soon(async () => expect((await shown(achat, room, 'said by Alice')).status).toBe('sent'))
-  await reactTo(all, achat, await shown(achat, room, 'said by Alice'), '👍')
+  const mine = await shown(achat, room, 'said by Alice')
+  await bob.sendEvent(room, 'm.reaction' as never, {'m.relates_to': {rel_type: 'm.annotation', event_id: mine.eventId, key: '👍'}, 'dev.achat.reacts_to': alice.getUserId()} as never)
+  await soon(async () => expect((await shown(achat, room, 'said by Alice')).reactions).toHaveLength(1))
   await say('three')
   await soon(() => expect(heard).toEqual(['one', 'two', 'slowly', 'three']))
 
@@ -82,85 +67,4 @@ it('tells of each new message in a conversation once, open or not, also where it
   await say('four')
   await soon(() => expect(heard).toContain('four'))
   expect(heard, 'nothing that was there before').toEqual(['four'])
-})
-
-/** Her extension answers whatever ends in a question mark. */
-const answering = async () => {
-  const all = await people()
-  const {bob, open, newRoom} = all
-  await readEarlier(all)
-  const {id: room, say} = await newRoom('Workshop')
-  const start = async () => {
-    const achat = await open()
-    await Promise.all([achat.untilItHas(room), achat.untilBobKnowsIt()])
-    /** What became of it, by what it answered. */
-    const outcomes: Record<string, string> = {}
-    hearIn(achat, room, arrival => {
-      if (!arrival.text.endsWith('?')) return
-      void achat.chat.answers.send(arrival, 'at six', 'Away', () => {}).then(() => 'answered', (error: Error) => error.message).then(outcome => { outcomes[arrival.text] = outcome })
-    })
-    return {...achat, outcomes}
-  }
-  const answers = () => bob.getRoom(room)!.getLiveTimeline().getEvents().concat(bob.getRoom(room)!.getThreads().flatMap(({events}) => events))
-    .filter((event, i, events) => event.getSender() === all.alice.getUserId() && event.getContent().body === 'at six' && events.findIndex(one => one.getId() === event.getId()) === i)
-  return {...all, room, say, start, answers}
-}
-
-it('answers a person where they wrote, so that everyone can see who did, and never a program, an edit, a reaction, or what the server could have made up', async () => {
-  const all = await answering()
-  const {bob, room, say, start, answers} = all
-  const achat = await start()
-  const {chat, outcomes} = achat
-  await chat.reactionNotifications.set(true)
-  await say('when do you come?')
-  await soon(() => expect(answers()).toHaveLength(1))
-  expect(answers()[0]!.getContent()).toMatchObject({msgtype: 'm.notice', body: 'at six', 'dev.achat.by_extension': {name: 'Away'}})
-  await soon(async () => expect((await shown(achat, room, 'at six')).status).toBe('sent'))
-  const answer = await shown(achat, room, 'at six')
-  expect([answer.mine, await chat.answers.sentBy(answer)]).toEqual([true, 'Away'])
-
-  await say('am I a program?', {msgtype: 'm.notice'})
-  await say('and I?', {'dev.achat.by_extension': {name: 'Bob’s'}})
-  await plainText(bob, room, 'not encrypted?')
-  await reactTo(all, achat, answer, 'really?')
-  const root = await say('a thread')
-  const {event_id: inThread} = await sendInThread(bob, room, root, 'here too?')
-  await soon(() => expect(answers()).toHaveLength(2))
-  expect(answers()[1]!.getWireContent()['m.relates_to']).toMatchObject({rel_type: 'm.thread', event_id: root})
-  await say('* and this?', {'m.new_content': {msgtype: 'm.text', body: 'and this?'}, 'm.relates_to': {rel_type: 'm.replace', event_id: inThread}})
-  await soon(() => expect(chat.threads.in(room, root).messages(room).map(({body}) => body)).toContain('and this?'))
-  await say('are you still there?')
-  await soon(() => expect(outcomes).toHaveProperty(['are you still there?']))
-  // Of notices nobody is told, by the account's own rules. That one wouldn't be answered either is in src/chat/answers.test.ts.
-  expect(outcomes).toEqual({
-    'when do you come?': 'answered', 'here too?': 'answered', 'are you still there?': 'answered',
-    'and I?': expect.stringContaining('by a program'), 'not encrypted?': expect.stringContaining('certain'),
-  })
-  await soon(() => expect(answers()).toHaveLength(3))
-})
-
-it('hasn’t read what was written before its answer, also after a restart', async () => {
-  const {bob, room, say, start, answers} = await answering()
-  let achat = await start()
-  const unread = () => achat.chat.room(room)!.unread
-  const first = await say('please call me')
-  await soon(() => expect(unread()).toBe(1))
-  await say('when are you back?')
-  await soon(() => expect(answers()).toHaveLength(1))
-  await soon(() => expect([achat.chat.room(room)!.preview, unread()]).toEqual(['You (extension): at six', 2]))
-  await sendInThread(bob, room, first, 'or tomorrow?')
-  await soon(() => expect(answers()).toHaveLength(2))
-  await soon(() => expect(unread()).toBe(3))
-
-  await achat.stop()
-  achat = await start()
-  const {chat} = achat
-  expect(await chat.reading.firstUnread(room)).toBe(first)
-  await soon(() => expect([unread(), chat.threads.unread(room, first)]).toEqual([3, 1]))
-  // As when both were on the screen.
-  const thread = chat.threads.in(room, first)
-  await soon(() => expect(thread.messages(room).map(({body}) => body)).toEqual(['please call me', 'or tomorrow?', 'at six']))
-  await thread.reading.markRead(room, thread.messages(room).at(-1))
-  await chat.reading.markRead(room, chat.messages(room).at(-1))
-  await soon(() => expect([unread(), chat.threads.unread(room, first)]).toEqual([0, 0]))
 })

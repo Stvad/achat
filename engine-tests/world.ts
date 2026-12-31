@@ -6,6 +6,7 @@ import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
+import {createUploading} from './uploading.ts'
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
@@ -13,6 +14,16 @@ export const createDevice = (bundles: Bundles) => {
   const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
   const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
+  let ahead = 0
+  /** What time it is for achat's page. */
+  const Clock = class extends Date {
+    constructor(...given: unknown[]) {
+      super(...(given.length ? given : [Date.now() + ahead]) as [number])
+    }
+    static override now() {
+      return Date.now() + ahead
+    }
+  }
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -30,7 +41,7 @@ export const createDevice = (bundles: Bundles) => {
   const createWorld = (kind: 'Window' | 'WorkerGlobalScope', more: object) => {
     const id = `${device}-${++count}`
     const target = new EventTarget()
-    const timers = new Set<ReturnType<typeof setTimeout>>()
+    const timers = new Map<ReturnType<typeof setTimeout>, {act: () => void; at: number} | null>()
     const channels = new Set<BroadcastChannel>()
     const workers = new Set<{terminate(): void}>()
     const own = openDatabases(databases)
@@ -38,31 +49,46 @@ export const createDevice = (bundles: Bundles) => {
     const isOver = () => ended.signal.aborted
     /** Nobody there hears of what comes later. */
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
-    const send = async (request: Request) => {
-      if (!connection) throw new TypeError('Failed to fetch')
-      ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
-      const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      if (request.url.includes('/sync?')) {
-        const {conn_id: connection, extensions} = JSON.parse(await request.clone().text()) as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
-        note(`device ${device}`, `asks for ${connection} from ${new URL(request.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
-      }
-      return notingRequests(note, `device ${device}`, async () => {
-        const answer = await fetch(request, {signal})
-        if (request.url.includes('/sync?')) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
-        return answer
-      })(request.url, {method: request.method})
-    }
+    /** Node forgets a request that nobody holds, and with it the signal to end it. */
+    const underWay = new Set<Request>()
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
       if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
-      if (!network.between) return send(request)
-      const answer = await network.between(request, send)
-      return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // the engine crashes without an address
+      if (!connection) throw new TypeError('Failed to fetch')
+      const mine = input instanceof Request ? [input, request] : [request]
+      mine.forEach(one => underWay.add(one))
+      // Also for one that's held back until there's another connection.
+      const over = AbortSignal.any([request.signal, connection.signal, ended.signal])
+      const broken = new Promise<never>((_, reject) => over.addEventListener('abort', () => reject(over.reason as Error)))
+      const send = async (asked: Request) => {
+        const isSync = asked.url.includes('/sync?')
+        if (isSync) {
+          const {conn_id: list, extensions} = JSON.parse(await asked.clone().text() || '{}') as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
+          note(`device ${device}`, `asks for ${list} from ${new URL(asked.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
+        }
+        over.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
+        return notingRequests(note, `device ${device}`, async () => {
+          const answer = await fetch(asked, {signal: over})
+          if (isSync) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
+          return answer
+        })(asked.url, {method: asked.method})
+      }
+      try {
+        over.throwIfAborted()
+        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken])
+        return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
+      } finally {
+        mine.forEach(one => underWay.delete(one))
+      }
     }
-    const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms?: number, ...given: unknown[]) => {
+    const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms = 0, ...given: unknown[]) => {
       if (isOver()) return
-      const timer = start(() => act(...given), ms)
-      timers.add(timer)
+      const once = start === setTimeout
+      const timer = start(() => {
+        if (once) timers.delete(timer)
+        act(...given)
+      }, ms)
+      timers.set(timer, once ? {act: () => act(...given), at: Date.now() + ms} : null)
       return timer
     }
     const forget = (timer: ReturnType<typeof setTimeout>) => {
@@ -74,7 +100,7 @@ export const createDevice = (bundles: Bundles) => {
       navigator: {userAgent: 'Node', language: 'en', locks: locks.forClient(id), get onLine() { return !!connection }},
       location: new URL(ORIGIN),
       caches: openCaches(whileOpen),
-      fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)),
+      fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)), XMLHttpRequest: createUploading(request => whileOpen(ask(request))),
       setTimeout: timed(setTimeout), setInterval: timed(setInterval), clearTimeout: forget, clearInterval: forget,
       BroadcastChannel: class extends BroadcastChannel {
         constructor(name: string) {
@@ -101,12 +127,18 @@ export const createDevice = (bundles: Bundles) => {
     return {
       world,
       hear: (event: string) => void target.dispatchEvent(new Event(event)),
+      /** Whatever waits here for no longer than that comes now. */
+      skip: (ms: number) => [...timers].forEach(([timer, one]) => { // not those that are set by this
+        if (!one || !timers.has(timer) || one.at > Date.now() + ms) return
+        forget(timer)
+        one.act()
+      }),
       // `with`, so that a name leads to what the script itself has put there meanwhile, as `self.fetch`.
       run: (code: string): unknown => new Function('world', `with (world) { ${code}\nreturn typeof achat === 'undefined' ? undefined : achat }`)(all),
       end: () => {
         ended.abort()
         workers.forEach(worker => worker.terminate())
-        timers.forEach(timer => clearTimeout(timer))
+        timers.forEach((_, timer) => clearTimeout(timer))
         channels.forEach(channel => channel.close())
         own.end()
         locks.end(id)
@@ -143,20 +175,22 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
+    /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */
+    putClockOn: (ms: number) => { ahead += ms },
     /** What's on the device, for tests that look at it or damage it, and for what reads it beside achat, as the service worker does. */
     databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
       const window = new Window({url: ORIGIN})
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = window // for the HTML in messages
-      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
+      const page = createWorld('Window', {Date: Clock, localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {
         pages.delete(page)
         page.end()
       }
-      return {achat, run: page.run, close}
+      return {achat, run: page.run, close, skip: page.skip}
     },
   }
 }

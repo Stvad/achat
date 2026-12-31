@@ -1,6 +1,7 @@
 // What's proven to have been read. Notifications go by that (src/features/messageNotifications.tsx), and what's gone doesn't come back.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
+import {refusal} from './network.ts'
 import {sendInThread} from './shared.ts'
 
 const JUST_NOW = 500
@@ -9,14 +10,14 @@ const reopened = async <T>(meanwhile: (lake: Awaited<ReturnType<typeof lakeHouse
   const lake = await lakeHouse()
   const {open, phone, room} = lake
   const before = await open()
-  await before.untilItHas(room)
+  await Promise.all([before.untilItHas(room), before.untilBobKnowsIt(), before.untilHerOtherAppKnowsIt()])
   await soon(() => expect(before.chat.live()).toBe(true))
   await before.stop()
   const happened = await meanwhile(lake)
   const held = Promise.withResolvers<void>()
   phone.network.between = async (request, send) => {
     const url = decodeURIComponent(request.url)
-    if (isRefused && url.includes(`/event/${isRefused(happened)}`)) return Object.defineProperty(Response.json({errcode: 'M_UNKNOWN', error: 'Not now'}, {status: 500}), 'url', {value: request.url})
+    if (isRefused && url.includes(`/event/${isRefused(happened)}`)) return refusal(500, 'M_UNKNOWN')
     if (isHeld.test(url)) await held.promise
     return send(request)
   }

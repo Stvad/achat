@@ -8,6 +8,10 @@ const room = (over: object = {}) => toRoom({
   counts: {unread: 0, notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'}, latest_event: null, unread: 0, ...over,
 } as unknown as RoomListItemView)
 const counts = (over: object) => ({unread: 0, notifying: 0, highlight: 0, marked: false, ...over})
+it('says that a room isn’t encrypted only once that’s known', () => {
+  expect([true, false, null].map(encrypted => room({encrypted}).encrypted)).toEqual([true, false, null])
+})
+
 it('knows whether the newest message there is still on its way, or won’t be sent', () => {
   const newest = {own: true, kind: 'text', body: 'hi', timestamp: 5, sending: false, failed: false}
   const unsent = (over: object) => room({latest_event: {...newest, ...over}}).unsent

@@ -2,7 +2,6 @@
 import {expect, it} from 'vitest'
 import type {Message, ThreadPage} from '../src/chat/api.ts'
 import {people, soon} from './achat.ts'
-import {answerTo} from './answering.ts'
 import {plainText, sendInThread} from './shared.ts'
 
 /** As many as the engine asks for at a time. */
@@ -38,7 +37,7 @@ it('finds what each thread with something new is about, however many there are a
   expect(chat.messages(room).filter(({body}) => body.startsWith('topic')), 'or the room knows them anyway').toEqual([])
 
   let isRefused = true
-  phone.network.between = async (request, send) => (isRefused && /\/threads\?.*from=/.test(request.url) ? answerTo(request, 500) : send(request))
+  phone.network.between = async (request, send) => (isRefused && /\/threads\?.*from=/.test(request.url) ? Response.json({}, {status: 500}) : send(request))
   const about = (threads: readonly Message[]) => threads.map(({body}) => body)
   const first = await chat.threads.list(room)
   expect(about(first.threads)).toHaveLength(A_PAGE)
