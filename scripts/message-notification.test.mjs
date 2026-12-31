@@ -377,7 +377,7 @@ it('leaves a newer one alone that came while it was being shown', async () => {
     let calls = 0
     const windows = [{visibilityState: change === 'screen' ? 'visible' : 'hidden'}]
     // It's on the screen at once, but says so only much later.
-    const made = device({windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
+    const made = device({isChromium: false, windows, after: () => (calls++ ? undefined : new Promise(resolve => setTimeout(resolve, 5000)))})
     const first = made.push(text('one'))
     await vi.advanceTimersByTimeAsync(100)
     if (change === 'choice') made.choose('name')

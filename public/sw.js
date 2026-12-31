@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/onScreen.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -454,7 +454,7 @@ const handleReminder = async ({id}) => {
   const {room, show} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
-  await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
+  await self.onScreen.show(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
     body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
   })
 }
@@ -702,12 +702,25 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 /** By tag, how many are on their way at once, the newest of them that's there already, and the message whose notification was taken down. */
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
-const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
-/** Closes the notification with this tag, or only that of the message that `arrived`. */
+const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
+/** Takes down the notification with this tag, or only that of the message that `arrived`. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  for (const one of await self.registration.getNotifications({tag})) if (!arrived || one.data?.arrived === arrived) one.close()
+  let one, isOfThisRun, before
+  do {
+    before = given
+    ;[one] = await self.registration.getNotifications({tag})
+    isOfThisRun = !!one && await self.onScreen.isOfThisRun(one)
+  } while (given !== before) // One that came later didn't wait for this any more, and mustn't go in its place.
+  if (!one || (arrived && one.data?.arrived !== arrived)) return
+  given++ // whoever has just looked has to look again
+  const {gone} = await self.onScreen.takeDown(one, isOfThisRun) ?? {}
+  if (gone) goOnWith(gone)
 }
+/** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
+const takeDownAll = which => inTurn(async () => {
+  for (const {tag, arrived} of which) await takeDown(tag, arrived)
+})
 /** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own. */
 const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
   const now = await knownOf(roomId)
@@ -726,41 +739,45 @@ const putRight = async (tag, race) => {
 const give = async (tag, data, options) => {
   const number = ++given
   onItsWay.set(tag, data)
-  const race = races.get(tag) ?? {running: 0}
+  const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
   const {title, body} = sayingOf(data)
   try {
-    await self.registration.showNotification(title, {...options, body, tag, data})
+    await self.onScreen.show(title, {...options, body, tag, data})
     if (race.there?.number > number) await putRight(tag, race)
-    else race.there = {number, data, options}
+    else {
+      race.there = {number, data, options}
+      if (race.over === data.arrived) await takeDown(tag, data.arrived) // while it was being shown
+    }
   } finally {
     if (onItsWay.get(tag) === data) onItsWay.delete(tag)
     if (!--race.running) races.delete(tag)
   }
 }
 
-/** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`. */
-const miscounted = async (isSure, done) => {
+/** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
+ *  those of the room or thread that somebody is `reading`: they're taken down any moment. */
+const miscounted = async ({isSure, reading}, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
-    if (!data?.had || done.has(tag) || coming.has(tag)) continue
+    if (!data?.had || done.has(tag) || coming.has(tag) || (data.roomId === reading?.roomId && (!data.threadId || data.threadId === reading.threadId))) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) one.close()
+    if (known.left === 0 && data.isCorrected) await takeDown(tag)
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }
 /** Corrects the numbers, because some were read elsewhere. */
-const countAgain = ({isSure}) => inTurn(async () => {
+const countAgain = told => inTurn(async () => {
   const done = new Set()
   for (;;) {
     const before = given
-    const found = await miscounted(isSure, done)
+    const found = await miscounted(told, done)
     if (!found) return
     const {one, tag, data, opensAddress} = found
     const look = isOpen(data.show) ? await lookIn(data.roomId) : LOOK
@@ -868,6 +885,7 @@ const handleMessage = async push => {
   })
   /** Whether it's the first notification for this message, and the person wants to see texts. */
   let isNotable = false
+  let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
@@ -878,6 +896,10 @@ const handleMessage = async push => {
       const known = await knownOf(roomId)
       const {room, show, onlyCertain} = known
       const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      if (inUse && self.onScreen.needsNoneWhileVisible) {
+        wasOpen = true
+        return takeDown(tag) // it would lack this message
+      }
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
       const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
@@ -906,7 +928,7 @@ const handleMessage = async push => {
       if (!isOutdated) return
     }
   })
-  const noted = noteShown()
+  const noted = noteShown(wasOpen)
   if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
@@ -929,6 +951,11 @@ self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Da
 self.addEventListener('message', event => {
   if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
+  if (event.data?.takeDown) {
+    const [port] = event.ports
+    port.postMessage('heard')
+    event.waitUntil(takeDownAll(event.data.takeDown).then(() => port.postMessage('done'), error => console.warn('A notification may still be there', error)))
+  }
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
@@ -952,6 +979,11 @@ self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.brin
 
 self.addEventListener('notificationclick', event => {
   const {notification} = event
-  // Closed only once achat is on the screen, so that whoever sees nothing happen can tap again.
-  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), () => notification.close()))
+  self.onScreen.wasTapped(notification)
+  const isDone = () => {
+    if (notification.tag) goOnWith(inTurn(() => takeDown(notification.tag, notification.data?.arrived)))
+    else notification.close()
+  }
+  // Taken down only once achat is on the screen, so that whoever sees nothing happen can tap again.
+  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), isDone))
 })

@@ -275,9 +275,9 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
 /** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
- *  achat, for all that's on the screen. Only where a browser can change a notification without showing it to everyone again. */
-export const countAgain = async (isSure: boolean): Promise<void> => {
-  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure}})
+ *  achat, for all that's on the screen. Not in the room and the thread that they're `reading`. Only where a browser can change a notification without showing it to everyone again. */
+export const countAgain = async (isSure: boolean, reading: {roomId: string; threadId: string | null} | null): Promise<void> => {
+  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure, reading}})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
