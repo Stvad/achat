@@ -17,12 +17,12 @@ A scenario says itself that an hourly look is enough, in one line in its own fil
 Such a scenario still runs for a change that may touch what it's about (`scripts/browser/selection.mjs`), and the log of each part says which ones and why:
 
 - **its own file, and what that uses,**
-- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`).
+- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). The index of a folder counts for all that the folder does.
 - **In any doubt all run:** for what all tests are made of, such as `fixture.mjs`, for any stylesheet, the packages and the engine, for a file that was never recorded, and if nobody said since when, or the record is older than three weeks.
 
 "Changed" means since the commit that a check compares with, which it names at the end of its title. A deploy counts on a check only if that commit is live by then (`scripts/already-checked.mjs`): what's only on `main` may have failed.
 
-**What slips through until the next round:** a change to code that many scenarios run, with an effect that only one of those left out would notice, such as a few pixels. Also what only WebKit does, because only Chromium can be recorded.
+**What slips through until the next round:** a change to code that many scenarios run, with an effect that only one of those left out would notice, such as a few pixels. What only WebKit does, because only Chromium can be recorded. Code that a scenario runs only since it was changed, until it's recorded again: treating each changed one as unknown would cost more than half of the time that this saves, because most are changed within days. And what runs in the last moment before achat itself loads the page again.
 
 **To record anew,** about once a week, or when many scenarios say that nobody recorded them: `gh workflow run browser-touched.yml`, about a quarter of an hour, then `node scripts/browser-touched.mjs <its number>`, and a pull request with what that wrote. If nobody does, nothing goes unchecked. All run again after three weeks, and checks take longer.
 

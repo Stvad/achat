@@ -21,6 +21,10 @@ it('goes by single branches, not only by whole functions', () => {
   expect(read(linksOf(recorded, RARE, originOf).links)).toEqual({'src/one.ts': ['place']})
 })
 
+it('looks up each piece, because the outermost function of a file in the build is of many files of ours', () => {
+  expect(read(linksOf({...all(USUAL, {'0-300': [[150, 250]]}), ...all(['place'], {'0-300': []})}, RARE, originOf).links)).toEqual({'src/two.ts': ['place']})
+})
+
 it('says nothing of a stand-in for another version', () => {
   expect(linksOf({place: {'other.js': {'0-100': []}}}, RARE, originOf)).toEqual({links: {}, seen: new Set()})
 })
