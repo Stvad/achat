@@ -39,12 +39,15 @@ export const createDevice = (bundles: Bundles) => {
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
     const send = async (request: Request) => {
       if (!connection) throw new TypeError('Failed to fetch')
+      ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
       return fetch(request, {signal: AbortSignal.any([request.signal, connection.signal, ended.signal])})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
       if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
-      return network.between ? network.between(request, send) : send(request)
+      if (!network.between) return send(request)
+      const answer = await network.between(request, send)
+      return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // the engine crashes without an address
     }
     const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms?: number, ...given: unknown[]) => {
       if (isOver()) return
@@ -130,6 +133,8 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
+    /** What's on the device, for tests that look at it or damage it. */
+    databases, localStorage,
     /** achat's page, freshly loaded. */
     openPage: () => {
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = new Window({url: ORIGIN}) // for the HTML in messages
