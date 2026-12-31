@@ -1,14 +1,15 @@
 // For the tests about an account's keys: somebody who has only ever used achat, what the server has of theirs, and what comes in between.
-import {inject, onTestFinished} from 'vitest'
 // @ts-expect-error A script without types.
 import * as scripts from '../scripts/browser/newcomer.mjs'
-import {type Achat, deviceOf, newName} from './achat.ts'
+import type {MatrixClient} from 'matrix-js-sdk'
+import {expect, inject, onTestFinished} from 'vitest'
+import {deviceOf, newName, soon} from './achat.ts'
 import {device, PASSWORD, setUpRecovery} from './shared.ts'
 
 type Phone = ReturnType<typeof deviceOf>['phone']
-type Started = Pick<Achat, 'recovery' | 'me'>
+export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
 interface Keys {identity: string | undefined; backup: string | undefined; recoveryKey: string | undefined}
-export const {FOREIGN_BACKUP, seesAsVerified} = scripts as {FOREIGN_BACKUP: object; seesAsVerified(client: object, id: string, deviceId: string): Promise<boolean>}
+export const {FOREIGN_BACKUP, seesAsVerified} = scripts as {FOREIGN_BACKUP: object; seesAsVerified(client: MatrixClient, id: string, deviceId: string): Promise<boolean>}
 const {keysOnServer, register} = scripts as {
   keysOnServer(homeserver: string, id: string, token: string | null): Promise<Keys>
   register(homeserver: string, user: string): Promise<{user: string; id: string}>
@@ -39,6 +40,12 @@ export const stateOf = ({recovery, me}: Started) => {
   let state: ReturnType<Started['recovery']['toEncryptionStatus']> = null
   onTestFinished(recovery.watchEncryptionStatus(me.engine, now => { state = now }))
   return () => state
+}
+
+/** Opens the room, and waits until it says that. */
+export const reads = async ({chat, untilItHas}: Started, roomId: string, text: string) => {
+  await untilItHas(roomId)
+  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain(text))
 }
 
 const isSync = ({url}: Request) => new URL(url).pathname.endsWith('/sync')

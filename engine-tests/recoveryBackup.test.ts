@@ -1,8 +1,8 @@
 // A backup that the recovery key doesn't open: because another app made a new one and kept its key, or only because a request failed. It may hold the only copy of
 // some keys, so nothing may delete it, and nothing but the person may decide on a new one.
 import {expect, it} from 'vitest'
-import {FOREIGN_BACKUP, stateOf} from './accounts.ts'
-import {type Achat, people, soon} from './achat.ts'
+import {FOREIGN_BACKUP, reads, stateOf} from './accounts.ts'
+import {people, soon} from './achat.ts'
 import {keysInBackup} from './shared.ts'
 
 const backups = async () => {
@@ -20,11 +20,6 @@ const backups = async () => {
     turnOff: () => ask(`user/${encodeURIComponent(alice.getUserId()!)}/account_data/m.key_backup`, 'PUT', {enabled: false}),
     first: (await current())!,
   }
-}
-/** Opens the room, and waits until it says that. */
-const reads = async ({chat, untilItHas}: Achat, roomId: string, text: string) => {
-  await untilItHas(roomId)
-  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain(text))
 }
 
 it('loses nothing by a request that fails while unlocking, and opens the backup at the next try', async () => {
