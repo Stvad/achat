@@ -143,8 +143,11 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
     console.warn('What notifications show couldn’t be saved', error)
     return false
   })
-  await connectInTurn(registrar, isWanted) // the homeserver has to hear of it all the same
-  if (!isHeld && isWanted()) await holdTo(true) // also what came since then
+  try {
+    await connectInTurn(registrar, isWanted) // the homeserver has to hear of it all the same
+  } finally {
+    if (!isHeld && isWanted()) await holdTo(true) // also what came since then
+  }
 }
 
 /** Only this device goes by it, so the homeserver needn't know. */
