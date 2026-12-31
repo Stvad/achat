@@ -85,6 +85,19 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   assert.deepEqual([await direct().then(lists => Object.values(lists).flat().filter(id => [withFay, withMax].includes(id))), await modeOf(withFay)], [[], null])
   step('while the bridge fills a chat with old messages, it stays quiet')
 
+  // These accounts have no keys, so what comes of confirming a real one is for the scenario `key-fetching-guards`.
+  await page.goto(`${app}/#/screen/settings`)
+  const bots = settings.getByRole('list', {name: 'Bots of your bridges'})
+  await bots.getByText('come without their text').waitFor()
+  assert.equal(await bots.getByRole('listitem').count(), 1)
+  await bots.scrollIntoViewIfNeeded()
+  await shot('bots')
+  await bots.getByRole('button', {name: /is my bridge’s bot/}).click()
+  await settings.getByRole('alert').getByText('doesn’t know the bot’s key yet').waitFor()
+  await shot('bot-without-key')
+  await page.goto(`${app}/#/`)
+  step('Settings names the bridge’s bot, and confirms none without a key')
+
   // Two that are full before Alice joins them. One is from the bridge, and in the other it's news that she's there.
   const late = await bridged([uma], {isLater: true})
   await uma.say(late, 'from last month')

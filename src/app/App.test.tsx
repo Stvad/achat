@@ -9,7 +9,7 @@ import {WAIT_MS} from './connection'
 // Settings, and what Settings shows.
 
 const chat = vi.hoisted(() => ({
-  listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>,
+  listeners: new Set<() => void>(), count: 0, settled: true, live: true, textsAreKept: true, rooms: [] as {id: string; name: string; unread: number; personId?: string}[], threads: {} as Record<string, number>, bridges: null as ReadonlyMap<string, object> | null,
 }))
 /** Whether those about reactions are on for the account, and what was asked of them. */
 const reactions = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ vi.mock('@/chat/engineChat', () => ({
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
       register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
     },
-    bridgeBots: {keys: () => null},
+    bridgeBots: {keys: () => chat.bridges},
     reactionNotifications: {
       isSettled: () => reactions.isSettled, isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
       keep: async () => reactions.become('keep', reactions.isOn ?? true), leave: async () => reactions.become('leave', null), set: async (on: boolean) => reactions.become(`${on}`, on),
@@ -140,7 +140,7 @@ beforeEach(() => {
   Object.assign(reactions, {isOn: null, isBlocked: false, isSettled: true, asked: [], isFailing: false})
   chat.settled = true
   chat.live = true
-  chat.threads = {}
+  Object.assign(chat, {threads: {}, bridges: null})
   chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 1}, {id: '!b:x', name: 'Work', personId: '@w:x', unread: 0}]
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
@@ -453,6 +453,22 @@ describe('without Settings open', () => {
     await changeRooms([{id: '!a:x', name: 'Supper', unread: 0}])
     await vi.waitFor(() => expect(kept()).toEqual({'!a:x': {name: 'Supper'}}))
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
+  })
+
+  it('leaves whose key counts in a room as soon as a bridge’s bot is confirmed, though no room has changed', async () => {
+    const bridge = {bot: '@bot:y', key: 'k', isOfTwo: true}
+    const left = () => (JSON.parse(names ?? '{}') as Record<string, {bridge?: object}>)['!a:x']?.bridge
+    chat.bridges = new Map()
+    wantNotifications()
+    await open()
+    await vi.waitFor(() => expect(names).toContain('Dinner'))
+    expect(left()).toBeUndefined()
+    chat.bridges = new Map([['!a:x', bridge]])
+    await changeRooms(chat.rooms)
+    await vi.waitFor(() => expect(left()).toEqual(bridge))
+    chat.bridges = new Map()
+    await changeRooms(chat.rooms)
+    await vi.waitFor(() => expect(left()).toBeUndefined())
   })
 
   it('takes down only what it knew to be unread until it has heard from the server', async () => {
