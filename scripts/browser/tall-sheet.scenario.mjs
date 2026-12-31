@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, openRoom, until} from './fixture.mjs'
+import {addExtension, encryption, openRoom, openSettings, until} from './fixture.mjs'
 
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
@@ -27,7 +27,7 @@ const clickThere = async (page, locator) => {
   await page.mouse.click(...(await boxOf(locator)).middle)
 }
 
-export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, shot}) => {
   await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
   await page.goto(app)
   await signIn()
@@ -124,6 +124,37 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await shot('nobody')
   assert.ok((await boxOf(answer)).top - (await boxOf(box)).bottom < 60, 'it isn’t at the end of the free room')
   step('in a new group, what’s said about an address stands right below it')
+
+  const kims = ['@kim:example.com', '@kim:a-server-with-quite-a-long-name.example.org'].map(user_id => ({user_id, display_name: 'Kim', avatar_url: null}))
+  gate.meddle = async ({path}) => /\/user_directory\/search/.test(path) ? {status: 200, json: {limited: false, results: kims}} : undefined
+  await box.fill('kim')
+  const addresses = page.locator('.person-row').filter({hasText: 'Kim'}).locator('small')
+  await until('both of them', async () => await addresses.count() === kims.length)
+  await shot('same-name')
+  assert.ok(await addresses.evaluateAll(all => all.every(each => each.scrollWidth <= each.clientWidth)))
+  gate.meddle = null
+  step('of people with the same name, each address shows whole')
+
+  const {room_id: noise} = await bob.createRoom({name: 'x'.repeat(4000), creation_content: {type: 'm.space'}})
+  await bob.invite(noise, alice.getUserId(), 'y'.repeat(4000))
+  await page.goto(`${app}/#/`)
+  const invitation = page.getByRole('complementary', {name: 'Invitation to a space'})
+  await invitation.getByText('yyyy').waitFor()
+  await shot('long-invitation')
+  assert.ok((await invitation.boundingBox()).height < 330, 'it leaves room for the rooms')
+  assert.equal(await invitation.evaluate(({scrollWidth, clientWidth}) => scrollWidth > clientWidth), false)
+  await invitation.getByRole('button', {name: 'Decline'}).click()
+  await invitation.waitFor({state: 'detached'})
+  step('what a stranger calls a space doesn’t push the rooms away')
+
+  const you = (await openSettings(page)).getByRole('region', {name: 'You'})
+  const pick = you.getByLabel('Add a picture')
+  await pick.setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture')})
+  await you.getByRole('alert').getByText('isn’t a picture').waitFor()
+  await pick.setInputFiles('public/icon-192.png')
+  await until('the picture', () => you.locator('img').evaluate(image => image.naturalWidth === 192).catch(() => false))
+  assert.match((await bob.getProfileInfo(alice.getUserId())).avatar_url, /^mxc:/)
+  step('a picture of one’s own is cut and shown, and what isn’t one is refused')
 
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})
