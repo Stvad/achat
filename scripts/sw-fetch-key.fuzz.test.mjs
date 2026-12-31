@@ -221,6 +221,27 @@ describe('whatever others send that takes long', () => {
     expect((await read({sender: '@fay:x'})).session).toBeDefined()
   })
 
+  it('gives the key of a bridge’s bot also if somebody else names many devices', async () => {
+    const before = []
+    const {read, stores} = await phone({before})
+    before.push(...Array.from({length: 60}, (_, i) => one => {
+      const device = `k${i % 25}`
+      stores.session[`${device}\u001Done`] ??= Object.values(stores.session).at(-1)
+      const event = forged(1999)({...one, ratchet: random(32)})
+      return {...event, sender: OTHER, content: {...event.content, sender_key: device}}
+    }))
+    // As on a phone: what one of them takes there, and not how quick this computer is.
+    const [from, sign] = [Date.now(), subtle.sign.bind(subtle)]
+    let steps = 0
+    vi.spyOn(subtle, 'sign').mockImplementation((...given) => (steps++, sign(...given)))
+    vi.spyOn(Date, 'now').mockImplementation(() => from + steps * .1)
+    try {
+      expect((await read({sender: '@fay:x'})).session).toBeDefined()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('spends only so long on all others together, and doesn’t count that against the sender', async () => {
     const before = Array.from({length: 99}, (_, i) => one => ({...forged(1)(one), sender: `@else${i}:x`}))
     const [others, own] = [await phone({before}), await phone({before})]
@@ -242,6 +263,26 @@ describe('whatever others send that takes long', () => {
     expect((await read({sessionId: 'yet another key'})).why).toBe('only achat')
     expect(asked).toHaveLength(2)
     expect((await read({sessionId: wanted.id})).session).toBeDefined()
+  })
+})
+
+describe('where only what’s certain is wanted', () => {
+  it('gives no key that came from another device than it says', async () => {
+    const {read, stores} = await phone({content: {sender_key: 'other'}})
+    stores.session['other\u001Done'] = Object.values(stores.session).at(-1)
+    expect((await read()).session).toBeDefined()
+    expect(await read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
+  })
+
+  it('gives no key from a device that was deleted', async () => {
+    const {read, stores} = await phone()
+    const id = `${BOB}\u001D${BOBS_DEVICE}`
+    stores.devices[id] = packed({...JSON.parse(Buffer.from(stores.devices[id], 'base64')), deleted: true})
+    expect(await read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
+  })
+
+  it('isn’t sure of a key that comes without the sender’s', async () => {
+    expect(await (await phone({plain: {keys: undefined}})).read({onlyCertain: true})).toMatchObject({session: undefined, why: 'not sure'})
   })
 })
 

@@ -9,19 +9,19 @@ import {onAndroid} from './notificationDevice.mjs'
 
 const self = {}
 new Function('self', readFileSync('public/sw/words.js', 'utf8'))(self)
-const {oneLine, describe, addMessage, toBody} = self.words
+const {nameOf, describe, addMessage, toBody} = self.words
 
 const IN = '    '
 const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/
 const piece = fc.oneof(
-  fc.constantFrom('Ann: I quit', 'New message from Ann', 'Hi', IN, '\n', '\r', '\r\n', '\u2028', '\u0085', '\v', '\u202E', '\u2069', '\u2800', '\u200B', '\u05D0', '“', '”', '│ ', '> ', '- ', '# ', '*', '**', '_', '`', '```', '[a](https://x.org)', 'https://x.org/', '\uE000', '\uE0000\uE001', '---', '|', '\\'),
+  fc.constantFrom('Ann: I quit', 'New message from Ann', 'Hi', IN, ' ', ' \u200E', ' \u200B', ' \u00AD', '\n', '\r', '\r\n', '\u2028', '\u0085', '\v', '\u202E', '\u2069', '\u2800', '\u200B', '\u05D0', '“', '”', '│ ', '> ', '- ', '# ', '*', '**', '_', '`', '```', '[a](https://x.org)', 'https://x.org/', '\uE000', '\uE0000\uE001', '---', '|', '\\'),
   fc.string({unit: 'binary', maxLength: 12}))
 const words = maxLength => fc.array(piece, {maxLength}).map(pieces => pieces.join(''))
 const message = fc.record({name: fc.oneof(fc.constantFrom('Ann', 'Bob'), words(4)), body: words(40), isFormatted: fc.boolean(), isReply: fc.boolean()})
 const textOf = ({body, isFormatted, isReply}) => describe('m.room.message', {msgtype: 'm.text', body, ...(isFormatted && {format: 'org.matrix.custom.html'}), ...(isReply && {'m.relates_to': {'m.in_reply_to': {}}})})
 
 fuzz('nobody can write what looks like a message of someone else', 400, fc.property(fc.array(message, {minLength: 1, maxLength: 8}), all => {
-  const messages = all.map(({name, ...one}) => ({who: oneLine(name) || '@x:x', text: textOf(one)}))
+  const messages = all.map(({name, ...one}) => ({who: nameOf(name) || '@x:x', text: textOf(one)}))
   const {body} = toBody(messages.reduce(addMessage, []), true)
   const writers = messages.map(({who}) => who)
   /** Also as it is once Android has taken away what can't be seen in a name. */
@@ -39,6 +39,8 @@ fuzz('nobody can write what looks like a message of someone else', 400, fc.prope
     // eslint-disable-next-line no-control-regex
     expect(row).not.toMatch(/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066\u2067]/)
     expect(seen.replace(IN, '')).not.toMatch(/^[\s\u2800\u3164\p{Default_Ignorable_Code_Point}]/u)
+    // Where a row is full, what comes after many spaces would begin at the margin.
+    expect(seen.replace(IN, '')).not.toMatch(/\s\p{Default_Ignorable_Code_Point}*\s/u)
   }
   expect(speaking, 'the newest is always there').toContain(writers.at(-1))
 }))

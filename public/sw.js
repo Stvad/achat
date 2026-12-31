@@ -687,11 +687,11 @@ const unreadOf = ({count, had, arrived}, {left, heard}, isSure = false) => {
 /** Who did something, where, and whether the title already says who. */
 const placeOf = ({sender, ...push}, {room, show}) => {
   const {words} = self
-  const who = isOpen(show) ? words.oneLine(sender?.name) || words.oneLine(sender?.id) : ''
+  const who = isOpen(show) ? words.nameOf(sender?.name) || words.nameOf(sender?.id) : ''
   const roomName = isOpen(show) ? words.oneLine(room.look?.title) || (room.name ?? words.oneLine(push.room)) : ''
   // A direct chat is usually called what the other person is. The name alone doesn't show that: in a
   // group anyone can take the group's, and then write "Ann: I quit".
-  return {who, where: roomName || who, titleSaysWho: !roomName || (sender?.id === room.person && words.oneLine(roomName) === who)}
+  return {who, where: roomName || who, titleSaysWho: !roomName || (sender?.id === room.person && words.nameOf(roomName) === who)}
 }
 
 /** The data of a notification with one more reaction in it than `last`. `about` is the message, if that may be shown and is known. */

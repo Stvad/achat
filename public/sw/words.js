@@ -24,8 +24,9 @@
   const BLANK = '\\u2800\\u3164\\u115F\\u1160\\uFFA0\\uFFF9-\\uFFFB'
   const GAPS = new RegExp(`[\\u0000-\\u001F\\u007F-\\u009F\\s${BLANK}]+`, 'g')
   const EDGES = /^[\s\p{Default_Ignorable_Code_Point}]+|\s+$/gu
-  /** On one line that begins with something to see, and without what turns the direction of other text around. */
-  const tidy = text => text.replace(GAPS, ' ').replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(EDGES, '')
+  /** On one line that begins with something to see, and without what turns the direction of other text around. Never several spaces in a row, also with
+   *  nothing to see between them: where a row is full, the next word would stand at the margin. */
+  const tidy = text => text.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(GAPS, ' ').replace(/ [ \p{Default_Ignorable_Code_Point}]* /gu, ' ').replace(EDGES, '')
   /** The beginning, up to between two words, unless the last one is as long as an address. */
   const beginning = (chars, most) => {
     const some = chars.slice(0, most).join('')
@@ -35,7 +36,9 @@
     const chars = [...text]
     return chars.length > most ? `${beginning(chars, most)}…` : text
   }
-  const oneLine = text => (typeof text === 'string' ? cut(tidy(text), LONGEST) : '')
+  const oneLine = (text, most = LONGEST) => (typeof text === 'string' ? cut(tidy(text), most) : '')
+  /** For a name. It could be so long that it leaves no room. */
+  const nameOf = text => oneLine(text, 2 * PER_ROW)
   /** For what stands between quotation marks. */
   const withoutQuotationMarks = text => text.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')
 
@@ -169,9 +172,8 @@
     }
     return messages.flatMap((message, i) => [...(i && areApart ? [INDENT + KEPT] : []), ...linesOf(message)])
   }
-  /** For a name. It could be so long that it leaves no room. */
-  const MOST_BEFORE = 2 * PER_ROW
-  const WIDE = /[\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30FF\uFF01-\uFF60]/u
+  /** Capitals, too: with 40 of them in a row, Android needs almost two. */
+  const WIDE = /[\p{Lu}\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30FF\uFF01-\uFF60]/u
   const widthOf = text => [...text].reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
   /** As much of a text as fits in so many rows, and how many of them are left. `before` is how wide what stands before its first line is. Null if
    *  nothing fits. */
@@ -205,7 +207,7 @@
       for (const one of all.toReversed()) {
         if (areApart && chosen.length) left--
         const before = named && one.who ? widthOf(one.text ? `${one.who}: ` : `${one.count} new messages from ${one.who}`) : 0
-        const found = fit(one.text ?? '', left, Math.min(before, MOST_BEFORE))
+        const found = fit(one.text ?? '', left, before)
         if (!found) return {chosen}
         chosen.unshift({...one, text: found.text})
         if (found.isCut) return {chosen}
@@ -237,5 +239,5 @@
     return reactions.every(({id}) => id === titled) ? ['Reacted', keys].filter(Boolean).join(' ') : fromLeft(who, [' reacted', keys].filter(Boolean).join(' '))
   }).join('\n')
 
-  self.words = {oneLine, describe, isCounted, addMessage, withText, newest, toBody, quote, emoji, reactedWith}
+  self.words = {oneLine, nameOf, describe, isCounted, addMessage, withText, newest, toBody, quote, emoji, reactedWith}
 }
