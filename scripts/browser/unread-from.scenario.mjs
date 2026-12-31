@@ -54,7 +54,10 @@ export const run = async ({page, app, gate, alice, bob, me, homeserver, browserN
   await until('the mark to go', async () => (await mark()).unread === false)
   await toEnd(page)
   await toList()
+  await row(page).waitFor() // or there's no dot only because there's no list yet
   await dot(page).waitFor({state: 'detached'})
+  // It opens at the mark for as long as achat hasn't heard that this is gone.
+  await until('achat to hear of that', () => gate.heardOf(id, 'm.marked_unread').at(-1)?.unread === false)
   await openRoom(page, /Lake house/)
   await until('the end', () => isInView(page, 'line 60.'))
   assert.equal(await page.locator('.unread-line').count(), 0)
@@ -80,6 +83,8 @@ export const run = async ({page, app, gate, alice, bob, me, homeserver, browserN
 
     await toEnd(page)
     await toList()
+    // What the phone still has to tell would take away a new mark, too.
+    await until('the phone to have told what was read there', () => ![...gate.unanswered].some(({url}) => /\/(read_markers|receipt|m\.marked_unread)/.test(url)))
     await readAll(other)
     await markFrom(other, 'line 35.')
     await dot(page).waitFor()

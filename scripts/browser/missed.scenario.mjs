@@ -29,6 +29,8 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   const readAll = async () => {
     if (await below() >= 2) await page.getByRole('button', {name: 'Go to the newest message'}).click()
     await until('it all to be read', () => isRead(read))
+    // Before that, it opens with the line about what's new again.
+    await until('achat to hear of that', () => gate.heardOf(roomId, 'm.receipt').some(content => content[read]?.['m.read']?.[alice.getUserId()]))
     await back()
   }
   await openRoom(page, /Holiday/)
@@ -64,8 +66,7 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   step('opens with what’s stored, and goes to the first missed message once they’re in')
 
   await missing('few', 3)
-  await until('them to be read', () => isRead(read))
-  await back()
+  await readAll()
   step('a few that fit on the screen are read at once')
 
   await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())
