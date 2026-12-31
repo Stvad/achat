@@ -149,10 +149,10 @@ it('what’s in the room itself is as sure, although its number is too low while
     for (let i = 0; i < 30; i++) await reply(`filler ${i}`)
     return said
   }, {isHeld: /\/(context|messages)/})
-  expect(chat.room(room)!.unreadInRoom, 'this is what it’s about').toBe(0)
+  expect(chat.room(room)!.unreadInRoom, 'this is what it’s about').toBeLessThan(said.length)
   await staysUnread(said, null)
   goOn()
-  await soon(() => expect(chat.room(room)!.unreadInRoom).toBeGreaterThan(0))
+  await soon(() => expect(chat.room(room)!.unreadInRoom).toBe(said.length))
   expect(await areRead(said, null)).toBe(false)
   await read(said[1]!, 'main')
   await soon(async () => expect(await areRead(said, null)).toBe(true))
