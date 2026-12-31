@@ -78,6 +78,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
   await send('quote', 'tall', 'This one?', {'m.relates_to': {'m.in_reply_to': {event_id: asked}}})
   await send('link', 'wide', 'From https://example.com/lake/pictures/2026/summer/early-morning/index.html')
   await send('hidden', 'tall', LONG, {'page.codeberg.everypizza.msc4193.spoiler': true})
+  await send('film', 'wide', LONG, {msgtype: 'm.video', info: {}})
   await send('unsized', 'wide', LONG, {info: {mimetype: 'image/jpeg'}})
   await bob.sendEvent(theirs, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: events.tall, key: '❤️'}})
   await sendInThread(bob, theirs, events.wide, 'What a view')
@@ -87,7 +88,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
     const message = page.locator(`.conversation .message[data-event="${events[as]}"]`)
     await message.waitFor()
     await message.evaluate(element => element.scrollIntoView({block: 'center'}))
-    await until('its picture', () => message.locator('img').evaluate(image => image.complete && image.naturalWidth > 0).catch(() => as === 'hidden'))
+    if (as !== 'film') await until('its picture', () => message.locator('img').evaluate(image => image.complete && image.naturalWidth > 0).catch(() => ['hidden', 'film'].includes(as)))
     await message.evaluate(element => element.scrollIntoView({block: 'center'}))
     await page.waitForTimeout(300)
     await shot(name)
@@ -95,7 +96,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
   await page.locator(`.message[data-event="${events.unsized}"]`).waitFor()
   for (const [device, width, height] of [['phone', 390, 844], ['computer', 1280, 800]]) {
     await size(width, height)
-    for (const as of ['tall', 'tallAlone', 'wide', 'high', 'flat', 'tiny', 'smallAlone', 'quote', 'hidden', 'unsized']) await see(as, `${device}-${as}`)
+    for (const as of ['tall', 'tallAlone', 'wide', 'high', 'flat', 'tiny', 'smallAlone', 'quote', 'hidden', 'film', 'unsized']) await see(as, `${device}-${as}`)
   }
   await size(320, 640)
   for (const as of ['tall', 'tiny', 'wideShort']) await see(as, `narrow-${as}`)
@@ -124,6 +125,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
   await add('tall', LONG)
   await add('wide')
   await until('both to be sent', async () => await page.locator('.message[data-status=sent] .photo img').count() === 2, 40_000)
+  await alice.setAccountData('m.direct', {[bob.getUserId()]: [own]})
+  await until('the marks', async () => await page.locator('.message.mine .mark').count() >= 2, 20_000).catch(() => {})
   const last = bob.getRoom(own).getLiveTimeline().getEvents().map(e => e.getContent()).filter(({msgtype}) => msgtype === 'm.image')
   step(`small pictures: ${last.map(({info}) => `${info.thumbnail_info?.w}x${info.thumbnail_info?.h} ${info.thumbnail_info?.size} of ${info.size}`).join(', ')}`)
   for (const [device, width, height] of [['phone', 390, 844], ['computer', 1280, 800]]) {
@@ -139,6 +142,13 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
     await page.emulateMedia({colorScheme: null})
   }
   await size(390, 844)
+  await page.locator('.message .photo').nth(1).evaluate(element => element.scrollIntoView({block: 'center'}))
+  await page.waitForTimeout(300)
+  await shot('own-phone-sent')
+  const newest = bob.getRoom(own).getLiveTimeline().getEvents().at(-1)
+  await bob.sendReadReceipt(newest)
+  await page.waitForTimeout(2500)
+  await shot('own-phone-read')
   const letGo = hold(gate, 'uploadsHeld')
   await add('high', 'Still on its way')
   await page.getByRole('progressbar', {name: 'Uploading'}).waitFor()
