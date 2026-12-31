@@ -4,10 +4,10 @@
 // signed out by that, and nothing may be used that isn't on the device yet.
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
-import {IDBFactory, IDBObjectStore, IDBRequest, IDBTransaction} from 'fake-indexeddb'
+import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {fuzz as anyFuzz} from '../src/fuzz.testing.ts'
+import {fuzz} from '../src/fuzz.testing.ts'
 
 /** Each achat gets its own copy, with its own browser around it. */
 const engineCode = file => {
@@ -16,18 +16,19 @@ const engineCode = file => {
 }
 const [RENEWALS, SOLE_TAB, SAVED_SESSION] = ['src/engine/renewals.ts', 'src/engine/soleTab.ts', 'src/engine/savedSession.ts'].map(engineCode)
 const LOGIN = `${readFileSync('public/sw/login.js', 'utf8')}\nreturn self`
-/** Goes up with everything that any storage does. */
-let storageAt = 0
-for (const [of, name] of [[IDBFactory.prototype, 'open'], [IDBFactory.prototype, 'databases'], [IDBRequest.prototype, 'dispatchEvent'], [IDBTransaction.prototype, 'dispatchEvent']]) {
-  const real = of[name]
-  of[name] = function (...given) {
-    storageAt++
-    return real.apply(this, given)
-  }
+/** How many steps the storage still has to take: fake-indexeddb takes each in a `setImmediate`. */
+let pending = 0
+const turn = setImmediate
+globalThis.setImmediate = (act, ...given) => {
+  pending++
+  return turn(() => {
+    pending--
+    act(...given)
+  })
 }
-/** Ends all that a case has begun, or it would go on beside the next ones. */
-const everyone = []
-const endAll = () => everyone.splice(0).forEach(end => end())
+/** Ends all that a case has begun, or it would go on beside the next one. */
+const ends = []
+const endAll = () => ends.splice(0).forEach(end => end())
 const later = ms => new Promise(resolve => setTimeout(resolve, ms))
 const never = new Promise(() => {})
 
@@ -72,6 +73,7 @@ const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts[0
 const device = async ({tokens, before, server, storageMs = () => 0, thereMs = () => 0, backMs = () => 0, fails = () => false, busy = () => null, locks = {hang: false}, isApart = false}) => {
   /** What went to the login server, and what was used before it was on the device. */
   const [renewals, tooSoon, dead, byWorker] = [[], [], [], []]
+  endAll()
   const databases = new IDBFactory()
   await new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
@@ -184,7 +186,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       queue.filter(one => one.me === me).forEach(one => queue.splice(queue.indexOf(one), 1))
       held.filter(one => one.me === me).forEach(letGo)
     }
-    everyone.push(end)
+    ends.push(end)
     return {load, end, unlessOver, fetch: browser.fetch, me, locks: browser.navigator.locks}
   }
 
@@ -315,14 +317,12 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   return {beforeOnDisk, byWorker, openAchat, renewNow, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
-/** The storage and `Response` go by the real event loop, so that has to turn between two steps of the time: until the storage is done, or somebody's
- *  time would be up although nothing takes long. Not for ever, because whoever sleeps can have it open. */
+/** The storage goes by the real event loop: lets it finish between two steps of the time. Not for ever, because an open that waits for another to
+ *  close asks again each turn. */
 const settle = async () => {
-  for (let idle = 0, turns = 0; idle < 6 && turns < 200; turns++) {
-    const before = storageAt
-    await new Promise(resolve => setImmediate(resolve))
-    idle = storageAt === before ? idle + 1 : 0
-  }
+  let turns = 0
+  do await new Promise(resolve => turn(resolve))
+  while (pending && ++turns < 200)
 }
 const pass = async ms => {
   let isOver = false
@@ -333,12 +333,19 @@ const pass = async ms => {
     await settle()
   }
 }
-const fuzz = (name, cases, property) => anyFuzz(name, cases, property.afterEach(endAll))
 beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => {
   endAll()
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+it('the pretended time waits for the storage, however many steps that takes', async () => {
+  const {onDisk} = await device({...renewedOnce(loginServer()), server: loginServer()})
+  let reads = 0
+  void (async () => { for (; reads < 10; reads++) await onDisk() })()
+  await pass(1)
+  expect(reads).toBe(10)
 })
 
 /** As this achat leaves it: the newest, with the one before beside it. */
@@ -700,16 +707,13 @@ describe('an achat from before there was one keeper of the login', () => {
 
   it('leaves the next one’s login alone when it wakes up in the middle of a renewal, and another has its place', async () => {
     const server = loginServer()
-    let backMs = 0
-    const {openAchat, onDisk} = await device({...renewedOnce(server), server, backMs: () => backMs})
+    const {openAchat, onDisk} = await device({...renewedOnce(server), server, backMs: inOrder(5000)})
     const first = openAchat({isOlder: true})
     await pass(1000)
     server.expireAll()
-    backMs = 5000
     await pass(100_000) // it has asked for a new one, and the answer is on its way
     first.sleep()
     await pass(10_000)
-    backMs = 0
     const second = openAchat({isOlder: true})
     await pass(1000)
     const its = await onDisk()
