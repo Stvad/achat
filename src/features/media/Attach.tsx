@@ -35,41 +35,28 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
 }
 
 /** What to do with files that say where they were taken, or may do so. */
-const Places = ({roomId, items, disabled}: {roomId: string; items: readonly Staged[]; disabled: boolean}) => {
-  const chat = useChat()
-  const {location} = chat.attachments
-  /** Null until it's known. */
-  const [kept, setKept] = useState<boolean | null>(null)
+const Places = ({roomId, items, keeps, disabled}: {roomId: string; items: readonly Staged[]; keeps: boolean; disabled: boolean}) => {
+  const staging = stagingOf(useChat())
   /** It kept places at some time while this was open, so the box stays for changing it back. */
   const [wasKept, setWasKept] = useState(false)
+  if (keeps && !wasKept) setWasKept(true)
   const [unsaved, setUnsaved] = useState(false)
-  useEffect(() => {
-    let left = false
-    void location.isKept(roomId).then(keep => {
-      if (left) return
-      setKept(keep)
-      setWasKept(was => was || keep)
-    })
-    return () => { left = true }
-  }, [location, roomId, disabled]) // after sending failed too, because another device may have changed it
   const unclear = items.filter(({place}) => place === 'unclear')
   const several = unclear.length > 1
   return (
     <>
       {(wasKept || items.some(({place}) => place === 'known')) && (
         <label className="staged-option">
-          <input type="checkbox" checked={kept ?? false} disabled={disabled || kept === null} onChange={({target: {checked}}) => {
-            setKept(checked)
-            setWasKept(was => was || checked)
-            location.keep(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
+          <input type="checkbox" checked={keeps} disabled={disabled} onChange={({target: {checked}}) => {
+            staging.setKeepsPlaces(roomId, checked).then(() => setUnsaved(false), () => setUnsaved(true))
           }} />
           Include location in this chat
         </label>
       )}
       {unsaved && <p className="quiet" role="status">This couldn’t be saved, so it holds only until you close achat.</p>}
-      {kept === false && unclear.length > 0 && (
+      {!keeps && unclear.length > 0 && (
         <label className="keep-place">
-          <input type="checkbox" checked={unclear.every(({evenWithPlace}) => evenWithPlace)} disabled={disabled} onChange={({target: {checked}}) => stagingOf(chat).setEvenWithPlace(roomId, checked)} />
+          <input type="checkbox" checked={unclear.every(({evenWithPlace}) => evenWithPlace)} disabled={disabled} onChange={({target: {checked}}) => staging.setEvenWithPlace(roomId, checked)} />
           <span>Send anyway<small className="quiet">{unclear.map(({file}) => shownName(file)).join(', ')} may say where {several ? 'they were' : 'it was'} taken, and achat can’t take that out.</small></span>
         </label>
       )}
@@ -105,13 +92,13 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
   const stage = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  const {caption, mentions, sending, checking, behind, going, size, photoSize, error} = stage
+  const {caption, mentions, sending, checking, behind, going, keepsPlaces, size, photoSize, error} = stage
   const items = inDialog(stage)
   /** What's in here was added while others go out, and has to wait for them. */
   const isNext = behind === 'added' && sending
   /** Too late to change what goes out. */
   const underway = sending && !checking && !isNext
-  const showsChecking = useLasting(items.some(item => !item.isChecked && !isBeingMade(item)), PATIENCE_MS) && !underway
+  const showsChecking = useLasting(items.length > 0 && (keepsPlaces === null || items.some(item => !item.isChecked && !isBeingMade(item))), PATIENCE_MS) && !underway
   /** Where to say so, while files are held over it. */
   const [dropping, setDropping] = useState<DOMRect | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -142,6 +129,10 @@ export const Attach = ({roomId}: {roomId: string}) => {
       box.setSelectionRange(box.value.length, box.value.length)
     }
   }, [open, behind, sending, leave])
+
+  useEffect(() => {
+    if (open) staging.askPlaces(roomId)
+  }, [open, staging, roomId])
 
   useEffect(() => takeBack(chat, roomId), [chat, roomId, open, caption])
 
@@ -240,7 +231,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
           <PhotoSizes roomId={roomId} items={items} size={photoSize} disabled={underway || isNext} />
           <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} />
           <StuckNote items={items} />
-          {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
+          {keepsPlaces !== null && items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} keeps={keepsPlaces} disabled={sending} />}
         </div>
         {isNext && <p className="quiet" role="status">{waitsFor(stage.items.filter(({id}) => going.includes(id)))}</p>}
         <div className="staged-caption" hidden={isNext} onClick={event => {

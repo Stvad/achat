@@ -3,10 +3,10 @@ Look once more before a room’s key is sent.
 Ours, and belongs to 0005.
 
 diff --git a/crates/matrix-sdk-crypto/src/identities/manager.rs b/crates/matrix-sdk-crypto/src/identities/manager.rs
-index a4741d5..267fbf4 100644
+index a4741d51c1a3a5690e1dea6089bcea79ec612ad0..267fbf427b996187f56090be53c5a7e5efb004ae 100644
 --- a/crates/matrix-sdk-crypto/src/identities/manager.rs
 +++ b/crates/matrix-sdk-crypto/src/identities/manager.rs
-@@ -28,7 +28,7 @@ use ruma::{
+@@ -28,7 +28,7 @@
      OwnedDeviceId, OwnedServerName, OwnedTransactionId, OwnedUserId, ServerName, TransactionId,
      UserId, api::client::keys::get_keys::v3::Response as KeysQueryResponse, serde::Raw,
  };
@@ -15,7 +15,7 @@ index a4741d5..267fbf4 100644
  use tracing::{Level, debug, enabled, info, instrument, trace, warn};
  
  #[cfg(feature = "experimental-msc4350")]
-@@ -116,6 +116,10 @@ pub(crate) struct IdentityManager {
+@@ -116,6 +116,10 @@
      /// Details of the current "in-flight" key query request, if any
      keys_query_request_details: Arc<Mutex<Option<KeysQueryRequestDetails>>>,
  
@@ -26,7 +26,7 @@ index a4741d5..267fbf4 100644
      /// The current X.509 signature re-upload request, if any.
      ///
      /// We check whether we need to re-sign when
-@@ -172,6 +176,7 @@ impl IdentityManager {
+@@ -172,6 +176,7 @@
              impersonatable,
              failures: Default::default(),
              keys_query_request_details: keys_query_request_details.into(),
@@ -34,7 +34,7 @@ index a4741d5..267fbf4 100644
              #[cfg(feature = "experimental-x509-identity-verification")]
              x509_signature_upload_request: Arc::new(Mutex::new(
                  X509SignatureUploadRequest::Unknown,
-@@ -179,6 +184,12 @@ impl IdentityManager {
+@@ -179,6 +184,12 @@
          }
      }
  
@@ -47,7 +47,7 @@ index a4741d5..267fbf4 100644
      fn user_id(&self) -> &UserId {
          &self.store.static_account().user_id
      }
-@@ -239,7 +250,10 @@ impl IdentityManager {
+@@ -239,7 +250,10 @@
              ..Default::default()
          };
  
@@ -60,10 +60,10 @@ index a4741d5..267fbf4 100644
          // Update the sender data on any existing inbound group sessions based
          // on the changes in this response.
 diff --git a/crates/matrix-sdk-crypto/src/machine/mod.rs b/crates/matrix-sdk-crypto/src/machine/mod.rs
-index 63bc49f..ef2bcff 100644
+index 63bc49f44b6cb26d24cc067c2f13d168d16ccd7d..ef2bcffc56bb880b817db9cd6142d39f6f6ae543 100644
 --- a/crates/matrix-sdk-crypto/src/machine/mod.rs
 +++ b/crates/matrix-sdk-crypto/src/machine/mod.rs
-@@ -17,7 +17,7 @@ use std::borrow::Borrow;
+@@ -17,7 +17,7 @@
  #[cfg(feature = "experimental-msc4350")]
  use std::ops::Deref;
  use std::{
@@ -72,7 +72,7 @@ index 63bc49f..ef2bcff 100644
      sync::Arc,
      time::Duration,
  };
-@@ -59,7 +59,7 @@ use ruma::{
+@@ -59,7 +59,7 @@
  };
  use serde::Serialize;
  use serde_json::{Value, value::to_raw_value};
@@ -81,7 +81,7 @@ index 63bc49f..ef2bcff 100644
  use tracing::{
      Span, debug, enabled, error,
      field::{debug, display},
-@@ -1369,6 +1369,29 @@ impl OlmMachine {
+@@ -1369,6 +1369,29 @@
          self.inner.group_session_manager.invalidate_group_session(room_id).await
      }
  
@@ -112,10 +112,10 @@ index 63bc49f..ef2bcff 100644
      ///
      /// # Arguments
 diff --git a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
-index 8543547..0902ecb 100644
+index 85435478ca3b3287d5973764169cf390c5525616..0902ecbfe8e300ffc62098c63db2dd97d78ff937 100644
 --- a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
 +++ b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/mod.rs
-@@ -207,6 +207,33 @@ impl GroupSessionManager {
+@@ -207,6 +207,33 @@
          self.sessions.get(room_id)
      }
  
@@ -150,10 +150,10 @@ index 8543547..0902ecb 100644
          &self,
          room_id: &RoomId,
 diff --git a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
-index 84ab071..c6ccdab 100644
+index 84ab071cef3ef27bb6bad5d21425490e06b9c28c..c6ccdabb1d1a4db67891a25a8ee5dddb49a7a258 100644
 --- a/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
 +++ b/crates/matrix-sdk-crypto/src/session_manager/group_sessions/share_strategy.rs
-@@ -456,14 +456,14 @@ fn update_recipients_for_user(
+@@ -456,14 +456,14 @@
  ///
  /// `true` if the session has been shared with any devices belonging to
  /// `user_id` that are not in `recipient_devices`. Otherwise, `false`.
@@ -172,7 +172,7 @@ index 84ab071..c6ccdab 100644
  
      let view = outbound_session.sharing_view();
      let newly_deleted_or_blacklisted: BTreeSet<&DeviceId> = view
-@@ -472,7 +472,8 @@ fn is_session_overshared_for_user(
+@@ -472,7 +472,8 @@
              // If a devices who we've shared the session with before is not in
              // the list of devices that should receive the session, we need to
              // rotate. We also collect all of those device IDs to log them out.
@@ -183,10 +183,10 @@ index 84ab071..c6ccdab 100644
              } else {
                  None
 diff --git a/crates/matrix-sdk/src/room/futures.rs b/crates/matrix-sdk/src/room/futures.rs
-index 030fa14..3615d08 100644
+index 31df1ff51b5e87db45a7a4e6471d45870022eae6..432dda2def875b723d2df91d85ff651a6d44c449 100644
 --- a/crates/matrix-sdk/src/room/futures.rs
 +++ b/crates/matrix-sdk/src/room/futures.rs
-@@ -49,7 +49,7 @@ use ruma::{
+@@ -49,7 +49,7 @@
      events::{AnyMessageLikeEventContent, AnyStateEventContent, MessageLikeEventContent},
      serde::Raw,
  };
@@ -195,16 +195,7 @@ index 030fa14..3615d08 100644
  
  use super::Room;
  use crate::{
-@@ -90,7 +90,7 @@ impl Room {
-             let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
-             machine.encrypt_room_event_raw(self.room_id(), event_type, content).await?.content
-         };
--        refuse_if_changed_since(self, never_verified).await?;
-+        refuse_if_changed_since(self, &never_verified, Some(&key_of(&encrypted))).await?;
-         Ok(encrypted.cast_unchecked())
-     }
- }
-@@ -454,7 +454,7 @@ async fn prepare_message_like_event<'a>(
+@@ -427,7 +427,7 @@
                  let olm = olm.as_ref().expect("Olm machine wasn't started");
                  olm.encrypt_room_event_raw(room.room_id(), event_type, &content).await?
              };
@@ -213,7 +204,7 @@ index 030fa14..3615d08 100644
              content = result.content.cast();
              encryption_info = Some(result.encryption_info);
              event_type = "m.room.encrypted";
-@@ -768,14 +768,13 @@ async fn prepare_state_event<'a>(
+@@ -741,14 +741,13 @@
  
          let never_verified = ensure_room_encryption_ready(room, false).await?;
  
@@ -232,7 +223,7 @@ index 030fa14..3615d08 100644
  
          state_key = format!("{event_type}:{state_key}");
          event_type = "m.room.encrypted";
-@@ -859,10 +858,10 @@ pub(super) async fn ensure_room_encryption_ready(
+@@ -832,10 +831,10 @@
      let never_verified = if is_for_verification {
          None
      } else {
@@ -245,7 +236,7 @@ index 030fa14..3615d08 100644
  
      Ok(never_verified)
  }
-@@ -870,58 +869,79 @@ pub(super) async fn ensure_room_encryption_ready(
+@@ -843,58 +842,79 @@
  /// The members whom nobody here has verified, so that they needn't be looked
  /// at again. None if it doesn't matter who has changed.
  #[cfg(feature = "e2e-encryption")]
@@ -351,10 +342,10 @@ index 030fa14..3615d08 100644
          Err(OlmError::SessionRecipientCollectionError(
              SessionRecipientCollectionError::VerifiedUserChangedIdentity(changed),
 diff --git a/crates/matrix-sdk/src/room/mod.rs b/crates/matrix-sdk/src/room/mod.rs
-index bc62ea0..66f1c48 100644
+index bc62ea0be8efa62eb717538027221f8c6eb8c104..66f1c489b92821bbaf98f0c2ef58438a05023720 100644
 --- a/crates/matrix-sdk/src/room/mod.rs
 +++ b/crates/matrix-sdk/src/room/mod.rs
-@@ -19,7 +19,10 @@ use std::{
+@@ -19,7 +19,10 @@
      collections::{BTreeMap, HashMap},
      future::Future,
      ops::Deref,
@@ -366,7 +357,7 @@ index bc62ea0..66f1c48 100644
      time::Duration,
  };
  
-@@ -2649,16 +2652,16 @@ impl Room {
+@@ -2649,16 +2652,16 @@
      /// Does nothing if no room key needs to be shared.
      #[cfg(feature = "e2e-encryption")]
      #[instrument(skip_all, fields(room_id = ?self.room_id()))]
@@ -388,7 +379,7 @@ index bc62ea0..66f1c48 100644
                  {
                      let members = self
                          .client
-@@ -2668,7 +2671,7 @@ impl Room {
+@@ -2668,7 +2671,7 @@
                      self.client.claim_one_time_keys(members.iter().map(Deref::deref)).await?;
                  };
  
@@ -397,7 +388,7 @@ index bc62ea0..66f1c48 100644
  
                  // If one of the responses failed invalidate the group session
                  // as using it would end up in undecryptable messages.
-@@ -2681,8 +2684,15 @@ impl Room {
+@@ -2681,8 +2684,15 @@
                  }
  
                  Ok(())
@@ -415,7 +406,7 @@ index bc62ea0..66f1c48 100644
      }
  
      /// Share a group session for a room.
-@@ -2692,11 +2702,13 @@ impl Room {
+@@ -2692,11 +2702,13 @@
      /// Panics if the client isn't logged in.
      #[cfg(feature = "e2e-encryption")]
      #[instrument(skip_all)]
@@ -430,7 +421,7 @@ index bc62ea0..66f1c48 100644
          for request in requests {
              let response = self.client.send_to_device(&request).await?;
              self.client.mark_request_as_sent(&request.txn_id, &response).await?;
-@@ -5330,7 +5342,7 @@ mod tests {
+@@ -5330,7 +5342,7 @@
          };
  
          // Step 1, preshare the room keys.

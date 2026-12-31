@@ -95,13 +95,33 @@ it('sends nothing until someone decided about a file that may say where it was t
   expect(allowed).toEqual([false, true, true])
 })
 
+it('takes “Send anyway” as it was shown when Send was pressed: unticked is no, also to one that had a yes', async () => {
+  const {staging, sent} = setUp()
+  staging.add('!a', [file('unclear')])
+  await vi.waitFor(() => expect(staging.of('!a').items[0].place).toBe('unclear'))
+  staging.setEvenWithPlace('!a', true)
+  staging.add('!a', [file('unclear too')])
+  await vi.waitFor(() => expect(staging.of('!a').items[1].place).toBe('unclear'))
+  const sending = staging.send('!a')
+  staging.remove('!a', staging.of('!a').items[1].id)
+  await sending
+  expect([sent, staging.of('!a').error]).toEqual([[], 'Nothing was sent. First decide about unclear below.'])
+})
+
+it('looks at a file again at once if another look at the same one was ended', async () => {
+  const look = vi.fn(async (): Promise<PlaceIn> => 'known').mockRejectedValueOnce(new Error('stopped'))
+  const staging = createStaging({attachments: {refusal: async () => null, location: {look}} as never, drafts: createDevice().reopen()})
+  void staging.add('!a', [file('one')])
+  await vi.waitFor(() => expect(staging.of('!a').items).toMatchObject([{place: 'known', isChecked: true}]))
+})
+
 it('looks at a file again if it couldn’t the first time', async () => {
   const send = vi.fn(async () => {})
   const checked: boolean[] = []
   const look = vi.fn(async (): Promise<PlaceIn> => {
     checked.push(staging.of('!a').items[0].isChecked)
     return 'unclear'
-  }).mockRejectedValueOnce(new Error('busy'))
+  }).mockRejectedValueOnce(new Error('busy')).mockRejectedValueOnce(new Error('still busy'))
   const staging = createStaging({attachments: {refusal: async () => null, location: {look, isKept: async () => false}, send} as never, drafts: createDevice().reopen()})
   await staging.add('!a', [file('one')])
   await vi.waitFor(() => expect(staging.of('!a').items.map(({isChecked}) => isChecked)).toEqual([true]))
@@ -207,20 +227,133 @@ it('can still be cancelled while files are looked through, and then neither send
 })
 
 it('doesn’t ask about a file that was taken out at the last moment', async () => {
-  const asked: ((keeps: boolean) => void)[] = []
-  const send = vi.fn(async () => {})
-  const isKept = () => new Promise<boolean>(resolve => { asked.push(resolve) })
-  const staging = createStaging({attachments: {refusal: async () => null, location: {look: async ({name}: File) => (name === 'unclear' ? 'unclear' : 'none'), isKept}, send} as never, drafts: createDevice().reopen()})
+  const {staging, looks, sent} = setUpSlow()
   void staging.add('!a', [file('one'), file('unclear')])
   const sending = staging.send('!a')
-  await vi.waitFor(() => expect(asked.length).toBe(1))
-  asked[0](false)
-  await vi.waitFor(() => expect(asked.length).toBe(2))
+  looks[1].found('unclear')
+  await vi.waitFor(() => expect(staging.of('!a').items[1].place).toBe('unclear'))
   staging.remove('!a', staging.of('!a').items[1].id)
-  asked[1](false)
+  looks[0].found()
   await sending
-  expect(send).toHaveBeenCalledTimes(1)
+  expect(sent().length).toBe(1)
   expect(staging.of('!a')).toMatchObject({items: [], error: ''})
+})
+
+describe('what the dialog says about places', () => {
+  type Answer = boolean | 'failed'
+  /** Each question whether the room keeps places gets the next of these, or waits for `answer`. */
+  const setUp = (...answers: Answer[]) => {
+    const waiting: ((answer: Answer) => void)[] = []
+    const send = vi.fn<(roomId: string, attachment: OutgoingAttachment) => Promise<void>>(async () => {})
+    const keep = vi.fn(async () => {})
+    const isKept = vi.fn(async () => {
+      const answer = answers.shift() ?? await new Promise<Answer>(resolve => { waiting.push(resolve) })
+      if (answer === 'failed') throw new Error('busy')
+      return answer
+    })
+    const look = async ({name}: File): Promise<PlaceIn> => (name === 'unclear' ? 'unclear' : 'known')
+    const staging = createStaging({attachments: {refusal: async () => null, location: {look, isKept, keep}, send} as never, drafts: createDevice().reopen()})
+    const open = async (...names: string[]) => {
+      void staging.add('!a', names.map(file))
+      staging.askPlaces('!a')
+      await turn()
+    }
+    const answer = async (answer: Answer) => {
+      waiting.shift()!(answer)
+      await turn()
+    }
+    const says = () => staging.of('!a').keepsPlaces
+    const sent = () => send.mock.calls.map(([, {file: {name}, withoutPlace, evenWithPlace}]) => [name, {withoutPlace, evenWithPlace}])
+    const refuse = (why: string) => send.mockRejectedValueOnce(new Error(why))
+    return {staging, open, answer, says, sent, keep, isKept, refuse}
+  }
+  const turn = () => new Promise(resolve => setTimeout(resolve))
+  const UNDECIDED = 'Nothing was sent. First decide about unclear below.'
+
+  it.each([true, false])('is nothing until it’s known, and Send waits for that (%s)', async keeps => {
+    const {staging, open, answer, says, sent} = setUp()
+    await open('one')
+    const sending = staging.send('!a')
+    await turn()
+    expect([says(), sent(), staging.of('!a').checking]).toEqual([null, [], true])
+    await answer(keeps)
+    if (keeps) await answer(true) // asked again right before it goes
+    await sending
+    expect(sent()).toEqual([['one', {withoutPlace: !keeps, evenWithPlace: false}]])
+  })
+
+  it('is no if that can’t be found out, and a no holds whatever the chat is set to by then', async () => {
+    const {staging, open, says, sent, isKept} = setUp('failed')
+    await open('one', 'unclear')
+    expect(says()).toBe(false)
+    await staging.send('!a')
+    expect([sent(), staging.of('!a').error]).toEqual([[], UNDECIDED])
+    staging.setEvenWithPlace('!a', true)
+    await staging.send('!a')
+    expect(sent()).toEqual([['one', {withoutPlace: true, evenWithPlace: false}], ['unclear', {withoutPlace: true, evenWithPlace: true}]])
+    expect(isKept, 'nobody asks again').toHaveBeenCalledOnce()
+  })
+
+  it.each<Answer>([false, 'failed'])('turns from yes to no if that’s so when it’s to go out (%s)', async by => {
+    const {staging, open, says, sent} = setUp(true, by)
+    await open('one', 'unclear')
+    expect(says()).toBe(true)
+    await staging.send('!a')
+    expect([says(), sent(), staging.of('!a').error]).toEqual([false, [], UNDECIDED])
+    staging.remove('!a', staging.of('!a').items[1].id)
+    await staging.send('!a')
+    expect(sent()).toEqual([['one', {withoutPlace: true, evenWithPlace: false}]])
+  })
+
+  it('turns to no also after a file was refused because of that', async () => {
+    const {staging, open, says, refuse} = setUp(true, true, false)
+    await open('unclear')
+    refuse('unclear may say where it was taken')
+    await staging.send('!a')
+    await turn()
+    expect([says(), staging.of('!a')]).toMatchObject([false, {error: 'unclear may say where it was taken', sending: false}])
+  })
+
+  it('is what somebody chose, also if an answer from before that comes later', async () => {
+    const {staging, open, answer, says, keep} = setUp()
+    await open('one')
+    void staging.setKeepsPlaces('!a', false)
+    await answer(true)
+    expect([says(), keep.mock.calls]).toEqual([false, [['!a', false]]])
+  })
+
+  it.each(['cancelled', 'refused'])('isn’t changed by a late answer to a Send that was %s', async how => {
+    const {staging, open, answer, says, sent, refuse} = setUp(true)
+    await open('one')
+    void staging.send('!a')
+    await turn()
+    if (how === 'refused') {
+      refuse('no room left')
+      await answer(true)
+    }
+    staging.clear('!a')
+    await open('two') // the question from before is still open
+    await answer(false)
+    expect(says(), 'nothing is known of this one yet').toBeNull()
+    void staging.setKeepsPlaces('!a', true)
+    await answer(false)
+    expect([says(), sent().filter(([name]) => name === 'two')]).toEqual([true, []])
+  })
+
+  it('is found out anew each time the dialog opens, except while files go out', async () => {
+    const {staging, open, answer, says, isKept} = setUp(false)
+    await open('one')
+    staging.askPlaces('!a')
+    expect(says(), 'not what was so before').toBeNull()
+    await answer(true)
+    const sending = staging.send('!a')
+    await turn()
+    staging.askPlaces('!a')
+    expect([says(), isKept.mock.calls.length]).toEqual([true, 3])
+    await answer(true)
+    await sending
+    expect(says(), 'the next files start anew').toBeNull()
+  })
 })
 
 it('sends the others when one is taken out while they’re looked through, with the caption', async () => {
@@ -542,7 +675,7 @@ describe('a video that can be smaller', () => {
   const LIMIT = 100 * MB
   /** 20 s of what a phone writes. */
   const film = (name = 'walk.mov', size = 40 * MB) => Object.defineProperty(new File([name], name, {type: 'video/quicktime'}), 'size', {value: size})
-  const setUp = ({device = createDevice(), saysPlace = false, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name), look = undefined as Smaller['look'] | undefined} = {}) => {
+  const setUp = ({device = createDevice(), saysPlace = false, place = 'none' as PlaceIn, readable = true, keepsPlaces = false, limit = async (): Promise<number | null> => LIMIT, answered = (name: string): Promise<unknown> => Promise.resolve(name), look = undefined as Smaller['look'] | undefined} = {}) => {
     const sent: [string, {replyTo?: unknown; caption?: string}][] = []
     /** One for each time that a video was begun. */
     const works: {name: string; height: number; signal: AbortSignal; on: (done: number) => void; make: (size?: number) => Promise<void>; fail: (error?: Error) => Promise<void>}[] = []
@@ -561,7 +694,7 @@ describe('a video that can be smaller', () => {
         await answered(name)
         return size > LIMIT ? `${name} is too large.` : null
       },
-      location: {look: async ({name}: File): Promise<PlaceIn> => { looked.push(name); return 'none' }, isKept: async () => keepsPlaces},
+      location: {look: async ({name}: File): Promise<PlaceIn> => { looked.push(name); return place }, isKept: async () => keepsPlaces},
       send: async (_: string, {file: {name}, replyTo, caption}: OutgoingAttachment) => {
         await answered(`${name} sent`)
         sent.push([name, {replyTo, caption}])
@@ -647,6 +780,18 @@ describe('a video that can be smaller', () => {
     await works[1].make()
     await sending
     expect(sent.map(([name]) => name)).toEqual(['720.mp4'])
+  })
+
+  it('has to be decided about anew in another size', async () => {
+    saveVideoSize('original')
+    const {staging, sent, only} = setUp({place: 'unclear'})
+    void staging.add('!a', [film()])
+    await turn()
+    staging.setEvenWithPlace('!a', true)
+    staging.setSize('!a', '720')
+    staging.setSize('!a', 'original')
+    await staging.send('!a')
+    expect([sent, only().place, staging.of('!a').error]).toEqual([[], 'unclear', 'Nothing was sent. First decide about walk.mov below.'])
   })
 
   it('keeps its size once it’s on its way', async () => {
@@ -1076,7 +1221,7 @@ describe('a photo that can be smaller', () => {
     await works[0].make()
     looks.placeOf = async file => (file.name === 'one high' ? 'unclear' : placeOf(file))
     await staging.send('!a')
-    expect(looked).toEqual(['one high', 'one high'])
+    expect(looked).toEqual(['one high', 'one high', 'one high'])
     expect([sent, staging.of('!a').error]).toEqual([[], 'Nothing was sent. First decide about one below.'])
   })
 

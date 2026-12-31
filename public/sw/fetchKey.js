@@ -222,8 +222,10 @@
   let last
   const askAnew = async (signal, besideEngine) => {
     const at = Date.now()
-    const [isWanted, login] = await Promise.all([isOn(signal), self.borrowLogin({besideEngine})])
-    if (!isWanted) return refuse('switched off')
+    const borrowing = self.borrowLogin({besideEngine})
+    borrowing.catch(() => {}) // looked at below, unless it's switched off: the login can take long, or never come
+    if (!await isOn(signal)) return refuse('switched off')
+    const login = await borrowing
     if (login.why) return login
     /** With this login, which is another one each time. */
     const use = async login => {
