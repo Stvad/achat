@@ -1,8 +1,8 @@
 diff --git a/crates/sable-core/src/api/timeline.rs b/crates/sable-core/src/api/timeline.rs
-index 1aaf94b..6f4a7af 100644
+index f24c624c6e0a0cc04ad9571f7f64287ddc0861b1..f70fca257ed93626992e1e8bc81c23a95918ee2e 100644
 --- a/crates/sable-core/src/api/timeline.rs
 +++ b/crates/sable-core/src/api/timeline.rs
-@@ -32,6 +32,7 @@ domain! {
+@@ -32,6 +32,7 @@
      unsubscribe,
      warm_rooms,
      paginate,
@@ -10,7 +10,7 @@ index 1aaf94b..6f4a7af 100644
      fetch_event_details,
      event_items,
      events,
-@@ -254,6 +255,58 @@ impl SessionHandler for PaginateParams {
+@@ -244,6 +245,58 @@
      }
  }
  
@@ -67,13 +67,13 @@ index 1aaf94b..6f4a7af 100644
 +}
 +
  /// The details arrive as a timeline diff.
- #[derive(Debug, Deserialize)]
- #[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
+ #[sable_macros::wire(params)]
+ pub struct FetchEventDetailsParams {
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
-index 151c917..850d62e 100644
+index a0ae99089d22e6b5ea332172542f49c0b5b177e8..a10df033a20ffccd7b60a7b3c369d842ff502da7 100644
 --- a/crates/sable-core/src/errors.rs
 +++ b/crates/sable-core/src/errors.rs
-@@ -4,6 +4,7 @@ use error_stack::Report;
+@@ -4,6 +4,7 @@
  use matrix_sdk::authentication::oauth::error::{
      OAuthClientRegistrationError, OAuthDiscoveryError, OAuthError, RequestTokenError,
  };
@@ -81,7 +81,7 @@ index 151c917..850d62e 100644
  use matrix_sdk::encryption::{recovery::RecoveryError, secret_storage::{ImportError, SecretStorageError}};
  use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind, RetryAfter};
  use matrix_sdk::send_queue::{RoomSendQueueError, RoomSendQueueStorageError};
-@@ -299,6 +300,14 @@ fn http_failure(error: &(dyn Error + 'static)) -> Option<HttpFailureView> {
+@@ -295,6 +296,14 @@
  fn next_cause<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a (dyn Error + 'static)> {
      if let Some(TimelineError::SendQueueError(inner)) = error.downcast_ref::<TimelineError>() {
          Some(inner)
@@ -97,10 +97,10 @@ index 151c917..850d62e 100644
          error.downcast_ref::<RoomSendQueueError>()
      {
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 699b174..cc3f302 100644
+index 0dbfa4b9d10c9174f8dbad320acac198207ca1b9..f966ca5b1131104816017edaa285186b00ed2813 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -4074,6 +4074,22 @@ export type Rpc = {
+@@ -4099,6 +4099,22 @@
  	 *  this reply.
  	 */
  	added: boolean,
@@ -123,7 +123,7 @@ index 699b174..cc3f302 100644
  }>;
      fetchEventDetails: (params: {
  	room_id: string,
-@@ -4581,6 +4597,7 @@ export type RpcMethods = {
+@@ -4605,6 +4621,7 @@
    'timeline.unsubscribe': Rpc['timeline']['unsubscribe'];
    'timeline.warm_rooms': Rpc['timeline']['warmRooms'];
    'timeline.paginate': Rpc['timeline']['paginate'];
@@ -131,7 +131,7 @@ index 699b174..cc3f302 100644
    'timeline.fetch_event_details': Rpc['timeline']['fetchEventDetails'];
    'timeline.event_items': Rpc['timeline']['eventItems'];
    'timeline.events': Rpc['timeline']['events'];
-@@ -4993,6 +5010,7 @@ export function createRpc(call: RpcCall): Rpc {
+@@ -5020,6 +5037,7 @@
        unsubscribe: (params) => call('timeline.unsubscribe', params) as ReturnType<Rpc['timeline']['unsubscribe']>,
        warmRooms: (params) => call('timeline.warm_rooms', params) as ReturnType<Rpc['timeline']['warmRooms']>,
        paginate: (params) => call('timeline.paginate', params) as ReturnType<Rpc['timeline']['paginate']>,

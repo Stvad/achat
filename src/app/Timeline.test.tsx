@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
+import {TOP_GAP_PX} from './steadyScroll'
 import {Timeline} from './Timeline'
 
 const line = (i: number) => ({
@@ -18,7 +19,7 @@ let messages: Message[]
 let happenings: Happening[]
 let version = 0
 let missed: PromiseWithResolvers<boolean> | null
-let markedUnread = false
+let [markedUnread, isLive] = [false, true]
 let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
@@ -29,7 +30,7 @@ const load = (now: Message[]) => act(async () => {
   listeners.forEach(listener => listener())
 })
 const chat = standIn({
-  live: () => true,
+  live: () => isLive,
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
@@ -56,7 +57,7 @@ beforeEach(() => {
   messages = lines(0, 500)
   happenings = []
   missed = null
-  markedUnread = false
+  ;[markedUnread, isLive] = [false, true]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -127,6 +128,59 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   await act(async () => place.resolve(read.slice(1)))
   if (isSent) expect(topOf(rows().at(-1)!)).toBe(view - height)
   else expect(whereItIs()).toBe(before)
+})
+
+it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])('goes to the first message that was missed, %s, and not back to where they were, when one page brings both', async (_, first) => {
+  place = Promise.withResolvers()
+  const {rows, topOf} = layOut()
+  firstUnreadId = null
+  await open()
+  const search = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(search.promise)
+  ;[missed, isLive] = [Promise.withResolvers(), false]
+  await load(messages)
+  isLive = true
+  await load(lines(540, 560)) // as many as one sync brings
+  await act(async () => missed!.resolve(true))
+  await act(async () => {
+    messages = lines(0, 560)
+    version++
+    listeners.forEach(listener => listener())
+    search.resolve(first)
+    place.resolve('490')
+  })
+  expect(firstUnread()).toBe(first)
+  const at = topOf(rows().find(row => row.getAttribute('data-event') === first)!)
+  if (first === '$500') expect(at).toBe(TOP_GAP_PX)
+  else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
+})
+
+it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
+  vi.useFakeTimers()
+  layOut()
+  vi.spyOn(chat.history, 'loadBackTo').mockImplementation(async (_, id) => id.slice(1))
+  firstUnreadId = null
+  const own = (isSent: boolean) => Array.from({length: 12}, (_, i) => ({...line(i), id: `own${i}`, mine: true, eventId: isSent ? `$own${i}` : null, status: isSent ? 'sent' : 'waiting'}) as unknown as Message)
+  messages = [...lines(0, 500), ...own(false)]
+  await open()
+  const search = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(search.promise)
+  ;[missed, isLive] = [Promise.withResolvers(), false]
+  await load(messages)
+  isLive = true
+  await load([...messages])
+  await act(async () => missed!.resolve(true))
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  await act(async () => {
+    messages = [...lines(900, 920), ...own(true)]
+    version++
+    listeners.forEach(listener => listener())
+    search.resolve('$905')
+  })
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(page.querySelector('[data-opening]')).toBeNull()
 })
 
 const touch = () => tell('pointerdown')

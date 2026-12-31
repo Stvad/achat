@@ -17,7 +17,7 @@ const setUp = ({pinned = ['$a', '$b'], mayPin = true} = {}) => {
   const changed = vi.fn(async () => {})
   const lookAgain = vi.fn()
   const pins = createPins({engine, changed, rooms: () => [room], onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore, {
-    lookAgain, mayPin: () => may, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
+    lookAgain, mayPin: () => may, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, picture: null, state: 'known', trustIssue: null, ...words.get(id)})),
   })
   return {
     pins, subscribePins, unsubscribe, setPinned, emit, words, changed, lookAgain, gap: () => gaps.forEach(act => act(ROOM)),

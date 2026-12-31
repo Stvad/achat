@@ -1,8 +1,8 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index b8d4a4d08606c5a144102ffb67ac49809015277a..582a13488aefbf7960d48e92a0059049cebdfc57 100644
+index 34c3b72fc234d80a09781582350f05978705ec70..74220cdfa4452c8cf1fd320d68257699b77b9f01 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
-@@ -637,10 +637,6 @@ impl SessionHandler for WithdrawVerificationParams {
+@@ -603,10 +603,6 @@
              .withdraw_verification()
              .await
              .or_failed(session.core(), "withdraw_verification")?;
@@ -14,10 +14,10 @@ index b8d4a4d08606c5a144102ffb67ac49809015277a..582a13488aefbf7960d48e92a0059049
      }
  }
 diff --git a/crates/sable-core/src/api/messages.rs b/crates/sable-core/src/api/messages.rs
-index 1049a43c324b8bf3b9b6f6ce7d15a5a934d25089..1c7584b5f5131d31f748d1634148969d069830a2 100644
+index 0a51e99a92fc58cfb8399da1876a303ed6c5cfd1..337f2140502f50387cc0fe9e32e2406763bfbaa7 100644
 --- a/crates/sable-core/src/api/messages.rs
 +++ b/crates/sable-core/src/api/messages.rs
-@@ -592,6 +592,27 @@ pub struct ReactParams {
+@@ -541,6 +541,27 @@
      pub thread_root: Option<OwnedEventId>,
      #[serde(default)]
      pub subscription: Option<SubscriptionId>,
@@ -45,7 +45,7 @@ index 1049a43c324b8bf3b9b6f6ce7d15a5a934d25089..1c7584b5f5131d31f748d1634148969d
  }
  
  impl SessionHandler for ReactParams {
-@@ -606,6 +627,7 @@ impl SessionHandler for ReactParams {
+@@ -555,6 +576,7 @@
              shortcode,
              thread_root,
              subscription,
@@ -53,10 +53,10 @@ index 1049a43c324b8bf3b9b6f6ce7d15a5a934d25089..1c7584b5f5131d31f748d1634148969d
          } = self;
          session.ensure_reaction_target(&room_id, &event_id).await?;
          let timeline = session
-@@ -636,6 +658,7 @@ impl SessionHandler for ReactParams {
-                 [(REACTION_SHORTCODE, shortcode)],
-             )
-         };
+@@ -580,6 +602,7 @@
+                 ("m.mentions", mentions),
+             ],
+         );
 +        let extra = with_own_fields(extra, own_fields);
          let added = if timeline.item_by_event_id(&event_id).await.is_some() {
              timeline
@@ -65,7 +65,7 @@ diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
 index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a3555fb50d0f 100644
 --- a/crates/sable-core/src/errors.rs
 +++ b/crates/sable-core/src/errors.rs
-@@ -6,6 +6,7 @@ use matrix_sdk::authentication::oauth::error::{
+@@ -6,6 +6,7 @@
  };
  use matrix_sdk::event_cache::EventCacheError;
  use matrix_sdk::encryption::{recovery::RecoveryError, secret_storage::{ImportError, SecretStorageError}};
@@ -73,7 +73,7 @@ index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a355
  use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind, RetryAfter};
  use matrix_sdk::send_queue::{RoomSendQueueError, RoomSendQueueStorageError};
  use matrix_sdk::{SendOutsideWasm, SyncOutsideWasm};
-@@ -442,14 +443,14 @@ fn rejects_session(refresh: &matrix_sdk::RefreshTokenError) -> bool {
+@@ -442,14 +443,14 @@
      }
  }
  
@@ -90,7 +90,7 @@ index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a355
          _ => None,
      }
  }
-@@ -566,7 +567,8 @@ fn classify_one(error: &(dyn Error + 'static)) -> Option<Expected> {
+@@ -566,7 +567,8 @@
              "the event is too large to queue",
          ));
      }
@@ -101,10 +101,10 @@ index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a355
              RpcCode::IdentityChanged { user_ids },
              Level::WARN,
 diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
-index 9533c94efc5c4cad5d49b11186405a1ee3c3b9c7..b03e423f7b3be0ca7179e77bc054638af1444ffc 100644
+index bfe8704bd7a20ec2ae401de974404de4d1b79ada..6c27382124fc9b3e3c8be6f754c6e85a89428205 100644
 --- a/crates/sable-core/src/protocol.rs
 +++ b/crates/sable-core/src/protocol.rs
-@@ -430,6 +430,13 @@ pub enum CoreEvent {
+@@ -397,6 +397,13 @@
  
      PersonasChanged,
  
@@ -119,10 +119,10 @@ index 9533c94efc5c4cad5d49b11186405a1ee3c3b9c7..b03e423f7b3be0ca7179e77bc054638a
          items: Vec<SidebarItemView>,
      },
 diff --git a/crates/sable-core/src/watchers.rs b/crates/sable-core/src/watchers.rs
-index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b4a04ff2c 100644
+index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8bf9700f9a 100644
 --- a/crates/sable-core/src/watchers.rs
 +++ b/crates/sable-core/src/watchers.rs
-@@ -5,6 +5,7 @@ use std::sync::Arc;
+@@ -5,6 +5,7 @@
  use std::sync::atomic::{AtomicBool, Ordering};
  
  use crate::tasks::JoinHandleExt;
@@ -130,7 +130,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
  use futures_util::{StreamExt, pin_mut, stream};
  use matrix_sdk::deserialized_responses::TimelineEvent;
  use matrix_sdk::event_cache::RedecryptorReport;
-@@ -76,6 +77,61 @@ fn redecrypted_notification(
+@@ -76,6 +77,61 @@
      })
  }
  
@@ -192,7 +192,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
  fn track_sending(
      core: &Arc<Core>,
      sending: &mut std::collections::HashMap<ruma::OwnedTransactionId, crate::ForegroundWork>,
-@@ -322,7 +378,7 @@ impl SignedIn {
+@@ -314,29 +370,40 @@
          use tokio::sync::broadcast::error::RecvError;
  
          self.watch_upload_progress();
@@ -201,126 +201,123 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
          let queue = client.send_queue();
          let mut errors = queue.subscribe_errors();
          let mut updates = queue.subscribe();
-@@ -330,22 +386,33 @@ impl SignedIn {
+         let core = self.clone();
  
-         self.track_session_task(
-             spawn(async move {
--                let mut failures = 0u32;
-+                let mut rooms = Rooms::default();
-+                let mut retries = FuturesUnordered::new();
-                 let mut sending = std::collections::HashMap::new();
-+                let identities = stream::iter(
-+                    client.encryption().user_identities_stream().await.ok(),
-+                )
-+                .flatten()
-+                .fuse();
-+                pin_mut!(identities);
-+                let enable = |room_id: &RoomId| {
-+                    // Unlocking re-enables the queue itself.
-+                    if !core.core().activity.account_locked()
-+                        && let Some(room) = client.get_room(room_id)
-+                    {
-+                        room.send_queue().set_enabled(true);
-+                    }
-+                };
-                 loop {
--                    let recoverable = tokio::select! {
-+                    tokio::select! {
-                         update = updates.recv() => match update {
-                             Ok(update) => {
-                                 track_sending(core.core(), &mut sending, &update.update);
-                                 if matches!(update.update, RoomSendQueueUpdate::SentEvent { .. }) {
--                                    failures = 0;
-+                                    rooms.sent(&update.room_id);
-                                 }
--                                continue;
--                            }
--                            Err(RecvError::Lagged(_)) => {
--                                sending.clear();
--                                continue;
+         self.track_session_task(async move {
+-            let mut failures = 0u32;
++            let mut rooms = Rooms::default();
++            let mut retries = FuturesUnordered::new();
+             let mut sending = std::collections::HashMap::new();
++            let identities = stream::iter(
++                client.encryption().user_identities_stream().await.ok(),
++            )
++            .flatten()
++            .fuse();
++            pin_mut!(identities);
++            let enable = |room_id: &RoomId| {
++                // Unlocking re-enables the queue itself.
++                if !core.core().activity.account_locked()
++                    && let Some(room) = client.get_room(room_id)
++                {
++                    room.send_queue().set_enabled(true);
++                }
++            };
+             loop {
+-                let recoverable = tokio::select! {
++                tokio::select! {
+                     update = updates.recv() => match update {
+                         Ok(update) => {
+                             track_sending(core.core(), &mut sending, &update.update);
+                             if matches!(update.update, RoomSendQueueUpdate::SentEvent { .. }) {
+-                                failures = 0;
++                                rooms.sent(&update.room_id);
                              }
-+                            Err(RecvError::Lagged(_)) => sending.clear(),
-                             Err(RecvError::Closed) => break,
-                         },
-                         error = errors.recv() => match error {
-@@ -355,28 +422,57 @@ impl SignedIn {
-                                 {
-                                     core.set_sync_fresh(false);
-                                 }
--                                error.is_recoverable
-+                                let held_by = crate::errors::changed_identities(&*error.error)
-+                                    .unwrap_or_default();
-+                                if !held_by.is_empty() {
-+                                    core.emit_if_current(CoreEvent::SendingHeldBack {
-+                                        room_id: error.room_id.to_string(),
-+                                        user_ids: held_by.iter().map(ToString::to_string).collect(),
-+                                    });
-+                                }
-+                                if error.is_recoverable
-+                                    && let Some(failures) = rooms.failed(&error.room_id, held_by)
-+                                {
-+                                    retries.push(core.when_to_retry(Some(error.room_id.clone()), failures));
-+                                }
+-                            continue;
+-                        }
+-                        Err(RecvError::Lagged(_)) => {
+-                            sending.clear();
+-                            continue;
+                         }
++                        Err(RecvError::Lagged(_)) => sending.clear(),
+                         Err(RecvError::Closed) => break,
+                     },
+                     error = errors.recv() => match error {
+@@ -346,33 +413,74 @@
+                             {
+                                 core.set_sync_fresh(false);
                              }
--                            Err(RecvError::Lagged(_)) => true,
-+                            // Which rooms failed isn't known then.
-+                            Err(RecvError::Lagged(_)) => retries.push(core.when_to_retry(None, 1)),
-                             Err(RecvError::Closed) => break,
-                         },
--                    };
--
--                    if !recoverable {
--                        continue;
--                    }
--
--                    while errors.try_recv().is_ok() {}
--
--                    failures = failures.saturating_add(1);
--                    retry_backoff(failures).await;
--                    // Unlocking re-enables the queue itself; a paused sync retries once it resumes.
--                    core.core().wait_until_sync_resumes().await;
--                    if !core.core().activity.account_locked() {
--                        if failures == 1 {
--                            sending.values().for_each(crate::ForegroundWork::renew);
-+                        Some((room_id, failures)) = retries.next() => {
-+                            if failures == 1 {
-+                                sending.values().for_each(crate::ForegroundWork::renew);
+-                            error.is_recoverable
++                            let held_by = crate::errors::changed_identities(&*error.error)
++                                .unwrap_or_default();
++                            if !held_by.is_empty() {
++                                core.emit_if_current(CoreEvent::SendingHeldBack {
++                                    room_id: error.room_id.to_string(),
++                                    user_ids: held_by.iter().map(ToString::to_string).collect(),
++                                });
 +                            }
-+                            match room_id {
-+                                Some(room_id) => {
-+                                    rooms.retried(&room_id);
-+                                    enable(&room_id);
-+                                }
-+                                None if !core.core().activity.account_locked() => {
-+                                    queue.set_enabled(true).await;
-+                                }
-+                                None => {}
-+                            }
-+                        }
-+                        // Somebody was verified again, or accepted as they are now.
-+                        Some(news) = identities.next(), if rooms.any_held() => {
-+                            // Whom this device trusts depends on oneself, too.
-+                            let about_me = client.user_id().is_some_and(|me| {
-+                                news.new.contains_key(me) || news.changed.contains_key(me)
-+                            });
-+                            let is_fine = |user_id: &OwnedUserId| {
-+                                about_me
-+                                    || news
-+                                        .changed
-+                                        .get(user_id)
-+                                        .or_else(|| news.new.get(user_id))
-+                                        .is_some_and(|identity| !identity.has_verification_violation())
-+                            };
-+                            for room_id in rooms.held_by_any(is_fine) {
-+                                enable(&room_id);
++                            if error.is_recoverable
++                                && let Some(failures) = rooms.failed(&error.room_id, held_by)
++                            {
++                                retries.push(core.when_to_retry(Some(error.room_id.clone()), failures));
 +                            }
                          }
--                        queue.set_enabled(true).await;
+-                        Err(RecvError::Lagged(_)) => true,
++                        // Which rooms failed isn't known then.
++                        Err(RecvError::Lagged(_)) => retries.push(core.when_to_retry(None, 1)),
+                         Err(RecvError::Closed) => break,
+                     },
+-                };
+-
+-                if !recoverable {
+-                    continue;
+-                }
+-
+-                while errors.try_recv().is_ok() {}
+-
+-                failures = failures.saturating_add(1);
+-                retry_backoff(failures).await;
+-                // Unlocking re-enables the queue itself; a paused sync retries once it resumes.
+-                core.core().wait_until_sync_resumes().await;
+-                if !core.core().activity.account_locked() {
+-                    if failures == 1 {
+-                        sending.values().for_each(crate::ForegroundWork::renew);
++                    Some((room_id, failures)) = retries.next() => {
++                        if failures == 1 {
++                            sending.values().for_each(crate::ForegroundWork::renew);
++                        }
++                        match room_id {
++                            Some(room_id) => {
++                                rooms.retried(&room_id);
++                                enable(&room_id);
++                            }
++                            None if !core.core().activity.account_locked() => {
++                                queue.set_enabled(true).await;
++                            }
++                            None => {}
++                        }
++                    }
++                    // Somebody was verified again, or accepted as they are now.
++                    Some(news) = identities.next(), if rooms.any_held() => {
++                        // Whom this device trusts depends on oneself, too.
++                        let about_me = client.user_id().is_some_and(|me| {
++                            news.new.contains_key(me) || news.changed.contains_key(me)
++                        });
++                        let is_fine = |user_id: &OwnedUserId| {
++                            about_me
++                                || news
++                                    .changed
++                                    .get(user_id)
++                                    .or_else(|| news.new.get(user_id))
++                                    .is_some_and(|identity| !identity.has_verification_violation())
++                        };
++                        for room_id in rooms.held_by_any(is_fine) {
++                            enable(&room_id);
++                        }
                      }
+-                    queue.set_enabled(true).await;
                  }
-             })
-@@ -384,6 +480,18 @@ impl SignedIn {
-         );
+             }
+         });
      }
  
 +    /// Resolves to what it got, once it's time.
@@ -338,7 +335,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
      pub(crate) async fn watch_notifications(&self) {
          let client = self.client();
          let (sender, mut pending) = tokio::sync::mpsc::unbounded_channel();
-@@ -975,20 +1083,20 @@ impl ForegroundNotifier {
+@@ -928,20 +1036,20 @@
          if !notifications::notifies(&actions) || self.core.is_read_room(room.room_id()) {
              return;
          }
@@ -364,7 +361,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
              }
              RawAnySyncOrStrippedTimelineEvent::Stripped(raw) => {
                  let Ok(AnyStrippedStateEvent::RoomMember(event)) = raw.deserialize() else {
-@@ -1007,28 +1115,22 @@ impl ForegroundNotifier {
+@@ -960,28 +1068,22 @@
                          .nicknames()
                          .apply_notification(notification);
                  }
@@ -397,7 +394,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
          if crate::calls::is_call_event_type(raw) || crate::calls::is_call_membership_event_type(raw)
          {
              return None;
-@@ -1038,7 +1140,6 @@ impl ForegroundNotifier {
+@@ -991,7 +1093,6 @@
          if !notifications::is_alertable_kind(&event)
              || Some(event.sender()) == self.client.user_id()
              || notifications::is_backfill(now, event.origin_server_ts())
@@ -405,7 +402,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
              || !first_alert(
                  &mut self.alerted_events,
                  now,
-@@ -1048,7 +1149,7 @@ impl ForegroundNotifier {
+@@ -1001,7 +1102,7 @@
          {
              return None;
          }
@@ -414,7 +411,7 @@ index 866dc0f401ef8cb9fbd82231d30cae5f8b25d854..549a538a0cd8bb8d875e81710209575b
      }
  }
  
-@@ -1103,6 +1204,41 @@ mod tests {
+@@ -1056,6 +1157,41 @@
  
      const ALICE: &str = "@alice:example.org";
  

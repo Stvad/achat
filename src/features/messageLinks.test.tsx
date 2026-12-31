@@ -10,7 +10,7 @@ import {messageLinksFeature} from './messageLinks'
 
 const runtime = resolveFacetRuntimeSync(messageLinksFeature)
 const [{Component: Linked}] = runtime.read(messageExtrasFacet)
-const quote = (over: Partial<Quote> = {}): Quote => ({id: '$q', senderName: null, text: '', state: 'unknown', trustIssue: null, ...over})
+const quote = (over: Partial<Quote> = {}): Quote => ({id: '$q', senderName: null, text: '', picture: null, state: 'unknown', trustIssue: null, ...over})
 
 let page: HTMLElement
 let root: Root

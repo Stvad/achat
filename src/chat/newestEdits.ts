@@ -4,6 +4,7 @@ import type {Drafts, Mention, Message, OutgoingText} from './api'
 import {isForPerson, isKeptState, isOnItsWay, isToBeLetGo, nextState, type ChangeEvent, type ChangeState, type KeptState} from './changeStates'
 import {eventIdOf, remembered, type ChatCore} from './core'
 import {toOutgoing} from '../../shared/markdown'
+import {withoutKeys} from './withoutKeys'
 
 /** What someone can change about it. Undefined if there's nothing, as in a deleted message. */
 export const textOf = ({content}: TimelineItemView): string | null | undefined =>
@@ -44,8 +45,7 @@ const isKept = (change: Change): change is Change & Kept => isKeptState(change.s
 const toChange = (kept: Omit<Change, 'isOutOfView' | 'apply'>): Change => ({
   ...kept, isOutOfView: kept.state === 'free', apply: withText(kept.text.body, kept.isMadeHere ? null : toOutgoing(kept.text).formatted),
 })
-/** Without the content, because that of a file has its key. */
-const pack = ({message, text: {body, mentions}, isMadeHere, transactionId, state}: Kept) => ({message: {...message, content: {}}, body, mentions, isMadeHere, transactionId, state})
+const pack = ({message, text: {body, mentions}, isMadeHere, transactionId, state}: Kept) => ({message: withoutKeys(message), body, mentions, isMadeHere, transactionId, state})
 const isMention = (value: Partial<Record<keyof Mention, unknown>> | null): value is Mention => typeof value?.userId === 'string' && typeof value.text === 'string'
 /** Another version of achat may have written it. */
 const unpack = (value: Partial<Record<keyof ReturnType<typeof pack>, unknown>> | null): Change[] => {

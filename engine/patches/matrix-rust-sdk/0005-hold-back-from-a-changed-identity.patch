@@ -18,7 +18,7 @@ The tests are in tests/integration/encryption/verification.rs. Ours; not in matr
 on 27 December 2026, and not proposed there.
 
 diff --git a/crates/matrix-sdk/src/room/futures.rs b/crates/matrix-sdk/src/room/futures.rs
-index f7e4014..030fa14 100644
+index 724eac617ccf1624f879bc56ff1a8b43750b68e0..31df1ff51b5e87db45a7a4e6471d45870022eae6 100644
 --- a/crates/matrix-sdk/src/room/futures.rs
 +++ b/crates/matrix-sdk/src/room/futures.rs
 @@ -18,6 +18,8 @@
@@ -30,7 +30,7 @@ index f7e4014..030fa14 100644
  use std::{future::IntoFuture, time::Duration};
  
  use eyeball::SharedObservable;
-@@ -25,7 +27,12 @@ use matrix_sdk_base::deserialized_responses::EncryptionInfo;
+@@ -25,7 +27,12 @@
  use matrix_sdk_common::boxed_into_future;
  use mime::Mime;
  #[cfg(feature = "e2e-encryption")]
@@ -44,41 +44,18 @@ index f7e4014..030fa14 100644
  #[cfg(feature = "unstable-msc4354")]
  use ruma::events::sticky::StickyDurationMs;
  #[cfg(doc)]
-@@ -77,14 +84,14 @@ impl Room {
-         if !self.latest_encryption_state().await?.is_encrypted() {
-             return Err(crate::Error::InsufficientData);
-         }
--        ensure_room_encryption_ready(self).await?;
--        let machine = self.client.olm_machine().await;
--        let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
--        Ok(machine
--            .encrypt_room_event_raw(self.room_id(), event_type, content)
--            .await?
--            .content
--            .cast_unchecked())
-+        let never_verified = ensure_room_encryption_ready(self, is_for_verification(event_type, content)).await?;
-+        let encrypted = {
-+            let machine = self.client.olm_machine().await;
-+            let machine = machine.as_ref().ok_or(crate::Error::InsufficientData)?;
-+            machine.encrypt_room_event_raw(self.room_id(), event_type, content).await?.content
-+        };
-+        refuse_if_changed_since(self, never_verified).await?;
-+        Ok(encrypted.cast_unchecked())
-     }
- }
- 
-@@ -438,12 +445,16 @@ async fn prepare_message_like_event<'a>(
+@@ -411,12 +418,16 @@
                  "Sending encrypted event because the room is encrypted.",
              );
  
 -            ensure_room_encryption_ready(room).await?;
+-
+-            let olm = room.client.olm_machine().await;
+-            let olm = olm.as_ref().expect("Olm machine wasn't started");
 +            let never_verified =
 +                ensure_room_encryption_ready(room, is_for_verification(event_type, &content))
 +                    .await?;
  
--            let olm = room.client.olm_machine().await;
--            let olm = olm.as_ref().expect("Olm machine wasn't started");
--
 -            let result = olm.encrypt_room_event_raw(room.room_id(), event_type, &content).await?;
 +            let result = {
 +                let olm = room.client.olm_machine().await;
@@ -89,16 +66,16 @@ index f7e4014..030fa14 100644
              content = result.content.cast();
              encryption_info = Some(result.encryption_info);
              event_type = "m.room.encrypted";
-@@ -755,15 +766,16 @@ async fn prepare_state_event<'a>(
+@@ -728,15 +739,16 @@
              "Sending encrypted event because the room is encrypted.",
          );
  
 -        ensure_room_encryption_ready(room).await?;
--
--        let olm = room.client.olm_machine().await;
--        let olm = olm.as_ref().expect("Olm machine wasn't started");
 +        let never_verified = ensure_room_encryption_ready(room, false).await?;
  
+-        let olm = room.client.olm_machine().await;
+-        let olm = olm.as_ref().expect("Olm machine wasn't started");
+-
 -        content = olm
 -            .encrypt_state_event_raw(room.room_id(), event_type, &state_key, &content)
 -            .await?
@@ -114,7 +91,7 @@ index f7e4014..030fa14 100644
  
          state_key = format!("{event_type}:{state_key}");
          event_type = "m.room.encrypted";
-@@ -823,8 +835,15 @@ impl<'a> IntoFuture for SendStateEvent<'a> {
+@@ -796,8 +808,15 @@
  }
  
  /// Ensures the room is ready for encrypted events to be sent.
@@ -131,7 +108,7 @@ index f7e4014..030fa14 100644
      if !room.are_members_synced() {
          room.sync_members().await?;
      }
-@@ -836,7 +855,87 @@ pub(super) async fn ensure_room_encryption_ready(room: &Room) -> Result<()> {
+@@ -809,7 +828,87 @@
      // query their keys ever.
      room.query_keys_for_untracked_or_dirty_users().await?;
  
@@ -220,10 +197,10 @@ index f7e4014..030fa14 100644
 +                == Some("m.key.verification.request"))
 +}
 diff --git a/crates/matrix-sdk/src/room/mod.rs b/crates/matrix-sdk/src/room/mod.rs
-index 6064127..bc62ea0 100644
+index 606412733b929fd8e67cb6e15a413a492924f22a..bc62ea0be8efa62eb717538027221f8c6eb8c104 100644
 --- a/crates/matrix-sdk/src/room/mod.rs
 +++ b/crates/matrix-sdk/src/room/mod.rs
-@@ -2638,7 +2638,7 @@ impl Room {
+@@ -2638,7 +2638,7 @@
          if !self.latest_encryption_state().await?.is_encrypted() {
              return Ok(());
          }
@@ -233,10 +210,10 @@ index 6064127..bc62ea0 100644
  
      /// Share a room key with users in the given room.
 diff --git a/crates/matrix-sdk/src/send_queue/mod.rs b/crates/matrix-sdk/src/send_queue/mod.rs
-index c0312da..03c5462 100644
+index c0312da2b6942dc836c1089cc1227d46c59e2540..03c54625a971054afcc4fd750265d38418957126 100644
 --- a/crates/matrix-sdk/src/send_queue/mod.rs
 +++ b/crates/matrix-sdk/src/send_queue/mod.rs
-@@ -1150,6 +1150,21 @@ impl RoomSendQueue {
+@@ -1150,6 +1150,21 @@
                          // we'll get the actual underlying error.
                          crate::Error::ConcurrentRequestFailed => true,
  
@@ -259,10 +236,10 @@ index c0312da..03c5462 100644
                          // considered unrecoverable.
                          _ => false,
 diff --git a/crates/matrix-sdk/tests/integration/encryption/verification.rs b/crates/matrix-sdk/tests/integration/encryption/verification.rs
-index fdf1624..ea9465a 100644
+index fdf1624fee7d2526420c92e8c9f828c52e9f0cbc..e6ff71bdc7f55c45a41e0b6f1409108215ed582b 100644
 --- a/crates/matrix-sdk/tests/integration/encryption/verification.rs
 +++ b/crates/matrix-sdk/tests/integration/encryption/verification.rs
-@@ -2,33 +2,51 @@ use std::{
+@@ -2,33 +2,50 @@
      assert_matches,
      collections::BTreeMap,
      sync::{Arc, Mutex},
@@ -313,7 +290,6 @@ index fdf1624..ea9465a 100644
 +        room::message::RoomMessageEventContent,
 +    },
 +    owned_device_id, owned_user_id, room_id,
-+    serde::Raw,
 +    user_id,
  };
  use serde_json::{Value, json};
@@ -322,7 +298,7 @@ index fdf1624..ea9465a 100644
  use wiremock::{
      Mock, ResponseTemplate,
      matchers::{body_json, header, method, path, path_regex},
-@@ -276,6 +294,262 @@ async fn test_unchecked_mutual_verification() {
+@@ -276,6 +293,261 @@
      assert!(alice_bob_device.is_verified_with_cross_signing());
  }
  
@@ -437,9 +413,8 @@ index fdf1624..ea9465a 100644
 +        let _sent = server.mock_room_send().expect_any_access_token().ok(event_id!("$2")).never().mount_as_scoped().await;
 +        says_that_bob_changed(room.send(text()).await);
 +        assert!(room.prepare_to_encrypt().await.is_err());
-+        room.encrypt_raw_event("m.room.message", &Raw::new(&text()).unwrap().cast_unchecked())
-+            .await
-+            .unwrap_err();
++        let later = room.send_raw("m.room.message", json!({ "msgtype": "m.text", "body": "hi" }));
++        assert!(later.into_delayed(Duration::from_secs(60)).await.is_err());
 +    }
 +
 +    server.mock_send_to_device().expect_any_access_token().ok().mount().await;
