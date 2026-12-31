@@ -6,6 +6,7 @@ import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import type {EngineReply, EngineRequest} from './messages'
+import {askAgainAfterNewIdentity} from './newIdentity'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
@@ -56,7 +57,7 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
   return ownServer === server
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(renewing))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askAgainAfterNewIdentity(renewing)))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = watchReceipts(watched, receipts => send({receipts}))
 self.fetch = answerOnlineAsks(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
