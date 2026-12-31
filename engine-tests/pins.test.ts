@@ -17,7 +17,6 @@ const hut = async () => {
 /** What the list says, once what's in it was fetched, as the line under the header has it done. */
 const listIn = async ({chat, untilItHas}: Achat, room: string) => {
   await untilItHas(room)
-  chat.messages(room) // it's open: otherwise the engine tells nobody of an edit
   chat.pins.watch(room)
   return () => {
     const list = chat.pins.list(room)
@@ -37,6 +36,7 @@ it('says what is pinned, the newest first, however far back it is, and follows i
   await keysInBackup(alice, 3)
   const achat = await open()
   const says = await listIn(achat, room)
+  achat.chat.messages(room) // it's open: otherwise the engine tells nobody of an edit
   await soon(() => expect(says(), 'without the keys').toEqual(['gone', 'gone', 'gone']))
   await achat.unlock()
   const fromBackup = (text: string) => `${text} (Unlocked later, so this device can’t check who wrote it)`
