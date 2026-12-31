@@ -121,6 +121,7 @@ describe('nobody does', () => {
     'Claude, that looks really good.', 'Claude, that works beautifully now. Cheers.', "Claude, that's hilarious.", "Claude, that's what I thought too.",
     'Claude, the new colors look great.', 'Claude, this is great.', 'Claude, this is so much better than before.', 'Claude, well done on the search.', 'Claude, well done.',
     'Claude, you were right about the sidebar, I have to admit.', "Claude, you're a star.", 'Claude, you’re the best.',
+    'Hey Claude, thanks.', 'Hi Claude, that looks really good.', 'Okay Claude, well done.',
   ])('leaves “%s” alone, which asks for nothing', heard => expect(afterName(heard)).toBeNull())
 
   it.each([

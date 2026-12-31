@@ -73,7 +73,7 @@ This is how it does on 350 ordinary sentences by a model that hadn't seen the ru
 | Remarks that ask for nothing, with a pause (of 50) | 12 | 19 |
 | The same without a pause (of 50) | 0 | 7 |
 
-In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. That happens most with friendly remarks, such as “Claude, I tried the soup and it was really good” or “Hey Claude, thanks”. No person's voice was tried.
+In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. That happens most with friendly remarks, such as “Claude, I tried the soup and it was really good”. No person's voice was tried.
 
 **To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good. Here, the first try took 87 of 100 calls with a pause, and 100 after it had been changed for the 13 others.
 

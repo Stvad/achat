@@ -96,7 +96,7 @@ const isCalled = (greeting: string, name: string, rest: string): boolean => {
   if (isRequestAfterPause.test(rest)) return isName || !LIKE_AT.includes(greeting)
   if (LIKE_AT.includes(greeting)) return false
   if (isPolite.test(rest)) return true
-  return isName && (isWishAfterPause.test(rest) || (!!greeting && (PAUSE.test(rest) || isRequest.test(rest) || isWish.test(rest))) || isToldSomething(rest))
+  return isName && (isWishAfterPause.test(rest) || (!!greeting && ((PAUSE.test(rest) && !IS_THANKS.test(rest.slice(1).trimStart())) || isRequest.test(rest) || isWish.test(rest))) || isToldSomething(rest))
 }
 
 /** What follows the name where somebody called Claude at the very start, or null if they didn't. */
