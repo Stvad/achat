@@ -1,6 +1,7 @@
 // Why the last notifications came without the text of their message, as the service worker noted it (public/sw/texts.js).
 import {NotificationNotes, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
+import {aboutNotesKeeper} from './notesKeeper'
 
 export interface MissingText extends Note {
   why: 'no key' | 'not sure' | 'slow' | 'left out' | 'only ids' | 'not encrypted' | 'no words' | 'error'
@@ -65,5 +66,5 @@ const readTexts = async () => {
 }
 
 export const MissingTexts = () => (
-  <NotificationNotes title="Notifications without the text" about="If one says only “New message”, this can help to find out why." read={readTexts} outcomeOf={outcomeOf} detailsOf={detailsOf} />
+  <NotificationNotes title="Notifications without the text" about="If one says only “New message”, this can help to find out why." read={readTexts} aboutKeeper={aboutNotesKeeper} outcomeOf={outcomeOf} detailsOf={detailsOf} />
 )

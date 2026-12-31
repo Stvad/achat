@@ -62,6 +62,7 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await texts.locator('summary').click()
   await texts.getByText('the key wasn’t on this device yet').waitFor()
   await texts.getByText('it’s switched off for now').waitFor()
+  await texts.getByText(/What shows notifications here is from .* It can keep notes/).waitFor()
   await texts.scrollIntoViewIfNeeded()
   await shot('settings')
   await page.goBack()
