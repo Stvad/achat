@@ -1,7 +1,7 @@
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {dropSecondTap, Settled, useSettled} from './settled'
+import {dropFurtherTaps, dropSecondTap, Settled, useSettled} from './settled'
 import {startTapping} from './settled.testing'
 
 let page: HTMLElement
@@ -128,5 +128,23 @@ it('drops only a second tap in the same place, after one on something that goes 
   expect([click(1150, 212), heard.mock.calls.length], 'nor would a link lead away').toEqual([true, 0])
   expect([click(1150, 212, 'mousedown'), click(1150, 20, 'mousedown')], 'nor would the focus go').toEqual([true, false])
   expect([click(1150, 20), click(1500, 200), heard.mock.calls.length]).toEqual([false, false, 2])
+  button.remove()
+})
+
+it('drops all that go on as fast after a double tap, for however long, and none after a pause', async () => {
+  const heard: number[] = []
+  const button = document.body.appendChild(document.createElement('button'))
+  button.addEventListener('click', ({timeStamp}) => heard.push(timeStamp))
+  const click = (timeStamp: number, clientX = 200) => button.dispatchEvent(Object.defineProperty(new MouseEvent('click', {bubbles: true, clientX}), 'timeStamp', {value: timeStamp}))
+  dropFurtherTaps({timeStamp: 1000, clientX: 200, clientY: 0})
+  for (let at = 1300; at < 7000; at += 300) {
+    click(at)
+    await pass(300)
+  }
+  expect(heard).toEqual([])
+  click(6900, 300)
+  click(7200)
+  click(7300)
+  expect(heard).toEqual([6900, 7200, 7300])
   button.remove()
 })

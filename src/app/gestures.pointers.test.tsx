@@ -1,10 +1,10 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {useHold, useSwipe} from './gestures'
+import {useDoubleTap, useHold, useSwipe} from './gestures'
 
-const [onHold, onSwipe] = [vi.fn(), vi.fn()]
-const Row = ({canSwipe = true}) => <li {...useSwipe(canSwipe ? onSwipe : null)}><p {...useHold(onHold)} /><pre /><dialog /></li>
+const [onHold, onSwipe, onDoubleTap] = [vi.fn(), vi.fn(), vi.fn()]
+const Row = ({canSwipe = true}) => <li {...useSwipe(canSwipe ? onSwipe : null)}><p {...useDoubleTap(onDoubleTap, useHold(onHold))}><a href="#/" data-hold>link</a><b>word</b><i data-own-taps><u /></i><button /><input /><textarea /><select /><summary /><label /><audio /><video /><dialog><s /></dialog></p><pre /><dialog /></li>
 let element: HTMLElement
 let root: Root
 const pointer = (type: string, pointerId: number, clientX: number) =>
@@ -61,6 +61,120 @@ it('counts only the finger that began a swipe', async () => {
   await pointer('pointermove', 1, 150)
   await pointer('pointerup', 1, 150)
   expect(onSwipe).toHaveBeenCalledOnce()
+})
+
+describe('tapped twice', () => {
+  let time = 0
+  const touch = (type: string, x = 100, {on = element, ...more}: PointerEventInit & {on?: Element} = {}) => {
+    const event = new PointerEvent(type, {bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: x, clientY: 0, ...more})
+    Object.defineProperty(event, 'timeStamp', {value: time})
+    return act(async () => void on.dispatchEvent(event))
+  }
+  const wait = (ms: number) => {
+    time += ms
+    vi.advanceTimersByTime(ms)
+  }
+  const tap = async ({x = 100, to = x, held = 50, after = 100, ...more}: {x?: number; to?: number; held?: number; after?: number; on?: Element} & PointerEventInit = {}) => {
+    wait(after)
+    await touch('pointerdown', x, more)
+    if (to !== x) await touch('pointermove', to, more)
+    wait(held)
+    await touch('pointerup', to, more)
+  }
+  beforeEach(() => { time += 100_000 })
+
+  it('does it with the second tap, and no other of those that follow', async () => {
+    await tap()
+    expect(onDoubleTap).not.toHaveBeenCalled()
+    await tap({x: 110})
+    expect(onDoubleTap).toHaveBeenCalledOnce()
+    for (let i = 0; i < 4; i++) await tap()
+    expect(onDoubleTap, 'fast tapping doesn’t take it back').toHaveBeenCalledOnce()
+    const under = vi.fn()
+    element.querySelector('a')!.addEventListener('pointerdown', under)
+    await tap({on: element.querySelector('a')!})
+    expect(under, 'nor does it hit what has come there').not.toHaveBeenCalled()
+    await tap({on: element.querySelector('a')!, x: 200})
+    expect(under).toHaveBeenCalledOnce()
+    await tap({after: 1000})
+    await tap()
+    expect(onDoubleTap).toHaveBeenCalledTimes(2)
+    expect(onHold).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Parameters<typeof tap>[0], Parameters<typeof tap>[0]]>([
+    ['too late', {}, {after: 400}], ['to the right of it', {}, {x: 150}], ['below it', {}, {clientY: 50}], ['if the first one moved', {to: 115}, {}], ['if the second one moved', {}, {to: 115}],
+    ['if the second one was held', {}, {held: 450}], ['if the first one was held', {held: 450}, {}], ['with a mouse, which selects a word', {pointerType: 'mouse'}, {pointerType: 'mouse'}], ['with a pen', {pointerType: 'pen'}, {pointerType: 'pen'}],
+    ['with a second finger', {}, {isPrimary: false}],
+  ])('does nothing %s', async (_, first, second) => {
+    await tap(first)
+    await tap(second)
+    expect(onDoubleTap).not.toHaveBeenCalled()
+  })
+
+  it.each(['a', 'button', 'input', 'textarea', 'select', 'summary', 'label', 'audio', 'video', 'dialog s', '[data-own-taps] u'])('leaves %s its taps', async which => {
+    const on = element.querySelector(which)!
+    await tap({on})
+    await tap({on})
+    await tap()
+    expect(onDoubleTap).not.toHaveBeenCalled()
+    await tap({on: element.querySelector('b')!})
+    expect(onDoubleTap).toHaveBeenCalledOnce()
+  })
+
+  it('begins anew after scrolling, and after a second finger', async () => {
+    await tap()
+    wait(50)
+    await touch('pointerdown')
+    await touch('pointercancel')
+    await tap()
+    expect(onDoubleTap).not.toHaveBeenCalled()
+    wait(50)
+    await touch('pointerdown')
+    await touch('pointerdown', 120, {pointerId: 2, isPrimary: false})
+    await touch('pointerup')
+    await tap()
+    expect(onDoubleTap).not.toHaveBeenCalled()
+  })
+
+  it('isn’t a tap when the finger went away and came back, or was another one', async () => {
+    await tap()
+    wait(50)
+    await touch('pointerdown')
+    await touch('pointermove', 160)
+    await touch('pointerup')
+    expect(onDoubleTap).not.toHaveBeenCalled()
+    await tap()
+    wait(50)
+    await touch('pointerdown')
+    await touch('pointermove', 160, {pointerId: 3})
+    await touch('pointerup', 100, {pointerId: 3})
+    expect(onDoubleTap).not.toHaveBeenCalled()
+    await touch('pointerup')
+    expect(onDoubleTap).toHaveBeenCalledOnce()
+  })
+
+  it('takes nothing from holding it, also where the browser says that first', async () => {
+    await tap()
+    await touch('pointerdown')
+    await touch('contextmenu')
+    wait(30)
+    await touch('pointerup')
+    expect([onHold, onDoubleTap].map(({mock}) => mock.calls.length)).toEqual([1, 0])
+    await touch('pointerdown')
+    await touch('pointercancel')
+    wait(1000)
+    expect(onHold, 'scrolling isn’t holding').toHaveBeenCalledOnce()
+  })
+
+  it('takes nothing from holding it, with the second tap either', async () => {
+    await tap()
+    await touch('pointerdown')
+    wait(450)
+    expect(onHold).toHaveBeenCalledOnce()
+    await touch('pointerup')
+    expect(onDoubleTap).not.toHaveBeenCalled()
+  })
 })
 
 describe('on a touchpad', () => {

@@ -223,7 +223,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await until('it to register again', () => gate.pushersSet > 0)
     assert.deepEqual(await pushers(), expected, 'a subscription that still works must be kept')
     await openSettings(page)
-    await page.getByRole('button', {name: 'Turn off'}).click()
+    await page.getByRole('region', {name: 'Notifications'}).getByRole('button', {name: 'Turn off'}).click()
     await page.getByText('Notifications are off.').waitFor()
     assert.deepEqual(await pushers(), [])
     await page.goBack()

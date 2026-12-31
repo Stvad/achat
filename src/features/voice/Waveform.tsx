@@ -30,7 +30,7 @@ export const Waveform = ({levels, position, duration, onSeek}: {
   const shown = aim ?? position
   const played = duration ? Math.min(1, shown / duration) : 0
   return (
-    <div className="waveform" ref={box} {...drag}>
+    <div className="waveform" data-own-taps ref={box} {...drag}>
       <input type="range" min={0} max={Math.max(1, Math.ceil(duration))} step={duration > 100 ? 5 : 1} value={Math.round(shown)} aria-label="Position"
         aria-valuetext={`${formatDuration(shown)} of ${formatDuration(duration)}`} onChange={event => onSeek(Number(event.target.value))} />
       <svg viewBox={`0 0 ${BARS * BAR_WIDTH} ${BARS_HEIGHT}`} preserveAspectRatio="none" aria-hidden><path d={bars} /></svg>
