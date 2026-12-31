@@ -35,14 +35,13 @@ export const run = async ({page, context, gate, browserName, app, alice, bob, ro
 
   const {room_id: editedRoom} = await alice.createRoom({name: 'Changed plans', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(editedRoom)
-  await until('Bob to know that it’s encrypted', () => bob.getCrypto().isEncryptionEnabledInRoom(editedRoom))
   const {event_id: changedId} = await bob.sendTextMessage(editedRoom, 'dinner at seven')
   await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: '* dinner at eight', 'm.new_content': {msgtype: 'm.text', body: 'dinner at eight'}, 'm.relates_to': {rel_type: 'm.replace', event_id: changedId}})
   for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, editedRoom, `more ${sent + i}`)))
   await bob.sendEvent(editedRoom, 'm.room.message', {msgtype: 'm.text', body: 'see you there', 'm.relates_to': {'m.in_reply_to': {event_id: changedId}}})
 
   // The engine reads all of a room's history in the background, for search, and an open room gets it too.
-  const letHistoryThrough = gate.holdSecondPage()
+  const letHistoryThrough = gate.holdSecondPage(longRoom, editedRoom)
   await page.goto(app)
   await signIn()
   await unlock()

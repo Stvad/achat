@@ -15,7 +15,7 @@ export const run = async ({page, gate, app, alice, bob, roomId, signIn, unlock, 
 
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { window.copied = text }}}))
   // The engine reads all of a room's history in the background, for search, and an open room gets it too.
-  const letHistoryThrough = gate.holdSecondPage()
+  const letHistoryThrough = gate.holdSecondPage(longRoom)
   await page.goto(app)
   await signIn()
   await unlock()

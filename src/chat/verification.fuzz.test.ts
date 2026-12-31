@@ -1,5 +1,6 @@
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
+import {signingKeys} from '@/engine/status.testing'
 import {createAnswers, fuzz, mostly} from '@/fuzz.testing'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
@@ -11,8 +12,8 @@ import {createVerification} from './verification'
 
 const ME = '@me:x'
 const phase = fc.constantFrom('requested', 'requested', 'requested', 'waiting', 'choose', 'choose', 'compare', 'compare', 'compare', 'confirmed', 'done', 'cancelled', 'accepted_elsewhere')
-const statusOf = (verification: string, cross_signing_ready: boolean, {self_signing = cross_signing_ready, backup_unlocked = cross_signing_ready, account_data_key = cross_signing_ready} = {}) =>
-  ({verification, cross_signing_ready, backup_unlocked, account_data_key, signing_keys: {master: cross_signing_ready, self_signing, user_signing: cross_signing_ready}})
+const statusOf = (verification: string, isAllHere: boolean, {self_signing = isAllHere, backup_unlocked = isAllHere, account_data_key = isAllHere} = {}) =>
+  ({verification, backup_unlocked, account_data_key, signing_keys: {...signingKeys(isAllHere), self_signing}})
 const [HOLDS, NEEDS, SIGNED] = [statusOf('verified', true), statusOf('unverified', false), statusOf('verified', false)]
 /** Verified, and with something to give away, but not all of it. */
 const PARTS = [statusOf('verified', false, {self_signing: true}), statusOf('verified', false, {backup_unlocked: true}), statusOf('verified', false, {account_data_key: true})]
