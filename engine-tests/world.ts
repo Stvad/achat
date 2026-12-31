@@ -3,13 +3,14 @@
 import {Storage, Window} from 'happy-dom'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
 import {createLocks} from './locks.ts'
+import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 
 const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false}
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
-  const device = ++count
+  const [device, note] = [++count, noteHere()]
   const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
@@ -39,7 +40,8 @@ export const createDevice = (bundles: Bundles) => {
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
     const send = async (request: Request) => {
       if (!connection) throw new TypeError('Failed to fetch')
-      return fetch(request, {signal: AbortSignal.any([request.signal, connection.signal, ended.signal])})
+      const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
+      return notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
