@@ -95,6 +95,15 @@ export const untilHeard = (client, what, check, ms) => {
   }, ms)
 }
 
+/** Waits until `client` knows somebody's device. What it sends before that isn't encrypted for the device, so it could never be read there. */
+export const untilKnowsDevice = async (client, id, deviceId) => {
+  const known = () => devicesKnownTo(client, id)
+  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId)).catch(async error => {
+    const keys = await client.downloadKeysForUsers([id]).then(({device_keys: of}) => Object.keys(of?.[id] ?? {}), ({message}) => message)
+    throw new Error(`${error.message}: ${deviceId}. It has ${await known()} and is ${client.getSyncState()}. The server has keys of ${keys}.`)
+  })
+}
+
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
 // change is letting the page reach the test homeserver.
 // `refuseOnce` takes part of a file's name, and fails the next request for it.
@@ -154,6 +163,8 @@ export const startGate = async homeserver => {
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** The requests that have no answer yet. */
+    unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
@@ -183,6 +194,10 @@ export const startGate = async homeserver => {
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
     const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
     const say = noteRequest(note, who, incoming, response)
+    if (incoming.method !== 'OPTIONS') {
+      gate.unanswered.add(incoming)
+      response.once('close', () => gate.unanswered.delete(incoming))
+    }
     await late(who, 'request', incoming.method, incoming.url)
     if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
@@ -388,6 +403,8 @@ export const setUpRecovery = async (client, user) => {
   await crypto.bootstrapCrossSigning({
     authUploadDeviceSigningKeys: request => request({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD}),
   })
+  // It sends its own keys along with each message, as it knows them, and to others it's not signed until then.
+  await untilHeard(client, 'the app to hear that its device is signed', async () => (await crypto.getDeviceVerificationStatus(client.getUserId(), client.getDeviceId()))?.signedByOwner)
   const key = await crypto.createRecoveryKeyFromPassphrase()
   await crypto.bootstrapSecretStorage({createSecretStorageKey: async () => key, setupNewKeyBackup: true})
   return key.encodedPrivateKey
@@ -536,17 +553,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    const deviceId = await deviceIdOf(homeserver, gate.token)
     // What he sends before that isn't encrypted for this device, so it could never read it.
-    const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    const known = () => devicesKnownTo(bob, aliceId)
-    await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
-      const inTime = AbortSignal.timeout(5000)
-      const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
-        .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}.`)
-    })
+    await untilKnowsDevice(bob, alice.getUserId(), deviceId)
     // It drops what this device asks it before that, as another achat does. Then a person can ask again.
-    await untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await devicesKnownTo(alice, aliceId)).includes(deviceId))
+    await untilKnowsDevice(alice, alice.getUserId(), deviceId)
   }
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -691,6 +702,21 @@ export const hold = (gate, name) => {
     gate[name] = null
     release()
   }
+}
+
+/** From here on the engine in the page hears nothing of what others do, unless it asks because of something the person does. After each sync it can
+ *  ask for people's keys, and be told of newer ones than those the sync was about: so until it waits for both of its syncs, and for no keys. */
+export const hearNothing = async gate => {
+  const hearAgain = hold(gate, 'syncsHeld')
+  const count = path => [...gate.unanswered].filter(({url}) => path.test(url)).length
+  await until('achat to have heard everything so far', () => count(/\/sync\?/) === 2 && !count(/\/keys\/query/))
+  return hearAgain
+}
+
+/** Leaves achat, as somebody does who closes it. Its engine still saves things for a moment after that. While it's there, it always asks for news. */
+export const leaveAchat = async (page, gate) => {
+  await page.goto('about:blank')
+  await until('the engine to have ended', () => !gate.unanswered.size)
 }
 
 /** Presses long on something, as on a phone, and gives the menu that opens. */

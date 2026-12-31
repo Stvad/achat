@@ -75,7 +75,9 @@ export const openRecovery = async (page, says) => {
   await section.getByRole('link').click()
   await settings.waitFor({state: 'detached'}) // it has a part of the same name
 }
+/** Settings says that recovery is on as soon as the backup is open. The key for reminders comes later, and the form stays until then. */
 export const isUnlocked = async page => {
+  await page.getByRole('button', {name: 'Unlocking…'}).waitFor({state: 'detached'})
   const settings = await openSettings(page)
   await settings.getByText('Recovery is on.').waitFor()
   await settings.getByRole('link', {name: 'Back to rooms'}).click()
