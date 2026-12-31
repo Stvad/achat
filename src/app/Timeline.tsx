@@ -15,7 +15,7 @@ import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type
 import {GO_TO_NEWEST, WENT_FAR} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
-import {furthest, readable, readingFrom} from './seen'
+import {furthest, isMoreBelow, readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
@@ -101,7 +101,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     waits.current = chat.messages(roomId) !== all
     if (waits.current) return
     const most = readable(all, seen.get())
-    if (atBottom.current && most === all.length) {
+    // The end is said to be there a little earlier, and one that's new can still be below.
+    if (atBottom.current && most === all.length && !isMoreBelow(all, seen.get())) {
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }

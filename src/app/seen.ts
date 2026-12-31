@@ -78,13 +78,17 @@ export const unseenIn = (messages: readonly Message[], seen: Seen): {below: read
 }
 
 const lastPassed = (messages: readonly Message[], {passed}: Seen) => messages.findLastIndex(({eventId}) => eventId !== null && passed.has(eventId))
-/** The unread ones of others that they jumped over: they've been further down, but not there. */
-export const skippedIn = (messages: readonly Message[], seen: Seen): readonly Message[] => {
+/** The unread ones of others that they haven't been at, from one index on up to another. */
+const notPassed = (messages: readonly Message[], seen: Seen, from: number, to: number): readonly Message[] => {
   const begin = seen.read && beginOf(messages, seen.read)
   if (begin === null) return []
   const done = seen.doneTo && beginOf(messages, {from: null, upTo: seen.doneTo})
-  return messages.slice(Math.max(begin, done ?? 0), lastPassed(messages, seen) + 1).filter(({eventId, mine}) => !mine && eventId !== null && !seen.passed.has(eventId))
+  return messages.slice(Math.max(begin, done ?? 0, from), to).filter(({eventId, mine}) => !mine && eventId !== null && !seen.passed.has(eventId))
 }
+/** Those that they jumped over: they've been further down. */
+export const skippedIn = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, 0, lastPassed(messages, seen) + 1)
+/** Whether there are some further down than they've been. */
+export const isMoreBelow = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, lastPassed(messages, seen) + 1, messages.length).length > 0
 
 /** How many of the messages may count as read: none from one on that they jumped over or a mention that they haven't seen, and none
  *  at all while there may be one before what's loaded. */

@@ -732,7 +732,7 @@ it('asks for what’s missing also when the list starts over with the same newes
 it('goes on when nobody can say at first how far it was read', async () => {
   ;[isOffline, jumpsTo] = [true, 5]
   await open(lines(20))
-  await scrollBy(1000)
+  await scrollBy(20 * HEIGHT - VIEW - timeline().scrollTop)
   await wait(GIVE_UP_MS + ASK_AGAIN_MS)
   expect(told).toContain(true)
 })
