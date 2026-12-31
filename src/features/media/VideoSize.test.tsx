@@ -4,6 +4,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {startTapping} from '@/app/settled.testing'
+import type {OutgoingAttachment} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Attach} from './Attach'
@@ -18,7 +19,7 @@ let page: HTMLElement
 let root: Root
 let seconds = 20
 let isKept: () => Promise<boolean>
-let send: () => Promise<void>
+let send: (roomId: string, attachment: OutgoingAttachment) => Promise<void>
 let hand: ReturnType<typeof startTapping>
 const tap = async (what: Element) => {
   await hand.pass(SECOND_TAP_MS)
@@ -53,7 +54,7 @@ afterEach(async () => {
 const open = async (size: number) => {
   const chat = standIn({
     roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []},
-    attachments: {limit: async () => 100 * MB, refusal: async file => (file.size > 100 * MB ? `${file.name} is too large.` : null), location: {look: async () => 'none' as const, isKept: () => isKept()}, send: () => send()},
+    attachments: {limit: async () => 100 * MB, refusal: async file => (file.size > 100 * MB ? `${file.name} is too large.` : null), location: {look: async () => 'none' as const, isKept: () => isKept()}, send: (...sent) => send(...sent)},
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Attach roomId="!r" /><Behind roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [Object.defineProperty(new File(['x'], 'walk.mov'), 'size', {value: size})]))
@@ -169,8 +170,9 @@ it('drops the second half of a double tap on Send, which would hit the text box,
 
 it('goes out of the way again also when it’s only being looked through', async () => {
   let answer = () => {}
-  isKept = () => new Promise(resolve => { answer = () => resolve(true) })
+  isKept = async () => true
   const staging = await open(40 * MB)
+  isKept = () => new Promise(resolve => { answer = () => resolve(true) })
   await press('Send')
   await act(async () => make.resolve(new File(['x'], 'walk.mp4')))
   await press('Show')
@@ -178,6 +180,18 @@ it('goes out of the way again also when it’s only being looked through', async
   expect([dialog().open, staging.of('!r').items.length]).toEqual([false, 1])
   await act(async () => answer())
   expect(staging.of('!r').checking).toBe(false)
+})
+
+it('sends a video as the box about places said when Send was pressed, however long it takes to make it smaller', async () => {
+  vi.mocked(smaller.look).mockImplementation(async ({size}) => ({width: 1920, height: 1080, picturesPerSecond: 30, seconds, size, soundBitsPerSecond: 0, saysPlace: true}))
+  const sent = vi.fn<typeof send>(async () => {})
+  send = sent
+  await open(40 * MB)
+  expect(dialog().querySelector<HTMLInputElement>('.staged-option input')!.checked).toBe(false)
+  await press('Send')
+  isKept = async () => true
+  await act(async () => make.resolve(new File(['x'], 'walk.mp4')))
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledWith('!r', expect.objectContaining({withoutPlace: true})))
 })
 
 it('names only what goes out, and then what was added since', async () => {
