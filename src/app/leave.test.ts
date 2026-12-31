@@ -59,8 +59,7 @@ it('stays at an older place, whichever page over it is closed', () => {
 })
 
 it.each([
-  ['the list, opened from the conversation', panelHref(ROOM, 'list'), roomHref(ROOM), 1],
-  ['the list, opened from a page', panelHref(ROOM, 'list'), panelHref(ROOM, 'about'), 0],
+  ['a thread, opened from the conversation', threadHref(ROOM, '$t'), roomHref(ROOM), 1],
   ['a thread, opened from the list', threadHref(ROOM, '$t'), panelHref(ROOM, 'list'), 0],
   ['a thread, opened from another', threadHref(ROOM, '$t'), threadHref(ROOM, '$u'), 0],
   ['a thread, opened from another conversation', threadHref(ROOM, '$t'), roomHref('!other:x'), 0],

@@ -100,6 +100,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await rowIn(thread, 'at noon').waitFor()
   await readInThread(noonId, otherId)
   await back(thread)
+  await thread.waitFor({state: 'detached'})
   await until('nothing to be marked as new', async () => await news.count() === 0)
   await toList()
   step('with news in more than one thread it leads to their list, until only one is left')
