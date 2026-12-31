@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
+import {roomHref} from './route'
 import {TOP_GAP_PX} from './steadyScroll'
 import {Timeline} from './Timeline'
 
@@ -23,6 +24,7 @@ let [markedUnread, isLive] = [false, true]
 let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
+let roomBefore: string | null
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
   messages = now
@@ -39,7 +41,7 @@ const chat = standIn({
   messages: () => messages,
   happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
-  replaced: {before: () => null},
+  replaced: {before: () => roomBefore},
   history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
 })
@@ -57,6 +59,7 @@ beforeEach(() => {
   messages = lines(0, 500)
   happenings = []
   missed = null
+  roomBefore = null
   ;[markedUnread, isLive] = [false, true]
   firstUnreadId = '$200'
   markRead.mockClear()
@@ -299,4 +302,14 @@ describe('while a finger or the mouse is down', () => {
     expect(rows().at(-1)!.getAttribute('data-event')).toBe('$500')
     expect(markRead).toHaveBeenCalled()
   })
+})
+
+it('leads from the start of a conversation to the room that it took the place of', async () => {
+  messages = lines(0, 3)
+  await open()
+  const start = () => page.querySelector('.edge')!
+  expect([start().textContent, start().querySelector('a')]).toEqual(['Start of the conversation', null])
+  roomBefore = '!old'
+  await load(lines(0, 3))
+  expect([start().textContent, start().querySelector('a')?.getAttribute('href')]).toEqual(['Older messages are in the room before this one', roomHref('!old')])
 })
