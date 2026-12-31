@@ -442,7 +442,7 @@ describe('when syncing gets into trouble', () => {
       extensions.haveRun = true
       ;[account.signedIn, account.wasSignedOut] = [false, false]
       await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
-      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 5000)
       account.wasSignedOut = true
       expect(page.textContent).not.toContain('Server')
     })

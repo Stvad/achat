@@ -195,7 +195,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     await shot(`long-${width}-${height}`)
     await clickThere(page, toTheEnd)
     await until(`the warnings to be in sight, the one about who sent it too, ${size}`, async () => {
-      const [who, danger] = await Promise.all([mine.getByText(/^You haven’t verified/).boundingBox(), mine.locator('.danger').first().boundingBox()])
+      // The second if his key came later than the message, by way of another device.
+      const [who, danger] = await Promise.all([mine.getByText(/^(You haven’t verified|Unlocked later)/).first().boundingBox(), mine.locator('.danger').first().boundingBox()])
       return who.y >= 0 && who.y < danger.y && danger.y < height
     })
     await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does

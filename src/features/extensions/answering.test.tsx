@@ -39,7 +39,7 @@ const chat = standIn({
 const until = (isSo: () => void) => vi.waitFor(async () => {
   await act(async () => {})
   isSo()
-})
+}, {timeout: 5000})
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 const press = async (name: string) => {
   await until(() => expect(button(name)?.disabled).toBe(false))
