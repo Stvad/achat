@@ -160,6 +160,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   gate.keyUploads = 0 // what the app itself sends, because Alice's other device backs up too
   const {room_id: later} = await bob.createRoom({name: 'Made later', invite: [alice.getUserId()], initial_state: [encryption]})
   await alice.joinRoom(later)
+  await until('Bob to see Alice', () => bob.getRoom(later)?.getJoinedMemberCount() === 2) // or his app doesn't give her devices the key
   await bob.sendTextMessage(later, 'its key must be backed up too')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Made later/}).click()
