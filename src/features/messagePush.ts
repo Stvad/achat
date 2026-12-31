@@ -253,7 +253,7 @@ export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().fo
 const STAYS = ['/show', '/me']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
-const readKept = async (cache: Kept, path: string): Promise<unknown> => {
+export const readKept = async (cache: Pick<Kept, 'match'>, path: string): Promise<unknown> => {
   const text = await (await cache.match(path))?.text()
   try {
     return text === undefined ? undefined : JSON.parse(text)
@@ -318,6 +318,8 @@ export interface ReadRoom {
 export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
   [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
+/** Whether the browser ended the service worker while it was taking this one down (public/sw/onScreen.js). */
+export const isLeaving = (data: unknown): boolean => (data as {isLeaving?: unknown} | null)?.isLeaving === true
 /** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
  *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
@@ -325,8 +327,6 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?
   // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
   const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
-  // Or the browser ended the service worker while it was taking this one down (public/sw/onScreen.js).
-  const isLeaving = (data: unknown) => (data as {isLeaving?: unknown} | null)?.isLeaving === true
   await closeNotifications((tag, data) => isAboutMessages(tag) && (isRead(tag) || isLeaving(data)))
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */

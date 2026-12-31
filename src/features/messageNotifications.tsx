@@ -52,6 +52,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const isLive = chat.live()
     if (messagePushState().kind !== 'on') {
       done = null
+      remindedBy = '' // turning them off forgets those too
       pictures.forget()
     }
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive && !mayTryAgain())) return
@@ -68,9 +69,9 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     }).then(async known => {
       if (isLive) await countAgain(isSure, reading())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
+      await closeWhatSaysTooMuch(known)
       if (saying !== remindedBy) await rememberReminders()
       remindedBy = saying
-      return closeWhatSaysTooMuch(known)
     }).catch(e => {
       console.warn('Rooms not saved for notifications', e)
       mine.failedAt = Date.now()

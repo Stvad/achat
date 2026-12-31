@@ -481,32 +481,37 @@ const addressFor = ({roomId, eventId, threadId, arrived}, {opensAddress}) => {
 }
 
 /** What the app left here about a reminder (src/features/reminderPush.ts): only this device knows it. Versions before this left it in the browser's cache. */
-const placeOfReminder = async id => await stored(openKept(), '/reminders', id) ?? await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
-/** Who wrote its message and what, unless the engine has heard that it was deleted. Undefined if this device doesn't know. */
-const wordsOfReminder = async (id, place) => {
-  const isDeleted = Promise.race([self.wasDeleted(place), pause(READ_MS)]).catch(() => false)
+const placeOfReminder = async id => {
+  const look = () => stored(openKept(), '/reminders', id)
+  // Twice: the storage may only just be waking up.
+  return await look() ?? await look() ?? await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
+}
+/** Who wrote its message and what, unless the engine has heard that it was deleted. Undefined if this device doesn't know, or not surely enough. */
+const wordsOfReminder = async (id, place, onlyCertain) => {
+  const isDeleted = self.notes.within(READ_MS, self.wasDeleted(place))
   const said = await stored(openKept(), '/reminded', id)
   const [who, text] = [self.words.nameOf(said?.who), self.words.oneLine(said?.text)]
-  return who && text && !await isDeleted ? {who, text, isUnsure: said.isUnsure === true} : undefined
+  return who && text && !(onlyCertain && said.isUnsure) && !await isDeleted ? {who, text} : undefined
 }
 const handleReminder = async ({id}) => {
   const {words} = self
+  const until = Date.now() + STORAGE_MS
   const {roomName, roomId, eventId} = await placeOfReminder(id)
-  const known = await surelyKnownOf(roomId)
+  const known = await surelyKnownOf(roomId, until)
   const {room, show, onlyCertain} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
-  const where = isOpen(show && leastOf('name', room.look?.show)) ? words.oneLine(room.look?.title) || roomName : undefined
-  const said = show === 'message' ? await wordsOfReminder(id, {roomId, eventId}) : undefined
-  const mayTell = said && !(said.isUnsure && onlyCertain)
+  const where = isOpen(show && leastOf('name', room.look?.show)) ? words.oneLine(room.look?.title) || words.oneLine(roomName) : undefined
+  // Without its place, nobody could tell whether it was deleted.
+  const said = show === 'message' && roomId && eventId ? await wordsOfReminder(id, {roomId, eventId}, onlyCertain) : undefined
   // In a group, anyone can take the group's name.
-  const titleSaysWho = !!room.person && words.nameOf(where) === said?.who
-  const saying = mayTell
-    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !titleSaysWho).body}
-    : {title: where ?? 'achat', body: 'Reminder about a message'}
-  const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(mayTell && {show, onlyCertain})}]
+  const saysWho = title => !!room.person && words.nameOf(title) === said.who
+  const saying = said
+    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
+    : {title: where || 'achat', body: 'Reminder about a message'}
+  const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
   await self.onScreen.show(saying.title, {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)})
-  if (mayTell) await checkAgain(tag, data)
+  if (said) await checkAgain(tag, data)
 }
 
 const READ_MS = 1000

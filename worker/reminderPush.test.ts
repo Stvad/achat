@@ -13,7 +13,7 @@ const SUBSCRIPTION = {endpoint: 'https://web.push.apple.com/phone', keys: {p256d
 const SESSION = 'DEVICE1'
 const ON = JSON.stringify({wanted: true, registered: {key: 'own-key', session: SESSION}})
 const OFF = JSON.stringify({wanted: false})
-const LIST = 'list'
+const [LIST, ME] = ['list', '@me:x']
 const achat = (pushkey: string) => ({app_id: 'dev.achat.web', pushkey})
 const planned = (...reminders: ReturnType<typeof reminder>[]) => ({id: LIST, revision: 1, reminders})
 const reminder = (id: string, at = NOW + 1) => ({id, at, roomId: '!r:x', eventId: '$e', roomName: 'Dinner', senderName: 'Bea', text: 'hello', trustIssue: null})
@@ -26,6 +26,8 @@ let pushers: {app_id: string; pushkey: string}[] | null
 let stored: Map<string, string>
 let cached: Map<string, string>
 let shown: string[]
+/** Those whose notification is only still there because it couldn't be closed yet. */
+let leaving: string[]
 let clearReadNotifications: typeof MessagePush.clearReadNotifications
 let sync: (planned: ReminderPush.PlannedReminders | null, now?: () => number) => Promise<void>
 let forgetReminderPushes: typeof ReminderPush.forgetReminderPushes
@@ -44,7 +46,7 @@ const placeOf = (mine: number, act = async <T>(does: () => T): Promise<T> => doe
   },
 })
 /** What the service worker finds, by path (public/sw/kept.js). */
-const left = () => Object.fromEntries([...cached].filter(([, text]) => text !== '{}').map(([path, text]) => [path, JSON.parse(text) as object]))
+const left = () => Object.fromEntries([...cached].filter(([path, text]) => text !== '{}' && path !== '/me').map(([path, text]) => [path, JSON.parse(text) as object]))
 
 /** As after closing and reopening the app: what's stored survives. */
 const openApp = async () => {
@@ -58,7 +60,7 @@ const openApp = async () => {
   const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
   const reminderPush = await import('@/features/reminderPush')
   forgetReminderPushes = reminderPush.forgetReminderPushes
-  sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)
+  sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, ME, now)
 }
 
 beforeEach(async () => {
@@ -67,18 +69,18 @@ beforeEach(async () => {
   woken = []
   pushers = [achat('own-key')]
   stored = new Map([['achat.notifications', ON]])
-  cached = new Map()
   shown = []
+  leaving = []
   const registration = {
     pushManager: {getSubscription: async () => ({toJSON: () => SUBSCRIPTION})},
-    getNotifications: async () => shown.map(tag => ({tag, close: () => { shown = shown.filter(other => other !== tag) }})),
+    getNotifications: async () => shown.map(tag => ({tag, data: {isLeaving: leaving.includes(tag)}, close: () => { shown = shown.filter(other => other !== tag) }})),
   }
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('Notification', {permission: 'granted'})
   vi.stubGlobal('caches', {delete: async () => true})
-  cached.set('/rooms', '{}')
+  cached = new Map([['/me', JSON.stringify({id: ME})], ['/rooms', '{}']])
   vi.stubGlobal('keptForNotifications', {make: async () => placeOf(login), open: async () => placeOf(login)})
   vi.stubGlobal('navigator', {userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration}})
   vi.stubGlobal('fetch', async (path: string, {body}: {body: string}) => {
@@ -134,6 +136,11 @@ it('takes down notifications only of reminders that were dealt with', async () =
   vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => {}})
   await sync(planned(reminder('one')))
   expect(shown, 'moved to a later time').toEqual(['!r:x'])
+  shown = ['reminder:one', 'reminder:two']
+  leaving = ['reminder:one']
+  await sync(planned(reminder('one', 1), reminder('two', 1)))
+  expect(shown, 'one that says nothing any more').toEqual(['reminder:two'])
+  leaving = []
   shown = ['reminder:one', '!r:x']
   await clearReadNotifications([{id: '!r:x', unread: 0, unreadInRoom: 0, unreadReactions: [], threads: []}])
   expect(shown, 'reading the room isn’t dealing with the reminder').toEqual(['reminder:one'])
@@ -206,7 +213,7 @@ it.each(['the same person', 'someone else'])('leaves the next login of %s its re
 it.each(['nobody', 'someone else'])('a change that was still running when the tab was frozen does nothing more on waking, with %s signed in by then', async who => {
   let frozen = 0
   for (let steps = 0, isOver = false; !isOver; steps++) {
-    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map([['/rooms', '{"!r:x": {}}']]), [], []]
+    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map([['/me', JSON.stringify({id: ME})], ['/rooms', '{"!r:x": {}}']]), [], []]
     await openApp()
     await sync({...planned(reminder('old')), id: 'an older list'})
     const {promise: awake, resolve: wake} = Promise.withResolvers<void>()

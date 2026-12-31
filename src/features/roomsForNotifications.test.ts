@@ -8,6 +8,7 @@ import type {RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageNotificationsFeature} from './messageNotifications'
+import {declineMessagePush, showInNotifications} from './messagePush'
 import {forgetReminderPushes, syncReminderPushes} from './reminderPush'
 
 const LAKE = {id: '!lake:x', name: 'Lake', direct: false, unread: 0, unreadInRoom: 0, unreadReactions: [], lastEventId: null, personId: null, picture: null} as unknown as RoomSummary
@@ -20,17 +21,18 @@ let reminded: string
 let end = () => {}
 beforeEach(() => {
   vi.useFakeTimers({now: 1_000_000})
-  ;[tries, written] = [[], []]
+  ;[tries, written, reminded] = [[], [], '']
   localStorage.setItem('achat.notifications', '{"wanted":true}')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const registration = {getNotifications: async () => [], active: {postMessage: () => {}}, pushManager: {getSubscription: async () => null}}
   vi.stubGlobal('navigator', {userAgent: '', platform: '', maxTouchPoints: 0, onLine: true, serviceWorker: {getRegistration: async () => registration, ready: Promise.resolve(registration)}})
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
-  vi.stubGlobal('keptForNotifications', {make: async () => ({
+  vi.stubGlobal('keptForNotifications', {open: async () => ({put: async () => {}}), make: async () => ({
     match: async (path: string) => {
       if (path === '/me') await tries.shift()?.()
-      return path === '/rooms' && written.length ? Response.json(written.at(-1)) : undefined
+      if (!written.length) return undefined
+      return path === '/me' ? Response.json({id: '@me:x'}) : path === '/rooms' ? Response.json(written.at(-1)) : undefined
     }, delete: async () => {}, keys: async () => [],
     put: async (path: string, value: Response) => {
       if (path === '/rooms') written.push(await value.json() as typeof written[number])
@@ -110,16 +112,22 @@ it('leaves the words of a reminder only while no extension hides its chat, also 
   vi.stubGlobal('caches', {delete: async () => false})
   vi.stubGlobal('fetch', async () => Response.json({devices: []}))
   const reminder = {id: 'one', at: 2_000_000, roomId: LAKE.id, eventId: '$e', senderName: 'Bea', text: 'bring the boat', trustIssue: null}
-  await syncReminderPushes({id: 'list', revision: 1, reminders: [reminder]}, {session: 'DEVICE1', registeredKeys: async () => []})
-  expect(reminded).toBe('{}')
+  await syncReminderPushes({id: 'list', revision: 1, reminders: [reminder]}, {session: 'DEVICE1', registeredKeys: async () => []}, '@me:x')
+  expect(reminded).toBe('')
   const {hide, change} = await start()
   expect(reminded).toContain('bring the boat')
+  declineMessagePush()
+  await pass(0)
+  reminded = ''
+  const registrar = {session: 'DEVICE1', register: async () => {}, unregister: async () => {}, isRegistered: async () => true}
+  await showInNotifications(registrar, 'message').catch(() => {})
+  await pass(0)
+  expect(reminded, 'after they were off').toContain('bring the boat')
   tries = [fails]
   await hide()
   expect(reminded).toContain('bring the boat')
   await pass(10_000)
   await change()
   expect(reminded).toBe('{}')
-  vi.stubGlobal('keptForNotifications', {open: async () => ({put: async () => {}})})
   await forgetReminderPushes(() => true)
 })

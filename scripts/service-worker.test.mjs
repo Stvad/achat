@@ -9,7 +9,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled, also what comes with the answer. */
-const start = ({windows = [], shown = [], reminders, reminded, rooms, show, onlyCertain, opensAddress, status = 204, showNotification = vi.fn(async () => {}), openCache = async cache => cache, claim = async () => {}} = {}) => {
+const start = ({windows = [], shown = [], reminders, reminded, remindersBefore, rooms, show, onlyCertain, opensAddress, status = 204, showNotification = vi.fn(async () => {}), openCache = async cache => cache, claim = async () => {}} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -29,7 +29,7 @@ const start = ({windows = [], shown = [], reminders, reminded, rooms, show, only
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow, claim},
   }
   const load = path => new Function('self', 'indexedDB', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
-    self, noDatabase, {has: async () => true, open: () => openCache(cache), delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+    self, noDatabase, {has: async () => true, open: async name => (name === 'achat-reminders-v1' ? {match: async () => remindersBefore && Response.json(remindersBefore)} : openCache(cache)), delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
   load('/sw.js')
   const fire = async (type, event) => {
     const waits = []
@@ -257,6 +257,44 @@ describe('what a reminder is about', () => {
   it('is told as before where it isn’t known', async () => {
     expect(await said({words: null})).toEqual(UNTOLD)
     for (const odd of [undefined, 7, null, {}, '\n']) for (const words of [{who: odd}, {text: odd}]) expect(await said({words})).toEqual(UNTOLD)
+  })
+
+  it('is told only of a message that this device knows', async () => {
+    const place = {roomId: '!a:x', eventId: '$e', roomName: 'Dinner'}
+    const untold = async given => {
+      const {fire, showNotification} = start({show: 'message', reminded: {one: WORDS}, rooms: {'!a:x': {name: 'Dinner'}}, ...given})
+      await fire('push', reminder)
+      const [title, {body, data}] = showNotification.mock.lastCall
+      return [title, body, data.eventId]
+    }
+    expect(await untold({})).toEqual(['achat', UNTOLD[1], undefined])
+    expect(await untold({reminders: {one: {...place, eventId: undefined}}})).toEqual([...UNTOLD, undefined])
+    expect(await untold({remindersBefore: {one: place}}), 'left by a version before').toEqual([...TOLD, '$e'])
+  })
+
+  it('waits for storage that’s only just waking up', async () => {
+    vi.useFakeTimers()
+    try {
+      const wakes = new Promise(resolve => { setTimeout(resolve, 700) }) // longer than one look, public/sw/kept.js
+      const {fire, showNotification} = start({show: 'message', reminders: {one: PLACE}, reminded: {one: WORDS}, rooms: {'!a:x': {name: 'Dinner'}}, openCache: async cache => ({...cache, match: async path => { await wakes; return cache.match(path) }})})
+      const shown = fire('push', reminder)
+      await vi.advanceTimersByTimeAsync(5000)
+      await shown
+      expect([showNotification.mock.lastCall[0], showNotification.mock.lastCall[1].body]).toEqual(TOLD)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stays on the screen if only what’s certain may be told, and it is', async () => {
+    const shown = []
+    const phone = start({show: 'message', onlyCertain: true, shown, reminders: {one: PLACE}, reminded: {one: WORDS}, rooms: {'!a:x': {name: 'Dinner'}}, showNotification: vi.fn(async (_, options) => { shown.push({...options, close: vi.fn()}) })})
+    await phone.fire('push', reminder)
+    expect([shown.length, shown[0].close.mock.calls.length]).toEqual([1, 0])
+  })
+
+  it('has a chat’s name on one line', async () => {
+    expect((await said({roomName: 'Dinner\n\u202Eevil'}))[0]).toBe('Reminder: Dinner evil')
   })
 
   it('isn’t told if the engine has heard that the message was deleted', async () => {

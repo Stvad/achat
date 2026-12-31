@@ -1,7 +1,7 @@
 // Has our server wake this person's devices when a reminder is due, even with achat closed. No UI framework, so
 // it works under any interface. The server hears random ids and times (worker/reminders.ts); what a
 // reminder is about stays in the browser's storage on this device, for the service worker.
-import {lookAtKept, messagePushState, openKept, registeredKey, shownInNotifications, showsOnlyCertain, type KnownLook} from './messagePush'
+import {isLeaving, lookAtKept, messagePushState, openKept, readKept, registeredKey, shownInNotifications, showsOnlyCertain, type KnownLook} from './messagePush'
 import {closeNotifications, exclusively, inTime, pushManager} from './pushSubscription'
 
 /** What this needs to know about a person's reminders. */
@@ -69,25 +69,28 @@ const [PLACES, WORDS] = ['/reminders', '/reminded']
 type Planned = PlannedReminders['reminders']
 const byId = (reminders: Planned, about: (reminder: Planned[number]) => object) => Response.json(Object.fromEntries(reminders.map(one => [one.id, about(one)])))
 
-/** The last ones that this tab heard of. None once it forgets them: if it was frozen meanwhile, what it opens can be the next login's. */
-let last: Planned | null = null
-/** Those with words that a notification may show. Not before it's known of the room whether an extension hides it. */
-const tellable = (rooms: Record<string, {look?: KnownLook} | undefined>) => (last ?? []).filter(({roomId, text, trustIssue}) =>
-  text !== '' && roomId in rooms && !rooms[roomId]?.look?.show && trustIssue?.level !== 'warning' && !(trustIssue && showsOnlyCertain()))
+/** The last ones that this tab heard of, and whose they are. None once it forgets them. */
+let last: {me: string; reminders: Planned} | null = null
+type KnownRooms = Record<string, {look?: KnownLook} | undefined>
+/** Whether a notification may show its words. Not before it's known of the room whether an extension hides it. */
+const isTellable = ({roomId, text, trustIssue}: Planned[number], rooms: KnownRooms) =>
+  text !== '' && roomId in rooms && !rooms[roomId]?.look?.show && trustIssue?.level !== 'warning' && !(trustIssue && showsOnlyCertain())
 let writing: Promise<unknown> = Promise.resolve()
 /** Leaves on this device what the reminders are about, for their notifications: nothing while those are off, and words only as far as they show them.
  *  Also for when that changes. */
 export const rememberReminders = (): Promise<void> => {
-  const isOn = messagePushState().kind === 'on'
+  const isOn = messagePushState().kind === 'on' && Notification.permission === 'granted' // which can be withdrawn at any time
+  const tells = isOn && shownInNotifications() === 'message'
   const opened = isOn ? openKept() : lookAtKept() // at once: if somebody signs out meanwhile, nothing gets to the next login
   opened.catch(() => {})
   const mine = writing.then(async () => {
     const kept = await opened
-    const rooms = await (await kept.match('/rooms'))?.json().catch(() => null) as Parameters<typeof tellable>[0] | null
-    if (!last) return
-    await kept.put(WORDS, byId(isOn && shownInNotifications() === 'message' ? tellable(rooms ?? {}) : [], ({senderName, text, trustIssue}) => ({who: senderName, text, ...(trustIssue && {isUnsure: true})})))
-    await kept.put(PLACES, byId((isOn && last) || [], ({roomId, eventId, roomName}) => ({roomId, eventId, roomName})))
-    await caches.delete(OLD_NOTES)
+    const [me, rooms] = await Promise.all(['/me', '/rooms'].map(path => readKept(kept, path))) as [{id?: string} | null | undefined, KnownRooms | null | undefined]
+    if (!last || me?.id !== last.me) return // it's somebody else's by now, or `rememberRooms` has still to say whose, and then this comes again
+    const {reminders} = last
+    await kept.put(WORDS, byId(tells ? reminders.filter(one => isTellable(one, rooms ?? {})) : [], ({senderName, text, trustIssue}) => ({who: senderName, text, ...(trustIssue && {isUnsure: true})})))
+    await kept.put(PLACES, byId((isOn && last?.reminders) || [], ({roomId, eventId, roomName}) => ({roomId, eventId, roomName})))
+    caches.delete(OLD_NOTES).catch(() => {}) // not waited for: Safari's storage now and then never answers
   })
   writing = mine.catch(() => {})
   return mine
@@ -112,17 +115,16 @@ let forgotten = 0
  * It stops once this tab forgets them: whatever it still did would stay, or, in a tab that was frozen, be done to the
  * next login's.
  */
-export const syncReminderPushes = (planned: PlannedReminders | null, homeserver: Homeserver, now: () => number = Date.now): Promise<void> => {
+export const syncReminderPushes = async (planned: PlannedReminders | null, homeserver: Homeserver, me: string, now: () => number = Date.now): Promise<void> => {
   const before = forgotten
   const isOver = () => forgotten !== before
   const reminders = planned?.reminders ?? []
-  last = reminders
+  last = {me, reminders}
   const noted = rememberReminders().catch(error => console.warn('What the reminders are about isn’t there for their notifications', error))
-  return exclusively(async () => {
-    await noted
+  await Promise.all([noted, exclusively(async () => {
     if (isOver()) return
     const due = new Set(reminders.filter(({at}) => at <= now()).map(({id}) => TAG + id))
-    await closeNotifications(tag => tag.startsWith(TAG) && !due.has(tag), () => !isOver())
+    await closeNotifications((tag, data) => tag.startsWith(TAG) && (!due.has(tag) || isLeaving(data)), () => !isOver())
     const subscription = messagePushState().kind === 'on' ? (await (await pushManager()).getSubscription())?.toJSON() : undefined
     if (isOver()) return
     const told = load()
@@ -160,7 +162,7 @@ export const syncReminderPushes = (planned: PlannedReminders | null, homeserver:
     const gone = devices.filter(key => !left.includes(key) && !(own && key === ownKey))
     await Promise.all(gone.map(key => post('forget', {list, key})))
     if (!own && !left.length && !isOver()) localStorage.removeItem(LIST_KEY)
-  })
+  })])
 }
 
 /** For signing out. Only the end of the subscription keeps the server's reminders from arriving if it

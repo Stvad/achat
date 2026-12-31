@@ -14,13 +14,16 @@ const planned = (...reminders: ReturnType<typeof reminder>[]) => ({id: 'list', r
 let push: typeof MessagePush
 let reminders: typeof ReminderPush
 let stored: Map<string, string>
+/** Notifications on the screen. */
+let shown: {tag: string; data?: object}[]
 
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   stored = new Map([['achat.notifications', JSON.stringify({wanted: true})]])
+  shown = []
   const registration = {
     pushManager: {getSubscription: async () => ({toJSON: () => ({endpoint: 'https://web.push.apple.com/phone', keys: {p256dh: 'key', auth: 'auth'}}), unsubscribe: async () => true})},
-    getNotifications: async () => [],
+    getNotifications: async () => shown.map(one => ({...one, close: () => { shown = shown.filter(other => other !== one) }})),
   }
   vi.stubGlobal('indexedDB', new IDBFactory())
   vi.stubGlobal('keptForNotifications', undefined)
@@ -45,7 +48,7 @@ const follow = async (look: Look = null, id = '!r:x') => {
   await push.rememberRooms(push.openKept(), ME, async () => [{id, name: 'Dinner', personId: null, encrypted: true, look, looks: {}}])
   await reminders.rememberReminders()
 }
-const sync = (...all: ReturnType<typeof reminder>[]) => reminders.syncReminderPushes(planned(...all), homeserver)
+const sync = (...all: ReturnType<typeof reminder>[]) => reminders.syncReminderPushes(planned(...all), homeserver, ME)
 const everything = async () => {
   const databases = await indexedDB.databases()
   return JSON.stringify(await Promise.all(databases.map(async ({name}) => {
@@ -77,9 +80,9 @@ it.each<[string, () => Promise<unknown>]>([
   ['another message has its place', () => sync(reminder({id: 'two', eventId: '$f', text: 'and the map', senderName: 'Ada'}))],
   ['an extension hides the chat', () => follow({show: 'nothing'})],
   ['an extension has it say only who', () => follow({show: 'name'})],
-  ['notifications are blocked', () => {
+  ['notifications are blocked, also while achat runs', () => {
     vi.stubGlobal('Notification', {permission: 'denied'})
-    return import('./messagePush').then(({declineMessagePush}) => { declineMessagePush(); return sync(reminder()) })
+    return sync(reminder())
   }],
 ])('has them no longer when %s', async (_, act) => {
   await follow()
@@ -127,4 +130,39 @@ it('writes nothing more once the server has ended the login, in the middle of it
   expect(ending).toBeDefined()
   expect(await isThere('$e')).toBe(false)
   expect(await isThere()).toBe(false)
+})
+
+it('clears them also while the browser’s cache never answers, and holds up nothing', async () => {
+  await follow()
+  await sync(reminder())
+  vi.stubGlobal('caches', {has: async () => false, delete: (name: string) => (name === 'achat-reminders-v1' ? new Promise(() => {}) : Promise.resolve(false))})
+  await sync(reminder({id: 'two', text: 'and the map'}))
+  expect([await isThere(), await isThere('and the map')]).toEqual([false, true])
+  await push.turnOffMessagePush(registrar)
+  expect(await isThere('and the map')).toBe(false)
+})
+
+it('leaves nothing with somebody else’s, whom it doesn’t know of yet', async () => {
+  await push.rememberRooms(push.openKept(), '@you:x', async () => [{id: '!r:x', name: 'Dinner', personId: null, encrypted: true, look: null, looks: {}}])
+  await sync(reminder())
+  expect([await isThere(), await isThere('$e')]).toEqual([false, false])
+})
+
+it('makes no storage where notifications are off', async () => {
+  push.declineMessagePush()
+  await sync(reminder())
+  expect(await indexedDB.databases()).toEqual([])
+})
+
+it('leaves what’s there if it isn’t wanted any more that it goes', async () => {
+  await follow()
+  await sync(reminder())
+  await reminders.forgetReminderPushes(() => false)
+  expect(await isThere()).toBe(true)
+})
+
+it('takes a notification with them off the screen once notifications are off, and leaves one without', async () => {
+  shown = [{tag: 'reminder:one', data: {roomId: '!r:x', show: 'message'}}, {tag: 'reminder:two', data: {roomId: '!r:x'}}]
+  await push.turnOffMessagePush(registrar)
+  expect(shown.map(({tag}) => tag)).toEqual(['reminder:two'])
 })
