@@ -97,8 +97,10 @@ const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
 
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
  *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
-export const unlockWithRecoveryKey = async ({engine}: Me, key: string): Promise<Backup> => {
-  const backup = await recover(engine, key, false)
+export const unlockWithRecoveryKey = async (me: Me, key: string): Promise<Backup> => {
+  // The account signs this device with it. The server drops the signature of one that it doesn't know, and nothing sends that again.
+  await onceKnown(() => askForIdentity(me))
+  const backup = await recover(me.engine, key, false)
   if (backup === 'opened' || backup === 'off') forgetUnsavedKey() // they have one that works
   return backup
 }
@@ -189,16 +191,18 @@ const lookAtAccount = async (me: Me) => {
   }
 }
 
-/** What the account has, as the server says now. Rejects unless all of it is known: not knowing
- *  must never pass for "there is none". Each look is at everything, so nothing in it is older than the wait. */
-const readAccount = async (me: Me, {waitsMs = OWN_KEYS_MS} = {}) => {
+/** Looks until the server knows this device. */
+const onceKnown = async <T>(look: () => Promise<T | null>, waitsMs = OWN_KEYS_MS): Promise<T> => {
   for (const started = Date.now(); ;) {
-    const account = await lookAtAccount(me)
-    if (account) return account
+    const found = await look()
+    if (found) return found
     if (Date.now() - started >= waitsMs) throw new Error(UNCLEAR)
     await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))
   }
 }
+/** What the account has, as the server says now. Rejects unless all of it is known: not knowing
+ *  must never pass for "there is none". Each look is at everything, so nothing in it is older than the wait. */
+const readAccount = (me: Me, {waitsMs = OWN_KEYS_MS} = {}) => onceKnown(() => lookAtAccount(me), waitsMs)
 
 const HAS_KEYS = 'Your account already has encryption keys, perhaps made on another device just now. Nothing was changed.'
 const NOT_ALL_HERE = 'This device doesn’t have all of your account’s keys, so it can’t make a new recovery key. Nothing was changed.'
