@@ -17,6 +17,7 @@ const LONGEST_WAIT_MS = 10_000
 const NEWEST_REPLIES = 100
 const MOST_ANSWERS = 20
 const TRY_AGAIN_MS = 5000
+const LOOK_AGAIN_MS = 1000
 const LONGEST_PAUSE_MS = 60_000
 
 /** The messages of a room or a thread from some point up to the newest, kept up to date by the engine. Or those of
@@ -41,8 +42,9 @@ export interface Timeline {
   readonly hasNewer: boolean
   /** The same as `loadOlder`, the other way. */
   loadNewer(count?: number): Promise<void>
-  /** Only for a thread: replies may be missing among what's shown. The engine doesn't notice when a sync leaves
-   *  some out, so this is true until the server was asked, and then nothing here counts as read. */
+  /** Messages may be missing among what's shown, and then nothing here counts as read. In a thread the engine doesn't notice when a
+   *  sync leaves some out, so this is true until the server was asked. In a room the list starts over without them, and older pages
+   *  bring them. There it's true until somebody has asked for `whole`. */
   readonly isBehind: boolean
   /** Asks the server again, and goes on until there's an answer. */
   catchUp(): void
@@ -63,6 +65,8 @@ export interface Timeline {
 /** Names a room, or a thread in it. No Matrix id has a space in it. */
 export const placeOf = (roomId: string, threadId: string | null) => (threadId === null ? roomId : `${roomId} ${threadId}`)
 export const roomOf = (place: string) => place.split(' ', 1)[0]
+
+const idsIn = (items: readonly TimelineItemView[]) => items.flatMap(({event_id: id}) => id ?? [])
 
 /** Not for what's new at the end, nor for a line that's no event, such as the one after what's read. */
 const isLoad = (diff: VectorDiff<TimelineItemView>, items: readonly TimelineItemView[]): boolean => {
@@ -102,6 +106,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
+  const isRoom = threadId === null && centre === null
+  /** What a room had before its list started over. */
+  let idsBefore: ReadonlySet<string> = new Set()
   /** Since it fell behind. */
   let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
   /** What was shown before the first older page that was loaded while it's behind. */
@@ -133,6 +140,8 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       // The list starts over, and there may be older messages again. The engine says so only later.
       const isNew = startsOver(event.diffs)
       if (isNew) {
+        if (isRoom && !isBehind) idsBefore = new Set(idsIn(items))
+        if (isRoom && idsBefore.size) isBehind = true
         reachedStart = false
         hasNewer = centre !== null
         starts++
@@ -311,6 +320,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     isOpen = false
     clearTimeout(nextTry)
     isWhole.resolve()
+    waiting.forEach(resolve => resolve())
     followed.stop()
   }
   followed.started.catch(close) // whoever looks again opens another
@@ -324,6 +334,14 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     },
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
+      if (isRoom) {
+        while (isBehind && isOpen && !idsIn(items).length) await changesWithin(LOOK_AGAIN_MS)
+        if (!isBehind) return false
+        if (!isOpen) throw new Error('It was closed before anybody knew what’s missing.')
+        isBehind = false
+        void changed(true)
+        return !idsIn(items).some(id => idsBefore.has(id))
+      }
       if (threadId === null) return false
       while (isBehind && isOpen) await isWhole.promise
       if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')

@@ -27,6 +27,8 @@ let tall: number | null
 /** Nobody can say how far the account has read, though there may be a connection (`isLive`). */
 let isOffline: boolean
 let isLive: boolean
+/** Messages were left out, and nobody has asked yet whether any were. */
+let isBehind: boolean
 /** What the engine says about how far was read. Something else each time if it's null. */
 let position: string | null
 let positions = 0
@@ -55,12 +57,12 @@ const chat = standIn({
   live: () => isLive,
   messages: () => messages,
   room: () => ({unreadInRoom: unread, markedUnread}),
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1), find: async (_: string, eventId: string) => ({id: eventId.slice(1), around: null})},
+  history: {hasOlder: () => false, isBehind: () => isBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1), find: async (_: string, eventId: string) => ({id: eventId.slice(1), around: null})},
   reading: {firstUnread: async () => {
     if (isOffline) throw new Error('offline')
     // What came since it opened, or since everything was read, is unread.
     return await unreadFrom ?? messages.find(({sentAt, eventId, mine}) => sentAt > readTo && eventId !== null && !mine)?.eventId ?? null
-  }, position: async () => position ?? `${positions++}`, missed: () => null, markRead: async (_: string, upTo?: Message) => {
+  }, position: async () => position ?? `${positions++}`, missed: () => (isBehind ? Promise.resolve().then(() => !(isBehind = false)) : null), markRead: async (_: string, upTo?: Message) => {
     if (broken) throw broken
     told.push(upTo ? upTo.eventId! : true)
     if (!upTo) readAll()
@@ -96,7 +98,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, markedUnread, readTo, view, position] = [null, [], null, 0, null, null, false, true, false, -1, VIEW, null]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, isBehind, markedUnread, readTo, view, position] = [null, [], null, 0, null, null, false, true, false, false, -1, VIEW, null]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -294,6 +296,22 @@ it.each([true, false])('scrolling past it by hand is seeing it, also without a c
   await pause()
   expect(shown()).toEqual([])
   expect(told.at(-1)).toBe(true)
+})
+
+it('goes to the first one that was left out when more came at once than one answer brings, and counts nothing below as read', async () => {
+  await open(lines(100))
+  told = []
+  const late = Promise.withResolvers<string>()
+  ;[isBehind, unreadFrom] = [true, late.promise]
+  await load(lines(140).slice(120))
+  await pause()
+  expect(told).toEqual([])
+  messages = lines(140) // what the search loads
+  await act(async () => late.resolve('$100'))
+  await load(messages)
+  await pause()
+  expect(whereIs(page.querySelector('[data-event="$100"]')!)).toBe(60)
+  expect([shown(), told]).toEqual([['↓31'], ['$107']])
 })
 
 it('finds a mention that went by while nobody was looking', async () => {

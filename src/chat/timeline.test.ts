@@ -73,6 +73,59 @@ it('knows when a gap in syncing makes older messages exist again', async () => {
   expect(timeline.reachedStart, 'before the engine says so').toBe(false)
 })
 
+describe('a room whose list starts over', () => {
+  const open = async (...ids: string[]) => {
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: ids.map(id => item(id))})}})
+    const wasBehind: boolean[] = []
+    const timeline = openTimeline(engine, '!r:x', async () => { wasBehind.push(timeline.isBehind) })
+    await timeline.opened
+    wasBehind.length = 0
+    return {timeline, wasBehind, change: (...diffs: object[]) => emit({type: 'timeline_diff', subscription: 7, diffs})}
+  }
+  const start = {op: 'clear'}
+  const bring = (...ids: string[]) => ({op: 'append', values: ids.map(id => item(id))})
+
+  it('may have left some out, until somebody has heard whether it did', async () => {
+    const {timeline, wasBehind, change} = await open('a', 'b')
+    expect([timeline.isBehind, await timeline.whole()]).toEqual([false, false])
+    change(start, bring('y', 'z'))
+    expect(wasBehind).toEqual([true])
+    expect([await timeline.whole(), timeline.isBehind]).toEqual([true, false])
+  })
+
+  it('has left none out if one from before is still there', async () => {
+    const {timeline, change} = await open('a', 'b')
+    change(start, bring('b', 'c'))
+    expect([await timeline.whole(), timeline.isBehind]).toEqual([false, false])
+  })
+
+  it('says so only once there’s something in it', async () => {
+    const {timeline, change} = await open('a', 'b')
+    change(start)
+    const [answered, whole] = [vi.fn(), timeline.whole()]
+    void whole.then(answered)
+    await new Promise(resolve => setTimeout(resolve))
+    expect([answered.mock.calls.length, timeline.isBehind]).toEqual([0, true])
+    change(bring('y', 'z'))
+    expect(await whole).toBe(true)
+  })
+
+  it('has left some out also if it starts over twice before anybody asks', async () => {
+    const {timeline, change} = await open('a', 'b')
+    change(start, bring('y'))
+    change(start, bring('y', 'z'))
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it('fails to say when it’s closed before', async () => {
+    const {timeline, change} = await open('a')
+    change(start)
+    const whole = timeline.whole()
+    timeline.close()
+    await expect(whole).rejects.toThrow('closed')
+  })
+})
+
 it.each(['before its answer', 'after its answer, before its messages'])('goes by the list as it is when that starts over while a page is on its way: %s', async when => {
   const answer = Promise.withResolvers<object>()
   const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [item('b')]}), paginate: () => answer.promise}})
