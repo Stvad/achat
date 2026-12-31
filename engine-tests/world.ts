@@ -4,12 +4,14 @@ import {Storage, Window} from 'happy-dom'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
 import {createLocks} from './locks.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
+import {lateHere, lateRequests, noteHere, notingRequests} from './shared.ts'
 
 const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false}
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const device = ++count
+  const [name, note, late] = [`device ${device}`, noteHere(), lateHere()]
   const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
@@ -40,7 +42,14 @@ export const createDevice = (bundles: Bundles) => {
     const send = async (request: Request) => {
       if (!connection) throw new TypeError('Failed to fetch')
       ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
-      return fetch(request, {signal: AbortSignal.any([request.signal, connection.signal, ended.signal])})
+      const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
+      const sendNow = async () => {
+        signal.throwIfAborted()
+        return fetch(request, {signal})
+      }
+      const answer = await lateRequests(late, name, notingRequests(note, name, sendNow))(request.url, {method: request.method})
+      signal.throwIfAborted()
+      return answer
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)

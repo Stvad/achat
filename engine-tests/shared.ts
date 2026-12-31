@@ -2,6 +2,23 @@
 import type {MatrixClient, MatrixEvent} from 'matrix-js-sdk'
 // @ts-expect-error A script without types.
 import * as fixture from '../scripts/browser/fixture.mjs'
+// @ts-expect-error A script without types.
+import * as lateness from '../scripts/browser/lateness.mjs'
+// @ts-expect-error A script without types.
+import * as timeline from '../scripts/browser/timeline.mjs'
+
+type Note = (who: string, text: string) => void
+type Ask = (url: string, options: {method: string}) => Promise<Response>
+export const {lateHere, lateRequests, withLateness} = lateness as {
+  lateHere(): unknown
+  lateRequests(late: unknown, who: string, send: Ask): Ask
+  withLateness<T>(seed: string, note: Note, work: () => T): T
+}
+export const {noteHere, notingRequests, startTimeline} = timeline as {
+  noteHere(): Note
+  notingRequests(note: Note, who: string, send: Ask): Ask
+  startTimeline(): {note: Note; during<T>(work: () => T): T; read(): string}
+}
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
 export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard} = fixture as {
