@@ -855,9 +855,11 @@ describe('while somebody was away', () => {
       await find('$new')
       await draw()
       expect(opening).toMatchObject({unreadFrom: '$new', line: '$new', sure: true, counts: true})
-      isBehind = true // as a thread can be later, while they look
+      ;[isBehind, missed] = [true, Promise.withResolvers()] // as a thread can be later, while they look
       await draw()
-      expect(opening.counts).toBe(false)
+      expect(opening).toMatchObject({sure: false, counts: false})
+      await act(async () => void dispatchEvent(new Event('wheel')))
+      expect(opening, 'what they read then is seen, but not told').toMatchObject({sure: false, counts: true})
     })
     it('goes only by the last time once all of it is here', async () => {
       await comeBackEarly()
