@@ -87,7 +87,7 @@ jobs:
           pattern: failed *
           path: failed
           merge-multiple: true
-      - run: node scripts/fuzz-issues.mjs failed "$RUN"
+      - run: node scripts/test-issues.mjs failed "$RUN"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
