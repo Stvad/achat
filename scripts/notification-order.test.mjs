@@ -173,6 +173,23 @@ describe('when the browser takes long', () => {
     expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
   })
 
+  it.each([true, false])('has nothing on the screen after signing out while an older one takes long (one after the other: %s)', async keepsOrder => {
+    const phone = phoneOn({keepsOrder, before: () => after(showing.shift() ?? 0)()})
+    showing = [8000]
+    const pushes = [phone.push({eventId: '$one', ...text('one')})]
+    await wait(100)
+    pushes.push(phone.push({eventId: '$two', ...text('two')}))
+    await wait(6500)
+    for (const path of Object.keys(phone.kept)) delete phone.kept[path]
+    const closed = phone.act(() => closeNotifications(tag => tag.startsWith('!')))
+    await wait(40_000)
+    await Promise.all([...pushes, closed])
+    for (const [tag, one] of phone.screen) {
+      expect(one.body).toMatch(/^(New message|2 new messages)$/) // every push has one
+      expect(phone.shown.get(tag)).toBe(one)
+    }
+  })
+
   it('doesn’t take one that’s leaving for the message that it replaced', async () => {
     const phone = slowPhone()
     showing = [9000]
