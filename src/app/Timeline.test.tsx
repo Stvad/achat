@@ -152,7 +152,7 @@ it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])(
   expect(firstUnread()).toBe(first)
   const at = topOf(rows().find(row => row.getAttribute('data-event') === first)!)
   if (first === '$500') expect(at).toBe(TOP_GAP_PX)
-  else expect(at, 'on the screen').toBeGreaterThanOrEqual(0)
+  else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
 })
 
 it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
