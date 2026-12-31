@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
-import {fakeEngine, offline, refusal, tooOften} from './engine.testing'
+import {createEngineChat} from './engineChat'
+import {fakeEngine, item, offline, refusal, tooOften} from './engine.testing'
 import {createValues} from './values'
 
 const ROOM = '!r:x'
@@ -375,4 +376,25 @@ it('sends nothing after signing out', async () => {
   slow.resolve({chunk: []})
   await settle()
   expect(sent()).toEqual([])
+})
+
+it('takes over a value whose key comes after it, which the engine tells only of an open conversation', async () => {
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: []}), unsubscribe: async () => null, roomEventRelations: async () => ({chunk: []})},
+    room_state: {eventsRaw: async () => [{event_id: '$create'}], accountData: async () => null},
+  })
+  const {values, messages, dispose} = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+  messages(ROOM)
+  values.of(ROOM, 'n')
+  await settle()
+  const {type: event_type, sender, content} = event(BEA, {n: {[BEA]: 2}})
+  const tell = (subscription: number, over: object = {}) => emit({type: 'timeline_aggregations', subscription, items: [item('v', {sender, content: {kind: 'hidden_event', event_type, content, ...over}})]})
+  tell(3)
+  tell(2, {event_type: 'm.reaction'})
+  tell(2, {kind: 'redacted'})
+  expect(values.of(ROOM, 'n')).toEqual([])
+  tell(2)
+  expect(values.of(ROOM, 'n')).toEqual([{personId: BEA, value: 2}])
+  dispose()
 })

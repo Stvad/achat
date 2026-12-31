@@ -45,11 +45,12 @@ export type SeenTracker = ReturnType<typeof createTracker>
 export const GIVE_UP_MS = 10_000
 
 /** Follows what somebody hasn't seen yet: what's below, and mentions of them. What's on the screen counts as seen only while it's
- *  `ready`, so that nothing counts that nobody looks at. How far was read is asked as soon as it `mayAsk`, because the buttons
+ *  `ready`, so that nothing counts that nobody looks at. A list that has started over is drawn once before the view leaves it
+ *  again, and only `isPlaceLost` knows of that. How far was read is asked as soon as it `mayAsk`, because the buttons
  *  say it before anything counts. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
  *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. With
  *  another `search`, nothing holds any more that was known about how far they've read. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, mayAsk, unreadFrom, isCurrent, search}: {ready: boolean; mayAsk: boolean; unreadFrom: string | null; isCurrent: boolean; search: string}) => {
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, isPlaceLost, mayAsk, unreadFrom, isCurrent, search}: {ready: boolean; isPlaceLost: () => boolean; mayAsk: boolean; unreadFrom: string | null; isCurrent: boolean; search: string}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -57,7 +58,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   const update = () => {
     setIsLost(isTooFarBack(messages, tracker.get()))
     setHeldAt(messages[readable(messages, tracker.get())]?.eventId ?? null)
-    if (!ready || document.visibilityState !== 'visible') return
+    if (!ready || isPlaceLost() || document.visibilityState !== 'visible') return
     const rows = shownIn(scroller.current!, messages)
     if (rows) tracker.set(look(messages, tracker.get(), ...rows))
   }

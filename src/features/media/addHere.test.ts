@@ -136,3 +136,16 @@ it('puts words whose files weren’t kept back in the text box at the start, wit
   expect(composers.read('!a $thread').text, 'once, also when somebody opens the thread').toBe('in a thread')
   expect(stagingOf(inThread).of('!a').caption).toBe('')
 })
+
+it('takes the sizes chosen for files along to where they go, unless others wait there', async () => {
+  const [here, there, busy] = [setUp(), setUp(), setUp()]
+  here.add()
+  const from = stagingOf(here.chat)
+  from.setSize('!a', '1080')
+  from.setPhotoSize('!a', 'original')
+  busy.add()
+  await carryFiles({chat: here.chat, roomId: '!a'}, {chat: there.chat, roomId: '!a'})
+  expect(there.staged()).toMatchObject({size: '1080', photoSize: 'original', items: [{}]})
+  await carryFiles({chat: there.chat, roomId: '!a'}, {chat: busy.chat, roomId: '!a'})
+  expect(busy.staged()).toMatchObject({size: '720', photoSize: 'high', items: [{}, {}]})
+})

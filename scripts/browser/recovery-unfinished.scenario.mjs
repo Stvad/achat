@@ -9,8 +9,8 @@ const givePassword = async page => {
 }
 
 export const run = async world => {
-  const {homeserver, gate, browserName, step, shot} = world
-  const person = name => register(homeserver, `${name}-${browserName}`)
+  const {homeserver, gate, alice, step, shot} = world
+  const person = name => register(homeserver, `${name}-of-${alice.getUserIdLocalpart()}`)
 
   // It stops half-way, after the identity was made.
   const fay = await person('fay')

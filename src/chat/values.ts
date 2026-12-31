@@ -1,4 +1,5 @@
 import {EngineError, type Engine} from '@/engine/engine'
+import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, PersonValue} from './api'
 import {isRefused, type ChatCore} from './core'
 import {handOut} from './handedOut'
@@ -126,7 +127,7 @@ interface Room {
 }
 const NONE: readonly PersonValue[] = handOut([])
 
-export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId: string): void} => {
+export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId: string): void; heard(roomId: string, items: readonly TimelineItemView[]): void} => {
   const {engine, userId, changed, onDispose, onGap} = core
   const {messages, timeline, widgets} = engine.rpc
   const rooms = new Map<string, Room>()
@@ -197,6 +198,12 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     show(room)
   }
   onGap(forget)
+  const hear = (roomId: string, event: unknown) => {
+    const room = fieldsOf(event).type === VALUE ? rooms.get(roomId) : undefined
+    if (!room) return
+    learnFrom(room.values, event)
+    show(room)
+  }
   let wasLive = true
   onDispose(engine.onEvent(event => {
     if (event.type === 'sync_status' && event.state !== 'syncing') {
@@ -204,12 +211,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       if (isLive && !wasLive) [...rooms.keys()].forEach(forget)
       wasLive = isLive
     }
-    if (event.type !== 'widget_room_event') return
-    const {type, room_id: roomId} = fieldsOf(event.event)
-    const room = type === VALUE ? rooms.get(roomId as string) : undefined
-    if (!room) return
-    learnFrom(room.values, event.event)
-    show(room)
+    if (event.type === 'widget_room_event') hear(fieldsOf(event.event).room_id as string, event.event)
   }))
 
   const send = async (roomId: string, room: Room) => {
@@ -265,5 +267,9 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       return room.next
     },
     opened: forget,
+    // The feed above leaves out what can't be decrypted yet, and never tells of it again.
+    heard: (roomId, items) => {
+      for (const {sender, content} of items) if (content.kind === 'hidden_event') hear(roomId, {type: content.event_type, sender, content: content.content})
+    },
   }
 }

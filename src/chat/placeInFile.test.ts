@@ -1,6 +1,11 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {exif, fragmentedMov, fragmentedMp4, heic, hex, joined, jpeg, latin1, png, pngChunk, pngText, uint32} from './photos.testing'
-import {hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceOf} from './placeInFile'
+import {hasLocation, LAST, PIECE, placeAndDateOf, sayPlaceAndDate, takeOutLocation, withoutLocation} from './placeInFile'
+
+const withPlaceAndDateOf = async (photo: File, jpeg: File) => {
+  const said = await placeAndDateOf(photo)
+  return said ? sayPlaceAndDate(jpeg, said) : jpeg
+}
 
 const text = (file: Blob) => file.arrayBuffer().then(bytes => new TextDecoder('latin1').decode(bytes))
 const photo = (bytes: Uint8Array<ArrayBuffer>, type: string) => new File([bytes], 'photo', {type, lastModified: 5})
@@ -799,9 +804,9 @@ it('goes by how a sound begins too', async () => {
   for (const type of ['audio/webm', 'audio/x-matroska']) expect(await mayStillTell(new File([matroska('webm'), 'LOCATION'], 'a', {type})), type).toBe(true)
 })
 
-it('gives a redrawn photo the place of the one it was made from, and nothing else', async () => {
+it('gives a redrawn photo the place and the date of the one it was made from, and nothing else', async () => {
   const redrawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
-  const after = await withPlaceOf(photo(heic, 'image/heic'), redrawn)
+  const after = await withPlaceAndDateOf(photo(heic, 'image/heic'), redrawn)
   expect([after.name, after.type, after.lastModified]).toEqual([redrawn.name, redrawn.type, redrawn.lastModified])
   const [whole, drawn] = [await text(after), await text(redrawn)]
   const [from, length] = [whole.indexOf('\xff\xe1'), whole.length - drawn.length]
@@ -811,17 +816,104 @@ it('gives a redrawn photo the place of the one it was made from, and nothing els
   // N 48/1 51/1 2960/100, as in the photo.
   expect(added).toMatch(/^\xff\xe1..Exif\0\0MM\0\*/s)
   expect(added).toContain('\0\0\0\x30\0\0\0\x01\0\0\0\x33\0\0\0\x01\0\0\x0b\x90\0\0\0\x64')
+  expect(added).toContain('2026:12:25 10:11:12\0')
+  expect(added, 'not how it was turned').not.toContain('\x01\x12\0\x03')
   expect(await hasLocation(after)).toBe(true)
-  await expectClean(await withoutLocation(after))
+  const without = await withoutLocation(after)
+  await expectClean(without)
+  expect(await text(without)).toContain('2026:12:25 10:11:12\0')
 })
 
-it('leaves a redrawn photo as it is when there’s no place to give it', async () => {
+it('gives a redrawn photo no date that isn’t one', async () => {
+  const redrawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
+  const said = async (date: string) => {
+    const other = Uint8Array.from(heic)
+    other.set(new TextEncoder().encode(date), Buffer.from(heic).indexOf('2026:12:25'))
+    return (await text(await withPlaceAndDateOf(await withoutLocation(photo(other, 'image/heic')), redrawn))).includes(date)
+  }
+  expect([await said('2025:01:02'), await said('By Bob, 25')]).toEqual([true, false])
+})
+
+/** A list of values in EXIF, each as its tag, its kind (2 is text, 3 a number, 5 a fraction), how many, and its bytes. */
+type Value = [tag: number, kind: number, count: number, bytes: Uint8Array]
+/** EXIF as a camera writes it, with a list of its own for what the camera says and for the place. */
+const exifOf = (little: boolean, camera: Value[], place: Value[]) => {
+  const out = new Uint8Array(1000)
+  const view = new DataView(out.buffer)
+  out.set(latin1(little ? 'II*\0' : 'MM\0*'))
+  view.setUint32(4, 8, little)
+  let end = 200
+  const list = (at: number, values: Value[]) => {
+    view.setUint16(at, values.length, little)
+    values.forEach(([tag, kind, count, bytes], i) => {
+      const entry = at + 2 + i * 12
+      view.setUint16(entry, tag, little)
+      view.setUint16(entry + 2, kind, little)
+      view.setUint32(entry + 4, count, little)
+      if (bytes.length <= 4) return out.set(bytes, entry + 8)
+      view.setUint32(entry + 8, end, little)
+      out.set(bytes, end)
+      end += bytes.length + bytes.length % 2
+    })
+  }
+  list(8, [[0x0112, 3, 1, uint32(6, little)], [0x8769, 4, 1, uint32(60, little)], [0x8825, 4, 1, uint32(120, little)]])
+  list(60, camera)
+  list(120, place)
+  return out.slice(0, end)
+}
+/** The lists in the EXIF of a JPEG, read strictly: tags go up, and values stand at even places, one after the other. */
+const listsIn = async (file: File) => {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const at = Buffer.from(bytes).indexOf('Exif\0\0') + 6
+  const exif = bytes.slice(at, at - 8 + new DataView(bytes.buffer).getUint16(at - 8))
+  const view = new DataView(exif.buffer)
+  const little = exif[0] === 0x49
+  let end = 0
+  const list = (from: number): Record<number, string> => {
+    const values = Array.from({length: view.getUint16(from, little)}, (_, i) => {
+      const entry = from + 2 + i * 12
+      const [size, value] = [view.getUint32(entry + 4, little) * {2: 1, 4: 4, 5: 8}[view.getUint16(entry + 2, little)]!, view.getUint32(entry + 8, little)]
+      if (size > 4) {
+        expect([value % 2, value >= end, value + size <= exif.length]).toEqual([0, true, true])
+        end = value + size
+      }
+      return [view.getUint16(entry, little), size > 4 || view.getUint16(entry + 2, little) === 4 ? size > 4 ? Buffer.from(exif.subarray(value, value + size)).toString('latin1') : value : ''] as const
+    })
+    expect(values.length).toBeGreaterThan(0)
+    expect(values.map(([tag]) => tag)).toEqual(values.map(([tag]) => tag).sort((a, b) => a - b))
+    expect(view.getUint32(from + 2 + values.length * 12, little)).toBe(0)
+    return Object.fromEntries(values.map(([tag, value]) => [tag, `${value}`]))
+  }
+  return Object.fromEntries(Object.entries(list(view.getUint32(4, little))).map(([tag, from]) => [Number(tag).toString(16), list(Number(from))]))
+}
+const TAKEN: Value[] = [[0x9003, 2, 20, latin1('2026:12:25 10:11:12\0')], [0x9010, 2, 7, latin1('+09:00\0')], [0x9011, 2, 7, latin1('-08:00\0')], [0x927c, 7, 30, latin1('of nobody’s business'.padEnd(30))]]
+const LATITUDE: Value = [2, 5, 3, latin1('north'.padEnd(24))]
+
+it.each([true, false])('writes when and where a photo was taken by the rules of EXIF (from the small end: %s)', async little => {
+  const drawn = await withoutLocation(photo(jpeg, 'image/jpeg'))
+  const said = async (camera: Value[], place: Value[]) => {
+    const after = await withPlaceAndDateOf(new File([latin1('\0\0\0\0'), exifOf(little, camera, place)], 'a.heic'), drawn)
+    return after === drawn ? null : listsIn(after)
+  }
+  const [date, zone] = ['2026:12:25 10:11:12\0', '-08:00\0']
+  expect(await said(TAKEN, [LATITUDE])).toEqual({8769: {0x9003: date, 0x9011: zone}, 8825: {2: 'north'.padEnd(24)}})
+  expect(await said(TAKEN, [])).toEqual({8769: {0x9003: date, 0x9011: zone}})
+  expect(await said([], [LATITUDE])).toEqual({8825: {2: 'north'.padEnd(24)}})
+  expect(await said([[0x9003, 7, 20, latin1(date)], [0x9011, 2, 7, latin1('by Bob\0')]], []), 'no date').toBeNull()
+})
+
+it('takes the place from where it stands, also if something before that has only a date', async () => {
+  const both = new File([latin1('\0\0\0\0'), exifOf(true, TAKEN, []), latin1('\0\0\0\0'), exifOf(true, [], [LATITUDE])], 'a.heic')
+  expect(Object.keys(await listsIn(await withPlaceAndDateOf(both, await withoutLocation(photo(jpeg, 'image/jpeg')))))).toEqual(['8825'])
+})
+
+it('leaves a redrawn photo as it is when there’s no place or date to give it', async () => {
   const redrawn = photo(jpeg, 'image/jpeg')
   const broken = heic.slice()
   new DataView(broken.buffer).setUint32(Buffer.from(heic).indexOf('MM\0*') + 4, 0xffffff)
-  for (const from of [await withoutLocation(photo(heic, 'image/heic')), photo(broken, 'image/heic'), new File(['x'], 'a.heic')]) expect(await withPlaceOf(from, redrawn)).toBe(redrawn)
+  for (const from of [png(), photo(broken, 'image/heic'), new File(['x'], 'a.heic')]) expect(await withPlaceAndDateOf(from, redrawn)).toBe(redrawn)
   const none = new File(['no JPEG'], 'a.jpg')
-  expect(await withPlaceOf(photo(heic, 'image/heic'), none)).toBe(none)
+  expect(await withPlaceAndDateOf(photo(heic, 'image/heic'), none)).toBe(none)
 })
 
 it('leaves the kind of a video’s box alone when what follows could be part of the same name', async () => {

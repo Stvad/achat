@@ -83,8 +83,8 @@ export class Browser {
   readonly pages: Page[] = []
   readonly stores = new Map<string, Store>()
   private tasks: Task[] = []
-  /** What its tabs listen for on their windows, which are all one here. */
-  private readonly listeners: Parameters<typeof addEventListener>[] = []
+  /** Takes away what its tabs listen for on their windows and documents, which are all one here. */
+  private readonly leaving: (() => void)[] = []
   private locks: Lock[] = []
   private channels: Channel[] = []
   private over = false
@@ -158,7 +158,7 @@ export class Browser {
   /** Nothing that still wants to run gets to. */
   end(): void {
     // A tab that closes takes these along. Here they would keep all of this in memory, and hours of cases don't fit.
-    this.listeners.splice(0).forEach(given => removeEventListener(...given))
+    this.leaving.splice(0).forEach(leave => leave())
     this.over = true
     this.tasks = []
   }
@@ -284,11 +284,13 @@ export class Browser {
       return task
     })
     vi.stubGlobal('clearTimeout', (task: Task) => { browser.tasks = browser.tasks.filter(other => other !== task) })
-    const listen = addEventListener
-    vi.stubGlobal('addEventListener', (...given: Parameters<typeof listen>) => {
-      browser.listeners.push(given)
-      listen(...given)
-    })
+    for (const target of [window, document] as EventTarget[]) {
+      const listen = target.addEventListener.bind(target)
+      vi.spyOn(target, 'addEventListener').mockImplementation((...given: Parameters<typeof listen>) => {
+        browser.leaving.push(() => target.removeEventListener(...given))
+        listen(...given)
+      })
+    }
     vi.stubGlobal('confirm', (question: string) => browser.on.confirm(browser.current!, question))
     vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {

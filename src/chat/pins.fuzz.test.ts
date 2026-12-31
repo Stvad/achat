@@ -34,7 +34,7 @@ fuzz('whatever is pinned, only a few are looked up at a time, and none again tha
     })
     const core = {engine, changed: async () => {}, rooms: () => [], onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore
     const replies = createReplies(core, {isEncrypted: () => true, isLoaded: () => false, read: () => null})
-    const pins = createPins(core, {quotesOf: (roomId, ids) => ids.map(one => replies.quote(roomId, one, new Map())), lookAgain: replies.lookAgain})
+    const pins = createPins(core, {quotesOf: (roomId, ids) => ids.map(one => replies.quote(roomId, one, new Map())), mayPin: () => true, lookAgain: replies.lookAgain})
     pins.watch(ROOM)
     await vi.advanceTimersByTimeAsync(0)
     const shown = new Set<string>()

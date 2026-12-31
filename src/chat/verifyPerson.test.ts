@@ -2,9 +2,10 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createVerifyPerson} from './verifyPerson'
+import {signingKeys} from '@/engine/status.testing'
 
-const HOLDS = {verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}
-const NEEDS = {verification: 'unverified', cross_signing_ready: false, recovery: 'incomplete'}
+const HOLDS = {verification: 'verified', signing_keys: signingKeys(true), recovery: 'enabled'}
+const NEEDS = {verification: 'unverified', signing_keys: signingKeys(false), recovery: 'incomplete'}
 const EMOJI = {phase: 'compare', emojis: [{symbol: '🐶', description: 'Dog'}], decimals: [1, 2, 3]}
 const CROSSED = new Error('cancelled on creation by another ongoing request')
 const [ANN, BEA, ME] = ['@ann:x', '@bea:x', '@me:x']
@@ -65,6 +66,28 @@ it('compares with the one who was picked, and says verified only once the engine
   trust.now = 'verified'
   await vi.advanceTimersByTimeAsync(1000)
   expect(verify.current()!.now.step).toBe('done')
+})
+
+it('takes up what the other side said before the engine had answered with the request’s id', async () => {
+  const {verify, calls, encryption, hear} = await device()
+  let answer!: () => void
+  encryption.requestVerification.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve('mine1') }))
+  const started = verify.start(BEA)
+  await settle()
+  await hear('other', {phase: 'cancelled', reason: ''})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual([])
+  answer()
+  await started
+  expect(calls).toEqual(['emoji bea mine1'])
+})
+
+it('begins a comparison once, though the engine can say twice that it may', async () => {
+  const {verify, calls, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual(['request bea', 'emoji bea mine1'])
 })
 
 it('says that it failed when the engine never counts them as verified', async () => {

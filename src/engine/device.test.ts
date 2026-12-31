@@ -6,6 +6,7 @@ import type {Engine} from './engine'
 import {eraseOldVersion, ownersOfOldVersion} from './oldVersion'
 import {deleteSearchIndex} from './searchIndex'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
+import {signingKeys} from './status.testing'
 
 vi.mock('./oldVersion', () => ({eraseOldVersion: vi.fn(), ownersOfOldVersion: vi.fn(async () => [])}))
 vi.mock('./searchIndex', () => ({deleteSearchIndex: vi.fn()}))
@@ -35,9 +36,9 @@ const never = () => new Promise(() => {})
 type Forget = ((wanted: () => boolean) => Promise<void>)[]
 /** By default no other tab has taken over. */
 const alone = async () => true
-const wipe = (engine: Engine, forget: Forget, isMine = alone) => device.wipe(engine, forget, isMine)
-const signOut = (engine: Engine, forget: Forget, isMine = alone) => device.signOut(engine, forget, isMine)
-const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing(forget, isMine)
+const wipe = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.wipe(engine, {atOnce, atTheEnd: forget}, isMine)
+const signOut = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.signOut(engine, {atOnce, atTheEnd: forget}, isMine)
+const finishErasing = (forget: Forget, isMine = alone, atOnce: Forget = []) => device.finishErasing({atOnce, atTheEnd: forget}, isMine)
 
 // In Safari the note is kept by the process that also has the databases, and goes when that ends.
 it.each(['ending the engine', 'deleting'])('doesn’t take a note that got lost while %s for the end of erasing', async when => {
@@ -228,6 +229,53 @@ it('erases after a sign-out that the server never answers, or that a closed page
   expect(deleted).toEqual(['achat-account-a1'])
 })
 
+it.each(['signing out', 'erasing'])('has what can’t wait forgotten at once when %s, and goes on whatever comes of that', async how => {
+  databasesNamed()
+  const done: string[] = []
+  const answered = Promise.withResolvers<void>()
+  const slow = async () => {
+    await answered.promise
+    done.push('the server or the engine')
+  }
+  const atOnce: Forget = [async wanted => void done.push(`at once: ${wanted()}`), async () => { throw new Error('no push service') }]
+  const forget: Forget = [async () => void done.push('the rest')]
+  const ended = how === 'erasing' ? wipe({stop: slow} as unknown as Engine, forget, alone, atOnce) : signOut(signedIn({logout: slow, listAccounts: async () => []}), forget, alone, atOnce)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(done).toEqual(['at once: true'])
+  answered.resolve()
+  await ended
+  expect(done).toEqual(['at once: true', 'the server or the engine', 'at once: true', 'the rest'])
+})
+
+it.each(['signing out', 'erasing'])('isn’t done with %s before what it began at once is over', async how => {
+  databasesNamed()
+  const over = Promise.withResolvers<void>()
+  const runs = [over.promise, Promise.resolve()]
+  const atOnce: Forget = [() => runs.shift()!]
+  const ended = how === 'erasing' ? wipe(stopped, [], alone, atOnce) : signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, atOnce)
+  await new Promise(resolve => setTimeout(resolve))
+  expect(isErasing()).toBe(true)
+  over.resolve()
+  await ended
+  expect(isErasing()).toBe(false)
+})
+
+it('forgets both what goes at once and the rest when it finishes on the next start', async () => {
+  databasesNamed()
+  localStorage.setItem('achat.erasing', 'a note')
+  const done: string[] = []
+  await finishErasing([async () => void done.push('the rest')], alone, [async () => void done.push('at once')])
+  expect(done).toEqual(['at once', 'the rest'])
+})
+
+it('stops what was to be forgotten at once when another tab has finished erasing', async () => {
+  databasesNamed()
+  let isWanted = () => true
+  const logout = () => finishErasing([])
+  await signOut(signedIn({logout, listAccounts: async () => []}), [], async () => false, [async wanted => { isWanted = wanted }])
+  expect(isWanted()).toBe(false)
+})
+
 it('leaves alone what came after another tab had finished erasing', async () => {
   const deleted = databasesNamed('achat-account-a1')
   // This tab froze while signing out. Another one took over, erased, and signed in again.
@@ -264,7 +312,7 @@ it('warns about keys that exist only here, and when it can’t tell', async () =
     if (answer instanceof Error) throw answer
     return answer
   }}}}) as unknown as Engine
-  const encryption = {recovery: 'enabled', verification: 'verified', cross_signing_ready: true, backup_unlocked: true}
+  const encryption = {recovery: 'enabled', verification: 'verified', signing_keys: signingKeys(true), backup_unlocked: true}
   const locked = {...encryption, verification: 'unverified', backup_unlocked: false}
   const safe = {encryption, backup_uploaded: true, has_encrypted_rooms: true}
   const after = (answer: object) => afterSignOut(engine(answer), '@me:x')

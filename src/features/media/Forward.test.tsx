@@ -38,7 +38,7 @@ beforeEach(async () => {
   chat = standIn({
     subscribe: (listener: () => void) => { changed = listener; return () => {} }, version: () => version, messages: () => shown, media: () => media.promise,
     rooms: () => ['a', 'b'].map(id => ({id, name: `Room ${id}`, encrypted: true, invited: false, preview: '', lastActivity: 0}) as RoomSummary),
-    attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
+    attachments: {refusal: async () => null, smallerPhotos: async () => null, location: {look: async () => 'none', isKept: async () => false}, send: vi.fn()},
     changes: {losesFormatting}, roomSettings: {mentionsEveryone: () => false},
   })
   location.hash = FROM

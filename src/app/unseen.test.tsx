@@ -159,6 +159,16 @@ it('↓ says how many messages of others are below what somebody has got to', as
   expect(shown()).toEqual([])
 })
 
+it('counts nothing as seen that shows only because the list has started over, until the view is back where it was', async () => {
+  await open(lines(30))
+  await scrollBy(-timeline().scrollTop)
+  await load(lines(55, [45]).slice(40))
+  await load(lines(55, [45]))
+  await pause()
+  expect(isOnScreen(0)).toBe(true)
+  expect(shown()).toEqual(['@', '↓25'])
+})
+
 it('@ leads to each mention that hasn’t been on the screen, one after the other', async () => {
   unreadFrom = '$20'
   await open(lines(100, [5, 22, 60, 80]))

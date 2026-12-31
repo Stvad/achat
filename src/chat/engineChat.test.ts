@@ -4,6 +4,7 @@ import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
 import {toMessage} from './message'
 import {toTrustIssue} from './trust'
+import {signingKeys} from '@/engine/status.testing'
 
 const read = (over: object) => toMessage(item('x', over), '!r:x', '@me:x')
 
@@ -221,6 +222,25 @@ describe('having loaded', () => {
     expect(chat.ready()).toBe(true)
   })
 
+  it('goes by the last message in a chat of one’s own bridge, also if it’s known only after the list that it’s one', async () => {
+    const [ME, FAY] = ['@me:x', '@fay:own.bridge']
+    const [said, joining] = [item('said', {sender: FAY, sender_name: 'Fay', is_own: false, timestamp: 100}), item('joined', {sender: ME, is_own: true, timestamp: 5000, content: {kind: 'membership', user_id: ME, change: 'joined'}})]
+    const bridges = Promise.withResolvers<object>()
+    const {engine, emit} = fakeEngine({
+      account: {setReadReceipts: async () => null, data: ({event_type: type}: {event_type: string}) => (type === 'dev.achat.invitations' ? bridges.promise : Promise.resolve({}))},
+      timeline: {subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, subscribe: async () => ({subscription: 2, items: [said, joining], read_marker: null}), paginate: async () => ({reached_end: true, added: false})},
+    })
+    const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+    onTestFinished(() => chat.dispose())
+    await Promise.resolve()
+    emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{room_id: '!r:x', display_name: 'Fay', state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [FAY], tags: [], counts: {}, notification: {},
+      latest_event: {sender: ME, own: true, sender_label: null, kind: 'text', body: '', timestamp: 5000, sending: false, event_id: '$joined'}}]}]})
+    await vi.waitFor(() => expect(chat.rooms()).toHaveLength(1))
+    expect(chat.rooms()[0].preview).toBe('')
+    bridges.resolve({servers: ['own.bridge']})
+    await vi.waitFor(() => expect(chat.rooms()[0].preview).toBe('said'))
+  })
+
   it('doesn’t wait for a list that can’t be had', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const {promise, reject} = Promise.withResolvers<never>()
@@ -244,7 +264,7 @@ it('asks to verify somebody where the engine does, and writes to them where they
   const [invite, requestVerification] = [vi.fn(async () => null), vi.fn(async () => 'flow')]
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => []}, timeline: {subscribeRoomList: async () => ({subscription: 1}), events: async () => []},
-    encryption: {status: async () => ({verification: 'verified', cross_signing_ready: true, recovery: 'enabled'}), requestVerification},
+    encryption: {status: async () => ({verification: 'verified', signing_keys: signingKeys(true), recovery: 'enabled'}), requestVerification},
     rooms: {createDm: async () => '!old', invite},
     room_state: {fullState: async ({room_id}: {room_id: string}) => [ME, BEA].map(id => ({type: 'm.room.member', state_key: id, content: {membership: id === BEA && room_id === '!old' ? 'leave' : 'join'}}))},
   })

@@ -12,7 +12,7 @@ import {MessageList} from './MessageList'
 import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
-import {placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
+import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
@@ -301,7 +301,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   /** Not during a tap. All of it can come at once afterwards, as after being away. */
   const isAllDrawn = messages === loaded
   const steady = useSteadyScroll(scroller, part, !isOld, isAway || !isAllDrawn)
-  const {away, lost, goToBottom, settle} = steady
+  const {away, lost, goToBottom, settle, look} = steady
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
   // Until it's at its message, an older place is at its first one, where nobody has asked for more.
@@ -323,7 +323,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isInUse = !isOld && settled && !jump && !failed && !covered
   const isLooking = isInUse && counts
   const ready = isLooking && sure
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
@@ -398,6 +398,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   return (
     <div className="timeline-frame">
+      <BeforeDrawing look={look} />
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={onAct} onWheel={onAct} onKeyDown={onAct} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
         <ol>
           <li ref={top} className="edge">
