@@ -26,7 +26,7 @@ const MOST_TRIES = 5
 /** The clocks of two devices rarely agree. On one that's further behind than this, replies that were read together in a chat
  *  that isn't open can show as new until the server has answered. */
 const CLOCKS_DIFFER_MS = 5 * 60_000
-const isFarAhead = (at: number) => at > Date.now() + CLOCKS_DIFFER_MS
+export const isFarAhead = (at: number) => at > Date.now() + CLOCKS_DIFFER_MS
 
 const readSharing = (): Sharing => {
   try {
@@ -339,7 +339,7 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
   })
   return {
     inside, marking, tellAgain,
-    readHere: (roomId: string, threadId: string): ReadUpTo | undefined => readHere.get(placeOf(roomId, threadId)),
+    readHere: (roomId: string, threadId: string | null): ReadUpTo | undefined => readHere.get(placeOf(roomId, threadId)),
     /** The server has heard that it was read this far or further, as on another device. */
     wasHeard: (roomId: string, threadId: string) => {
       const [place, mine] = [placeOf(roomId, threadId), readHere.get(placeOf(roomId, threadId))]

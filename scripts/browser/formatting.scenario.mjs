@@ -78,7 +78,10 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   step('other apps get it as HTML, and it can be edited without losing anything')
 
   const said = Array.from({length: 24}, (_, i) => `n${i} ${'and more '.repeat(i)}`.trim())
-  for (const body of said) await bob.sendMessage(roomId, {msgtype: 'm.text', body})
+  for (const some of [said.slice(0, 12), said.slice(12)]) { // an answer to the app brings twenty at most, and the first ones are needed below
+    for (const body of some) await bob.sendMessage(roomId, {msgtype: 'm.text', body})
+    await page.getByRole('main').getByText(some.at(-1), {exact: true}).waitFor()
+  }
   for (const sign of ['\u202B', '\u2067', '\u202E']) await bob.sendMessage(roomId, {msgtype: 'm.text', body: `${sign}never ended, so it may not move the time`})
   await bob.sendMessage(roomId, {msgtype: 'm.text', body: `${'and more '.repeat(5)}https://example.org/map`})
   await page.getByRole('main').getByRole('link', {name: 'https://example.org/map'}).waitFor()
