@@ -1,8 +1,8 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index 582a134..b8d4a4d 100644
+index 74220cdfa4452c8cf1fd320d68257699b77b9f01..34c3b72fc234d80a09781582350f05978705ec70 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
-@@ -637,6 +637,10 @@ impl SessionHandler for WithdrawVerificationParams {
+@@ -603,6 +603,10 @@
              .withdraw_verification()
              .await
              .or_failed(session.core(), "withdraw_verification")?;
@@ -14,10 +14,10 @@ index 582a134..b8d4a4d 100644
      }
  }
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
-index 850d62e..9b5558f 100644
+index a10df033a20ffccd7b60a7b3c369d842ff502da7..e84fa634cc8db72ee073ba352d5ae91d09c99401 100644
 --- a/crates/sable-core/src/errors.rs
 +++ b/crates/sable-core/src/errors.rs
-@@ -9,6 +9,7 @@ use matrix_sdk::encryption::{recovery::RecoveryError, secret_storage::{ImportErr
+@@ -9,6 +9,7 @@
  use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind, RetryAfter};
  use matrix_sdk::send_queue::{RoomSendQueueError, RoomSendQueueStorageError};
  use matrix_sdk::{SendOutsideWasm, SyncOutsideWasm};
@@ -25,7 +25,7 @@ index 850d62e..9b5558f 100644
  use matrix_sdk_ui::timeline::Error as TimelineError;
  use web_time::SystemTime;
  
-@@ -445,6 +446,18 @@ fn rejects_session(refresh: &matrix_sdk::RefreshTokenError) -> bool {
+@@ -441,6 +442,18 @@
      }
  }
  
@@ -44,7 +44,7 @@ index 850d62e..9b5558f 100644
  fn client_api_error<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a ruma::api::error::Error> {
      error.downcast_ref::<matrix_sdk::Error>().map_or_else(
          || {
-@@ -557,6 +570,14 @@ fn classify_one(error: &(dyn Error + 'static)) -> Option<Expected> {
+@@ -553,6 +566,14 @@
              "the event is too large to queue",
          ));
      }
@@ -60,10 +60,10 @@ index 850d62e..9b5558f 100644
          return Some(if rejects_session(refresh) {
              Expected::new(
 diff --git a/crates/sable-core/src/messages.rs b/crates/sable-core/src/messages.rs
-index c5dcb7a..9ededd1 100644
+index e086fa1216238a1ab107e35ed0b75290319bbca6..9315f29a45afc84fe18ec0dd1d5d259dfac2a6d8 100644
 --- a/crates/sable-core/src/messages.rs
 +++ b/crates/sable-core/src/messages.rs
-@@ -831,8 +831,8 @@ impl SignedIn {
+@@ -834,8 +834,8 @@
              None
          };
          let encryption = match event.encryption_info() {
@@ -72,13 +72,13 @@ index c5dcb7a..9ededd1 100644
 +            Some(info) => self.encryption_details(room_id, info).await,
 +            None => None,
          };
-         Ok((
-             pretty_json(event.raw().json().get()),
+         Ok(EventSourceOk {
+             source: pretty_json(event.raw().json().get()),
 diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
-index 6cc3fcf..4768d25 100644
+index afcc437be9a52c3b174af09d178656b0767fb4a8..bfe8704bd7a20ec2ae401de974404de4d1b79ada 100644
 --- a/crates/sable-core/src/protocol.rs
 +++ b/crates/sable-core/src/protocol.rs
-@@ -145,6 +145,10 @@ pub enum RpcCode {
+@@ -140,6 +140,10 @@
      BackupPaused,
      /// Secret storage no longer matches the account's identity.
      KeyStorageOutOfSync,
@@ -89,21 +89,21 @@ index 6cc3fcf..4768d25 100644
      /// Static: safe to hide UI.
      Unsupported,
      /// Retryable: keep UI.
-@@ -3061,6 +3065,9 @@ pub struct LatestEventView {
-     #[cfg_attr(feature = "typegen", specta(type = Option<specta_typescript::Number>))]
+@@ -2808,6 +2812,9 @@
+     pub emotes: Vec<PreviewEmote>,
      pub timestamp: Option<u64>,
      pub sending: bool,
 +    /// Refused, or written after one that was. That can hold it up too.
 +    /// Never together with `sending`.
 +    pub failed: bool,
-     #[cfg_attr(feature = "typegen", specta(type = Option<String>))]
      pub event_id: Option<OwnedEventId>,
  }
+ 
 diff --git a/crates/sable-core/src/view/room.rs b/crates/sable-core/src/view/room.rs
-index 56e2073..3573c9f 100644
+index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67ead5deef4 100644
 --- a/crates/sable-core/src/view/room.rs
 +++ b/crates/sable-core/src/view/room.rs
-@@ -390,7 +390,7 @@ fn shown_emotes(text: &str, shown: &str, emotes: Vec<PreviewEmote>) -> Vec<Previ
+@@ -381,7 +381,7 @@
  
  /// Cached, so this costs one deserialization and no request.
  pub(super) fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
@@ -112,7 +112,7 @@ index 56e2073..3573c9f 100644
          let preview = preview.unwrap_or_else(|| Preview::text(""));
          LatestEventView {
              sender,
-@@ -400,7 +400,8 @@ pub(super) fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
+@@ -391,7 +391,8 @@
              body: preview.body,
              emotes: preview.emotes,
              timestamp,
@@ -122,7 +122,7 @@ index 56e2073..3573c9f 100644
              event_id,
          }
      };
-@@ -411,7 +412,6 @@ pub(super) fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
+@@ -402,7 +403,6 @@
              event.sender(),
              remote_preview(&event),
              event.timestamp().map(|at| at.0.into()),
@@ -130,7 +130,7 @@ index 56e2073..3573c9f 100644
              event.event_id().map(ToOwned::to_owned),
          )),
  
-@@ -419,26 +419,34 @@ pub(super) fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
+@@ -410,26 +410,34 @@
              inviter,
              Some(Preview::text("invited you")),
              None,
@@ -173,7 +173,7 @@ index 56e2073..3573c9f 100644
              Some(event_id),
          )),
      }
-@@ -1210,6 +1218,7 @@ mod tests {
+@@ -1077,6 +1085,7 @@
              emotes: Vec::new(),
              timestamp: None,
              sending: false,
@@ -182,10 +182,10 @@ index 56e2073..3573c9f 100644
          };
          let bob = LatestSender {
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index cc3f302..97e8676 100644
+index f966ca5b1131104816017edaa285186b00ed2813..893cf73c0f140031a2f16fc82c5c6931b6035b7d 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -667,6 +667,11 @@ export type LatestEventView = {
+@@ -667,6 +667,11 @@
  	emotes: PreviewEmote[],
  	timestamp: number | null,
  	sending: boolean,
@@ -197,7 +197,7 @@ index cc3f302..97e8676 100644
  	event_id: string | null,
  };
  
-@@ -1731,6 +1736,8 @@ export type RpcCode = { code: "not_logged_in" } | { code: "unknown_subscription"
+@@ -1745,6 +1750,8 @@
  { code: "backup_paused" } |
  /**  Secret storage no longer matches the account's identity. */
  { code: "key_storage_out_of_sync" } |
