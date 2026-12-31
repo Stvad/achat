@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
 import {AppProvider} from '@/app/context'
 import {noticesFacet} from '@/app/extensionPoints'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -136,7 +136,7 @@ it('asks in a line that names the chat, for as long as there’s something to re
   const runtime = resolveFacetRuntimeSync(askAboutTapFeature)
   const [{Component}] = runtime.read(noticesFacet)
   const lake = {id: '!lake:x', name: 'Lake', unread: 1}
-  const chat = {rooms: () => [lake], subscribe: () => () => {}, version: () => 0} as unknown as ChatApi
+  const chat = standIn({rooms: () => [lake]})
   const page = document.createElement('div')
   let root!: Root
   await act(async () => { (root = createRoot(page)).render(<AppProvider chat={chat} runtime={runtime}><Component /></AppProvider>) })
