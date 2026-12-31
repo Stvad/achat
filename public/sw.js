@@ -948,11 +948,11 @@ const handleMessage = async push => {
   kept.catch(() => {}) // whoever needs it finds out
   const noteShown = self.notePush(kept, push.sentAt)
   const isAboutReaction = isReaction(push)
-  const looked = lookIn(roomId)
   const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
   /** What was chosen when the message was to be read. */
   const until = Date.now() + STORAGE_MS
   const asked = knownOf(roomId, until).then(known => (known.isUnsure ? knownOf(roomId, until) : known)) // the storage may only just be waking up
+  const looked = asked.then(() => lookIn(roomId)) // and then it's awake
   const reading = asked.then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain}, kept)))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
