@@ -1,6 +1,5 @@
 {
  "chromium": {
-  "answers": 21,
   "asleep": 95,
   "beside": 16,
   "bridged-chats": 59,
@@ -128,7 +127,6 @@
   "writing": 14
  },
  "webkit": {
-  "answers": 25,
   "asleep": 88,
   "beside": 21,
   "bridged-chats": 63,
