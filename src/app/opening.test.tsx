@@ -266,6 +266,17 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true, '$new')
   })
 
+  it('believes somebody who sent something when it was all there already, and only then hears that it is', async () => {
+    await draw()
+    await find(null)
+    say('$new')
+    await draw()
+    await act(async () => opening.clear())
+    await arrive(true, '$new')
+    isOpen(true, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
   it('takes a few for read that are on screen with the line, also for somebody who is writing', async () => {
     await draw()
     await find(null)
@@ -292,6 +303,7 @@ describe('when what was missed hasn’t arrived yet', () => {
     if (what === 'sending one') await act(async () => opening.clear())
     if (what === 'losing their place') await act(async () => opening.doubt())
     isOpen(false)
+    say('$new')
     await arrive(true, '$new')
     isOpen(false, '$new')
     expect(goTo).not.toHaveBeenCalled()

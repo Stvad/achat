@@ -115,8 +115,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
   const latest = useRef({isAway, isHidden, isAllDrawn, all, jumping, behind})
   useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, all, jumping, behind} })
-  /** What was on the page when somebody last did something in the conversation. */
+  /** What was on the page when somebody last did something in the conversation, or sent something. */
   const vouchedFor = useRef<string | null>(null)
+  const vouchForAll = useCallback(() => { vouchedFor.current = latest.current.isAllDrawn ? latest.current.all : null }, [])
   /** The view has gone where it should, or can't. */
   const arrive = useCallback((part: Partial<Opening> = {}) => setOpening(now => ({...now, ...part, view: 'there'})), [])
   // Noticed while drawing: in an effect, what came with the mark would count as read first. It has a state of its own, because
@@ -265,9 +266,12 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       setOpening(now => ({...now, ...(now.absence && wasAtEnd ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
     }, [isStopped]),
     vouch: useCallback(() => {
-      vouchedFor.current = latest.current.isAllDrawn ? latest.current.all : null
+      vouchForAll()
       setOpening(now => ((now.sure && !now.marked) || !now.showing ? now : {...now, sure: true, marked: false}))
-    }, []),
-    clear: useCallback(() => setOpening(now => ({...now, ...DONE, absence: now.absence})), []),
+    }, [vouchForAll]),
+    clear: useCallback(() => {
+      vouchForAll()
+      setOpening(now => ({...now, ...DONE, absence: now.absence}))
+    }, [vouchForAll]),
   }
 }
