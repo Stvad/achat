@@ -132,12 +132,15 @@ const lookUp = async (id: string) => {
 const strangers = {known: async () => [], met: async () => [], lookUp}
 
 it('leads to the chat with the person who was chosen', async () => {
+  location.hash = '#/'
   location.hash = '#/screen/new'
+  const before = history.length
   const {page, box, button} = await open('new', {people: strangers, joining: {addressIn, direct: async id => `!with ${id}`}})
   await type(box(), KIM.id)
   expect(page.querySelector('.name')!.textContent).toBe('Kim')
   await act(async () => button()!.click())
   expect(location.hash).toBe(roomHref(`!with ${KIM.id}`))
+  expect(history.length, 'in place of the screen, so back leads to the list').toBe(before)
 })
 
 it('looks for the address as it was corrected, after a link that led to nobody', async () => {
@@ -173,6 +176,19 @@ it('neither picks somebody nor makes the group when Enter is pressed while it’
   expect([isLetThrough(name!), isLetThrough(box!)], 'or a browser would send the form').toEqual([false, false])
   expect(page.querySelector('.picked')).toBeNull()
   expect(group).not.toHaveBeenCalled()
+})
+
+it('shows the room that a link is about, and joins it only after a tap', async () => {
+  location.hash = '#/screen/join'
+  const link = 'https://matrix.to/#/%23hall%3Aexample.org'
+  const look = async () => ({id: '!hall', name: 'Open house', topic: 'Come in', picture: null, people: 2, encrypted: false, space: false, access: 'open' as const})
+  const join = vi.fn<ChatApi['joining']['join']>(async () => '!hall')
+  const {page} = await open('join', {joining: {addressIn, look, join}}, link)
+  for (const words of ['Open house', 'Come in', '2 people · not encrypted']) expect(page.textContent).toContain(words)
+  expect(join).not.toHaveBeenCalled()
+  await act(async () => named(page, 'Join')!.click())
+  expect(join).toHaveBeenCalledExactlyOnceWith(addressIn(link))
+  expect(location.hash).toBe(roomHref('!hall'))
 })
 
 it('leads from a link to a space that somebody is in to the list, because there’s no conversation', async () => {

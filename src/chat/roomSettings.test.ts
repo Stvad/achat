@@ -3,6 +3,8 @@ import type {Role, RoomPerson} from './api'
 import type {ChatCore} from './core'
 import {createRoomSettings} from './roomSettings'
 
+vi.mock('./shrink', () => ({toSquarePicture: async () => new Blob(['cut'])}))
+
 type Rights = {can_kick?: boolean; can_ban?: boolean; can_change_power_levels?: boolean; own_power_level: number}
 const settings = (members: object) => createRoomSettings({engine: {rpc: {members}}} as unknown as ChatCore)
 const allowed = (rights: Rights, levels: object = {}) => settings({
@@ -182,4 +184,16 @@ it('knows who may mention everyone, by the rules of the room', async () => {
   }}} as unknown as ChatCore).mayMentionEveryone('!r:x', id)
   expect([await may(50), await may(51), await may(50, '@bea:x'), await may(0, '@bea:x')]).toEqual([true, false, false, true])
   expect([await may(10, '@gone:x'), await may(11, '@gone:x')], 'who isn’t known has the usual rights').toEqual([true, false])
+})
+
+it('gives a room only the cut picture, because a file can say where it was taken, and takes it away', async () => {
+  const setAvatar = vi.fn(async () => {})
+  const upload = vi.fn<(picture: Blob) => Promise<string>>(async () => 'mxc://x/cut')
+  const {setPicture} = createRoomSettings({engine: {rpc: {room_state: {setAvatar}}, upload}} as unknown as ChatCore)
+  await setPicture('!r:x', new File(['with a place'], 'lake.jpg'))
+  expect(await upload.mock.calls[0][0].text()).toBe('cut')
+  expect(setAvatar).toHaveBeenLastCalledWith({room_id: '!r:x', url: 'mxc://x/cut'})
+  await setPicture('!r:x', null)
+  expect(upload).toHaveBeenCalledOnce()
+  expect(setAvatar).toHaveBeenLastCalledWith({room_id: '!r:x', url: null})
 })
