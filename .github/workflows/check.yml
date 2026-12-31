@@ -10,7 +10,7 @@ permissions:
 concurrency: browser-round-trial
 
 jobs:
-  # Each commit gets one round. What that found has its issues.
+  # Each commit gets one whole round. What that found has its issues.
   new:
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -97,10 +97,10 @@ jobs:
         run: |
           node scripts/browser-round.mjs parts 12 "$ENDED" finds.json | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -s finds.json ]; then echo any=yes >> "$GITHUB_OUTPUT"; fi
-        shell: bash # with pipefail
+        shell: bash # with pipefail: it fails for a round that isn't whole, and then this commit gets another
         env:
           ENDED: ${{ needs.browser.result }}
-      - if: steps.sum.outputs.any == 'yes'
+      - if: ${{ !cancelled() && hashFiles('finds.json') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: found
@@ -111,6 +111,7 @@ jobs:
   say:
     name: Say so in issues
     needs: [new, found]
+    # Not for a trial on another branch.
     if: ${{ !cancelled() && needs.new.outputs.is == 'yes' && (needs.found.outputs.any == 'yes' || needs.found.result != 'success') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -129,7 +130,7 @@ jobs:
         with:
           name: found
           path: finds
-      - run: node scripts/fuzz-issues.mjs finds "$RUN" --browser --dry-run
+      - run: node scripts/test-issues.mjs finds "$RUN" --browser --dry-run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
