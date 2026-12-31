@@ -34,6 +34,19 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
+/** What public/sw/kept.js keeps for notifications, by path. Nothing after signing out. `target` is a page or a service worker. */
+export const keptPaths = target => target.evaluate(async () => {
+  if (!(await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')) return []
+  const answer = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const database = await answer(indexedDB.open('kept-for-notifications'))
+  const paths = await answer(database.transaction('kept').objectStore('kept').getAllKeys())
+  database.close()
+  return paths
+})
+
 /** Waits until the engine has stored the key of this message, and is sure whose it is, unless it `mayBeUnsure`: one that came from the backup
  *  isn't surely its sender's. `beside` has public/sw/decrypt.js, which reads it. */
 export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
@@ -281,6 +294,14 @@ export const sendInThread = (client, roomId, threadId, body, before = threadId) 
 /** What a client has of a room, threads included. */
 export const eventsIn = (client, roomId) => [...client.getRoom(roomId).getLiveTimeline().getEvents(), ...client.getRoom(roomId).getThreads().flatMap(({events}) => events)]
 
+const threadsPressedAt = new WeakMap()
+/** The icon in a conversation's header. A test can press it again so soon that achat takes that for the second half of a double tap. */
+export const pressThreads = async (page, name) => {
+  await until('the icon to take another press', () => Date.now() - (threadsPressedAt.get(page) ?? 0) > 500)
+  await page.getByRole('button', {name, exact: true}).click()
+  threadsPressedAt.set(page, Date.now())
+}
+
 let asked = 0
 /** Straight from the server: by event, then kind, then person. */
 export const receiptsIn = async (client, roomId) => {
@@ -452,7 +473,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
     await on.getByLabel('Recovery key or passphrase').fill(recoveryKey)
     await on.getByRole('button', {name: 'Unlock'}).click()
-    await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+    await on.getByRole('button', {name: 'Enter recovery key'}).or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
     ...people, homeserver, browserName, app, asLive, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,

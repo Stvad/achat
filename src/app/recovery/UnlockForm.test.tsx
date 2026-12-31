@@ -38,12 +38,12 @@ const unlocked = async ({says, change, turn}: {says: string; change: (account: A
     if (call === 'see backup answered' && account.isBackupOff) await say(true) // for a moment
   })
   let tell: (event: CoreEvent) => void = () => {}
-  const say = (backup: boolean) => act(async () => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent))
+  const say = (backup: boolean, holdsKeys = true) => act(async () => tell({type: 'encryption_status', status: {verification: holdsKeys ? 'verified' : 'unverified', recovery: 'incomplete', cross_signing_ready: holdsKeys, backup_unlocked: backup}} as CoreEvent))
   Object.assign(me.engine, {onEvent: (listener: typeof tell) => { tell = listener; return () => {} }})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<RecoveryBanner me={me} />))
-  await say(false)
+  await say(false, false)
   await press('Enter recovery key')
   const box = page.querySelector('input')!
   await act(async () => {
@@ -87,6 +87,34 @@ it('asks about a backup that another app turned off, though it opens for a momen
   await say(false)
   await press('Turn it on')
   await vi.waitFor(() => expect(account.isBackupOff).toBe(false))
+})
+
+it('can be put off when only the backup is missing, also from the open form, until that is solved', async () => {
+  const {say} = await askedAboutBackup()
+  await say(false)
+  await press('Not now')
+  await press('Later')
+  expect(page.textContent).toBe('')
+  await say(true)
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  await say(false)
+  expect(page.textContent, 'the backup may still come').toBe('Connecting to the backup of your messages…')
+  await act(async () => vi.advanceTimersByTime(5000))
+  vi.useRealTimers()
+  expect(page.textContent).toContain('This device is verified, but not connected to the backup')
+  await press('Later')
+  expect(page.textContent).toBe('')
+})
+
+it('can’t be put off on a device without any keys', async () => {
+  const {me} = new Account().device()
+  const status = async () => ({verification: 'unverified', recovery: 'incomplete', cross_signing_ready: false, backup_unlocked: false})
+  Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
+  page = document.body.appendChild(document.createElement('div'))
+  root = createRoot(page)
+  await act(async () => root.render(<RecoveryBanner me={me} />))
+  await shows('Unlock your encrypted history on this device.')
+  expect(page.textContent).not.toContain('Later')
 })
 
 describe('during a tap', () => {

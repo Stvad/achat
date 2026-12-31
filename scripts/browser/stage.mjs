@@ -62,7 +62,7 @@ const openPage = async (view, {user, recoveryKey, room}) => {
   await fixture.fillSignIn(page, gate.url, user)
   await page.getByRole('link', {name: room}).first().waitFor({timeout: 40_000})
   await unlockWith(page, recoveryKey)
-  await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached', timeout: 40_000})
+  await page.getByRole('button', {name: 'Enter recovery key'}).or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached', timeout: 40_000})
   return {page, gate, served}
 }
 

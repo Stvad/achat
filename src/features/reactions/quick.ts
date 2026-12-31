@@ -31,7 +31,7 @@ export const asSent = (mine: readonly string[], key: string): string | undefined
 }
 
 /** Other apps also save words and addresses of pictures. A part of an emoji can be invisible. */
-const isEmoji = (key: unknown): key is string =>
+export const isEmoji = (key: unknown): key is string =>
   typeof key === 'string' && /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(key) && [...new Intl.Segmenter().segment(key)].length === 1
 
 /**

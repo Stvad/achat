@@ -162,24 +162,30 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
     }
   }
 
+  const placeOf = (message: Message, key: string) => `${message.roomId} ${eventIdOf(message)} ${key}`
+  const isMine = (message: Message, key: string): boolean => {
+    const last = clicked.get(placeOf(message, key))
+    const isUnseen = last && !last.wasShown && Date.now() - last.at < UNSEEN_MS
+    return last && (last.lay || isUnseen) ? last.on : inList({message, key, on: false}) ?? message.reactions.some(each => each.key === key && each.mine)
+  }
+
   const toggle = async (message: Message, key: string): Promise<void> => {
     for (const [place, {at, lay}] of clicked) if (!lay && Date.now() - at > REMEMBERED_MS) clicked.delete(place)
-    const place = `${message.roomId} ${eventIdOf(message)} ${key}`
+    const place = placeOf(message, key)
     const last = clicked.get(place)
-    const isShown = inList({message, key, on: false}) ?? message.reactions.some(each => each.key === key && each.mine)
+    const on = !isMine(message, key)
     if (!last) {
-      const one: Clicked = {message, key, on: !isShown, at: Date.now(), wasShown: false, lay: null, isFast: false, told: 0, open: 0, failure: null, done: null, wake: () => {}}
+      const one: Clicked = {message, key, on, at: Date.now(), wasShown: false, lay: null, isFast: false, told: 0, open: 0, failure: null, done: null, wake: () => {}}
       clicked.set(place, one)
       try {
         await call(one, tell(one))
       } catch (error) {
+        if (isDuplicate(error)) return // given on another device, which this one hasn't heard of
         if (clicked.get(place) === one && !one.lay) clicked.delete(place)
         throw error
       }
       return
     }
-    const isUnseen = !last.wasShown && Date.now() - last.at < UNSEEN_MS
-    const on = !(last.lay || isUnseen ? last.on : isShown)
     const isLookedAfter = last.lay !== null
     const isFast = Date.now() - last.at < WATCHED_MS
     Object.assign(last, {message, on, at: Date.now(), wasShown: false, lay: withReaction(key, userId, on), isFast, told: 0, failure: null})
@@ -199,7 +205,7 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
   }
 
   return {
-    toggle,
+    toggle, isMine,
     /** The message as it is after the last click. */
     shown: (item: TimelineItemView): TimelineItemView => {
       for (const one of clicked.values()) if (one.message.eventId === item.event_id) {

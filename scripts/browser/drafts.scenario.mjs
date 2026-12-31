@@ -1,7 +1,7 @@
 // What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
-import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, signOut, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, pressThreads, signOut, until} from './fixture.mjs'
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot: take}) => {
@@ -197,7 +197,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.getByRole('link', {name: /Secret plans/}).getByText('my draft').waitFor()
   await page.getByRole('link', {name: /Secret plans/}).click()
   await written('my draft')
-  await page.getByRole('link', {name: 'Threads, with a draft'}).click()
+  await pressThreads(page, 'Threads, with a draft')
   await page.getByRole('region', {name: 'Threads', exact: true}).getByRole('link', {name: /I can bring/}).click()
   await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
@@ -216,10 +216,10 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await page.goto(`${app}/#/`)
   await page.reload()
   await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('link', {name: 'Threads, with a draft'}).waitFor()
+  await page.getByRole('button', {name: 'Threads, with a draft'}).waitFor()
   await page.locator('.message', {hasText: 'bring cake'}).getByRole('link', {name: /repl/}).getByText('Draft', {exact: true}).waitFor()
   await shot('files-in-a-thread', page)
-  await page.getByRole('link', {name: 'Threads, with a draft'}).click()
+  await pressThreads(page, 'Threads, with a draft')
   await page.getByRole('region', {name: 'Threads', exact: true}).getByRole('link', {name: /Draft/}).click()
   await staging().getByRole('button', {name: 'Cancel'}).click()
   await staging().waitFor({state: 'hidden'})
@@ -227,7 +227,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   await written('my draft')
-  assert.equal(await page.getByRole('link', {name: 'Threads, with a draft'}).count(), 0)
+  assert.equal(await page.getByRole('button', {name: 'Threads, with a draft'}).count(), 0)
   step('a thread keeps what’s half written in it apart from its room')
 
   const second = await context.newPage()

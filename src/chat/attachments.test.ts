@@ -250,7 +250,9 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
     return [blob?.type ?? null, ...engine.media.mock.calls.flat().filter(Boolean)]
   }
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/png'})).toEqual(['image/jpeg', 'small'])
-  expect(await preview('m.image', {source: 'full', mime: 'image/png'})).toEqual(['image/png', 'full', 800])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png'})).toEqual(['image/png', 'full', 960])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 600_000})).toEqual(['image/png', 'full', 960])
+  expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
 })
@@ -289,7 +291,7 @@ it('waits for a file that’s still on its way, and says so, but not for one tha
   const preview = createAttachments({engine: {media, rpc: {room_state: {}}}} as unknown as ChatCore).preview(photo)
   await vi.advanceTimersByTimeAsync(1000)
   expect((await preview)?.size, 'a photo that came without a small one').toBe(1)
-  expect(media.mock.calls).toEqual([['mxc://x/film', 800], ['mxc://x/film', 800]])
+  expect(media.mock.calls).toEqual([['mxc://x/film', 960], ['mxc://x/film', 960]])
   media.mockReset().mockRejectedValue(new Error('Gone'))
   await expect(waitForFile({media} as unknown as Engine, film)).rejects.toThrow('Gone')
   expect(media).toHaveBeenCalledTimes(1)

@@ -3,7 +3,9 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {forgetNotifications} from '../src/features/messagePush.ts'
 import {closeNotifications} from '../src/features/pushSubscription.ts'
-import {device, GROUP} from './notificationDevice.mjs'
+import {readFileSync} from 'node:fs'
+import {IDBFactory} from 'fake-indexeddb'
+import {device, GROUP, ROOMS} from './notificationDevice.mjs'
 
 beforeEach(() => void vi.useFakeTimers({now: 1_000_000}))
 afterEach(() => {
@@ -377,6 +379,54 @@ it('takes down a reminder that was only just shown so that it’s gone', async (
   }
 })
 
+it('takes down that of a thread while achat is on the screen, also if it can’t be read what was chosen', async () => {
+  const windows = []
+  const phone = phoneOn({windows})
+  await phone.push({threadId: '$t', ...text('one')})
+  await wait(5000)
+  windows.push({id: 'page', visibilityState: 'visible'})
+  phone.breakAt('/show')
+  await phone.push({threadId: '$t', ...text('two')}, 5000)
+  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+})
+
+it('goes by the database that the page and the service worker share, until somebody signs out', async () => {
+  vi.useFakeTimers({now: 1_000_000, toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  /** The database goes on by itself, and gets its time in between. */
+  const pass = async ms => {
+    for (let past = 0; past < ms; past += 50) {
+      for (let turn = 0; turn < 15; turn++) await new Promise(resolve => setImmediate(resolve))
+      await wait(50)
+    }
+  }
+  const indexedDB = new IDBFactory()
+  const page = {}
+  new Function('self', 'indexedDB', 'caches', readFileSync('public/sw/kept.js', 'utf8'))(page, indexedDB, {has: async () => false, delete: async () => {}})
+  const kept = await page.keptForNotifications.make()
+  const choose = show => kept.put('/show', Response.json({show}))
+  await choose('message')
+  await kept.put('/rooms', Response.json(ROOMS))
+  const phone = phoneOn({indexedDB, show: null, rooms: {}})
+  void phone.push(text('one'))
+  await pass(4000)
+  expect(onScreen(phone)).toEqual([['Dinner', 'Bob: one']])
+  void phone.read([room(0)])
+  await pass(4000)
+  expect(onScreen(phone)).toEqual([])
+  await choose('name')
+  void phone.push(text('two'))
+  await pass(4000)
+  expect(onScreen(phone)).toEqual([['Dinner', 'New message from Bob']])
+  void phone.push(text('three'))
+  await page.keptForNotifications.forget()
+  void phone.act(() => closeNotifications(() => true))
+  await pass(8000)
+  expect(onScreen(phone).flat().join(), 'also that on its way').not.toMatch(/Dinner|Bob/)
+  void phone.push(text('four'))
+  await pass(4000)
+  expect(onScreen(phone), 'with the one from before').toEqual([['achat', '2 new messages']])
+})
+
 describe('in Safari, which keeps several with the same tag', () => {
   const says = ({shown}) => [...shown.values()].map(({body}) => body)
 
@@ -430,7 +480,7 @@ describe('in Safari, which keeps several with the same tag', () => {
       vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
       vi.stubGlobal('matchMedia', () => ({matches: true}))
       vi.stubGlobal('localStorage', {getItem: () => null, setItem: () => {}, removeItem: () => {}})
-      vi.stubGlobal('caches', {delete: async () => { for (const path of Object.keys(phone.kept)) delete phone.kept[path] }})
+      vi.stubGlobal('keptForNotifications', {forget: async () => { for (const path of Object.keys(phone.kept)) delete phone.kept[path] }})
       signedOut = forgetNotifications(() => true)
     })
     await wait(100)

@@ -144,7 +144,8 @@ beforeEach(() => {
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission, prototype: {renotify: false}})
-  vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({match: async () => undefined, put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('keptForNotifications', {forget: async () => { names = null; return true }, open: async () => ({match: async () => undefined}), make: async () => ({match: async () => undefined, put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('caches', {delete: async () => true, has: async () => false, open: async () => ({match: async () => undefined})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
     return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})
@@ -627,7 +628,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Notifications', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Notifications', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
@@ -681,7 +682,7 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
   })
 })
 
@@ -783,12 +784,24 @@ describe('before signing in', () => {
     expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
   })
 
+  it('leaves nothing for notifications of an account that’s gone, also if it signed out in a version that didn’t know of it', async () => {
+    names = 'Dinner'
+    account.wasSignedOut = true
+    await start()
+    expect(names, 'the server ended the login, and it can come back').toBe('Dinner')
+    account.wasSignedOut = false
+    await start()
+    expect([names, page.querySelector('form')]).toEqual([null, expect.anything()])
+  })
+
   it('nor when the page was loaded again for that', async () => {
     account.wasSignedOut = true
     sessionStorage.setItem('achat.sign-in-again', 'yes')
+    names = 'Dinner'
     useBrowser({userAgent: 'iPhone'})
     await start()
     expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+    expect(names, 'the login can come back').toBe('Dinner')
   })
 })
 

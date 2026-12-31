@@ -32,5 +32,25 @@
   /** The last ones with this one, which can take the place of what was noted of the same thing before. */
   const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-MOST)
 
-  self.notes = {pause, within, openWindows, windowsOfAchat, isVisible, seenAs, read, change, withNote}
+  /** Whether something can be noted now, or why not, and how long that took. `change` says nothing of that, because a notification comes first. */
+  const tryToNote = async cache => {
+    const from = Date.now()
+    const keep = async () => {
+      if (!(await self.keptForNotifications.known()).length) return 'nothing is noted without a choice of what to show' // as in `change`
+      const kept = await cache
+      await kept.put('/tried', Response.json({at: from}))
+      return (await read(kept, '/tried'))?.at === from ? undefined : 'not kept'
+    }
+    const failure = await keep().catch(({name, message}) => (name === 'Error' ? message : name))
+    return {ms: Date.now() - from, ...(failure && {failure})}
+  }
+  let tried = Promise.resolve()
+  /** Answers Settings (src/features/notesKeeper.ts), also since when this service worker is the one here. Several lists can ask at once, and one
+   *  would find what another has written. */
+  const sayHowNotesGo = async (port, cache, since) => {
+    const mine = tried = tried.then(() => tryToNote(cache))
+    port.postMessage({...await mine, since: await since})
+  }
+
+  self.notes = {pause, within, openWindows, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
 }

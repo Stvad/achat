@@ -1,6 +1,7 @@
 // A device for the tests of public/sw.js that keeps the notifications it shows.
 import {readFileSync} from 'node:fs'
 import {vi} from 'vitest'
+import {noDatabase} from './noDatabase.mjs'
 import {clearReadNotifications} from '../src/features/messagePush.ts'
 
 export const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
@@ -16,7 +17,7 @@ export const BOB = {id: '@bob:x', name: 'Bob'}
  *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
  *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
  *  `isSafari` keeps several with the same tag, the newest last, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). */
-export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
+export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
@@ -61,7 +62,7 @@ export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafar
     }
     listeners = {}
     const heard = listeners
-    const caches = {open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
+    const caches = {has: async () => true, open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
@@ -89,7 +90,7 @@ export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafar
         }),
       },
     }
-    const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
+    const load = path => new Function('self', 'caches', 'indexedDB', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, indexedDB, (...paths) => paths.forEach(load))
     load('/sw.js')
     Object.assign(self, {decryptMessage, fetchKey, openMessage})
   }
@@ -143,6 +144,8 @@ export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafar
     for (const path of Object.keys(kept)) delete kept[path]
     shown.clear()
   }
+  /** The browser's storage fails for this one. */
+  const breakAt = path => void Object.defineProperty(kept, path, {configurable: true, get: () => { throw new Error('The browser gave up.') }})
   /** Something that the app does. */
   const act = async does => {
     asPage()
@@ -186,5 +189,5 @@ export const device = ({keepsOrder = false, isSafari = false, isQuiet = !isSafar
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, breakAt, setAppBadge}
 }

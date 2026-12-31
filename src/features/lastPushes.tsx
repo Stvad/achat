@@ -1,6 +1,7 @@
 // When the last messages were announced to this device, as the service worker noted it (public/sw/pushes.js).
 import {NotificationNotes, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
+import {aboutNotesKeeper} from './notesKeeper'
 
 /** In milliseconds. */
 interface Push extends Note {
@@ -17,5 +18,5 @@ const outcomeOf = ({late, shown, wasOpen}: Push) =>
   `${late === undefined ? 'came' : `came ${seconds(late)} after it was sent`}, ${wasOpen ? 'and wasn’t shown because achat was open' : shown === undefined ? 'and wasn’t shown' : `shown after ${seconds(shown)}`}`
 
 export const LastPushes = () => (
-  <NotificationNotes title="Last messages announced here" about="If a notification comes late or lacks a message, this says whether this device heard of it." read={readPushes} outcomeOf={outcomeOf} detailsOf={() => ''} />
+  <NotificationNotes title="Last messages announced here" about="If a notification comes late or lacks a message, this says whether this device heard of it." read={readPushes} aboutKeeper={aboutNotesKeeper} outcomeOf={outcomeOf} detailsOf={() => ''} />
 )

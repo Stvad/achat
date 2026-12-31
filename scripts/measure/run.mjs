@@ -92,7 +92,7 @@ const signedIn = async (browserName, account) => {
     await page.getByRole('button', {name: 'Enter recovery key'}).click()
     await page.getByLabel('Recovery key or passphrase').fill(account.recoveryKey)
     await page.getByRole('button', {name: 'Unlock'}).click()
-    await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+    await page.getByRole('button', {name: 'Enter recovery key'}).or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
     await roomsShown(page, account.rooms)
     log(`${browserName} is signed in, and reads all messages for the search`)
     await hurrySearch(page)

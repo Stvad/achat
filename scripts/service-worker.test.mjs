@@ -3,12 +3,13 @@
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
+import {noDatabase} from './noDatabase.mjs'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled, also what comes with the answer. */
-const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, status = 204, showNotification = vi.fn(async () => {})} = {}) => {
+const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, status = 204, showNotification = vi.fn(async () => {}), openCache = async cache => cache, claim = async () => {}} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -24,10 +25,10 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
-    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow},
+    registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow, claim},
   }
-  const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
-    self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+  const load = path => new Function('self', 'indexedDB', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
+    self, noDatabase, {has: async () => true, open: () => openCache(cache), delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
   load('/sw.js')
   const fire = async (type, event) => {
     const waits = []
@@ -40,7 +41,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
     })
     for (const each of waits) await each // more can be added meanwhile
   }
-  return {fire, stored, server, openWindow, showNotification, setAppBadge}
+  return {self, fire, stored, server, openWindow, showNotification, setAppBadge}
 }
 
 it('keeps a report while the server is failing', async () => {
@@ -288,4 +289,93 @@ it.each([
   await fire('push', push)
   const [, {icon, badge}] = showNotification.mock.calls[0]
   expect([icon, badge], 'node scripts/icons.mjs').toEqual(['icon-192', 'badge-96'].map(name => `data:image/png;base64,${readFileSync(`public/${name}.png`, 'base64')}`))
+})
+
+describe('what Settings hears about the notes', () => {
+  const asked = async phone => {
+    const answers = []
+    await phone.fire('message', {data: 'how-notes-go', ports: [{postMessage: answer => answers.push(answer)}]})
+    expect(answers).toHaveLength(1)
+    return answers[0]
+  }
+
+  it('says since when this service worker is the one here, and that it can keep notes', async () => {
+    const phone = start({show: 'message'})
+    const before = Date.now()
+    await phone.fire('activate', {})
+    const answer = await asked(phone)
+    expect(answer).toEqual({since: expect.any(Number), ms: expect.any(Number)})
+    expect(answer.since).toBeGreaterThanOrEqual(before)
+  })
+
+  it('takes over the pages without waiting for the browser’s cache', async () => {
+    const claim = vi.fn(async () => {})
+    await start({openCache: () => new Promise(() => {}), claim}).fire('activate', {})
+    expect(claim).toHaveBeenCalledOnce()
+  })
+
+  it('counts only the time that the notes take, and takes two lists that ask at once for no failure', async () => {
+    vi.useFakeTimers({now: 1_000_000})
+    try {
+      const phone = start({show: 'message'})
+      const places = []
+      phone.self.keptForNotifications.known = async () => [{}]
+      phone.self.keptForNotifications.open = async () => {
+        const mine = places.push(null)
+        return {put: async (path, value) => {
+          await new Promise(resolve => setTimeout(resolve, mine === 1 ? 50 : 20)) // the first one is slow, and gets over the second
+          phone.stored.set(path, value)
+        }, match: async path => {
+          await new Promise(resolve => setTimeout(resolve, 20))
+          return phone.stored.get(path)?.clone()
+        }}
+      }
+      const first = asked(phone)
+      await vi.advanceTimersByTimeAsync(20)
+      const second = asked(phone)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await Promise.all([first, second])).toEqual([{since: undefined, ms: 70}, {since: undefined, ms: 40}])
+    } finally {
+      vi.useRealTimers()
+    }
+    vi.useFakeTimers()
+    try {
+      let isStuck = false
+      const phone = start({show: 'message', openCache: async cache => (isStuck ? new Promise(() => {}) : cache)})
+      const place = await phone.self.keptForNotifications.open()
+      Object.assign(phone.self.keptForNotifications, {known: async () => [{}], open: async () => place})
+      isStuck = true
+      const answer = asked(phone)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await answer, 'the cache of the app hangs, and the notes don’t').toEqual({since: undefined, ms: 0})
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says why nothing can be kept, and names no day if it couldn’t note that', async () => {
+    const phone = start({show: 'message'})
+    phone.stored.set('/since', Response.json({at: 1})) // of the one before
+    phone.stored.set = () => { throw new DOMException('Full', 'QuotaExceededError') }
+    await phone.fire('activate', {})
+    expect(await asked(phone)).toMatchObject({since: undefined, failure: 'QuotaExceededError'})
+    phone.stored.set = () => { throw new Error('The browser’s storage doesn’t answer.') }
+    expect(await asked(phone), 'achat’s own words, where a name says nothing').toMatchObject({failure: 'The browser’s storage doesn’t answer.'})
+  })
+
+  it('says why also if it can’t even be read, and that nothing is noted where nobody has chosen what to show', async () => {
+    const phone = start({show: 'message'})
+    phone.self.keptForNotifications.known = async () => { throw new DOMException('Unable to open database file on disk', 'UnknownError') }
+    expect(await asked(phone)).toMatchObject({failure: 'UnknownError'})
+    expect(await asked(start())).toMatchObject({failure: 'nothing is noted without a choice of what to show'})
+  })
+
+  it('notices if the browser says it kept something, and didn’t', async () => {
+    const phone = start({show: 'message'})
+    const set = phone.stored.set.bind(phone.stored)
+    phone.stored.set = () => phone.stored
+    expect(await asked(phone)).toMatchObject({failure: 'not kept'})
+    set('/tried', Response.json({at: Date.now() - 1})) // from a time when it still did
+    expect(await asked(phone)).toMatchObject({failure: 'not kept'})
+  })
 })
