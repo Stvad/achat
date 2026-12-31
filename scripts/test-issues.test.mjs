@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, it, onTestFinished} from 'vitest'
@@ -70,8 +70,8 @@ it('does the same for the browser tests, apart from the random ones', () => {
   expect(readFinds({}, KINDS.browser)).toMatchObject([{name: 'Browser round'}])
 })
 
-describe('starting the session that looks into it', () => {
-  const [before, job] = readFileSync('.github/workflows/fuzz-nightly.yml', 'utf8').split(/^ {2}triage:\n/m)
+describe.each([['fuzz-nightly.yml', 'Nightly fuzz run failed'], ['browser-round.yml', 'Browser round failed']])('starting the session that looks into it (%s)', (workflow, SAYS) => {
+  const [before, job] = readFileSync(`.github/workflows/${workflow}`, 'utf8').split(/^ {2}triage:\n/m)
   const [, script] = /^ {6}- run: \|\n((?: {10}.*\n)+)/m.exec(job)
 
   /** The step itself, with a stand-in for curl that notes each call. */
@@ -85,7 +85,7 @@ describe('starting the session that looks into it', () => {
   }
   const secrets = {FIRE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire', FIRE_TOKEN: 'token'}
   /** Its options are what keeps the answer and the address out of the log, and makes it fail for a refusal. */
-  const CALL = String.raw`--silent --fail --output /dev/null --write-out The answer was %{http_code}.\n --max-time 60 --header Authorization: Bearer token --header anthropic-version: 2026-10-21 --header Content-Type: application/json --data {"text": "Nightly fuzz run failed: ${RUN}"} --url ${secrets.FIRE_URL}`
+  const CALL = String.raw`--silent --fail --output /dev/null --write-out The answer was %{http_code}.\n --max-time 60 --header Authorization: Bearer token --header anthropic-version: 2026-10-21 --header Content-Type: application/json --data {"text": "${SAYS}: ${RUN}"} --url ${secrets.FIRE_URL}`
 
   it('calls once, says nothing of its own, and fails if the call does', () => {
     expect(start(secrets)).toEqual({status: 0, stdout: '', calls: [CALL]})
@@ -108,13 +108,37 @@ describe('starting the session that looks into it', () => {
     expect(job).not.toContain('continue-on-error')
     expect(job.match(/^ {6}- .*/gm)).toEqual(['      - run: |'])
   })
+})
 
-  it('runs after the issues, once for each night with a failure', () => {
+describe('when that session is started', () => {
+  const jobIn = workflow => readFileSync(`.github/workflows/${workflow}`, 'utf8').split(/^ {2}triage:\n/m)[1]
+  const runs = (job, needs, {event_name = 'schedule', run_attempt = 1, ref = 'refs/heads/main', isCancelled = false} = {}) =>
+    new Function('needs', 'github', 'cancelled', `return ${/^ {4}if: \$\{\{ (.*) \}\}$/m.exec(job)[1]}`)(needs, {event_name, run_attempt, ref}, () => isCancelled)
+  const NOT_THEN = [{event_name: 'workflow_dispatch'}, {run_attempt: 2}, {isCancelled: true}]
+
+  it('is after the issues, once for each night with a failure', () => {
+    const job = jobIn('fuzz-nightly.yml')
     expect(job).toContain('\n    needs: [fuzz, say]\n')
-    const [, condition] = /^ {4}if: \$\{\{ (.*) \}\}$/m.exec(job)
-    const runs = (result, {event_name = 'schedule', run_attempt = 1, isCancelled = false} = {}) =>
-      new Function('needs', 'github', 'cancelled', `return ${condition}`)({fuzz: {result}}, {event_name, run_attempt}, () => isCancelled)
-    expect(['failure', 'cancelled', 'success'].map(result => runs(result))).toEqual([true, true, false])
-    expect([{event_name: 'workflow_dispatch'}, {run_attempt: 2}, {isCancelled: true}].map(how => runs('failure', how))).toEqual([false, false, false])
+    expect(['failure', 'cancelled', 'success'].map(result => runs(job, {fuzz: {result}}))).toEqual([true, true, false])
+    expect(NOT_THEN.map(how => runs(job, {fuzz: {result: 'failure'}}, how))).toEqual([false, false, false])
+  })
+
+  it('is once for each round of the browser tests that found something new, or what fails for hours would start one every hour', () => {
+    const job = jobIn('browser-round.yml')
+    expect(job).toContain('\n    needs: say\n')
+    expect([{new: 'yes'}, {new: ''}, {}].map(outputs => runs(job, {say: {outputs}}))).toEqual([true, false, false])
+    expect([...NOT_THEN, {ref: 'refs/heads/claude/try'}].map(how => runs(job, {say: {outputs: {new: 'yes'}}}, how))).toEqual([false, false, false, false])
+  })
+
+  it.each([['one is new', '[]', 'new=yes\n'], ['all are open already', '[{"number": 3, "title": "Browser test fails: “pins”"}]', '']])('hears whether an issue is new: %s', (_, open, said) => {
+    const folder = mkdtempSync(join(tmpdir(), 'achat-new-'))
+    onTestFinished(() => rmSync(folder, {recursive: true}))
+    const [finds, output] = [join(folder, 'finds'), join(folder, 'output')]
+    mkdirSync(finds)
+    writeFileSync(join(finds, 'finds.json'), JSON.stringify([find('pins')]))
+    writeFileSync(output, '')
+    writeFileSync(join(folder, 'gh'), `#!/bin/sh\n[ "$2" = list ] && echo '${open}'\nexit 0\n`, {mode: 0o755})
+    const {status} = spawnSync(process.execPath, ['scripts/test-issues.mjs', finds, RUN, '--browser'], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: output}})
+    expect([status, readFileSync(output, 'utf8')]).toEqual([0, said])
   })
 })
