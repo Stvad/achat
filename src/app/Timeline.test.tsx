@@ -181,6 +181,43 @@ it.each<[string, object, boolean, string[]]>([
   expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(read)
 })
 
+it.each([['an extension’s answer', {kind: 'm.notice'}, []], ['what they write', {}, ['all']]])('%s leads to the end, and says that they’re done with the rest only if it’s theirs', async (_, how, read) => {
+  vi.useFakeTimers()
+  layOut()
+  await open()
+  markRead.mockClear()
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null, ...how} as Message])
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect([...new Set(markRead.mock.calls.map(([, upTo]) => upTo?.eventId ?? 'all'))]).toEqual(read)
+})
+
+it('what goes out while the page is hidden doesn’t say that they’re done with what came meanwhile', async () => {
+  vi.useFakeTimers()
+  layOut()
+  let state: DocumentVisibilityState = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+  const turn = (now: typeof state) => act(async () => {
+    state = now
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  firstUnreadId = null
+  await open()
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  await turn('hidden')
+  firstUnreadId = '$500'
+  await load(lines(0, 540))
+  await load([...lines(0, 540), {...line(540), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  await turn('visible')
+  await act(async () => missed!.resolve(true))
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead).not.toHaveBeenCalled()
+})
+
 it('goes to what they sent before the conversation had loaded', async () => {
   const {rows, topOf, view, height} = layOut()
   const before = messages

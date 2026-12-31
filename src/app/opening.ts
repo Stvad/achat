@@ -277,8 +277,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     clear: useCallback((isTheirDoing: boolean) => {
       // One that waited can go out by itself, above all that they missed.
       const {isAway, wasAway} = latest.current
-      if (isTheirDoing && !isAway && !wasAway && !wasHidden.current) vouch()
+      const isDone = isTheirDoing && !isAway && !wasAway && !wasHidden.current
+      if (isDone) vouch()
       setOpening(now => ({...now, ...DONE, absence: now.absence}))
+      return isDone
     }, [vouch]),
   }
 }
