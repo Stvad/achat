@@ -753,7 +753,7 @@ const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
 const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
 /** The last one with this tag. Safari keeps several, and lists them in any order. */
-const lastWith = (tag, there) => there.filter(one => one.tag === tag).reduce((last, one) => ((last?.data?.shownAt ?? 0) > (one.data?.shownAt ?? 0) ? last : one), undefined)
+const lastWith = (tag, there) => there.filter(one => one.tag === tag).sort((one, other) => (one.data?.nth ?? 0) - (other.data?.nth ?? 0)).at(-1)
 /** Takes down the notifications with this tag, or only those of the message that `arrived`. Safari keeps several with the same tag. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
@@ -828,7 +828,6 @@ const inOrder = async (tag, act) => {
 }
 /** A newer one replaces the last with this tag. */
 const give = async (tag, data, options) => {
-  data.shownAt = Date.now()
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
   const race = races.get(tag)
@@ -936,12 +935,12 @@ const fillAll = async (tag, {roomId}, texts) => {
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
     let data = coming ?? newestOf(there) // none once it was read, dismissed or taken down
     const done = new Set()
-    for (const [id, {text, isForMe, wasOnlyCertain}] of data?.show === show ? texts : []) {
+    for (const [id, {text, isForMe, wasOnlyCertain}] of data?.show === show && (!onlyCertain || data.onlyCertain) ? texts : []) {
       if (onlyCertain && !wasOnlyCertain) continue
       const filled = self.words.withText(data.lines ?? [], id, text)
       if (!filled) continue
       done.add(id)
-      data = {...data, lines: filled.lines, mentionedAt: isForMe && isForMe !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt}
+      data = {...data, ...(!wasOnlyCertain && {onlyCertain: undefined}), lines: filled.lines, mentionedAt: isForMe && isForMe !== room.person ? Math.max(data.mentionedAt ?? 0, data.had - filled.after) : data.mentionedAt}
     }
     if (!done.size) return done
     await give(tag, data, {...look, ...addressFor(data, known), renotify: false, silent: true, actions: [REPLY]})
@@ -951,11 +950,6 @@ const fillAll = async (tag, {roomId}, texts) => {
     await takeDown(tag) // signed out meanwhile, or chose to see less
     return new Set()
   }
-}
-
-/** Nobody waits for it: the text comes after this. */
-const setBadge = unread => {
-  if (Number.isSafeInteger(unread)) void (async () => self.navigator.setAppBadge?.(unread))().catch(() => {})
 }
 
 const handleMessage = async push => {
@@ -1016,6 +1010,7 @@ const handleMessage = async push => {
       // A message in the room takes the invitation's place, and then this one still has to be known.
       if (isInvitation(push)) data.invited = isSilent ? invited : now
       else if (last?.invited) data.invited = last.invited
+      data.nth = (last?.nth ?? 0) + 1 // not the time: a clock can be set back
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
@@ -1025,7 +1020,7 @@ const handleMessage = async push => {
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (after.isUnsure) lookAgain(tag, data)
       if (isOutdated || inUse) await takeDown(tag, data.arrived)
-      else if (show && !isAboutReaction) setBadge(unread)
+      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
       if (!isOutdated) return
     }
   })

@@ -1432,9 +1432,10 @@ it('takes down what it was just showing again once the person has chosen only wh
   expect(shown.size).toBe(0)
 })
 
-it.each([['a room’s id can’t be in an address', {roomId: '!\ud800:x'}, {}], ['the browser never says which windows are open', {}, {matchAll: () => new Promise(() => {})}]])('shows one also if %s', async (_, message, over) => {
+it.each([['a room’s id can’t be in an address', {roomId: '!\ud800:x'}], ['the browser never says which windows are open', {}, () => new Promise(() => {})]])('shows one also if %s', async (_, message, matchAll) => {
   for (const isQuiet of [true, false]) {
-    const phone = device({isQuiet, ...over})
+    const phone = device({isQuiet})
+    if (matchAll) phone.self.clients.matchAll = matchAll
     const pushed = phone.push(message)
     await vi.advanceTimersByTimeAsync(5000)
     await pushed
@@ -1466,6 +1467,54 @@ describe('with only certain texts wanted', () => {
     expect(phone.now(SECRET)).toEqual(['Plans', 'New message from Bob'])
   })
 
+  describe('and a text that comes late', () => {
+    const [CERTAIN_ONE, UNCERTAIN_ONE] = [{type: 'm.room.message', content: {msgtype: 'm.text', body: 'certain'}}, uncertain]
+    /** What each message says, by its id, once its key is there. */
+    const phoneWith = texts => {
+      const opened = Object.fromEntries(Object.keys(texts).map(id => [id, Promise.withResolvers()]))
+      const phone = device({decryptMessage: async (_, say) => void say('no key'), openMessage: async session => texts[session], fetchKey: async ({sessionId}) => {
+        await opened[sessionId].promise
+        return {session: sessionId, ms: 1}
+      }})
+      const push = id => phone.push({eventId: `$${id}`, ...encrypted, event: {...encrypted.event, content: {...encrypted.event.content, session_id: id}}}, 100)
+      const comes = async id => {
+        opened[id].resolve()
+        await vi.advanceTimersByTimeAsync(1000)
+      }
+      return {phone, push, comes, choose: what => { phone.kept['/show'] = what }}
+    }
+
+    it('shows nothing again that has an uncertain one', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: CERTAIN_ONE, c: UNCERTAIN_ONE})
+      choose(CERTAIN)
+      await push('b')
+      choose({show: 'message'})
+      await push('c')
+      await comes('c')
+      choose(CERTAIN)
+      const count = phone.history.length
+      await comes('b')
+      expect(phone.history.slice(count).map(({body}) => body)).not.toContainEqual(expect.stringContaining('uncertain'))
+    })
+
+    it('doesn’t count as certain once an uncertain one was put in', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: UNCERTAIN_ONE, c: CERTAIN_ONE})
+      let isRead = false
+      phone.self.decryptMessage = async (_, say) => {
+        if (!isRead) choose(CERTAIN) // just while it's being read
+        isRead = true
+        say('no key')
+      }
+      await push('b')
+      choose({show: 'message'})
+      await comes('b')
+      expect(phone.now(SECRET)[1]).toContain('uncertain')
+      choose(CERTAIN)
+      await push('c')
+      expect(phone.now(SECRET)[1]).not.toContain('uncertain')
+    })
+  })
+
   it('takes one down if that’s chosen just while its text is put in', async () => {
     let choose = () => {}
     const phone = device({before: async () => choose(), decryptMessage: async (_, say) => void say('no key'), fetchKey: async () => ({session: 'the key', ms: 1}), openMessage: async () => uncertain})
@@ -1488,11 +1537,18 @@ it('quotes nothing of what somebody reacted to if less is chosen while that’s 
   expect(JSON.stringify([...phone.shown.values()])).not.toMatch(/my own words|👍/)
 })
 
-it('says as little as an extension wants, also if that’s heard of just while one is being shown', async () => {
-  let hide = () => {}
+it('is as an extension wants it, also if that’s heard of just while one is being shown', async () => {
+  let change = () => {}
   const rooms = structuredClone(ROOMS)
-  const phone = device({rooms, before: async () => hide()})
-  hide = () => { rooms[GROUP].look = {show: 'nothing'} }
+  const phone = device({rooms, before: async () => change()})
+  change = () => { rooms[GROUP].look = {title: 'Food'} }
   await phone.push({event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'one'}}})
-  expect([...phone.shown.values()].map(({title, body}) => [title, body])).toEqual([['achat', 'New message']])
+  expect([...phone.shown.values()].map(({title, body}) => [title, body])).toEqual([['Food', 'Bob: one']])
+})
+
+it('leaves the number on the icon alone if a push has none', async () => {
+  const phone = device()
+  await phone.push({unread: undefined})
+  await phone.push({unread: 3})
+  expect(phone.setAppBadge.mock.calls).toEqual([[3]])
 })

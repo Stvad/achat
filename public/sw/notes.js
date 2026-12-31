@@ -9,7 +9,7 @@
   const within = (ms, promise, otherwise) => Promise.race([promise.catch(() => otherwise), pause(ms, otherwise)])
 
   /** No notification waits longer than this to know which windows there are. */
-  const LOOK_MS = 600
+  const LOOK_MS = 1000
   const openWindows = () => within(LOOK_MS, self.clients.matchAll({type: 'window', includeUncontrolled: true}), [])
   /** Only achat itself: other pages have this address too, and pages inside of achat's. */
   const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
