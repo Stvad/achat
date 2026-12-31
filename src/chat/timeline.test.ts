@@ -74,8 +74,10 @@ it('knows when a gap in syncing makes older messages exist again', async () => {
 })
 
 describe('a room whose list starts over', () => {
+  /** One whose name begins with “my” is this person's own. */
+  const one = (id: string) => item(id, {is_own: id.startsWith('my')})
   const open = async (...ids: string[]) => {
-    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: ids.map(id => item(id))})}})
+    const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: ids.map(one)})}})
     const wasBehind: boolean[] = []
     const timeline = openTimeline(engine, '!r:x', async () => { wasBehind.push(timeline.isBehind) })
     await timeline.opened
@@ -83,7 +85,7 @@ describe('a room whose list starts over', () => {
     return {timeline, wasBehind, change: (...diffs: object[]) => emit({type: 'timeline_diff', subscription: 7, diffs})}
   }
   const start = {op: 'clear'}
-  const bring = (...ids: string[]) => ({op: 'append', values: ids.map(id => item(id))})
+  const bring = (...ids: string[]) => ({op: 'append', values: ids.map(one)})
 
   it('may have left some out, until somebody has heard whether it did', async () => {
     const {timeline, wasBehind, change} = await open('a', 'b')
@@ -115,6 +117,36 @@ describe('a room whose list starts over', () => {
     change(start, bring('y'))
     change(start, bring('y', 'z'))
     expect(await timeline.whole()).toBe(true)
+  })
+
+  it('has left some out also if one’s own was there just before, or is all that’s there at first', async () => {
+    const {timeline, change} = await open('a', 'b', 'my answer')
+    change(start, bring('my answer'))
+    change({op: 'push_front', value: one('z')})
+    expect(await timeline.whole()).toBe(true)
+  })
+
+  it('has left none out if only one’s own was there, and still is', async () => {
+    const {timeline, change} = await open('a', 'my question')
+    change(start, bring('a', 'my question'))
+    expect(await timeline.whole()).toBe(false)
+  })
+
+  it('has left some out if the newest are all reactions, and an older page brings what was missed with some from before', async () => {
+    const {timeline, change} = await open('a', 'b')
+    change(start)
+    const whole = timeline.whole()
+    change(bring('b', 'c', 'd'))
+    expect(await whole).toBe(true)
+  })
+
+  it('tells everybody who asks, and nobody before it was seen to be behind', async () => {
+    const {timeline, wasBehind, change} = await open('a', 'b')
+    change(start, bring('y', 'z'))
+    const both = Promise.all([timeline.whole(), timeline.whole()])
+    expect(timeline.isBehind).toBe(true)
+    expect(await both).toEqual([true, true])
+    expect(wasBehind).toEqual([true, true, false])
   })
 
   it('fails to say when it’s closed before', async () => {

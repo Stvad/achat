@@ -107,8 +107,12 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
   const isRoom = threadId === null && centre === null
-  /** What a room had before its list started over. */
+  /** One's own can be here before what others wrote just before it. */
+  const idsOfOthers = () => idsIn(items.filter(item => !item.is_own))
+  /** What a room had of others before its list started over. */
   let idsBefore: ReadonlySet<string> = new Set()
+  /** The answer to whoever asks whether that left some out. */
+  let leftOut: Promise<boolean> | null = null
   /** Since it fell behind. */
   let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
   /** What was shown before the first older page that was loaded while it's behind. */
@@ -140,8 +144,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       // The list starts over, and there may be older messages again. The engine says so only later.
       const isNew = startsOver(event.diffs)
       if (isNew) {
-        if (isRoom && !isBehind) idsBefore = new Set(idsIn(items))
-        if (isRoom && idsBefore.size) isBehind = true
+        if (isRoom && !isBehind && idsIn(items).length) {
+          idsBefore = new Set(idsOfOthers())
+          isBehind = true
+        }
         reachedStart = false
         hasNewer = centre !== null
         starts++
@@ -316,6 +322,20 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (isOpen) void changed()
     })
   }
+  const findLeftOut = async () => {
+    let wasEmpty = false
+    while (isOpen && !idsIn(items).length) {
+      wasEmpty = true // the newest can all be reactions, and an older page brings the first that's listed
+      await changesWithin(LOOK_AGAIN_MS)
+    }
+    await changed(true) // whoever shows it has to see that it's behind, also if somebody else asked first
+    if (!isOpen) throw new Error('It was closed before anybody knew what’s missing.')
+    const others = idsOfOthers()
+    const known = others.findLastIndex(id => idsBefore.has(id))
+    ;[isBehind, leftOut] = [false, null]
+    void changed(true)
+    return wasEmpty ? known < others.length - 1 : known < 0
+  }
   const close = () => {
     isOpen = false
     clearTimeout(nextTry)
@@ -334,14 +354,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     },
     caughtUp: async () => { while (catchingUp) await catchingUp },
     whole: async () => {
-      if (isRoom) {
-        while (isBehind && isOpen && !idsIn(items).length) await changesWithin(LOOK_AGAIN_MS)
-        if (!isBehind) return false
-        if (!isOpen) throw new Error('It was closed before anybody knew what’s missing.')
-        isBehind = false
-        void changed(true)
-        return !idsIn(items).some(id => idsBefore.has(id))
-      }
+      if (isRoom) return isBehind ? leftOut ??= findLeftOut() : false
       if (threadId === null) return false
       while (isBehind && isOpen) await isWhole.promise
       if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
