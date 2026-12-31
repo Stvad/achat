@@ -10,6 +10,7 @@ import type {ExtensionCode, Identity, OwnExtensionList, RoomExtension, RoomPerso
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {pointing} from '../changeThis/pointing'
 import {extensionsFeature} from './index'
 
 const ROOM = '!a:x'
@@ -210,6 +211,13 @@ it('makes one of a conversation the person’s own, and turns that one off for t
   await press('Turn on')
   expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: null, from: {id: '@ann:x', isSure: false}}])
   expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('off')
+})
+
+it('has a change suggested to one whether or not they may change it, with the code that’s shown', async () => {
+  mayChange = false
+  await press('Suggest a change')
+  expect(pointing.read()).toEqual({roomId: ROOM, id: 'b', name: 'Links', source: sources.$1})
+  pointing.set('off')
 })
 
 it('goes by how the conversation was when its code came, not by what it is since', async () => {

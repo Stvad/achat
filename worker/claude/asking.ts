@@ -2,7 +2,7 @@
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
+import {hasExtension, hasLink, isVoice, linkedMessages, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
@@ -76,11 +76,12 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
   return desk.runs.update(run, {answered_at: desk.now})
 }
 
-/** What the asker answers or continues, as people see it. A text is null if that may differ between apps.
+/** What the asker answers, continues or links to, as people see it. A text is null if that may differ between apps.
  *  `others`: files that were sent together with `event`. `self`: the request that they're for, if it's there already.
  *  `unmarked`: whose words are the asker's or the owner's, where the session knows them as such. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = [], self: Run | null = null, unmarked = [event.sender]) => {
-  const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
+  const all = new Set([...ids, ...linkedMessages(event.content, settings.claude, settings.room)].filter(id => id !== event.id))
+  const messages = (await Promise.all([...all].map(id => matrix.event(id)))).filter(other => other !== null)
   // Claude's own say the same in both versions, the addresses of links included.
   const textIn = (message: MatrixEvent) => {
     const {type, sender, content} = message
@@ -99,7 +100,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const {pictures, note} = readFiles(files, others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
-  const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+  const bringsOthersWords = isElsewhere || [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasExtension(content)) || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
     || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
   const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)

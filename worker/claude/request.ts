@@ -1,8 +1,9 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
+import {MOST_READ} from '../../shared/workshop'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
-export const MAX_TEXT = 8000
+export const MAX_TEXT = MOST_READ
 const TYPED = /(?<![\w.+-])@claude(?!\w|[.-]\w)/i
 
 // Characters that nothing shows. Whole sentences can be written in some of them.
@@ -116,6 +117,25 @@ export const seenText = (content: Fields, claude: string): string | null => {
   if (format !== 'org.matrix.custom.html' || typeof html !== 'string') return null
   return display(html, claude)?.replace(INVISIBLE, '').trim().slice(0, MAX_TEXT) || null
 }
+
+const MESSAGE_LINK = /https:\/\/matrix\.to\/#\/([^\s/?()<>"]+)\/([^\s/?()<>"\]]+)/g
+const linksIn = (text: string, room: string): string[] => [...text.matchAll(MESSAGE_LINK)].flatMap(([, where, message]) => {
+  try {
+    const id = decodeURIComponent(message.replace(/[.,;:!'*~]+$/, ''))
+    return decodeURIComponent(where) === room && /^\$\S{1,254}$/.test(id) ? [id] : []
+  } catch {
+    return [] // broken percent-encoding
+  }
+})
+/** Each costs requests, of which Cloudflare lets us make only so many. */
+const MOST_LINKED = 5
+/** The messages of this room that one links to, where people see the link. Not in code, which somebody else may have written. */
+export const linkedMessages = (content: Fields, claude: string, room: string): string[] => {
+  const shown = linksIn(seenText(content, claude) ?? '', room)
+  return [...new Set(linksIn(wordsOf(content), room))].filter(id => shown.includes(id)).slice(0, MOST_LINKED)
+}
+/** Whether it has the code of an extension. Who sends that may not have written or read it. */
+export const hasExtension = (content: Fields): boolean => /@name\s/.test(textOf(content))
 
 const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
 /** What a session can look at. */

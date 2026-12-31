@@ -1,4 +1,5 @@
 import type {Route} from '@/app/route'
+import {messageWith} from '../../../shared/extension'
 
 /** A file of achat's, and not what an extension draws, which can have any names. Vite's server for development draws ours, too. */
 const isOwn = ({href}: CSSStyleSheet) => !!href || import.meta.env.DEV
@@ -47,3 +48,8 @@ export const requestFor = ({words, whom, place, page}: Wish, version: string): s
   `I pointed at \`${place}\` in ${page}, in version ${version} of achat.`,
   words.trim(),
 ].join('\n\n')
+
+/** The same for an extension that a conversation has. Its code comes last, for the same reason, and somebody else may have written it. */
+export const suggestionFor = ({words, source}: {words: string; source: string}): string => [
+  '@Claude Please change this extension of a conversation. Answer with an extension.', words.trim(), messageWith(source) ?? source,
+].filter(Boolean).join('\n\n')

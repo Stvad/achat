@@ -1,6 +1,6 @@
 import {act, useState, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {menuOf, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {parseKeys, showCombination} from '@/app/shortcuts/keys'
@@ -502,4 +502,45 @@ it('starts and ends pointing with the same keys, and leaves somebody alone who i
   await write('bigger')
   await pressKeys()
   expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
+})
+
+describe('for an extension that a conversation has', () => {
+  const suggest = (source: string) => act(async () => pointing.set({roomId: '!friends:x', id: 'cake', name: 'Cake', source}))
+  const write = (words: string) => act(async () => {
+    const box = page.querySelector('textarea')!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, words)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const send = () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send')
+
+  it('sends the wish with its code, exactly as shown, to where Claude is', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect(page.querySelector('input[type=radio]')).toBeNull()
+    await write('a pie')
+    const shown = page.querySelector('pre')!.textContent
+    expect(shown).toContain('@name Cake')
+    await tapOn(send()!)
+    expect(sent.mock.calls).toEqual([[CLAUDES, {body: shown}]])
+  })
+
+  it('doesn’t send what Claude would get only the beginning of', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    await write('a pie '.repeat(1500))
+    expect([page.textContent, send()!.disabled]).toEqual([expect.stringContaining('That’s too long'), true])
+  })
+
+  it('says so if it’s longer than what Claude can send back', async () => {
+    await draw(null)
+    await suggest(`/** @name Cake */${' '.repeat(5000)}`)
+    expect([page.textContent, send()]).toEqual([expect.stringContaining('too long for Claude'), undefined])
+  })
+
+  it('names another way to those whom Claude doesn’t listen to', async () => {
+    where = '!elsewhere:x'
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect([page.textContent, send()]).toEqual([expect.stringContaining('Make it yours'), undefined])
+  })
 })
