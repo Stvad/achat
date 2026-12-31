@@ -5,8 +5,8 @@ import {isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openRecovery, op
 
 /** Each on an account and a gate rule of its own, one after another, because they share the gate. */
 export const run = async world => {
-  const {homeserver, gate, browserName, step} = world
-  const person = name => register(homeserver, `${name}-${browserName}`)
+  const {homeserver, gate, alice, step} = world
+  const person = name => register(homeserver, `${name}-of-${alice.getUserIdLocalpart()}`)
 
   // The server can't say whether there are keys.
   const dan = await person('dan')

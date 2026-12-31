@@ -11,6 +11,21 @@ export const ICON = `data:image/png;base64,${readFileSync('public/icon-192.png',
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
+/** As a browser's, but with the time that the tests have. */
+class Channel {
+  port1 = {close() {}}
+  port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
+}
+/** What a page says when it's asked whether it's on the screen (src/app/taps.ts). One that only `pretends` counts as visible for the browser, but
+ *  isn't there, as in Chrome on Android, one that's `old` doesn't know the question, and one that's busy answers only after so many milliseconds. */
+const answer = async ({visibilityState, pretends, isOld, busyFor = 0}, {mayGo}, port) => {
+  if (isOld) return
+  if (mayGo) throw new Error('This would take the place of a tap')
+  if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
+  port.postMessage('heard')
+  if (visibilityState === 'visible' && !pretends) port.postMessage('drawn')
+}
+
 /** What Android 16 makes of a notification's text once that's opened up, as read in its source (`NotificationBigTextNormalizer.java`). */
 export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
   .map(line => line.replace(/\u034F|[\u200B-\u200D\uFEFF\u2060-\u2065\u206A-\u206F\uFFF9-\uFFFB]/g, '').replace(/[\t\p{Z}]+/gu, ' ').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')) // eslint-disable-line no-control-regex
@@ -21,8 +36,9 @@ export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
  *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
  *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
  *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
- *  `isSafari` keeps several with the same tag, the newest last, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). */
-export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, platform = android ? 'Android' : 'macOS', fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
+ *  The storage answers only `wakesAfter` so many milliseconds. `isSafari` keeps several with the same tag, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). It lists them as the
+ *  system does, in an order that nobody promises: `listed` changes it. */
+export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, listed = all => all, isQuiet = !isSafari, isChromium = isQuiet, android = null, platform = android ? 'Android' : 'macOS', fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, wakesAfter = 0, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
@@ -67,11 +83,12 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     }
     listeners = {}
     const heard = listeners
-    const caches = {has: async () => true, open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
+    const awake = wakesAfter && new Promise(resolve => setTimeout(resolve, wakesAfter))
+    const caches = {has: async () => { await awake; return true }, open: whileRunning(async () => ({match: whileRunning(storage.match), put: whileRunning(storage.put)}))}
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port]) => void answer(one, data, port), ...one}))},
       registration: {
         active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
@@ -89,13 +106,13 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
           await after()
         }),
         getNotifications: whileRunning(async ({tag} = {}) => {
-          const found = [...shown.values()].filter(one => tag === undefined || one.tag === tag)
+          const found = listed([...shown.values()].filter(one => tag === undefined || one.tag === tag))
           await slowly(tag)
           return found
         }),
       },
     }
-    const load = path => new Function('self', 'caches', 'indexedDB', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, indexedDB, (...paths) => paths.forEach(load))
+    const load = path => new Function('self', 'caches', 'indexedDB', 'MessageChannel', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, indexedDB, Channel, (...paths) => paths.forEach(load))
     load('/sw.js')
     Object.assign(self, {decryptMessage, fetchKey, openMessage})
   }
@@ -130,10 +147,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
   }
   const asPage = () => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    vi.stubGlobal('MessageChannel', class {
-      port1 = {close() {}}
-      port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
-    })
+    vi.stubGlobal('MessageChannel', Channel)
   }
   /** What the app does once it knows what is unread. */
   const read = async (rooms, before) => {

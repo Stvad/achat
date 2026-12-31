@@ -13,27 +13,50 @@ const number = (name: string): number | undefined => {
   return Number(given)
 }
 
+/** The real ones: a test may have faked them by the time they're needed, and nobody would let that time pass. */
+const [now, nextTask] = [performance.now.bind(performance), setImmediate]
+
 /** Any fixed number: the gate tries the same cases every time, so it can't fail at random. */
 const GATE_SEED = 20261225
-/** For one round of cases, and making a failing one small. Longer means that it hangs. */
-const ROUND_MS = 60_000
+/** Longer means that it hangs: `round` is for one round of cases, and making a failing one small, `one` for each case. */
+const LIMITS_MS = {round: 60_000, one: 30_000}
+/** After its round, that's one that never ends. Its clock and globals are still in place, so nothing can be tried beside it. */
+let isUnderWay = false
+
+/** Ends a round only between two cases. `interruptAfterTimeLimit` of fast-check leaves the one that's running, which then goes on beside the next test. */
+const endAfter = (ms: number): fc.Plugin<unknown> => () => {
+  const end = now() + ms
+  return {decorateRun: run => value => {
+    if (isUnderWay || now() >= end) return new fc.PreconditionFailure(true)
+    const result = run(value)
+    if (result instanceof Promise) {
+      isUnderWay = true
+      const over = () => { isUnderWay = false }
+      result.then(over, over)
+    }
+    return result
+  }}
+}
 
 /**
  * A test that `property` holds. The gate tries `cases` cases, the same ones each time. With
  * `FUZZ_TIME_MS` it goes on with new ones for that long, in rounds of `cases`. The property gets one
- * case at a time and is always waited for, so it may replace globals.
+ * case at a time, so it may replace globals.
  */
-export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> | fc.IAsyncProperty<T>): void => {
+export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> | fc.IAsyncProperty<T>, limits = LIMITS_MS): void => {
   const [budget, seed, path] = [number('FUZZ_TIME_MS'), number('FUZZ_SEED'), process.env.FUZZ_PATH || undefined]
-  it(name, async () => {
+  it(name, async ({skip}) => {
     if (budget === undefined || seed !== undefined) return void await fc.assert(property, {numRuns: cases, seed: seed ?? GATE_SEED, path, endOnFailure: path !== undefined, includeErrorInReport: true})
-    const end = performance.now() + budget
+    if (isUnderWay) skip('A case before this never ended.')
+    // It would begin a timer for each synchronous case too, for nothing, and millions of them take a lot of memory.
+    const plugins = [...(property.isAsync() ? [fc.timeout(limits.one)] : []), endAfter(limits.round)]
+    const end = now() + budget
     do {
-      await fc.assert(property, {numRuns: cases, interruptAfterTimeLimit: ROUND_MS, markInterruptAsFailure: true, includeErrorInReport: true})
+      await fc.assert(property, {numRuns: cases, plugins, markInterruptAsFailure: true, includeErrorInReport: true})
       // Memory held weakly, such as happy-dom's documents, is given back only between two tasks.
-      await new Promise(resolve => setImmediate(resolve))
-    } while (performance.now() < end)
-  }, (budget ?? 0) + 2 * ROUND_MS)
+      await new Promise(resolve => nextTask(resolve))
+    } while (now() < end)
+  }, (budget ?? 0) + 2 * LIMITS_MS.round)
 }
 
 /** From 0 to just under 1, all equally likely. `fc.double` is nearly always next to 0. */

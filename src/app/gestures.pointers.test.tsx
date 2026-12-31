@@ -102,6 +102,14 @@ describe('tapped twice', () => {
     expect(onHold).not.toHaveBeenCalled()
   })
 
+  it('takes the third for one that goes on also if the browser says that it’s as early as the second', async () => {
+    await tap()
+    await tap()
+    await tap({after: 0, held: 400})
+    await tap({after: 0})
+    expect(onDoubleTap).toHaveBeenCalledOnce()
+  })
+
   it.each<[string, Parameters<typeof tap>[0], Parameters<typeof tap>[0]]>([
     ['too late', {}, {after: 400}], ['to the right of it', {}, {x: 150}], ['below it', {}, {clientY: 50}], ['if the first one moved', {to: 115}, {}], ['if the second one moved', {}, {to: 115}],
     ['if the second one was held', {}, {held: 450}], ['if the first one was held', {held: 450}, {}], ['with a mouse, which selects a word', {pointerType: 'mouse'}, {pointerType: 'mouse'}], ['with a pen', {pointerType: 'pen'}, {pointerType: 'pen'}],

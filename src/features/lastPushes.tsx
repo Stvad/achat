@@ -1,5 +1,5 @@
 // When the last messages were announced to this device, as the service worker noted it (public/sw/pushes.js).
-import {NotificationNotes, type Note} from './notificationNotes'
+import {NotificationNotes, seconds, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 import {aboutNotesKeeper} from './notesKeeper'
 
@@ -12,7 +12,6 @@ interface Push extends Note {
   /** achat was on the screen, and the browser needs no notification then. */
   wasOpen?: boolean
 }
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
 const readPushes = async () => ({notes: await (await openKept()).match('/pushes').then(all => all?.json() as Promise<Push[]> | undefined) ?? []})
 const outcomeOf = ({late, shown, wasOpen}: Push) =>
   `${late === undefined ? 'came' : `came ${seconds(late)} after it was sent`}, ${wasOpen ? 'and wasn’t shown because achat was open' : shown === undefined ? 'and wasn’t shown' : `shown after ${seconds(shown)}`}`

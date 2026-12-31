@@ -12,7 +12,7 @@ const REPOSITORY = `${OWNER}/achat`
 const APP = process.env.APP_URL ?? 'https://achat.vlad-ccc.workers.dev'
 /** What starts the checks and sets their rules. Not the tests and what they use, which come with every feature.
  *  A second run would use the same files, so this is a precaution, against what behaves differently there. */
-const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|already-checked)\.mjs$|(vite|vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
+const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|browser\/parts|already-checked)\.mjs$|(vite|vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
 
 const readVersion = async () => (await (await fetch(`${APP}/version.txt`, {signal: AbortSignal.timeout(20_000)})).text()).trim()
 const readGitHub = async path => {
