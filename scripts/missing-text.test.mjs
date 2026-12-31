@@ -218,6 +218,9 @@ describe('a key that achat gets itself while it’s closed', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(phone.shown.size).toBe(1)
     expect(phone.history.at(-1).body).toContain('Dinner')
+    Object.defineProperty(phone.kept, '/show', {value: {show: 'name'}, configurable: true})
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.shown.size, 'once it can, and it’s less').toBe(0)
   })
 
   it('fills in the right one of several, whatever came meanwhile', async () => {
@@ -315,7 +318,7 @@ it('also puts in the text when an open achat gets the key a little late', async 
   expect(last(phone).isFilled).toBe(true)
 })
 
-it('puts in the text also when somebody leaves achat before the notification is there, and has none to put it in while achat is on the screen', async () => {
+it('puts in the text also when somebody leaves achat before the notification is there, and shows and notes none while achat is on the screen', async () => {
   for (const leaves of [true, false]) {
     const windows = [{visibilityState: 'visible', focused: true}]
     const phone = device({isQuiet: true, windows, decryptMessage: after(12)})
@@ -323,7 +326,7 @@ it('puts in the text also when somebody leaves achat before the notification is 
     await phone.push(encrypted, 1100)
     expect(phone.shown.size).toBe(leaves ? 1 : 0)
     await vi.advanceTimersByTimeAsync(2000)
-    expect([phone.now(SECRET)?.[1], last(phone).isFilled]).toEqual(leaves ? ['Bob: Dinner at 7?', true] : [undefined, false])
+    expect([phone.now(SECRET)?.[1], last(phone)?.isFilled, phone.history.length]).toEqual(leaves ? ['Bob: Dinner at 7?', true, 2] : [undefined, undefined, 0])
   }
 })
 

@@ -493,10 +493,10 @@ describe('without Settings open', () => {
     expect([counts(), told]).toEqual([undefined, []])
     chat.live = true
     await now(5)
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}]))
     expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
     await look('visible')
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false}, {isSure: true}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}, {isSure: true, reading: null}]))
     // Elsewhere that would show each of them on the screen again.
     vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
     await now(1)
@@ -798,9 +798,11 @@ describe('before signing in', () => {
   it('nor when the page was loaded again for that', async () => {
     account.wasSignedOut = true
     sessionStorage.setItem('achat.sign-in-again', 'yes')
+    names = 'Dinner'
     useBrowser({userAgent: 'iPhone'})
     await start()
     expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+    expect(names, 'the login can come back').toBe('Dinner')
   })
 })
 

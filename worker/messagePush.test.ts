@@ -61,7 +61,12 @@ beforeEach(async () => {
   withContents = undefined
   shown = []
   badge = undefined
-  const registration = {pushManager, active: {postMessage: () => {}}}
+  /** The service worker, as far as it takes them down. */
+  const postMessage = ({takeDown = []}: {takeDown?: {tag: string}[]}, [port]: MessagePort[] = []) => {
+    shown = shown.filter(tag => !takeDown.some(one => one.tag === tag))
+    port?.postMessage('done')
+  }
+  const registration = {pushManager, active: {postMessage}}
   vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}}), forget: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
@@ -202,6 +207,13 @@ describe('message notifications', () => {
     expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
     await startAndSettle()
     expect(made, 'and nothing comes back by itself').toBe(1)
+  })
+
+  it('ends the subscription at sign-out without waiting for storage that hangs', async () => {
+    await messages.turnOnMessagePush(registrar)
+    vi.stubGlobal('keptForNotifications', {forget: () => new Promise(() => {})})
+    void messages.forgetNotifications(() => true)
+    await vi.waitFor(() => expect(subscription).toBeNull())
   })
 
   it('clears local data at sign-out without waiting for a change that hangs', async () => {

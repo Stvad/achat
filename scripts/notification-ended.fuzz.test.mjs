@@ -123,6 +123,24 @@ it('corrects the number of the newest one, also while an older one that came lat
   }
 })
 
+it('puts the newest one back in its place also if it can’t be read just then whether it still may be there', async () => {
+  vi.useFakeTimers({now: 1_000_000})
+  try {
+    let shows = 0
+    const phone = device({decryptMessage: async ({content}) => ({type: 'm.room.message', content: {msgtype: 'm.text', body: `<${content.session_id}>`}}),
+      before: async () => {
+        if (++shows !== 2) return
+        await pause(5000)
+        phone.breakAt('/show')
+      }})
+    for (const id of ['m1', 'm2', 'm3']) void phone.push(encrypted(id))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(phone.now(SECRET)?.[0]).toBe('Plans (3)')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('puts a text into the newest one, not into an older one that has just got over it', () =>
   play({messages: [{at: 0, key: 0}, {at: 9552, key: 0}], isOpen: false, delays: [0, 9000, 300]}).then(({texts, readable}) => expect(texts).toEqual(readable)))
 
@@ -161,7 +179,7 @@ it.each([
 it('leaves none behind while achat is on the screen, however late one is there', async () => {
   vi.useFakeTimers({now: 1_000_000})
   try {
-    const phone = slowPhone({slow: [3000, 0, 100], windows: [{visibilityState: 'visible', focused: true}]})
+    const phone = slowPhone({isChromium: false, slow: [3000, 0, 100], windows: [{visibilityState: 'visible', focused: true}]})
     for (const id of ['one', 'two']) void phone.push(encrypted(id))
     await vi.advanceTimersByTimeAsync(10_000)
     expect([...phone.shown.keys()]).toEqual([])
