@@ -41,7 +41,7 @@ it('makes one of a photo that was loaded, from its middle, and never of one that
   pictures.note(photo({content: {source: 'mxc://x/none'}}), null)
   expect(await pictures.forReminder(photo())).toEqual({kind: 'm.image', jpeg: jpeg()})
   expect(drawImage.mock.lastCall!.slice(1)).toEqual([50, 0, 200, 200, 0, 0, 64, 64])
-  const others = [{content: {source: 'mxc://x/other'}}, {content: {source: 'mxc://x/none'}}, {content: {source: null}}, {attachment: {spoiler: ''}}, {kind: 'm.file'}, {kind: 'm.sticker'}]
+  const others = [{content: {source: 'mxc://x/other'}}, {content: {source: 'mxc://x/lake', thumbnail: 'mxc://x/another'}}, {content: {source: 'mxc://x/none'}}, {content: {source: null}}, {attachment: {spoiler: ''}}, {kind: 'm.file'}, {kind: 'm.sticker'}]
   for (const other of others) expect(await pictures.forReminder(photo(other)), JSON.stringify(other)).toBeNull()
 })
 

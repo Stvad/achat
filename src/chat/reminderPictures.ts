@@ -46,15 +46,17 @@ const draw = async (file: Blob): Promise<string> => {
 
 /** The pictures that this page has loaded for messages, as long as something shows them. */
 export const createLoadedPictures = () => {
-  const loaded = new Map<unknown, WeakRef<Blob>>()
+  const loaded = new Map<string, WeakRef<Blob>>()
+  /** By all that decides what's shown: another message can name the same file, and bring another small picture with it. */
+  const keyOf = ({kind, content: {source, thumbnail}}: Pick<FileOf, 'kind' | 'content'>) => JSON.stringify([kind, source, thumbnail])
   return {
-    note: ({content: {source}}: Pick<FileOf, 'content'>, file: Blob | null): void => {
+    note: (of: Pick<FileOf, 'kind' | 'content'>, file: Blob | null): void => {
       for (const [one, held] of loaded) if (!held.deref()) loaded.delete(one)
-      if (file && typeof source === 'string') loaded.set(source, new WeakRef(file))
+      if (file) loaded.set(keyOf(of), new WeakRef(file))
     },
     /** For a reminder about this message. Null if it isn't of a photo or video, if its sender hid it, or if it isn't here: it's never fetched for this. */
-    forReminder: async ({kind, attachment, content: {source}}: FileOf): Promise<ReminderPicture | null> => {
-      const file = KINDS.includes(kind) && !isMarked({attachment}) ? loaded.get(source)?.deref() : undefined
+    forReminder: async ({kind, attachment, content}: FileOf): Promise<ReminderPicture | null> => {
+      const file = KINDS.includes(kind) && !isMarked({attachment}) ? loaded.get(keyOf({kind, content}))?.deref() : undefined
       if (!file) return null
       const late = new Promise<undefined>(resolve => { setTimeout(resolve, DRAWN_WITHIN_MS) })
       return parseReminderPicture({kind, jpeg: await Promise.race([draw(file), late]).catch(() => null)})
