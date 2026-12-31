@@ -2,18 +2,15 @@
 // messages the engine hasn't stored (src/engine/onlineAsks.ts).
 import {expect, it, vi} from 'vitest'
 import {people, soon} from './achat.ts'
+import {answerOf} from './databases.ts'
 import {post} from './shared.ts'
 
-const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-  request.onsuccess = () => resolve(request.result)
-  request.onerror = () => reject(request.error)
-})
 /** Up to where the engine has stored what came for this device. */
 const storedOn = async (databases: IDBFactory) => {
   const {name} = (await databases.databases()).find(({name}) => name!.endsWith('::matrix-sdk-crypto')) ?? {}
   if (!name) return 0
-  const database = await answer(databases.open(name))
-  const position = await answer<string | undefined>(database.transaction('core').objectStore('core').get('next_batch_token'))
+  const database = await answerOf(databases.open(name))
+  const position = await answerOf<string | undefined>(database.transaction('core').objectStore('core').get('next_batch_token'))
   database.close()
   return position ? Number(JSON.parse(atob(position))) : 0
 }

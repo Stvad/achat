@@ -3,6 +3,7 @@ import {expect, it, vi} from 'vitest'
 import {decodeRecoveryKey} from '../src/engine/recoveryKey.ts'
 import {approved, isUpload, keysOf, newcomer, reads, seesAsVerified, type Started, untilOffered} from './accounts.ts'
 import {people, soon} from './achat.ts'
+import {answerOf} from './databases.ts'
 import {encryption, untilHeard} from './shared.ts'
 
 const DOESNT_FIT = 'doesn’t match this account'
@@ -53,10 +54,6 @@ it('shows other apps that this device is hers', async () => {
 
 /** All that a device has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
 const storedOn = async ({databases, localStorage}: Awaited<ReturnType<typeof carolAndBob>>['phone']) => {
-  const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
   const read = (value: unknown): string => {
     if (value instanceof ArrayBuffer) value = new Uint8Array(value)
     if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('latin1')
@@ -65,8 +62,8 @@ const storedOn = async ({databases, localStorage}: Awaited<ReturnType<typeof car
   }
   const texts = [JSON.stringify(localStorage)]
   for (const {name} of await databases.databases()) {
-    const database = await answer(databases.open(name!))
-    for (const store of database.objectStoreNames) texts.push(read(await answer(database.transaction(store).objectStore(store).getAll())))
+    const database = await answerOf(databases.open(name!))
+    for (const store of database.objectStoreNames) texts.push(read(await answerOf(database.transaction(store).objectStore(store).getAll())))
     database.close()
   }
   return texts.join('\n')

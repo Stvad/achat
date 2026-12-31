@@ -14,6 +14,7 @@
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request, and can hold it back, change it or refuse it.
+- `another()` is a second device of hers. `newcomer()` (`accounts.ts`) is somebody whose account has no keys yet, `deviceOf(user)` a device of anybody's, and `phone.databases` what a device has stored.
 - Wait with `soon` for whatever comes by itself.
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network. `world.test.ts` checks that this is as strict as a browser where tests rely on it.

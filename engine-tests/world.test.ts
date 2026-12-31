@@ -1,6 +1,7 @@
 // Whether what stands in for a browser is as strict as one.
 import {expect, inject, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
+import {answerOf} from './databases.ts'
 import {plainText} from './shared.ts'
 import {createDatabases, openDatabases} from './storage.ts'
 import {createDevice} from './world.ts'
@@ -46,21 +47,17 @@ it('sends nothing any more from a page that was closed', async () => {
 it('drops what was being written when a page ends, and keeps no database open', async () => {
   const device = createDatabases()
   const [page, next] = [openDatabases(device), openDatabases(device)]
-  const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
   const making = page.indexedDB.open('kept', 1)
   making.onupgradeneeded = () => making.result.createObjectStore('all')
-  const database = await answer(making)
+  const database = await answerOf(making)
   const store = database.transaction('all', 'readwrite').objectStore('all')
-  await answer(store.put('half', 'one'))
+  await answerOf(store.put('half', 'one'))
   store.put('half', 'two')
   page.end()
-  const later = await answer(next.indexedDB.open('kept'))
-  expect(await answer(later.transaction('all').objectStore('all').getAllKeys())).toEqual([])
+  const later = await answerOf(next.indexedDB.open('kept'))
+  expect(await answerOf(later.transaction('all').objectStore('all').getAllKeys())).toEqual([])
   later.close()
-  await answer(next.indexedDB.deleteDatabase('kept'))
+  await answerOf(next.indexedDB.deleteDatabase('kept'))
   expect(await device.databases()).toEqual([])
 })
 
