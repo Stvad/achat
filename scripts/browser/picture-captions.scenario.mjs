@@ -29,7 +29,6 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
     const [around, picture, time] = await Promise.all([bubble, bubble.locator('.photo'), bubble.locator('.meta')].map(part => part.boundingBox()))
     return {around, picture, time, sides: [picture.x - around.x, around.x + around.width - picture.x - picture.width].map(Math.round)}
   }
-  await page.locator(`.message[data-event="${events.alone}"] .photo img`).waitFor()
   // The last is how wide a bubble gets: 480 and 4 on each side, or what the window leaves.
   for (const [width, height, most] of [[390, 844, 304], [320, 640, 245], [1280, 800, 488]]) {
     await page.setViewportSize({width, height})
