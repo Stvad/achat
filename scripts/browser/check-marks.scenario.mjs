@@ -122,7 +122,7 @@ export const run = async ({page, context, app, homeserver, me, alice, bob, signI
   await mark('Cabin', 'sent')
   step('nothing is called sent before the server has it')
 
-  const {event_id: found} = alice.getRoom(cabin).getLiveTimeline().getEvents().findLast(event => event.getContent().body === 'Found them').event
+  const {event_id: found} = (await until('Alice’s other device to have it', () => alice.getRoom(cabin).getLiveTimeline().getEvents().findLast(event => event.getContent().body === 'Found them'))).event
   await read(cabin, found)
   await mark('Cabin', 'read')
   await alice.sendEvent(cabin, 'm.room.message', {msgtype: 'm.text', body: '* Found them all', 'm.new_content': {msgtype: 'm.text', body: 'Found them all'}, 'm.relates_to': {rel_type: 'm.replace', event_id: found}})
