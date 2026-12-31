@@ -46,7 +46,7 @@ export const Comparing = ({now, waiting, done, again, close, answers, words = DE
   const settled = useSettled<HTMLDivElement>()
   switch (now.step) {
     case 'waiting':
-      return <div className="comparing" {...settled}>{waiting}{!now.asked && <button className="secondary" onClick={again}>Ask again</button>}<button className="secondary" onClick={close}>Cancel</button></div>
+      return <div className="comparing" {...settled}>{waiting}{now.isSlow && <p>If nothing appears there, ask again.</p>}{(!now.asked || now.isSlow) && <button className="secondary" onClick={again}>Ask again</button>}<button className="secondary" onClick={close}>Cancel</button></div>
     case 'compare':
       return (
         <div className="comparing" {...settled}>
