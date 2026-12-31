@@ -2,6 +2,7 @@
 import {expect, it} from 'vitest'
 import type {Message, ThreadPage} from '../src/chat/api.ts'
 import {people, soon} from './achat.ts'
+import {deafen, refusal} from './network.ts'
 import {plainText, sendInThread} from './shared.ts'
 
 /** As many as the engine asks for at a time. */
@@ -24,8 +25,8 @@ it('finds what each thread with something new is about, however many there are a
   await inTens(MORE_THAN_THE_ROOM_LOADS, i => write(`filler ${i}.`))
   // Or the room would load all of it, to find where the new messages begin.
   await alice.http.authedRequest('POST' as never, `/rooms/${encodeURIComponent(room)}/receipt/m.read/${encodeURIComponent(await write('so far.'))}`, undefined, {thread_id: 'main'})
-  const {chat, untilItHas} = await open()
-  await untilItHas(room)
+  const {chat, untilItHas, unlock} = await open()
+  await Promise.all([untilItHas(room), unlock()])
   chat.messages(room)
   const answer = (i: number) => sendInThread(bob, room, roots[i]!, `answer ${i}.`)
   // A sync that skips some would never tell of them.
@@ -36,8 +37,7 @@ it('finds what each thread with something new is about, however many there are a
 
   expect(chat.messages(room).filter(({body}) => body.startsWith('topic')), 'or the room knows them anyway').toEqual([])
 
-  let isRefused = true
-  phone.network.between = async (request, send) => (isRefused && /\/threads\?.*from=/.test(request.url) ? Response.json({}, {status: 500}) : send(request))
+  phone.network.between = async (request, send) => (/\/threads\?.*from=/.test(request.url) ? refusal(500, 'M_UNKNOWN') : send(request))
   const about = (threads: readonly Message[]) => threads.map(({body}) => body)
   const first = await chat.threads.list(room)
   expect(about(first.threads)).toHaveLength(A_PAGE)
@@ -47,7 +47,7 @@ it('finds what each thread with something new is about, however many there are a
   expect(others).toHaveLength(FURTHER)
   expect(Math.max(...others.map(({at}) => at))).toBeLessThanOrEqual(Math.min(...first.threads.map(({thread}) => thread!.lastAt)))
   await expect(first.more!()).rejects.toThrow()
-  isRefused = false
+  phone.network.between = null
   const all = [...first.threads]
   for (let page: ThreadPage | null = first; page?.more;) {
     page = await page.more()
@@ -64,18 +64,8 @@ it('keeps a thread read when the server passes on only that the room was, and co
   const {alice, bob, phone, open} = await people()
   const {room_id: room} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
   await bob.joinRoom(room)
-  let synced = Promise.resolve()
-  const read: string[] = []
-  phone.network.between = async (request, send) => {
-    const body = await request.clone().text()
-    const got = await send(request)
-    // When the answer is there, so that a sync that's under way is held, too.
-    if (request.url.includes('/sync?') && !body.includes('"conn_id":"encryption"')) await synced
-    if (/\/(receipt|read_markers)/.test(request.url)) read.push(decodeURIComponent(`${request.url} ${body}`))
-    return got
-  }
   let achat = await open()
-  await achat.untilItHas(room)
+  await Promise.all([achat.untilItHas(room), achat.unlock()])
   const thread = () => achat.chat.threads.in(room, root)
   const words = () => thread().messages(room).map(({body}) => body)
   const unread = () => achat.chat.threads.unread(room, root)
@@ -85,8 +75,13 @@ it('keeps a thread read when the server passes on only that the room was, and co
   const {event_id: last} = await sendInThread(bob, room, root, 'and here is the long story')
   await soon(() => expect(unread()).toBe(2))
 
-  const letGo = Promise.withResolvers<void>()
-  synced = letGo.promise
+  const read: string[] = []
+  const hearAgain = deafen(phone, async (request, send) => {
+    const body = await request.clone().text()
+    const got = await send(request)
+    if (/\/(receipt|read_markers)/.test(request.url)) read.push(decodeURIComponent(`${request.url} ${body}`))
+    return got
+  })
   await soon(() => expect(words()).toEqual(['how does it work?', 'like this', 'and here is the long story']))
   await thread().reading.markRead(room, thread().messages(room).at(-1))
   expect(read.some(what => what.includes(last) && what.includes(root)), 'told of the thread').toBe(true)
@@ -96,7 +91,7 @@ it('keeps a thread read when the server passes on only that the room was, and co
   await achat.chat.reading.markRead(room)
   await soon(() => expect(read.some(what => what.includes(last) && !what.includes(root)), `told of the room, up to the same message: ${read}`).toBe(true))
   achat.cutOff()
-  letGo.resolve()
+  hearAgain()
 
   achat = await open()
   await achat.untilItHas(room)

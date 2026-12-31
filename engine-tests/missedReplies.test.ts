@@ -3,6 +3,7 @@
 import {expect, it} from 'vitest'
 import type {ChatApi} from '../src/chat/api.ts'
 import {type Achat, people, soon} from './achat.ts'
+import {hold} from './network.ts'
 import {plainText, sendInThread} from './shared.ts'
 
 const MORE_THAN_A_SYNC = 40
@@ -53,18 +54,25 @@ it('has a reply that no sync brought once its thread opens, also if something on
   const missed = await answer(lunch, 'soup it is')
   await elsewhere('elsewhere')
   const again = await openAgain(`elsewhere ${MORE_THAN_A_SYNC - 1}.`)
-  let [refused, isRefused] = [0, true]
+  let refused = 0
   phone.network.between = async (request, send) => {
-    if (!isRefused || !request.url.includes('/relations/')) return send(request)
+    if (!request.url.includes('/relations/')) return send(request)
     refused++
     return Response.json({}, {status: 403}) // as a firewall says it, without a word about Matrix
   }
   const thread = threadIn(again, lunch)
   const saved = ['lunch?', 'noodles', 'or soup']
-  await soon(() => expect([wordsIn(thread, room), refused > 1], 'what’s saved, while it asks again by itself').toEqual([saved, true]))
+  // Each time it waits longer before it asks again.
+  await soon(() => {
+    again.skip(5000)
+    expect([wordsIn(thread, room), refused > 1], 'what’s saved, while it asks again by itself').toEqual([saved, true])
+  })
   expect(thread.history.isBehind(room)).toBe(true)
-  isRefused = false
-  await soon(() => expect(thread.history.isBehind(room)).toBe(false))
+  phone.network.between = null
+  await soon(() => {
+    again.skip(10_000)
+    expect(thread.history.isBehind(room)).toBe(false)
+  })
   expect(wordsIn(thread, room)).toEqual([...saved, 'soup it is'])
   expect(await thread.reading.firstUnread(room)).toBe(missed)
 })
@@ -77,12 +85,7 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   const ids: string[] = []
   for (const idea of missed) ids.push(await answer(trip, idea))
   const again = await openAgain(missed.at(-1)!)
-  const answers = Promise.withResolvers<void>()
-  phone.network.between = async (request, send) => {
-    const got = await send(request)
-    if (!/\/(sync|receipt|read_markers)/.test(request.url)) await answers.promise
-    return got
-  }
+  const letGo = hold(phone, ({url}) => !/\/(sync|receipt|read_markers)/.test(url))
   const thread = threadIn(again, trip)
   await soon(() => expect(wordsIn(thread, room)).toEqual(expect.arrayContaining(['where to?', 'the lake', 'or the hills', missed.at(-1)])))
   const before = wordsIn(thread, room)
@@ -90,7 +93,7 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   expect(before.length, 'nothing was missing, so this tests nothing').toBeLessThan(missed.length)
   expect(thread.history.isBehind(room), 'or what’s below the gap would count as read').toBe(true)
   const missing = thread.reading.missed(room)
-  answers.resolve()
+  letGo()
   expect(await missing).toBe(true)
   await soon(() => expect(wordsIn(thread, room)).toEqual(['where to?', 'the lake', 'or the hills', ...missed]))
   expect(thread.history.isBehind(room)).toBe(false)
