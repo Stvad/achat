@@ -394,22 +394,52 @@ it('asks once more when the engine refuses because the other was sooner', async 
 })
 
 // Then the other device may hear that the first one is called off before the request itself, take that up, and meet the second one with it.
-it.each(['the engine refuses', 'news of the other one comes'])('asks a third time if the first was still on its way when %s, and no more', async how => {
-  const {verification, calls, encryption, hear} = await device(HOLDS)
+const TIMED_OUT = {phase: 'cancelled', reason: 'The verification process timed out.'}
+const crossLate = async (how: string) => {
+  const it = await device(HOLDS)
   const first = Promise.withResolvers<string>()
-  encryption.requestVerification.mockImplementationOnce(() => first.promise)
-  void verification.start('PHONE')
+  it.encryption.requestVerification.mockImplementationOnce(() => first.promise)
+  void it.verification.start('PHONE')
   await settle()
-  if (how !== 'the engine refuses') await hear('theirs', CALLED_OFF)
+  if (how !== 'the engine refuses') await it.hear('theirs', CALLED_OFF)
   first.reject(REFUSED)
   await settle()
-  expect(calls).toEqual(['request PHONE'])
+  expect(it.encryption.requestVerification).toHaveBeenCalledTimes(2)
+  return it
+}
+const LATE = ['the engine refuses', 'news of the other one comes']
+it.each(LATE)('asks a third time if the first was still on its way when %s, and compares then', async how => {
+  const {verification, encryption, hear} = await crossLate(how)
   await hear('mine1', CALLED_OFF)
   expect(verification.current()).toEqual({step: 'waiting', asked: true})
-  expect(calls).toEqual(['request PHONE', 'request PHONE'])
-  await hear('mine2', CALLED_OFF)
+  await hear('mine2', {phase: 'choose', can_compare: true})
+  await hear('mine2', EMOJI)
+  expect(verification.current()).toMatchObject({step: 'compare'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+  expect(encryption.cancelVerification).not.toHaveBeenCalled()
+})
+
+it.each(LATE)('never asks a fourth time, after %s', async how => {
+  const {verification, encryption, hear} = await crossLate(how)
+  for (const id of ['mine1', 'mine2', 'theirs2', 'mine1', 'mine2']) await hear(id, CALLED_OFF)
   expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
-  expect(calls).toHaveLength(2)
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+})
+
+it.each([['it timed out', false, TIMED_OUT], ['the other device had taken it up', true, CALLED_OFF]])('doesn’t ask a third time when %s', async (_, isTaken, end) => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  if (isTaken) await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', end)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it.each([['a No', CALLED_OFF], ['a timeout', TIMED_OUT]])('doesn’t ask again after %s, if no request crossed it', async (_, end) => {
+  const {verification, encryption, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', end)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(1)
 })
 
 it('says that it failed when the third time does', async () => {

@@ -15,6 +15,8 @@ const LONGEST_MS = 100_000
 
 export const isOver = ({step}: Comparison) => step === 'done' || step === 'ended'
 export const hasFailed = (now: Comparison) => now.step === 'ended' && now.why === 'failed'
+/** By the person there, or by an engine that had two requests at once. It says the same of both. */
+export const isCalledOff = (state: VerificationView) => state.phase === 'cancelled' && state.reason === 'The user cancelled the verification.'
 const isDifferent = (state: VerificationView) => state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
 
 export const toCompare = ({emojis, decimals}: Extract<VerificationView, {phase: 'compare'}>): Comparison =>

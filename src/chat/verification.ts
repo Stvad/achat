@@ -1,7 +1,7 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, lacksKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
-import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
+import {calledOffAt, createFlows, CROSSED, hasFailed, isCalledOff, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 
 interface WithDevice extends Flow {
@@ -131,7 +131,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       case 'accepted_elsewhere':
       case 'cancelled': {
         const {step} = mine.now
-        if (step === 'waiting' && mine.mayMeetFirst && state.phase === 'cancelled') {
+        if (step === 'waiting' && mine.mayMeetFirst && !mine.hasBegun && isCalledOff(state)) {
           mine.id = null // called off already
           mine.sending = undefined
           return askAgain(mine.to!)
