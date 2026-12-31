@@ -87,10 +87,20 @@ it.each([
 
 const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
 
-it('starts with each push to main, one round after another, and a trial on another branch isn’t in their way', () => {
+it('starts with each push to main, one after another, and none is cancelled', () => {
   expect(workflow).toMatch(/\non:\n {2}push:.*\n {4}branches: \[main\]\n {2}workflow_dispatch:\n\n/)
-  // Without `queue`, GitHub keeps only the newest of those that wait. And one that runs isn't ended.
-  expect(workflow).toMatch(/^concurrency: browser-round-\$\{\{ github\.ref \}\}/m)
+  expect(workflow).toContain('\nconcurrency:\n  group: browser-round\n  queue: max\n\n')
+})
+
+it.each([
+  ['that’s still the newest', 'push', 'echo mine', 'yes'], ['that isn’t the newest any more', 'push', 'echo newer', 'no'],
+  ['of which nobody can tell', 'push', 'exit 1', 'yes'], ['that somebody started by hand', 'workflow_dispatch', 'echo newer', 'yes'],
+])('has a round for a commit %s: %s, %s → %s', (_, event, answer, is) => {
+  const [, script] = /^ {6}- id: look\n {8}run: \|\n((?: {10}.*\n)+)/m.exec(workflow)
+  const folder = inFolder({output: ''})
+  writeFileSync(join(folder, 'gh'), `#!/bin/sh\n${answer}\n`, {mode: 0o755})
+  const {status} = spawnSync('bash', ['-e', '-c', script], {env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: join(folder, 'output'), GITHUB_REPOSITORY: 'a/b', GITHUB_EVENT_NAME: event, GITHUB_SHA: 'mine'}})
+  expect([status, readFileSync(join(folder, 'output'), 'utf8')]).toEqual([0, `is=${is}\n`])
 })
 
 it('holds answers back in one browser each time, in turns', () => {
@@ -101,7 +111,7 @@ it('holds answers back in one browser each time, in turns', () => {
 
 it('has each job wait for those whose results it asks for, or it would be skipped without a word', () => {
   const jobs = workflow.split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(job => /^\w+:\n/.test(job))
-  expect(jobs.length).toBeGreaterThan(3)
+  expect(jobs).toHaveLength(5)
   for (const job of jobs) {
     const waitsFor = /^ {4}needs: (.*)$/m.exec(job)?.[1].match(/\w+/g) ?? []
     for (const [, asked] of job.matchAll(/\bneeds\.(\w+)/g)) expect(waitsFor, job.split(':', 1)[0]).toContain(asked)

@@ -11,21 +11,39 @@ on:
 permissions:
   contents: read
 
-# Two rounds of `main` never run beside each other. Of those that wait, GitHub keeps only the newest, which has the changes of the others too.
-concurrency: browser-round-${{ github.ref }} # so that a trial on another branch isn't thrown out by the next push
+# One after another. Without `queue: max`, GitHub would cancel all that wait but the newest, and send the owner a mail about each.
+concurrency:
+  group: browser-round
+  queue: max
 
 jobs:
+  # Whether `main` is still at this commit when its turn comes. If not, the round of the newest one waits behind it and has these changes too.
+  turn:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      is: ${{ steps.look.outputs.is }}
+    steps:
+      - id: look
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) || newest=$GITHUB_SHA # in doubt it runs
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$newest" != "$GITHUB_SHA" ]; then echo is=no; else echo is=yes; fi >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   browser:
+    needs: turn
+    if: needs.turn.outputs.is == 'yes'
     name: ${{ matrix.browser }} ${{ matrix.part }} ${{ matrix.how }}
     strategy:
       fail-fast: false
-      max-parallel: 2 # GitHub gives twenty machines, and changes go first
+      max-parallel: 1 # GitHub gives twenty machines, and with two for this, deploys would wait (docs/decisions/0016-fast-requests.md)
       matrix:
         browser: [chromium, webkit]
         part: [1/3, 2/3, 3/3]
         how: [as it is, held back]
         exclude:
-          # With both, a round would take more than an hour.
+          # With both, a round would take two hours.
           - browser: ${{ (endsWith(github.run_number, '0') || endsWith(github.run_number, '2') || endsWith(github.run_number, '4') || endsWith(github.run_number, '6') || endsWith(github.run_number, '8')) && 'chromium' || 'webkit' }}
             how: held back
     runs-on: ubuntu-latest
@@ -65,8 +83,8 @@ jobs:
 
   # The page of the run shows this first.
   found:
-    needs: browser
-    if: ${{ !cancelled() }}
+    needs: [turn, browser]
+    if: ${{ !cancelled() && needs.turn.outputs.is == 'yes' }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
@@ -101,9 +119,9 @@ jobs:
   # A job of its own: no test runs beside the token.
   say:
     name: Say so in issues
-    needs: found
+    needs: [turn, found]
     # Not for a trial on another branch.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.found.outputs.any == 'yes' || needs.found.result != 'success') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.turn.outputs.is == 'yes' && (needs.found.outputs.any == 'yes' || needs.found.result != 'success') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
