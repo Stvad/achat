@@ -45,7 +45,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
   /** What each request compares, and what the person says matches. */
   const numberOf = (id: string) => (id.startsWith('mine') ? Number(id.slice(4)) + 10 : id.length > 1 ? Number(id.slice(6)) + 1000 : id.charCodeAt(0))
   let said: number | null = null
-  const [calledOff, confirmed] = [new Set<string>(), new Set<string>()]
+  const [calledOff, confirmed, begun] = [new Set<string>(), new Set<string>(), new Set<string>()]
   /** The engine tells of a request only once it has taken it, though perhaps before it answers, and never of one that it refuses. */
   const [told, refused] = [new Set<string>(), new Set<string>()]
   /** The one under way, by the engine, and how far it is. */
@@ -76,7 +76,11 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
       going = {id: flow_id, at: 1}
       return later(() => null)
     },
-    startSasVerification: () => later(() => null),
+    startSasVerification: ({flow_id}: {flow_id: string}) => {
+      must('a comparison begins once', !begun.has(flow_id))
+      begun.add(flow_id)
+      return later(() => null)
+    },
     confirmVerification: ({flow_id}: {flow_id: string}) => {
       must('only the person confirms, and only what is on the screen', said !== null && said === numberOf(flow_id))
       must('nothing is confirmed that was called off', !calledOff.has(flow_id))
