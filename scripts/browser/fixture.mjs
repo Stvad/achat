@@ -8,7 +8,7 @@ import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
 import {notePageErrors} from './problems.mjs'
-import {noteHere, noteRequest, notingRequests, watchContext} from './timeline.mjs'
+import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -28,13 +28,13 @@ export const PASSWORD = 'test-password'
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
   const note = noteHere()
+  note('test', `waits for ${what}`)
   for (let looks = 0; ; looks++) {
-    const value = await check()
+    const value = await (looks ? unnoted(check) : check())
     if (value) {
-      if (looks) note('test', `has seen ${what}`)
+      note('test', `has seen ${what}`)
       return value
     }
-    if (!looks) note('test', `waits for ${what}`)
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
     await new Promise(resolve => setTimeout(resolve, 100))
   }
@@ -101,6 +101,7 @@ export const serveApp = async homeserver => {
   const server = createServer(async (request, response) => {
     const {pathname} = new URL(request.url, 'http://x')
     if (/^\/(push\/|claude\/|$)/.test(pathname)) noteRequest(note, 'our Worker', request, response)
+    else response.once('close', () => { if (response.statusCode >= 400) note('our Worker', `${response.statusCode} for ${pathname}`) })
     if (pathname === '/push/key') return response.writeHead(200).end(JSON.stringify({publicKey: 'test'}))
     if (pathname === '/claude/workshop') return response.writeHead(200).end(answers.get(pathname) ?? '{"room":null}')
     if (pathname.startsWith('/push/')) {
@@ -152,10 +153,11 @@ export const startGate = async homeserver => {
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
-    const token = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1] ?? gate.token
+    const own = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1]
+    const token = own ?? gate.token
     gate.token = token
-    if (token && !devices.includes(token)) devices.push(token)
-    noteRequest(note, `device ${devices.indexOf(token) + 1}`, incoming, response)
+    if (own && !devices.includes(own)) devices.push(own)
+    const say = noteRequest(note, own ? `device ${devices.indexOf(own) + 1}` : 'nobody', incoming, response)
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -188,6 +190,7 @@ export const startGate = async homeserver => {
     if (body === gone) return response.destroy()
     const ended = new Promise(resolve => response.on('close', resolve))
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
+    if (told) say(`is for the scenario: ${typeof told === 'string' ? told : Object.keys(told).join(', ')}`)
     if (told === 'cut') return response.destroy()
     if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
