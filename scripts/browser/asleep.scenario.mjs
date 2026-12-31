@@ -21,7 +21,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
       line: where.locator('.unread-line'),
       text: body => timeline.getByText(body, {exact: true}),
       last: () => last,
-      say: async (what, many, from = 0) => { for (let i = from; i < from + many; i++) last = await send(`${what} ${i}.`) },
+      say: async (what, many) => { for (let i = 0; i < many; i++) last = await send(`${what} ${i}.`) },
       isOpen: () => until('it to open', async () => await timeline.count() === 1 && !(await where.locator('.timeline[data-opening]').count())),
       readAll: async () => {
         if (await below() >= 2) await newer.click()
@@ -98,10 +98,10 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await onScreen(here.line)
     step(`${name}: a few that fit on the screen are all there, and read`)
 
-    // An answer to the app has twenty at most. If more come at once, a thread stops at the first of them, as after a break.
-    for (const from of [0, 10, 20]) {
-      await here.say('watching', 10, from)
-      await here.text(`watching ${from + 9}.`).waitFor()
+    // An answer to the app brings twenty at most. If there are more, it goes to the first one that was left out, as after a break.
+    for (const what of ['watching', 'still watching', 'watching on']) {
+      await here.say(what, 10)
+      await here.text(`${what} 9.`).waitFor()
     }
     await until('them to be read', here.isRead)
     assert.ok(await here.below() < 2)
