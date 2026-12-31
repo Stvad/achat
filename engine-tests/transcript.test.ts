@@ -1,0 +1,51 @@
+// What leaves the app when somebody calls Claude in a voice message. The homeserver's rules and the Worker read it (scripts/claude-test.mjs sends the same).
+// What counts as calling it is up to the Worker (worker/claude/called.test.ts).
+import type {MatrixClient} from 'matrix-js-sdk'
+import {expect, it} from 'vitest'
+// @ts-expect-error A script without types.
+import * as fixture from '../scripts/browser/fixture.mjs'
+import {createTranscriptions, type SentMessage} from '../src/features/transcription/transcriptions.ts'
+import type {Transcriber} from '../src/features/transcription/transcriber.ts'
+import {people, soon} from './achat.ts'
+import {untilHeard} from './shared.ts'
+
+const {sendVoice} = fixture as {sendVoice(client: MatrixClient, roomId: string): Promise<{event_id: string}>}
+
+it('is on the message as it was heard, in open rooms and encrypted ones, and that’s still a voice message', async () => {
+  const {alice, bob, open, newRoom} = await people()
+  await bob.setDisplayName('Claude')
+  const {room_id: workshop} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
+  await bob.joinRoom(workshop)
+  const {id: locked} = await newRoom('Private')
+  const {chat, me: {session}, untilItHas} = await open()
+  // Or her voice message isn't encrypted for this device.
+  await untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await alice.getCrypto()!.getUserDeviceInfo([session.user_id])).get(session.user_id)?.has(session.device_id))
+
+  /** Puts these words on a voice message of hers, and gives what Bob gets, and what achat then shows. */
+  const transcribe = async (room: string, heard: string) => {
+    await untilItHas(room)
+    const {event_id: id} = await sendVoice(alice, room)
+    const message = () => chat.messages(room).find(({eventId}) => eventId === id)
+    await soon(() => expect(message()?.attachment?.voice).toBeTruthy())
+    const transcriptions = createTranscriptions({chat, transcriber: {run: async () => heard} as unknown as Transcriber, transcripts: {get: async () => null, save: async () => {}}})
+    await transcriptions.run(message() as SentMessage)
+    expect(transcriptions.of(id).notAdded).toBeNull()
+    await soon(() => expect(message()!.caption).not.toBeNull())
+    const edit = await soon(() => {
+      const found = bob.getRoom(room)!.getLiveTimeline().getEvents().map(event => event.getContent())
+        .find(({'m.relates_to': relation}) => relation?.rel_type === 'm.replace' && relation.event_id === id)
+      expect(found).toBeDefined()
+      return found!
+    })
+    return {edit, shown: message()!.caption}
+  }
+
+  const words = 'Hey Claude, make the dates 2 *times* as bold.'
+  for (const room of [workshop, locked]) {
+    const {edit, shown} = await transcribe(room, words)
+    expect(shown).toBe(words)
+    expect(edit).toMatchObject({msgtype: 'm.audio', 'm.new_content': {msgtype: 'm.audio', body: words, 'org.matrix.msc3245.voice': {}, filename: 'Voice message.ogg'}})
+    expect(edit['m.new_content'], 'nobody typed those asterisks').not.toHaveProperty('formatted_body')
+    expect(JSON.stringify(edit), 'nobody is mentioned').not.toContain(bob.getUserId()!)
+  }
+})

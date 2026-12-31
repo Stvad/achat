@@ -1,6 +1,8 @@
 import {expect, it, vi} from 'vitest'
 import {readRoute} from '@/app/route'
-import {ownNames, pageOf, placeOf, requestFor} from './request'
+import {extensionsIn} from '../../../shared/extension'
+import {toOutgoing} from '../../../shared/markdown'
+import {ownNames, pageOf, placeOf, requestFor, suggestionFor} from './request'
 
 const draw = (html: string) => {
   const page = document.createElement('div')
@@ -54,4 +56,18 @@ it('asks for an extension, unless it’s for everyone', () => {
   expect(requestFor({...wish, whom: 'me'}, 'abc')).toBe('@Claude Please change this only for me. Answer with an extension.\n\nI pointed at `p` in a thread, in version abc of achat.\n\nhide these')
   expect(requestFor({...wish, whom: 'room'}, 'abc')).toContain('Answer with an extension.')
   expect(requestFor({...wish, whom: 'everyone'}, 'abc')).not.toContain('extension')
+})
+
+it('sends the code of an extension along with what should be different', () => {
+  const source = '/** @name Cake */\nexport default () => [`\n```\n`]\n'
+  const request = suggestionFor({words: ' a pie ', source})
+  expect(request).toMatch(/^@Claude Please change this extension of a conversation\. Answer with an extension\.\n\na pie\n\n/)
+  expect(extensionsIn(request)).toEqual([`${source}// End\n`])
+})
+
+it('keeps that code in its block, whatever the person wrote before it', () => {
+  const source = '/** @name Cake */\n```\n// @room\n// End\n'
+  const request = suggestionFor({words: 'it says\n```\nfoo', source})
+  expect(toOutgoing({body: request}).mentions_room).toBe(false)
+  expect(extensionsIn(request)).toEqual([source])
 })

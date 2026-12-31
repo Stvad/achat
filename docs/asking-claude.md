@@ -171,6 +171,8 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Codex finds something important after two rounds, or no session can look into it | The message about it asks anew, and says how many findings are left. If there was an approval, the owner hears that it no longer counts |
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
 | A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for the owner, and so do others while that session is about. An address simply written out doesn't count |
+| A request, or something written in its thread, links to messages of this conversation | The session gets what they say, up to three of them and 8,000 characters in all, like a message that's answered: somebody else's words make the change wait. It gets nothing of other conversations, and of a linked message's own links only the address |
+| A message has the code of an extension | Whoever sends it may not have written or read it, so it counts like somebody else's words. The word `@name` is enough for that |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
@@ -215,9 +217,9 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 “Hey Claude, make the dates bold” in a voice message is a request too, once its transcript is there. That takes achat on a device that can transcribe ([decision 5](decisions/0005-voice-transcription.md)), and either a tap on **Add transcript** or having that happen by itself.
 
-- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, with a request right after the name (“Claude, make …”, “Claude, I still want …”), or if you say “Claude,” and go on for a sentence or more. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
-- It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
-- The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
+- The words are added as they were heard, and the Worker decides whether they call Claude (`worker/claude/called.ts`). They do if you call it at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, with a request right after the name (“Claude, make …”, “Claude, I still want …”), or if you say “Claude,” and go on for a sentence or more. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
+- The words don't show whether Claude was called. You see it by its answer in the voice message's thread, or by the 👀 if a session is at work there.
+- The first words on it count like something typed with `@Claude`, if they come within 15 minutes of the voice message and from the same person. It doesn't matter which app adds them, or whether you type them yourself. Correcting them later changes nothing, and neither does adding `@Claude`.
 - In the thread of a session at work, it needs no name.
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.

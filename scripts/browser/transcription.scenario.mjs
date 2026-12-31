@@ -24,7 +24,7 @@ const STAND_IN = `
       stored = true
       localStorage.testModel = 'stored'
       onProgress?.({metrics: {processedAudioSeconds: 8}})
-      return {text: sound.type === 'audio/wav' ? '' : window.testWords ?? 'Words from ' + sound.size + ' bytes.'}
+      return {text: sound.type === 'audio/wav' ? '' : 'Words from ' + sound.size + ' bytes.'}
     },
     dispose: () => {},
   })`
