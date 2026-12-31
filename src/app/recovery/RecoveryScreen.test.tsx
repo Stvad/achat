@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {Account} from '@/engine/account.testing'
 import type {Engine} from '@/engine/engine'
+import {createRecoveryKey} from '@/engine/recovery'
 import {mayInterrupt} from '../stayOpen'
 import {RecoveryScreen} from './RecoveryScreen'
 
@@ -83,5 +84,29 @@ it('offers once to start over when a new key failed because the backup was lost 
   expect(page.textContent).toContain('isn’t connected to the backup')
   expect(page.textContent).toContain('Nothing was changed')
   expect(page.textContent.split('I can’t get my keys back')).toHaveLength(2)
+  await act(async () => root.unmount())
+})
+
+it('makes another key when the last one was never saved', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const account = new Account()
+  vi.stubGlobal('fetch', account.fetch)
+  const {me} = account.device()
+  const lost = await createRecoveryKey(me)
+  const status = await me.engine.rpc.encryption.status()
+  Object.assign(me.engine, {onEvent: () => () => {}})
+  Object.assign(me.engine.rpc.encryption, {status: async () => ({...status, recovery: 'enabled'})})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<RecoveryScreen me={me} />))
+  await act(async () => {})
+  expect(page.textContent).toContain('Your recovery key isn’t saved yet')
+  await act(async () => page.querySelector('button')!.click())
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(page.textContent).toContain('Save your recovery key')
+  })
+  const key = page.querySelector('.recovery-key')!.textContent.replaceAll(' ', '')
+  expect([account.opens(key), account.opens(lost)]).toEqual([true, false])
   await act(async () => root.unmount())
 })

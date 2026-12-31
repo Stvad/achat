@@ -18,7 +18,7 @@ const open = async (over: object = {}) => {
   const {me} = account.device()
   Object.assign(me.engine.rpc.encryption, over)
   const page = document.body.appendChild(document.createElement('div'))
-  page.addEventListener('click', event => event.preventDefault()) // the link would load its page
+  page.addEventListener('click', event => { if ((event.target as Element).closest('a')) event.preventDefault() }) // it would load its page
   const root = createRoot(page)
   const onKey = vi.fn()
   await act(async () => root.render(<StartOver me={me} onKey={onKey} onBack={() => {}} />))
@@ -58,4 +58,22 @@ it('begins again after it stopped half-way, instead of trying what can’t work 
   await click(/^Open account\.example/)
   await until(() => expect(page.querySelector('[role=alert]')?.textContent).toContain('didn’t finish'))
   expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['Start over', 'Go back'])
+})
+
+it('asks again after a wrong password, and gives the new key after the right one', async () => {
+  const {page, until, click, onKey} = await open()
+  const type = (text: string) => act(async () => {
+    const box = page.querySelector('input')!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await click(/^Start over/)
+  await until(() => expect(page.querySelector('input')).not.toBeNull())
+  await type('wrong')
+  await click(/^Delete the old keys/)
+  await until(() => expect(page.querySelector('[role=alert]')?.textContent).toContain('That password isn’t right'))
+  expect(onKey).not.toHaveBeenCalled()
+  await type('right')
+  await click(/^Delete the old keys/)
+  await until(() => expect(onKey).toHaveBeenCalledOnce())
 })
