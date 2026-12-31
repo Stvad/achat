@@ -1,0 +1,60 @@
+(node:2932) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] double-tap-shots FAILED Error: Timed out waiting for the chip
+    at until (file:///home/runner/work/achat/achat/scripts/browser/fixture.mjs:32:38)
+    at async run (file:///home/runner/work/achat/achat/scripts/browser/double-tap-shots.scenario.mjs:47:5)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:56:12)
+    at async Promise.all (index 0)
+    at async runCrowd (file:///home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:108:17 
+The page said:
+‹
+Lake weekend
+Start of the conversation
+Today
+You joined
+Jonas
+The weather says sun from Friday on
+2:58 AM
+⋯
+Then I’m taking the good tent
+2:58 AM
+⋯
+Jonas
+Can you also bring the stove? Mine leaks
+2:58 AM
+⋯
+Yes, and the big pot
+2:58 AM
+⋯
+New messages
+Jonas
+How to get there, for everybody who comes by car. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. 
+2:58 AM
+⋯
+❤️ 1
+❤️
+I found the old map, with the path behind the mill
+2:58 AM
+⋯
+↓
++
+Failed to load resource: the server responded with a status of 404 (Not Found)
+WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
+WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
+WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-double-tap-shots:localhost" device_id="MLKFJHDATV" curve25519_key="curve25519:JGS8k29YaNt3JdNIpu2YijL31SHRiUrHyLUto1Byxgk" ed25519_key="ed25519:ruKTq4ZUKxoWG7+PdcldPC6Z5ItLHoM7IZqmVf6RiPU"
+WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA" }
+ERROR matrix_sdk::latest_events::room_latest_events: Room is unknown room=WeakRoom { client: WeakClient { client: (Weak) }, room_id: "!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA" }
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-double-tap-shots:localhost" device_id="MLKFJHDATV" curve25519_key="curve25519:JGS8k29YaNt3JdNIpu2YijL31SHRiUrHyLUto1Byxgk" ed25519_key="ed25519:ruKTq4ZUKxoWG7+PdcldPC6Z5ItLHoM7IZqmVf6RiPU"
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA"}:decrypt_room_event{room_id="!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA" sender="@bob-chromium-double-tap-shots:localhost" sender="@bob-chromium-double-tap-shots:l
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
+WARN decrypt_room_event{room_id="!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA" sender="@bob-chromium-double-tap-shots:localhost" sender="@bob-chromium-double-tap-shots:localhost" event_id="$SiYbjkw0gZ2B9bfiqvMDnxE6EuC_A3BPwnXwwhNkfFg" event_id="$SiYbjkw0gZ2B9bfiqvMDnxE6EuC_A3BPwnXwwhNkfFg" origin_se
+WARN retry_decryption:decrypt_room_event{room_id="!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIKe4BA" sender="@bob-chromium-double-tap-shots:localhost" sender="@bob-chromium-double-tap-shots:localhost" event_id="$SiYbjkw0gZ2B9bfiqvMDnxE6EuC_A3BPwnXwwhNkfFg" event_id="$SiYbjkw0gZ2B9bfiqvMDnxE6EuC_A3BPwnXww
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!mB1CDo1iKeIiY6g_abef1qM7zmBrF18HajbrEIK
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+No available adapters.
+browser-test: FAIL
