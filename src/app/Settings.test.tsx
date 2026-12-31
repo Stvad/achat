@@ -93,4 +93,6 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     saving = {now: true, error: ''}
     changed()
   }, ['Saving…', 'For reminders, this device needs your recovery key once.', 'Remove the download'])
+  await pressWhile(() => engineListeners.forEach(listener => listener({type: 'encryption_status', status: {...encryption, backup_unlocked: false}})), ['This device isn’t connected to the backup of your messages.'])
+  expect(page.textContent).not.toContain('Recovery is on.')
 })
