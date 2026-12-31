@@ -82,18 +82,31 @@ export const run = async world => {
     {type: 'message', roomId, eventId, threadId: null, unread: 1, sender: {id: sender, name: 'Bob'}, event: {type: 'm.room.encrypted', content: {algorithm, session_id, ciphertext}}})})
   const shown = () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body}) => [title, body]))
   const notes = () => worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/texts'))?.json())
+  // Chromium forgets one that somebody asks for while it's being shown (public/sw/onScreen.js), as an open achat can. This test did now and then, and does it on purpose now.
   await worker.evaluate(() => {
     const show = self.registration.showNotification.bind(self.registration)
     self.given = []
     self.registration.showNotification = (title, options) => {
-      self.given.push([options.body, options.silent])
-      return show(title, options)
+      const isFirst = self.given.push([options.body, options.silent]) === 1
+      let isThere = false
+      const showing = show(title, options).finally(() => { isThere = true })
+      const {port1, port2} = new MessageChannel()
+      const look = () => {
+        if (isThere) return port1.close()
+        void self.registration.getNotifications()
+        port2.postMessage('again') // sooner than any timer
+      }
+      port1.onmessage = look
+      if (isFirst) look()
+      return showing
     }
   })
   auth.expireAll()
   await push(await say('See you at 7'))
   await until('the text', async () => (await shown())[0]?.[1].includes('See you at 7')).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify([await shown(), await notes()])}`) })
-  assert.deepEqual(await worker.evaluate(() => self.given), [['New message from Bob', false], ['Bob: See you at 7', true]])
+  const [first, ...later] = await worker.evaluate(() => self.given)
+  assert.deepEqual([first, later.at(-1)], [['New message from Bob', false], ['Bob: See you at 7', true]])
+  assert.ok(later.length <= 2 && later.slice(0, -1).every(([body, isSilent]) => body === 'New message from Bob' && isSilent), `shown again once at most, and without a sound: ${JSON.stringify(later)}`)
   assert.deepEqual(await shown(), [['Secret plans', 'Bob: See you at 7']])
   const note = await until('the note', async () => {
     const texts = await notes()

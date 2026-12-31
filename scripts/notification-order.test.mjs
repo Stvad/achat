@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Chrome on Android: what's on the screen has its data, or a tap on it does nothing. In any order: notification-order.fuzz.test.mjs.
+// Chrome: what's on the screen has its data, or a tap on it does nothing. Most of it is about Android. In any order: notification-order.fuzz.test.mjs.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {forgetNotifications} from '../src/features/messagePush.ts'
 import {closeNotifications} from '../src/features/pushSubscription.ts'
@@ -497,6 +497,45 @@ describe('while the browser says that achat is on the screen', () => {
     await phone.push({eventId: '$one', ...text('one')}, 50)
     expect(phone.history).toHaveLength(1)
   })
+})
+
+describe('on a computer, where Chromium forgets one that somebody asks for while it’s being shown', () => {
+  const shownWhileAPageLooks = async over => {
+    const computer = device({computer: {display: after(20)}, ...over})
+    const pushed = computer.push(text('one'))
+    await wait(10)
+    await computer.self.registration.getNotifications() // as an open achat does when it hears of the message
+    await wait(1000)
+    await pushed
+    return computer
+  }
+
+  it('shows it again without a sound, so that a tap on it works, and it goes once it’s read', async () => {
+    const computer = await shownWhileAPageLooks()
+    expect(onScreen(computer)).toEqual([['Dinner', expect.stringContaining('one')]])
+    expect(computer.shown.get(TAG), 'it has its data').toBe(computer.screen.get(TAG))
+    expect(computer.history.map(({body, silent, renotify}) => [body, silent, renotify])).toEqual([[expect.stringContaining('one'), false, true], [expect.stringContaining('one'), true, false]])
+    await computer.read([room(0)])
+    expect(onScreen(computer)).toEqual([])
+  })
+
+  it('shows it once if nobody asked, or if the browser doesn’t say what’s there', async () => {
+    const [computer, broken] = [{}, {slowly: tag => (tag ? new Promise(() => {}) : undefined)}].map(over => device({computer: {display: after(20)}, ...over}))
+    for (const one of [computer, broken]) {
+      const pushed = one.push(text('one'))
+      await wait(3000)
+      await pushed
+      expect(one.history).toHaveLength(1)
+    }
+  })
+})
+
+it.each([['on Android', {android: {check: after(0), pass: after(0)}}], ['in Safari', {isSafari: true}]])('shows one only once %s, which forgets none, also if it’s gone at once', async (_, over) => {
+  const phone = device({...over, after: async () => phone.shown.clear()})
+  const pushed = phone.push(text('one'))
+  await wait(3000)
+  await pushed
+  expect(phone.history).toHaveLength(1)
 })
 
 describe('in Safari, which keeps several with the same tag', () => {

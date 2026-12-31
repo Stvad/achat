@@ -1,7 +1,7 @@
 // Shows notifications and takes them down so that none stays behind without its data, on which a tap does nothing. Why Chrome on Android makes that
 // hard: docs/architecture.md, "Taking one down".
 {
-  const {pause, openWindows} = self.notes
+  const {pause, within, openWindows} = self.notes
   /** Until one has surely arrived. A guess with room to spare: nothing says when. */
   const ARRIVES_MS = 3000
   /** What's noted with one has to be said before anybody knows how long the browser takes to answer. */
@@ -10,6 +10,11 @@
   const {userAgentData} = self.navigator
   const isAndroid = userAgentData?.platform === 'Android'
   const canStayBehind = isAndroid
+  /** Chromium on computers deletes what it has noted of a notification if anybody lists them, also a page, before it's on the screen. Nobody can
+   *  change it any more then, or take it down, and a tap on it does nothing. */
+  const canBeForgotten = !!userAgentData && !isAndroid
+  const LISTS_MS = 1000
+  const isForgotten = async tag => canBeForgotten && (await within(LISTS_MS, self.registration.getNotifications({tag})))?.length === 0
 
   /** By tag, those that this service worker has shown. It never outlives the browser, so the browser can take them down. */
   const shown = new Map()
@@ -31,6 +36,8 @@
     try {
       const noted = canStayBehind && {data: {...data, shown: {arrivedBy: Date.now() + ANSWERS_MS + ARRIVES_MS, pages: await pagesOpen()}}}
       await self.registration.showNotification(title, {...options, ...noted})
+      // Once is enough: this one takes the place of what's on the screen by now, and that's never forgotten.
+      if (await isForgotten(tag)) await self.registration.showNotification(title, {...options, renotify: false, silent: true})
     } finally {
       state.arrivedBy = Date.now() + ARRIVES_MS
       const last = shown.get(tag) // one that began later may have been answered first, and this one can still take its place

@@ -95,6 +95,17 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
   })
 
+  it('puts it in on a computer, too, where Chromium forgets a notification that somebody asks for while it’s being shown', async () => {
+    const computer = closed({computer: {display: () => new Promise(resolve => setTimeout(resolve, 20))}})
+    const pushed = computer.push(encrypted)
+    await vi.advanceTimersByTimeAsync(10)
+    await computer.self.registration.getNotifications()
+    await vi.advanceTimersByTimeAsync(1500)
+    await pushed
+    expect(computer.screen.get(`${SECRET} room`).body).toBe(SAID)
+    expect(last(computer)).toMatchObject({isFilled: true})
+  })
+
   it('puts in no text that isn’t surely certain once the person has chosen that meanwhile', async () => {
     const [phone, before] = [closed(), closed()]
     before.kept['/show'] = {show: 'message', onlyCertain: true}
