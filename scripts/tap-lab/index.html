@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Tap test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.png">
+<style>
+  body { margin: 0 auto; max-width: 34rem; padding: 3rem 1.5rem; font: 1.25rem/1.5 system-ui; }
+  button { font: inherit; padding: .8rem 1.6rem; border: 0; border-radius: .8rem; background: #b45309; color: #fff; }
+  button[disabled] { opacity: .4; }
+  #list { color: #555; font-size: 1rem; }
+</style>
+<h1>Tap test</h1>
+<p id="say">One moment…</p>
+<button id="press" hidden></button>
+<ol id="list"></ol>
+<script type="module" src="/page.js"></script>
+</html>
