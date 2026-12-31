@@ -218,6 +218,41 @@ it('what goes out while the page is hidden doesn’t say that they’re done wit
   expect(markRead).not.toHaveBeenCalled()
 })
 
+const own = (): Message => ({...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null}) as Message
+it.each<[string, () => Promise<void>, () => Promise<void>]>([
+  ['it isn’t known yet where the unread ones begin', async () => {
+    const known = Promise.withResolvers<void>()
+    vi.spyOn(chat.reading, 'firstUnread').mockImplementationOnce(() => known.promise.then(() => firstUnreadId))
+    await open()
+    settleIt = known.resolve
+  }, async () => settleIt()],
+  ['there’s no connection', async () => {
+    await open()
+    isLive = false
+    await load(messages)
+  }, async () => {}],
+  ['it isn’t known yet what they missed without one', async () => {
+    await open()
+    missed = Promise.withResolvers()
+    isLive = false
+    await load(messages)
+    isLive = true
+    await load(messages)
+  }, async () => missed!.resolve(false)],
+])('what somebody sends while %s doesn’t say that they’re done with what they jumped over', async (_, before, after) => {
+  vi.useFakeTimers()
+  layOut()
+  await before()
+  markRead.mockClear()
+  await load([...messages, own()])
+  await act(after)
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead.mock.calls.filter(([, upTo]) => !upTo)).toEqual([])
+})
+let settleIt = () => {}
+
 it('goes to what they sent before the conversation had loaded', async () => {
   const {rows, topOf, view, height} = layOut()
   const before = messages
