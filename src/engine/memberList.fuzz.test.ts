@@ -12,7 +12,7 @@ const takes = fc.oneof(fc.constant(0), fc.integer({min: 1, max: 4000}))
 const list = fc.record({kind: fc.constant('list' as const), after: takes, room: fc.constantFrom(...ROOMS), there: takes, back: takes, body: takes})
 /** No more than it takes until achat gives up on a room where somebody comes or goes all the time. */
 const MOST_CHANGES = 4
-const change = fc.record({kind: fc.constant('change' as const), after: takes, room: fc.constantFrom(...ROOMS)})
+const change = fc.record({kind: fc.constant('change' as const), after: takes, room: fc.constantFrom(...ROOMS), isLeftOut: fc.boolean()})
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -29,13 +29,15 @@ fuzz('a list of members is never older than what a sync has said', 200, fc.async
     controller.close()
   }}))
   let told = new Map(onServer)
+  /** Where the next sync only says that it leaves something out. */
+  const leftOut = new Set<string>()
   let news = Promise.withResolvers<void>()
   const server = (async (input, init) => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.endsWith('/sync')) {
       const {back, body} = JSON.parse(init!.body as string) as (typeof syncs)[number]
       while (!isOver && ROOMS.every(room => told.get(room) === onServer.get(room))) await news.promise
-      const rooms = Object.fromEntries(ROOMS.filter(room => told.get(room) !== onServer.get(room)).map(room => [room, {timeline: [{type: 'm.room.member'}], is: onServer.get(room)}]))
+      const rooms = Object.fromEntries(ROOMS.filter(room => told.get(room) !== onServer.get(room)).map(room => [room, {...(leftOut.delete(room) ? {limited: true, timeline: []} : {timeline: [{type: 'm.room.member'}]}), is: onServer.get(room)}]))
       told = new Map(onServer)
       await sleep(back)
       return slowly(JSON.stringify({rooms}), body)
@@ -58,6 +60,7 @@ fuzz('a list of members is never older than what a sync has said', 200, fc.async
     await vi.advanceTimersByTimeAsync(event.after)
     if (event.kind === 'change') {
       onServer.set(event.room, onServer.get(event.room)! + 1)
+      if (event.isLeftOut) leftOut.add(event.room)
       news.resolve()
       news = Promise.withResolvers()
     } else {

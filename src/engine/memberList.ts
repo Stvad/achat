@@ -1,49 +1,47 @@
+import {decode} from './editWatch'
 import {urlOf} from './syncBrake'
 
 const LIST = /\/rooms\/([^/]+)\/members$/
-/** Somebody comes or goes each time, so it isn't settled anyway. The next sync says the rest. */
 const MOST_TRIES = 5
+
+type Rooms = Record<string, {limited?: unknown; timeline?: unknown; required_state?: unknown} | undefined>
+/** A sync that left something out may have left out that somebody came or went. */
+const isAboutMembers = (room: Rooms[string]) => !!room && (room.limited === true || JSON.stringify([room.timeline, room.required_state]).includes('"m.room.member"'))
 
 /**
  * Stands between the engine and the network, because the engine asks for all members of a room when it's opened, and takes that answer for the newest there is. A sync
  * can have said meanwhile that somebody came or went, and an answer from before that would undo it. Then this asks again. The engine only gets answers of the server.
+ *
+ * What's left: a sync that comes in the moment in which the engine is taking a list in.
  */
 export const askForNewestMembers = (send: typeof fetch): typeof fetch => {
-  /** How often a sync said something about a room's members, by the room. Only while its list is being asked for. */
-  const said = new Map<string, number>()
-  const note = async (answer: Response) => {
-    const text = await answer.text()
-    if (!text.includes('"m.room.member"')) return
-    for (const [room, times] of said) if (text.includes(JSON.stringify(room))) said.set(room, times + 1)
+  const onTheirWay = new Set<{roomId: string; isOld: boolean}>()
+  const note = async (sync: Response) => {
+    const {rooms} = await sync.json() as {rooms?: Rooms}
+    for (const list of onTheirWay) if (isAboutMembers(rooms?.[list.roomId])) list.isOld = true
   }
-  const asking = new Map<string, number>()
   return async (input, init) => {
-    const {pathname, searchParams} = urlOf(input)
+    const {pathname} = urlOf(input)
     if (pathname.endsWith('/sync')) {
       const answer = await send(input, init)
       // Not waited for: what comes after a list is newer.
-      if (answer.ok && said.size) note(answer.clone()).catch(() => {}) // it broke off, or the engine has given it up
+      if (answer.ok && onTheirWay.size) note(answer.clone()).catch(() => {}) // it broke off, or the engine has given it up
       return answer
     }
     const [, room] = LIST.exec(pathname) ?? []
-    if (!room || searchParams.size) return send(input, init)
-    const roomId = decodeURIComponent(room)
-    said.set(roomId, said.get(roomId) ?? 0)
-    asking.set(roomId, (asking.get(roomId) ?? 0) + 1)
-    try {
-      for (let [next, tries] = [input, 1]; ; tries++) {
-        const before = said.get(roomId)
-        const again = next instanceof Request ? next.clone() : next // the first goes out itself: WebKit loses the signal of a copy
-        const answer = await send(next, init)
+    if (!room) return send(input, init)
+    for (let tries = 0; tries < MOST_TRIES; tries++) {
+      const list = {roomId: decode(room), isOld: false}
+      onTheirWay.add(list)
+      try {
+        const answer = await send(input, init) // never a copy: WebKit loses its signal
         if (!answer.ok) return answer
         await answer.clone().arrayBuffer()
-        if (said.get(roomId) === before || tries === MOST_TRIES) return answer
-        next = again
+        if (!list.isOld) return answer
+      } finally {
+        onTheirWay.delete(list)
       }
-    } finally {
-      const left = asking.get(roomId)! - 1
-      if (left) asking.set(roomId, left)
-      else [asking, said].forEach(all => all.delete(roomId))
     }
+    throw new TypeError('The members of this room changed each time the server was asked for them') // like a lost connection: the engine asks again when it needs them
   }
 }
