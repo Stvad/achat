@@ -4,7 +4,8 @@ import {startTimeline} from './shared.ts'
 
 aroundEach(async (run, {task}) => {
   const timeline = startTimeline()
-  onTestFailed(() => console.error(`What happened in “${task.name}”, by seconds:\n${timeline.read()}`))
+  const began = new Date().toISOString()
+  onTestFailed(() => console.error(`What happened in “${task.name}”, by seconds from ${began}:\n${timeline.read()}`))
   await timeline.during(run)
 })
 

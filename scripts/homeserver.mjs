@@ -97,8 +97,9 @@ const settings = port => ({
 
 const LOG = {
   version: 1,
-  handlers: {console: {class: 'logging.StreamHandler', stream: 'ext://sys.stdout'}},
-  loggers: {'synapse.storage.background_updates': {level: 'INFO'}},
+  formatters: {t: {format: '%(asctime)s %(name)s %(request)s %(message)s'}}, filters: {c: {'()': 'synapse.logging.context.LoggingContextFilter', request: ''}},
+  handlers: {console: {class: 'logging.StreamHandler', stream: 'ext://sys.stdout'}, file: {class: 'logging.FileHandler', filename: process.env.SYNLOG ?? '/dev/null', formatter: 't', filters: ['c']}},
+  loggers: {'synapse.access': {level: 'DEBUG', handlers: ['file'], propagate: false}, 'synapse.storage.background_updates': {level: 'INFO'}},
   root: {level: 'WARNING', handlers: ['console']},
 }
 
