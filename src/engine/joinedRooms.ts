@@ -1,16 +1,12 @@
 import type {Engine} from './engine'
 
-const ANSWER_MS = 30_000
-const UNCLEAR = 'The server didn’t say which chats you have. Try again in a moment.'
-
-/** The rooms that this account is in, also those that syncing hasn't brought yet. Asked of the server itself, because the engine only says what it has heard. */
-export const askForJoinedRooms = async ({rpc}: Pick<Engine, 'rpc'>): Promise<readonly string[]> => {
-  const {homeserver} = await rpc.session.homeserverInfo()
-  await rpc.account.data({event_type: 'm.direct'}) // renews the token if it has run out
-  const token = await rpc.session.accessToken()
-  const answer: unknown = await fetch(new URL('/_matrix/client/v3/joined_rooms', homeserver), {headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(ANSWER_MS)})
-    .then(response => (response.ok ? response.json() : null)).catch((cause: unknown) => { throw new Error(UNCLEAR, {cause}) })
-  const {joined_rooms: ids} = Object(answer) as {joined_rooms?: unknown}
-  if (!Array.isArray(ids)) throw new Error(UNCLEAR)
+/** The rooms that this account is in, also those that syncing hasn't brought yet: the engine only says what it has heard. Can hang. */
+export const askForJoinedRooms = async ({rpc: {account, session}}: Pick<Engine, 'rpc'>, {userId, deviceId}: {userId: string; deviceId: string}): Promise<readonly string[]> => {
+  // `homeserverInfo` has the server's address too, but asks the server first.
+  const login = (await session.listAccounts()).find(({user_id, device_id}) => user_id === userId && device_id === deviceId)
+  await account.data({event_type: 'm.direct'}) // renews the token if it has run out
+  const response = await fetch(new URL('/_matrix/client/v3/joined_rooms', login?.homeserver), {headers: {Authorization: `Bearer ${await session.accessToken()}`}})
+  const {joined_rooms: ids} = Object(response.ok ? await response.json() : null) as {joined_rooms?: unknown}
+  if (!Array.isArray(ids)) throw new Error('The server doesn’t say which rooms this account is in')
   return ids.filter(id => typeof id === 'string')
 }

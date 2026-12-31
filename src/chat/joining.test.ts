@@ -439,11 +439,11 @@ it('asks to verify somebody where they’ve invited this person, also before the
 describe('right after achat was opened or cut off, while its list of rooms may lack something', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
-  const setUp = (known: object[] = []) => {
+  const setUp = (known: object[] = [], hers = 'join') => {
     const rooms = [...known]
-    const now = {isLive: false}
+    const now = {isLive: false, hers}
     const createDm = vi.fn(async () => '!new:x')
-    const rpc = {rooms: {createDm}, account: {data, inviteTriage: async () => [{room_id: '!theirs:x', inviter: BEA}]}, members: {member: async () => null}, room_state: {fullState: async () => [membership('@me:x', 'join'), membership(BEA, 'join')]}}
+    const rpc = {rooms: {createDm}, account: {data, inviteTriage: async () => [{room_id: '!theirs:x', inviter: BEA}]}, members: {member: async () => null}, room_state: {fullState: async () => [membership('@me:x', 'join'), membership(BEA, now.hers)]}}
     const {direct} = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}, undefined, {isLive: () => now.isLive})
     let roomId: string | null = null
     void direct(BEA).then(id => { roomId = id })
@@ -463,6 +463,14 @@ describe('right after achat was opened or cut off, while its list of rooms may l
     rooms.push(room)
     now.isLive = true
     expect(await found(500)).toBe(id)
+    expect(createDm).not.toHaveBeenCalled()
+  })
+
+  it('asks anew then who’s in the chats there were, because she may have come back', async () => {
+    const {now, createDm, found} = setUp([chat], 'leave')
+    expect(await found(1000)).toBeNull()
+    Object.assign(now, {hers: 'join', isLive: true})
+    expect(await found(500)).toBe('!ours:x')
     expect(createDm).not.toHaveBeenCalled()
   })
 

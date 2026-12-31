@@ -367,7 +367,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const message = lastSaid.messageOf(room)
     return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
-  const unstarted = createUnstarted(core, () => askForJoinedRooms(engine), roomsChanged)
+  const unstarted = createUnstarted(core, () => askForJoinedRooms(engine, session), roomsChanged)
   const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, {isOwnBridge: server => !!invitations.servers()?.includes(server), isLive: live.isLive})
   const subscribe = (listener: () => void) => {
     listeners.add(listener)

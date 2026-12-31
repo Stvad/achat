@@ -1,4 +1,3 @@
-import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {createJoining} from './joining'
 import {createUnstarted} from './unstarted'
@@ -11,6 +10,6 @@ export const joiningIn = <Core extends {engine: object}>(core: Core, changed = (
   joinedRooms?: () => Promise<readonly string[]>
 } = {}) => {
   const whole = {onDispose: () => {}, listed: Promise.resolve(), ...core, engine: {onEvent: () => () => {}, ...core.engine}} as unknown as ChatCore
-  const unstarted = createUnstarted(whole, joinedRooms ?? (async () => (whole.rooms() as RoomListItemView[]).filter(({state}) => state === 'joined').map(({room_id}) => room_id)), changed)
+  const unstarted = createUnstarted(whole, joinedRooms ?? (async () => whole.rooms().filter(({state}) => state === 'joined').map(({room_id}) => room_id)), changed)
   return {...createJoining(whole, unstarted, {isOwnBridge, isLive}), isUnstarted: unstarted.isUnstarted, opened: unstarted.opened}
 }

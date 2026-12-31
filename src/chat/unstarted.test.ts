@@ -73,10 +73,30 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     const {chat, server} = await fail()
     server.theirs = true
     server.answers = false
-    await expect(start(chat)).rejects.toThrow('no connection')
+    await expect(start(chat)).rejects.toThrow('The server didn’t say whether this chat was begun already.')
     expect(server.rooms).toHaveLength(1)
     server.answers = true
     expect(await start(chat)).toBe(server.rooms[0].id)
+  })
+
+  it.each([
+    ['refuses to say what’s in it', async () => { throw refusal(403) }],
+    ['never says what’s in it', () => new Promise<never>(() => {})],
+  ])('says so in plain words, and can be tried again, if the server %s', async (_, says) => {
+    const {chat, server, rpc} = await fail()
+    server.theirs = true
+    rpc.room_state.fullState.mockImplementationOnce(says)
+    const trying = expect(start(chat)).rejects.toThrow('The server didn’t say whether this chat was begun already.')
+    await wait(0.5)
+    await trying
+    expect(await start(chat)).toBe(server.rooms[0].id)
+  })
+
+  it('isn’t gone on in if it was closed for a newer one', async () => {
+    const {chat, server} = await fail()
+    server.add(server.rooms[0], 'm.room.tombstone')
+    server.theirs = true
+    expect(await start(chat)).not.toBe(server.rooms[0].id)
   })
 
   it('is gone on in although the list has it without its name', async () => {
@@ -475,6 +495,12 @@ describe('a chat that was begun, though achat never heard so', () => {
     expect(await chat.direct(BEA)).not.toBe(begun.id)
   })
 
+  it('isn’t gone on in if they are banned there', async () => {
+    const {chat, server, begun} = await lose()
+    server.member(begun, BEA, 'ban')
+    expect(await chat.direct(BEA)).not.toBe(begun.id)
+  })
+
   it('isn’t gone on in if somebody else is there', async () => {
     const {chat, server, begun} = await lose()
     server.member(begun, CLEO, 'join')
@@ -507,6 +533,34 @@ it('finds the chat with somebody again that the engine couldn’t list as one wi
   expect(await chat.rooms()).toEqual([made])
   expect(await chat.direct(BEA)).toBe(made)
   expect(world.server.rooms).toHaveLength(1)
+})
+
+it('asks about no other room to find that one again, and finds it although making it took long', async () => {
+  const world = createServer()
+  const {server, rpc} = world
+  server.theirs = true
+  const make = rpc.rooms.createDm.getMockImplementation()!
+  rpc.rooms.createDm.mockImplementationOnce(async given => {
+    await wait(5)
+    return make(given)
+  })
+  const chat = open(world)
+  const made = await chat.direct(BEA)
+  const other = server.make({name: 'Everybody'})
+  rpc.room_state.fullState.mockClear()
+  expect(await chat.direct(BEA)).toBe(made)
+  expect(rpc.room_state.fullState).not.toHaveBeenCalledWith({room_id: other.id})
+})
+
+it('asks nothing about public rooms, which can be big', async () => {
+  const world = createServer()
+  const {server, rpc} = world
+  const chat = open(world)
+  await expect(chat.direct(BEA)).rejects.toThrow('doesn’t answer')
+  const big = server.make({name: 'Everybody', isPublic: true})
+  server.theirs = true
+  expect(await chat.direct(BEA)).toBe(server.rooms[0].id)
+  expect(rpc.room_state.fullState).not.toHaveBeenCalledWith({room_id: big.id})
 })
 
 it('leaves other rooms alone that this person is alone in', async () => {

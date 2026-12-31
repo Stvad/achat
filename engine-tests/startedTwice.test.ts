@@ -86,7 +86,7 @@ describe.each(['the answer got lost', 'he couldn’t be invited'] as const)('whe
     await soon(() => expect(invitations()).toEqual([begun]))
     expect(await newRooms()).toEqual([begun])
     await bob.joinRoom(begun!)
-    await untilHeard(bob, 'what she wrote', () => bob.getRoom(begun!)!.getLiveTimeline().getEvents().some(event => event.getContent().body === 'Hello after all'))
+    await untilHeard(bob, 'what she wrote', () => bob.getRoom(begun!)!.getLiveTimeline().getEvents().some(event => event.getWireType() === 'm.room.encrypted' && event.getContent().body === 'Hello after all'))
     const joins = (await alice.createMessagesRequest(begun!, null, 50, 'b' as never)).chunk.filter(event => event.type === 'm.room.member' && (event as {state_key?: string}).state_key === alice.getUserId())
     expect(joins, 'nobody sees that she tried twice').toHaveLength(1)
   })
