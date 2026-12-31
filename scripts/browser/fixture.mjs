@@ -190,7 +190,7 @@ export const startGate = async homeserver => {
     /** Only those of these rooms, if there are any here. */
     heldRooms: [],
     /** Lets one page of history through, then keeps the next ones until the returned function is called. A browser has only six connections
-     *  to a server without HTTP/2, as here, and two of them wait for news (`hasShortSyncs`). The engine asks for the history of all rooms, some twice, so
+     *  to a server without HTTP/2, as here, and two of them wait for news, unless `hasShortSyncs`. The engine asks for the history of all rooms, some twice, so
      *  where there's more than one room, name those that matter. Otherwise nothing else gets through until there's news. */
     holdSecondPage: (...rooms) => {
       gate.pagesAsked = 0
