@@ -20,9 +20,14 @@ import {AboutReactions, keepReactionNotifications, turnOffNotifications} from '.
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
+/** Changes come several times a second, and each try writes about all rooms. */
+const TRY_AGAIN_MS = 10_000
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
+  /** The last try to leave them. One that failed is made again with the next change. */
+  let last: {failedAt?: number} = {}
+  const mayTryAgain = () => last.failedAt !== undefined && Date.now() - last.failedAt >= TRY_AGAIN_MS
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
@@ -46,13 +51,14 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       done = null
       pictures.forget()
     }
-    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive)) return
+    if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive && !mayTryAgain())) return
     done = chat.rooms()
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
     const isSure = isLive && isLookedAt()
+    const mine: typeof last = last = {}
     rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
       return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
@@ -60,7 +66,10 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       if (isLive) await countAgain(isSure, reading())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
-    }).catch(e => console.warn('Rooms not saved for notifications', e))
+    }).catch(e => {
+      console.warn('Rooms not saved for notifications', e)
+      mine.failedAt = Date.now()
+    })
     const rooms = done.map(room => ({...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
     const before = unread
     unread = unreadPlaces(rooms)
@@ -83,7 +92,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   addEventListener('hashchange', onOpened)
   document.addEventListener('visibilitychange', onReturn)
   addEventListener('online', onReturn)
-  const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && JSON.stringify([...looksOf(done)]) !== said) followAnew() })]
+  const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
     removeEventListener('hashchange', onOpened)
     document.removeEventListener('visibilitychange', onReturn)
