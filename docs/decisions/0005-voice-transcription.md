@@ -79,7 +79,9 @@ Tried on 460 ordinary sentences by a model that hadn't seen the rule, read as te
 | Remarks that ask for nothing, with a pause (of 60) | 18 | 23 | 35 |
 | The same without a pause (of 60) | 0 | 10 | 35 |
 
-So the price is a session now and then that nobody wanted, mostly after a friendly remark (“Claude, I owe you a beer”). No person's voice was tried, and nobody has counted how often such remarks come.
+**The known cost** is a session now and then that nobody wanted, mostly after a friendly remark (“Claude, I owe you a beer”). It also uses up one of that person's requests for the day. We took that on purpose, to see first whether it annoys anybody: such remarks are rare, and `stop` ends the session. No person's voice was tried.
+
+If it does annoy, begin with the threads of changes that are done, because that's where people say such things. There, a voice message could need more than the name to start a session: “please”, “can you” or a verb like “make”, as the rule in between asked for everywhere (`called.ts` in the history of pull request 956). Without that, Claude would only say quietly that its session there has ended, as it does for a text without `@Claude`. In the room, and while a session is at work in the thread, nothing would change. The place for it is `ask` in `worker/claude/asking.ts`, which knows whether anybody is at work there.
 
 **To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good.
 
