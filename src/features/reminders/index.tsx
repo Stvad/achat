@@ -8,6 +8,7 @@ import {Sheet} from '@/app/Sheet'
 import {useToday} from '@/app/When'
 import {useSettled} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
+import {KeptPicture} from '../media/TinyPicture'
 import {useAttempt} from '../useAttempt'
 import {keepServerInformed} from './keepServerInformed'
 import './reminders.css'
@@ -19,13 +20,14 @@ const PANEL = 'remind'
 const SCREEN = 'reminders'
 
 /** What it's about, leading there. `isHere` in its own chat. */
-const Reminded = ({reminder: {roomId, eventId, senderName, text, trustIssue}, isHere = false}: {reminder: Reminder; isHere?: boolean}) => {
+const Reminded = ({reminder: {roomId, eventId, senderName, text, preview, trustIssue}, isHere = false}: {reminder: Reminder; isHere?: boolean}) => {
   const room = useChatData(chat => chat.room(roomId), [roomId])
   return (
     <a className="reminded" href={messageHref(roomId, eventId)}>
       <b>{!isHere && room && room.name !== senderName ? `${senderName} in ${room.name}` : senderName}</b>
       <span>{text || 'A message that can’t be shown here'}</span>
       {trustIssue && <QuoteWarning issue={trustIssue} />}
+      {preview && <KeptPicture picture={preview} />}
     </a>
   )
 }

@@ -25,6 +25,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
   const createDevice = () => {
     const {engine, emit} = fakeEngine({
       account: {
+        ignoredUsers: async () => [],
         // As the engine does: from the server, each time it's asked.
         sealedData: async () => {
           const content = versions.at(-1)

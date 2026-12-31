@@ -50,6 +50,7 @@ import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createSentAs} from './sentAs'
 import {createReplaced} from './replaced'
+import {createLoadedPictures} from './reminderPictures'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
@@ -265,6 +266,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // Null means the engine doesn't know yet.
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
+  const loadedPictures = createLoadedPictures()
   const replies = createReplies(core, {
     isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
     read: (roomId, item) => readerOf(roomId).own(item),
@@ -391,7 +393,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
-    attachments: createAttachments(core, uploads.handOver),
+    attachments: createAttachments(core, uploads.handOver, loadedPictures),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
@@ -406,7 +408,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},
     reactions: createReactions(core, ownReactions),
-    reminders: createReminders(core),
+    reminders: createReminders(core, loadedPictures),
     changes: {
       ...changes,
       delete: async message => {

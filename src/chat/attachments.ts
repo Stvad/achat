@@ -1,3 +1,4 @@
+import {createLoadedPictures} from './reminderPictures'
 import {decode, isBlurhashValid} from 'blurhash'
 import {EngineError, type Engine} from '@/engine/engine'
 import {WORTH_IT} from '@/engine/deliveries'
@@ -145,8 +146,14 @@ export const sourceOfTiny = (file: FileOf): string | null => {
   return kind === 'm.sticker' || isLight(file) || !isEncryptedSource(source) ? source : null
 }
 
-export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {
+export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}, loaded = createLoadedPictures()): Attachments => {
   const {engine} = core
+  /** Also for reminders, which have to make do with what's here. */
+  const noting = (load: (file: FileOf) => Promise<Blob | null>) => async (file: FileOf) => {
+    const picture = await load(file)
+    loaded.note(file, picture)
+    return picture
+  }
   let limit: Promise<number | null> | undefined
   // Asked again while it isn't known. The server refuses files that are too large anyway.
   const uploadLimit = () => (limit ??= engine.rpc.messages.mediaConfig().then(({upload_size}) => upload_size, () => null).then(max => {
@@ -195,7 +202,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
         throw error
       })
     },
-    preview: async message => {
+    preview: noting(async message => {
       const {thumbnail} = message.content
       const animated = message.attachment?.animated
       // A thumbnail of a moving picture stands still.
@@ -203,14 +210,14 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
       return waitForFile(engine, message, undefined, animated || isLight(message) ? 0 : THUMBNAIL_PX)
-    },
-    tiny: async file => {
+    }),
+    tiny: noting(async file => {
       const source = sourceOfTiny(file)
       if (source === null) return null
       // Asked for as `preview` does it, so that the engine has it already where the message itself was shown.
       if (source === file.content.thumbnail) return new Blob([await engine.media(source)], {type: 'image/jpeg'})
       return waitForFile(engine, file, undefined, isEncryptedSource(source) || isLight(file) ? 0 : TINY_PX)
-    },
+    }),
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null
       return new ImageData(new Uint8ClampedArray(decode(attachment.blurhash, BLUR_PX, BLUR_PX)), BLUR_PX, BLUR_PX)
