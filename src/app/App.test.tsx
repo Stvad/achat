@@ -144,7 +144,8 @@ beforeEach(() => {
   ;[subscription, permission, needsTap, names, testReports, shown] = [null, 'granted', false, null, [], []]
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {get permission() { return permission }, requestPermission: async () => permission, prototype: {renotify: false}})
-  vi.stubGlobal('caches', {delete: async () => { names = null; return true }, open: async () => ({match: async () => undefined, put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('keptForNotifications', {forget: async () => { names = null; return true }, open: async () => ({match: async () => undefined}), make: async () => ({match: async () => undefined, put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+  vi.stubGlobal('caches', {delete: async () => true, has: async () => false, open: async () => ({match: async () => undefined})})
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.startsWith('/push/test/')) testReports.push(path.slice('/push/test/'.length))
     return Response.json({publicKey: 'public', endsAt: Date.now() + 1e9})

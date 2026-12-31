@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/kept.js', '/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -423,12 +423,13 @@ const stored = async (name, path, key) => {
     return undefined
   }
 }
-// Holds /rooms, /me and /show. The app writes them (src/features/messagePush.ts), and deletes them at sign-out.
-const KEPT = 'achat-room-names-v1'
+/** Holds /rooms, /me and /show (public/sw/kept.js). The app writes them (src/features/messagePush.ts), and deletes them at sign-out. */
+const openKept = () => self.keptForNotifications.open()
+const storedThere = async (path, key) => (await self.notes.read(openKept(), path).catch(() => undefined))?.[key]
 
 /** The room's picture, if the app has left one (src/features/notificationPictures.ts). */
 const lookIn = async roomId => {
-  const icon = await stored(KEPT, `/picture/${encodeURIComponent(roomId)}`, 'icon')
+  const icon = await storedThere(`/picture/${encodeURIComponent(roomId)}`, 'icon')
   return typeof icon === 'string' && icon.startsWith('data:image/') ? {...LOOK, icon} : LOOK
 }
 
@@ -474,7 +475,7 @@ const reactedTo = ({event: {content}}) => {
 /** That message, in a few words, if it's this person's own. Whoever reacts can name any message, and say that it's anybody's. Empty if there's
  *  nothing to say of it, such as once it was deleted. Undefined, after a second at most, if this device can't tell. */
 const readReactedTo = async (push, encrypted) => {
-  const [me, eventId] = [await stored(KEPT, '/me', 'id'), reactedTo(push)]
+  const [me, eventId] = [await storedThere('/me', 'id'), reactedTo(push)]
   if (!me || !eventId) return undefined
   const message = await Promise.race([self.keptMessage({roomId: push.roomId, eventId, sender: me, mayBePlain: encrypted === false}), pause(READ_MS)])
   return message && self.words.quote(message)
@@ -482,7 +483,7 @@ const readReactedTo = async (push, encrypted) => {
 
 /** What a message says, and whether it mentions this person. An answer to them counts as that, too. */
 const toldOf = async (type, content) => {
-  const me = await stored(KEPT, '/me', 'id')
+  const me = await storedThere('/me', 'id')
   const mentioned = content?.['m.mentions']?.user_ids
   return {text: self.words.describe(type, content), isForMe: type !== 'm.room.member' && Array.isArray(mentioned) && mentioned.includes(me)}
 }
@@ -604,7 +605,7 @@ const REMEMBERED = 50
 
 /** What the person chose, `show` first of all. Nothing after signing out, or once notifications are off. Read in one go: a part that's missing
  *  because reading it failed would count as another choice. */
-const chosen = async () => await self.notes.read(caches.open(KEPT), '/show').catch(() => undefined) ?? {}
+const chosen = async () => await self.notes.read(openKept(), '/show').catch(() => undefined) ?? {}
 /** Whether it may say where something was said. */
 const isOpen = show => show === 'message' || show === 'name'
 /** From the least on. */
@@ -615,7 +616,7 @@ const leastOf = (show, most) =>
 /** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [{show, opensAddress, onlyCertain}, known] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
+  const [{show, opensAddress, onlyCertain}, known] = await Promise.all([chosen(), storedThere('/rooms', roomId)])
   const room = known ?? {}
   return {room, show: leastOf(show, room.look?.show), opensAddress, onlyCertain: onlyCertain === true}
 }
@@ -844,7 +845,7 @@ const fillAll = async (tag, {roomId}, texts) => {
 
 const handleMessage = async push => {
   const {roomId, unread} = push
-  const kept = caches.open(KEPT)
+  const kept = openKept()
   kept.catch(() => {}) // whoever needs it finds out
   const noteShown = self.notePush(kept, push.sentAt)
   const isAboutReaction = isReaction(push)
@@ -945,10 +946,10 @@ const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
 }
 
 for (const ended of ['backgroundfetchsuccess', 'backgroundfetchfail', 'backgroundfetchabort']) self.addEventListener(ended, event => event.waitUntil(self.deliveredInBackground(event.registration)))
-self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.bringUp(leadTo(), caches.open(KEPT))))
+self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.bringUp(leadTo(), openKept())))
 
 self.addEventListener('notificationclick', event => {
   const {notification} = event
   // Closed only once achat is on the screen, so that whoever sees nothing happen can tap again.
-  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), () => notification.close()))
+  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), openKept(), () => notification.close()))
 })

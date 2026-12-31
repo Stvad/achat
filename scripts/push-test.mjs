@@ -280,7 +280,7 @@ const run = async () => {
   step('the service worker shows it and reports it')
 
   await page.evaluate(async ({roomId, group}) => {
-    const kept = await caches.open('achat-room-names-v1')
+    const kept = await self.keptForNotifications.open()
     await kept.put('/rooms', new Response(JSON.stringify({[roomId]: {name: 'Dinner plans', encrypted: false}, [group]: {name: 'Birthday', encrypted: false}})))
     await kept.put('/show', new Response(JSON.stringify({show: 'message'})))
   }, fromHomeserver)

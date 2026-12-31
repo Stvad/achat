@@ -27,7 +27,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow},
   }
   const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
-    self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+    self, {has: async () => true, open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
   load('/sw.js')
   const fire = async (type, event) => {
     const waits = []

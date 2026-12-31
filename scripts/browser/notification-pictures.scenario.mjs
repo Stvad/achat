@@ -25,7 +25,7 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   await signIn()
   await unlock()
 
-  const iconOf = roomId => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match(`/picture/${encodeURIComponent(id)}`))?.json())?.icon, roomId)
+  const iconOf = roomId => page.evaluate(async id => (await (await (await self.keptForNotifications.open()).match(`/picture/${encodeURIComponent(id)}`))?.json())?.icon, roomId)
   /** What's drawn there, as red, green, blue and how solid. */
   const pixels = icon => page.evaluate(async source => {
     const image = new Image()
@@ -61,7 +61,7 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   step('a room’s picture, or its letters, are there for the service worker')
 
   /** What else it's told about a room (scripts/message-notification.test.mjs has what it makes of that). */
-  const lookOf = roomId => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match('/rooms')).json())[id].look ?? null, roomId)
+  const lookOf = roomId => page.evaluate(async id => (await (await (await self.keptForNotifications.open()).match('/rooms')).json())[id].look ?? null, roomId)
   assert.equal(await lookOf(group), null)
   await addExtension(page, app, SURPRISE)
   const sign = await until('the sign in place of the picture', async () => {
@@ -80,11 +80,11 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   await page.getByText('Notifications still look as your extensions wanted.').waitFor()
   // Marked, to see when achat has written it anew.
   await page.evaluate(async () => {
-    const cache = await caches.open('achat-room-names-v1')
+    const cache = await self.keptForNotifications.open()
     await cache.put('/rooms', Response.json({...await (await cache.match('/rooms')).json(), marked: {look: 'yes'}}))
   })
   await page.reload()
-  await until('achat to have told the service worker again', async () => await page.evaluate(async () => !('marked' in await (await (await caches.open('achat-room-names-v1')).match('/rooms')).json())))
+  await until('achat to have told the service worker again', async () => await page.evaluate(async () => !('marked' in await (await (await self.keptForNotifications.open()).match('/rooms')).json())))
   assert.equal((await lookOf(group)).title, 'Dentist')
   assert.equal(await iconOf(group), sign)
   await shot('safe')
@@ -99,6 +99,6 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   step('and they’re as before once it’s off, though another one doesn’t run')
 
   await signOut(page)
-  assert.equal(await page.evaluate(() => caches.has('achat-room-names-v1')), false)
+  assert.equal(await page.evaluate(async () => (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')), false)
   step('and gone after signing out')
 }

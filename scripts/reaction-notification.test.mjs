@@ -62,7 +62,7 @@ const device = async ({show = 'message', kept = {$mine: said('I bring the boat')
       getNotifications: async ({tag} = {}) => [...shown.values()].filter(one => tag === undefined || one.tag === tag),
     },
   }
-  const caches = {open: async () => ({match: async path => files[path] && Response.json(files[path])})}
+  const caches = {has: async () => true, open: async () => ({match: async path => files[path] && Response.json(files[path])})}
   const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
   load('/sw.js')
   const looked = vi.spyOn(self, 'keptMessage')

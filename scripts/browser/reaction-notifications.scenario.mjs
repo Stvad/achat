@@ -47,7 +47,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await page.getByText('I bring the boat').first().waitFor()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByRole('link', {name: /Secret plans.*nobody knows/s}).waitFor()
-  await until('what notifications need to know', () => page.evaluate(async id => (await (await (await caches.open('achat-room-names-v1')).match('/rooms'))?.json())?.[id]?.encrypted === false, lake))
+  await until('what notifications need to know', () => page.evaluate(async id => (await (await (await self.keptForNotifications.open()).match('/rooms'))?.json())?.[id]?.encrypted === false, lake))
 
   const devtools = await context.newCDPSession(page)
   const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
