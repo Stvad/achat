@@ -150,6 +150,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       if (!more) return
       before.current = undefined // here only the chat knows what was missing
       setBehind(true)
+      // As after being away, what they did before doesn't keep the view where it is.
+      if (!latest.current.jumping) setOpening(now => (now.view === 'theirs' ? {...now, view: 'there'} : now))
     }
     const hasCome = !before.current || newestIn(chat.messages(roomId)) !== newestIn(before.current.messages)
     setMissed(more ?? new Promise(resolve => setTimeout(resolve, wasHidden.current && !hasCome ? WAKE_MS : 0, false)))
@@ -258,7 +260,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     isForJump: forJump && jumping,
     /** Whether what's on the screen counts as seen. Also without a connection, when nothing can be told. While more is to come, only for
      *  somebody who has done something: otherwise the view may just be passing. */
-    counts: sure && !marked && (absence !== null || (!behind && !isBehind) || view === 'theirs'),
+    counts: sure && !marked && (absence !== null || (behind ? view === 'theirs' : !isBehind)),
     showing, unreadFrom, line, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
     /** Who was at the end before they were away can still go to the first message they missed. */
     doubt: useCallback(() => {

@@ -307,8 +307,9 @@ it.each([true, false])('scrolling past it by hand is seeing it, also without a c
   expect(told.at(-1)).toBe(true)
 })
 
-it('goes to the first one that was left out when more came at once than one answer brings, and counts nothing below as read', async () => {
+it.each(['only looks on', 'has written there before'])('goes to the first one that was left out when more came at once than one answer brings, and counts nothing below as read, for who %s', async who => {
   await open(lines(100))
+  if (who !== 'only looks on') await act(async () => void dispatchEvent(new Event('input')))
   told = []
   const late = Promise.withResolvers<string>()
   ;[isBehind, unreadFrom] = [true, late.promise]

@@ -422,12 +422,24 @@ describe('when a thread falls behind while it’s open', () => {
     expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
   })
 
-  it('leaves somebody alone who has been doing something since long before', async () => {
+  it.each([['goes there also for somebody who has done something before', 'before', true], ['leaves somebody alone who does something meanwhile', 'after', false]])('%s', async (_, when, goes) => {
+    const doSomething = () => act(async () => void dispatchEvent(new Event('wheel')))
+    await draw()
+    await find(null)
+    goTo.mockClear()
+    if (when === 'before') await doSomething()
+    await fallBehind()
+    if (when === 'after') await doSomething()
+    await catchUp(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('leaves somebody alone who has scrolled up', async () => {
     await draw()
     await find('$old')
     await act(async () => void dispatchEvent(new Event('wheel')))
     goTo.mockClear()
-    above = 500
+    ;[above, atBottom.current] = [500, false]
     await fallBehind()
     await catchUp(true, '$new')
     isOpen(false, '$new')
@@ -806,7 +818,7 @@ describe('while somebody was away', () => {
       await find('$new')
       await draw()
       expect(opening).toMatchObject({unreadFrom: '$new', line: '$new', sure: true, counts: true})
-      isBehind = true // as a thread can be later, while they look
+      ;[isBehind, missed] = [true, Promise.withResolvers()] // as a thread can be later, while they look
       await draw()
       expect(opening).toMatchObject({sure: false, counts: false})
       await act(async () => void dispatchEvent(new Event('wheel')))
