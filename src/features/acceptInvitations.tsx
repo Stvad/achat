@@ -35,14 +35,14 @@ const BridgeBots = () => {
     <ul className="own-servers" aria-label="Bots of your bridges" {...settled}>
       {bots.map(({id, chats, state}) => (
         <li key={id}>
-          <span>{id}, {chats === 1 ? 'one chat' : `${chats} chats`}<span className="quiet">{BOT[state]}</span></span>
+          <span>{id}<span className="quiet">{chats === 1 ? 'One chat' : `${chats} chats`}. {BOT[state]}</span></span>
           {state === 'confirmed'
             ? <button className="chip" disabled={busy} aria-label={`Don’t trust ${id} any more`} onClick={() => void attempt(() => bridgeBots.forget(id))}>Undo</button>
             : <button className="chip" disabled={busy} aria-label={`${id} is my bridge’s bot`} onClick={() => void attempt(() => bridgeBots.confirm(id))}>It’s my bridge’s bot</button>}
         </li>
       ))}
     </ul>
-    <p className="quiet">The bot encrypts what people write to you elsewhere. Confirm it if it’s the one of the bridge that you’ve set up. Then notifications show the text, on all your devices, and go by what the bot says about who wrote it.</p>
+    <p className="quiet">Press the button only if that’s the bot of the bridge that you’ve set up. Then notifications show what people write in its chats, on all your devices. achat takes the bot’s word for who wrote it.</p>
     {error && <p className="error" role="alert">{error}</p>}
   </>
 }
