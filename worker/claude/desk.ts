@@ -5,7 +5,7 @@ import {fields, type Fields, type Matrix, type MatrixEvent} from './matrix'
 import type {Proposals} from './proposals'
 import type {Run, Runs} from './runs'
 import type {Settings} from './settings'
-import {inWords, quotedIn} from './words'
+import {bytesOf, inWords, quotedIn} from './words'
 
 export interface Desk {
   settings: Settings
@@ -46,7 +46,7 @@ export const mention = async (desk: Desk, run: Run, occasion: string, body: stri
 export const showInstead = ({matrix}: Desk, id: string, txn: string, body: string, more: Fields = {}): Promise<string> =>
   matrix.send(`claude-${txn}`, {
     msgtype: 'm.text', body: `* ${body}`, 'm.mentions': {},
-    'm.new_content': {msgtype: 'm.text', ...inWords(body, new TextEncoder().encode(JSON.stringify(body)).length), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
+    'm.new_content': {msgtype: 'm.text', ...inWords(body, bytesOf(body)), 'm.mentions': {}, ...more}, 'm.relates_to': {rel_type: 'm.replace', event_id: id},
   })
 
 /** What one of Claude's messages quotes, so that it can stay there when the rest of it changes. Nothing

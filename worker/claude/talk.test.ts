@@ -1230,7 +1230,7 @@ describe('a new session', () => {
     const brief = world.briefs[before]
     expect(JSON.stringify(brief, null, 2).length).toBeLessThan(65_536)
     expect(brief.request).toBe(`@Claude ${long('c')}`)
-    expect((brief.refers_to as string[]).at(-1)).toMatch(/^like a"+…$/)
+    expect((brief.refers_to as string[]).at(-1)).toMatch(/^like a"{7994}…$/)
   })
 
   it.each(['the first message', 'something Claude said', 'something you wrote'])('goes on with an earlier task when you answer %s from the room, in that thread', async what => {

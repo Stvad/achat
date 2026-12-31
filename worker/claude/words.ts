@@ -1,4 +1,5 @@
 // How Claude's messages carry their words: as text, and formatted for apps that show that.
+import {beginningOf} from '../../shared/extension'
 import {othersWordsToHtml, plainToHtml} from '../../shared/markdown'
 import {MOST_SAID} from '../../shared/workshop'
 import type {Fields} from './matrix'
@@ -9,7 +10,7 @@ const MOST_BYTES = 58_000
 /** What a session says has to fit even without formatting, with our own words around it. */
 const MOST_BYTES_SAID = 50_000
 
-const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
+export const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** Without what nobody sees but programs may go by. The last are those that `markdown.ts` removes. */
 const visible = (text: string) =>
@@ -21,8 +22,9 @@ export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g,
 /** As much of a session's words as a message can carry. */
 export const withinMessage = (text: string): string => {
   let most = MOST_SAID
-  while (bytesOf(quote(text.slice(0, most))) > MOST_BYTES_SAID) most = Math.floor(most * 0.9)
-  return text.length > most ? `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…` : text // not half a character
+  while (bytesOf(quote(beginningOf(text, most))) > MOST_BYTES_SAID) most = Math.floor(most * 0.9)
+  const beginning = beginningOf(text, most)
+  return beginning.length < text.length ? `${beginning}…` : text
 }
 
 /** What's left without the lines that `quote` marked: only our own words. */

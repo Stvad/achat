@@ -17,10 +17,12 @@ const MOST_IN_ALL = 65_000
 const SHORT = 500
 /** How much of each text a session starts with, until it all fits: of earlier requests, of what this one refers to, and of itself. */
 const ROOM = [[Infinity, Infinity, Infinity], [SHORT, Infinity, Infinity], [SHORT, 8000, Infinity], [SHORT, SHORT, Infinity], [100, SHORT, 8000]]
-/** Of what others said there. Apart, so that they can't crowd out the rest. */
+/** Of what others said there, and at most half of what's left. Apart, so that they can't crowd out the rest. */
 const MAX_ASIDE = 8_000
 
 const shorten = (text: string, most: number): string => (text.length > most ? `${beginningOf(text, most)}…` : text)
+const shortened = <Words extends {text: string; refers_to?: string[]}>(words: Words): Words =>
+  ({...words, text: shorten(words.text, SHORT), ...(words.refers_to && {refers_to: words.refers_to.map(text => shorten(text, SHORT))})})
 const encode = (value: unknown): string => JSON.stringify(value, null, 2).replaceAll('<', '\\u003c')
 /** Of something that was said, as deep in there as it will be. */
 const lengthOf = (words: unknown): number => encode([[[[words]]]]).length
@@ -50,17 +52,19 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
   const room = ROOM.find(each => write(each).length <= MOST_IN_ALL) ?? ROOM.at(-1)!
   let left = MOST_IN_ALL - write(room).length
   let leftForAsides = Math.min(MAX_ASIDE, left / 2)
+  let isFull = false
   // The latest matters most. A long one is shortened, so that it doesn't take the place of all before it.
   for (const each of newest) {
     const {isAside, words} = each
     const isOthers = isAside && words.who === 'somebody else'
-    const versions = isOthers ? [words] : [words, {...words, text: shorten(words.text, SHORT), ...(words.refers_to && {refers_to: words.refers_to.map(text => shorten(text, SHORT))})}]
-    const fitting = versions.find(version => lengthOf(version) <= (isOthers ? Math.min(leftForAsides, left) : left))
-    if (!fitting && !isOthers) break
-    if (!fitting) continue // only that one: it mustn't take what others said before it along
-    fits.set(each, fitting)
-    left -= lengthOf(fitting)
-    if (isOthers) leftForAsides -= lengthOf(fitting)
+    if (isFull && !isOthers) continue
+    const most = isOthers ? Math.min(leftForAsides, left) : left
+    const fitting = (isOthers ? [words] : [words, shortened(words)]).find(version => lengthOf(version) <= most)
+    if (fitting) {
+      fits.set(each, fitting)
+      left -= lengthOf(fitting)
+      if (isOthers) leftForAsides -= lengthOf(fitting)
+    } else if (!isOthers) isFull = true // one of the others' mustn't take what was said before it along
   }
   const brief = write(room)
   return {brief, hasAsides: newest.some(({isAside}) => isAside)}
