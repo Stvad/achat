@@ -11,7 +11,7 @@ let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
   const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
-  const caches = createCaches()
+  const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
@@ -73,7 +73,7 @@ export const createDevice = (bundles: Bundles) => {
       ...DATABASES, indexedDB: own.indexedDB,
       navigator: {userAgent: 'Node', language: 'en', locks: locks.forClient(id), get onLine() { return !!connection }},
       location: new URL(ORIGIN),
-      caches,
+      caches: openCaches(whileOpen),
       fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)),
       setTimeout: timed(setTimeout), setInterval: timed(setInterval), clearTimeout: forget, clearInterval: forget,
       BroadcastChannel: class extends BroadcastChannel {
@@ -144,7 +144,7 @@ export const createDevice = (bundles: Bundles) => {
   return {
     network,
     /** What's on the device, for tests that look at it or damage it. */
-    databases, localStorage, sessionStorage, caches,
+    databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
       const window = new Window({url: ORIGIN})

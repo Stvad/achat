@@ -6,7 +6,7 @@ import {extend, linking} from './extending.ts'
 import {encryption} from './shared.ts'
 
 const [FIRST, SECOND] = ['https://cake.example/1', 'https://cake.example/2']
-const cake = (href: string) => ({name: 'Links', source: linking('cake', href)})
+const cake = (href: string) => linking('cake', href)
 
 /** Bob, who made the workshop, and Alice, who may not change its extensions. She's in there. */
 const workshop = async () => {
@@ -14,17 +14,15 @@ const workshop = async () => {
   const {alice, bob, friend, open} = all
   const {room_id: room} = await bob.createRoom({name: 'Workshop', invite: [alice.getUserId()!], initial_state: [encryption]})
   await alice.joinRoom(room)
-  const achat = await open()
-  await achat.untilServerKnowsIt() // or she couldn't read what his achat sends
-  const his = await deviceOf(friend).open()
-  await his.untilItHas(room)
+  const [achat, his] = await Promise.all([open(), deviceOf(friend).open()])
+  await Promise.all([achat.untilServerKnowsIt(), his.untilItHas(room)]) // or she couldn't read what his achat sends
   const hers = extend(achat)
   await hers.enter(room)
   return {...all, room, achat, hers, his}
 }
 
-it('asks the other one, shows the very code, and once it’s on it works there and nowhere else, also after a restart', async () => {
-  const {roomId: elsewhere, room, achat: {chat}, hers, his, open} = await workshop()
+it('asks the other one, shows the very code, and once it’s on it works there and nowhere else, until she makes it her own, and signing out leaves nothing of either', async () => {
+  const {roomId: elsewhere, room, phone, achat: {chat}, hers, his, open} = await workshop()
   await his.chat.roomExtensions.put(room, cake(FIRST))
   await hers.untilIn(room, 'new')
   expect([hers.ran, hers.linksIn(room, 'cake')]).toEqual([[], []])
@@ -43,10 +41,24 @@ it('asks the other one, shows the very code, and once it’s on it works there a
   expect([without.ran, without.linksIn(room, 'cake')]).toEqual([[], []])
   await without.close()
 
-  const again = extend(await open())
-  expect(again.ran, 'before its conversation opens').toEqual([])
+  const last = await open()
+  const {hasRunExtensions, forgetExtensions} = last.page.achat
+  const again = extend(last)
+  const links = () => [room, elsewhere].map(each => again.linksIn(each, 'cake'))
+  expect([again.ran, hasRunExtensions()], 'before its conversation opens').toEqual([[], false])
   await again.enter(room)
-  await soon(() => expect(again.linksIn(room, 'cake')).toEqual([FIRST]))
+  await soon(() => expect(links()).toEqual([[FIRST], []]))
+
+  await again.own.put({...cake(FIRST), rooms: null})
+  await again.enter(elsewhere)
+  await soon(() => expect(links(), 'everywhere, and once').toEqual([[FIRST], [FIRST]]))
+  expect(again.stateIn(room)).toBe('own')
+
+  const kept = async () => [...await phone.caches.keys(), ...Array.from({length: phone.localStorage.length}, (_, i) => phone.localStorage.key(i)!)].filter(name => name.includes('extension'))
+  expect((await kept()).length).toBeGreaterThanOrEqual(2)
+  await forgetExtensions()
+  expect(await kept()).toEqual([])
+  expect(hasRunExtensions(), 'so that nobody signs in on this page (src/app/App.test.tsx)').toBe(true)
 })
 
 it('stops the old version at once and asks about the new one, and stops one that was removed while the phone slept', async () => {
@@ -69,23 +81,4 @@ it('stops the old version at once and asks about the new one, and stops one that
   await soon(() => expect(now()).toEqual({state: null, links: []}))
   await bob.sendStateEvent(room, type, {event: eventId} as never, id)
   await soon(() => expect(now(), 'the same one again').toEqual({state: 'on', links: [SECOND]}))
-})
-
-it('can be made her own, and is then there everywhere, and once, and signing out leaves nothing of either', async () => {
-  const {roomId: elsewhere, room, phone, achat, hers, his} = await workshop()
-  const {hasRunExtensions, forgetExtensions} = achat.page.achat
-  await his.chat.roomExtensions.put(room, cake(FIRST))
-  await hers.untilIn(room, 'new')
-  expect(hasRunExtensions()).toBe(false)
-  await hers.turnOn(room)
-  await hers.own.put({...cake(FIRST), rooms: null})
-  await hers.enter(elsewhere)
-  await soon(() => expect([room, elsewhere].map(each => hers.linksIn(each, 'cake'))).toEqual([[FIRST], [FIRST]]))
-  expect(hers.stateIn(room)).toBe('own')
-
-  const kept = async () => [...await phone.caches.keys(), ...Array.from({length: phone.localStorage.length}, (_, i) => phone.localStorage.key(i)!)].filter(name => name.includes('extension'))
-  expect((await kept()).length).toBeGreaterThanOrEqual(2)
-  await forgetExtensions()
-  expect(await kept()).toEqual([])
-  expect(hasRunExtensions(), 'so that nobody signs in on this page (src/app/App.test.tsx)').toBe(true)
 })

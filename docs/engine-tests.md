@@ -9,7 +9,7 @@
 
 ## With the real engine
 
-`pnpm test:engine [name]` runs `engine-tests/`: achat's chat layer (`src/chat`) and its worker with the engine, both unchanged, against a real homeserver, with Bob's app on the other side. Most take one to three seconds.
+`pnpm test:engine [name]` runs `engine-tests/`: achat's chat layer (`src/chat`), what runs extensions, and its worker with the engine, both unchanged, against a real homeserver, with Bob's app on the other side. Most take one to three seconds.
 
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.

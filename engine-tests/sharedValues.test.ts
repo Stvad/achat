@@ -19,7 +19,7 @@ const cheers = ({chat, me}: Started, room: string) => {
 it('adds up what two people press at once, tells the server and nobody else, and goes on after a restart and on a new device', async () => {
   const {alice, bob, friend, friendsRecoveryKey, homeserver, roomId: secret, newRoom, open} = await people()
   const {id: room, say} = await newRoom('Workshop')
-  const [hers, his] = [await open(), await deviceOf(friend).open()]
+  const [hers, his] = await Promise.all([open(), deviceOf(friend).open()])
   await Promise.all([hers.unlock(), his.unlockWith(friendsRecoveryKey)])
   await Promise.all([hers.untilBobKnowsIt(), hers.untilItHas(room), his.untilItHas(room)])
   for (const {chat} of [hers, his]) chat.messages(room)

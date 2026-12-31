@@ -39,6 +39,10 @@ const unreadIn = ({chat}: Achat, room: string) => chat.room(room)!.unread
 
 it('answers only once that was allowed, in the thread, and never a program, an edit, a reaction, or what the server could have made up', async () => {
   const {alice, bob, room, achat, hers, id, ask, allow, problems, answers} = await away()
+  await achat.chat.reactionNotifications.keep() // as achat does by itself. Without it, the engine tells of no reaction.
+  /** What extensions hear. */
+  const heard: string[] = []
+  onTestFinished(achat.chat.arrivals.watch(({text}) => heard.push(text)))
   /** Why something wasn't answered. */
   const refused: string[] = []
   const warn = vi.spyOn(console, 'warn').mockImplementation((what: unknown, why: unknown) => { if (what === 'An extension’s answer wasn’t sent') refused.push((why as Error).message) })
@@ -61,7 +65,7 @@ it('answers only once that was allowed, in the thread, and never a program, an e
   await soon(() => expect(refused.splice(0)).toEqual(['This was sent by a program, and those aren’t answered.']))
   await plainText(bob, room, 'not encrypted?')
   await soon(() => expect(refused.splice(0)).toEqual(['It isn’t certain who wrote this message, so it isn’t answered.']))
-  // One to her message notifies (src/chat/reactionRule.ts), and the engine says of it what it says of messages.
+  // One to her message notifies now (src/chat/reactionRule.ts), and the engine says of it what it says of messages.
   await bob.sendEvent(room, 'm.reaction' as never, {'m.relates_to': {rel_type: 'm.annotation', event_id: mine.eventId, key: 'really?'}, 'dev.achat.reacts_to': me} as never)
   await soon(() => expect(achat.chat.messages(room).find(({eventId}) => eventId === mine.eventId)?.reactions).toHaveLength(1))
   const root = await ask('a thread')
@@ -71,6 +75,7 @@ it('answers only once that was allowed, in the thread, and never a program, an e
   await ask('last one?')
   await soon(() => expect(answers()).toHaveLength(3))
   expect(refused, 'nothing else was even tried').toEqual([])
+  expect(heard).toEqual(['when do you come?', 'and now?', 'and I?', 'not encrypted?', 'a thread', 'here too?', 'last one?'])
 
   // New code has to be allowed again.
   await achat.chat.roomExtensions.put(room, code('never'), hers.only(room).id)

@@ -30,5 +30,5 @@ export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, p
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
   /** `alice` compares emoji with `bob`, in short. */
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
-  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
+  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
 }

@@ -94,7 +94,7 @@ export const people = async () => {
         /** What he sends before that isn't encrypted for this device. */
         untilBobKnowsIt: async () => {
           await achat.untilServerKnowsIt()
-          await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id))
+          await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id), 30_000)
         },
         unlock: () => achat.unlockWith(all.recoveryKey),
       }

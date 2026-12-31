@@ -3,19 +3,17 @@
 import {expect, it} from 'vitest'
 import {deviceOf, people, soon} from './achat.ts'
 import {extend, linking} from './extending.ts'
-import {until, verify} from './shared.ts'
+import {verify} from './shared.ts'
 
 const HREF = 'https://cake.example/'
-const cake = (version: string) => ({name: 'Links', source: linking('cake', HREF + version)})
+const cake = (version: string) => linking('cake', HREF + version)
 
 it('stops at the other one and asks, comes without asking once he chose that, and asks again once he wants that', async () => {
   const {alice, bob, friend, friendsRecoveryKey, newRoom, open} = await people()
   const {id: garden} = await newRoom('Garden club')
-  await verify(bob, alice)
-  await verify(alice, bob)
-  const [junes, robins] = [await open(), await deviceOf(friend).open()]
-  await junes.unlock()
-  await robins.unlockWith(friendsRecoveryKey)
+  await Promise.all([verify(bob, alice), verify(alice, bob)])
+  const [junes, robins] = await Promise.all([open(), deviceOf(friend).open()])
+  await Promise.all([junes.unlock(), robins.unlockWith(friendsRecoveryKey)])
   const [june, robin] = [extend(junes), extend(robins)]
   await june.enter(garden)
   await robin.enter(garden)
@@ -44,7 +42,7 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   const {version} = await robin.turnOn(garden)
 
   const {taking} = robin.own.ofRooms
-  await until('Robin’s achat to know that he has verified June', async () => (await robins.chat.identities.look(alice.getUserId()!)).trust === 'verified')
+  await soon(async () => expect((await robins.chat.identities.look(alice.getUserId()!)).trust).toBe('verified'))
   await taking.allow(garden, robin.only(garden), {source: cake('2').source, version, people: [alice.getUserId()!]})
   await update('3')
   await soon(() => expect(links()).toEqual([[`${HREF}3`], [`${HREF}3`]]))
@@ -57,5 +55,5 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   await update('4')
   await robin.untilIn(garden, 'changed')
   await soon(() => expect(links()).toEqual([[`${HREF}4`], []]))
-  expect(robin.ran.some(code => code === cake('4').source)).toBe(false)
+  expect(robin.ran).not.toContain(cake('4').source)
 })

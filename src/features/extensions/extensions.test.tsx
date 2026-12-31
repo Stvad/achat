@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet} from '@/app/extensionPoints'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
@@ -88,11 +89,7 @@ let extensions: ReturnType<typeof createExtensions>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({
-    put: async (key: string, value: Response) => void kept.set(key, await value.text()),
-    match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key),
-  })})
+  keepCodeHere()
   const digest = crypto.subtle.digest.bind(crypto.subtle)
   hashing = 0
   vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...what) => {
@@ -444,6 +441,7 @@ describe('a new version in a conversation', () => {
     await changed()
     expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New:   \'new\',', 'Gone:   \'old\','])
     expect([isBrief(), page.textContent!.includes('All of its code')]).toEqual([true, false])
+    expect(page.textContent).toContain('Like the one you have, it can do everything that you can do in achat.')
     await press('Update')
     expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
     expect(page.querySelector('ins')).toBeNull()

@@ -411,6 +411,43 @@ describe('when syncing gets into trouble', () => {
     }, 5000)
   })
 
+  describe('with extensions, whose code stays in the page', () => {
+    const [OWN, OF_ACHAT] = ['achat.extension own @me:x', 'achat-extensions-v1']
+    const reload = vi.fn()
+    beforeEach(() => { vi.spyOn(location, 'reload').mockImplementation(reload.mockReset()) })
+    afterEach(() => {
+      extensions.haveRun = false
+      account.signedIn = true
+    })
+
+    it.each([[true, 1], [false, 0]])('deletes their code and what was decided about them, and goes on in a new page if one ran here: %s', async (haveRun, times) => {
+      await open('#/screen/settings')
+      extensions.haveRun = haveRun
+      const drop = vi.fn(async (name: string) => name !== '')
+      vi.stubGlobal('caches', {delete: drop, has: async () => false, open: async () => ({match: async () => undefined, keys: async () => []})})
+      vi.stubGlobal('confirm', () => true)
+      vi.stubGlobal('indexedDB', {databases: async () => []})
+      localStorage.setItem(OWN, '{}')
+      const before = engines.length
+      await press('Sign out')
+      await vi.waitFor(async () => {
+        await settle()
+        expect(reload.mock.calls.length + engines.length - before, 'a new page, or the next to sign in').toBe(1)
+      }, 5000)
+      expect([localStorage.getItem(OWN), drop.mock.calls.flat().includes(OF_ACHAT), reload.mock.calls.length]).toEqual([null, true, times])
+    })
+
+    it('lets nobody sign in on such a page, however it got there', async () => {
+      await open()
+      extensions.haveRun = true
+      ;[account.signedIn, account.wasSignedOut] = [false, false]
+      await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+      account.wasSignedOut = true
+      expect(page.textContent).not.toContain('Server')
+    })
+  })
+
   it('says so over everything else when text isn’t kept', async () => {
     chat.textsAreKept = false
     await open()

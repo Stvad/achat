@@ -7,6 +7,7 @@ import {Contributions} from '@/app/Boundary'
 import {AppProvider, RoomProvider, useFacet} from '@/app/context'
 import {actionsFacet, messageRenderersFacet, pickRenderer, roomBannersFacet, roomStatusFacet, type Place} from '@/app/extensionPoints'
 import type {Extension} from '@/app/extensions/offer'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import type {Message, PersonValue, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -77,8 +78,7 @@ const has = (id: string) => action(id)?.applies?.(at) ?? false
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('event', {isTrusted: true, type: 'click'})
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  const kept = keepCodeHere()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {}) // React tells of what a boundary caught
   localStorage.clear()

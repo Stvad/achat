@@ -1,11 +1,12 @@
-// achat's extensions beside its chat, connected as src/app/App.tsx and src/app/RoomView.tsx connect them. What the screens say of them is in src/features/extensions.
+// achat's extensions beside its chat, connected as src/app/App.tsx and src/app/RoomView.tsx connect them, but without achat's own features, and so without what those do in
+// the background. What the screens say of extensions is in src/features/extensions.
 import {expect, onTestFinished} from 'vitest'
 import type {RoomExtension} from '@/chat/api'
 import {type Started, soon} from './achat.ts'
 
-/** Makes a link of the word, to there. */
-export const linking = (word: string, href: string, name = 'Links') => `/** @name ${name} */
-export default ({textLinksFacet}) => textLinksFacet.of({id: '${name}', find: text => { const start = text.indexOf('${word}'); return start < 0 ? [] : [{start, end: start + ${word.length}, href: '${href}'}] }})`
+/** An extension that makes a link of the word, to there. */
+export const linking = (word: string, href: string, name = 'Links') => ({name, source: `/** @name ${name} */
+export default ({textLinksFacet}) => textLinksFacet.of({id: '${name}', find: text => { const start = text.indexOf('${word}'); return start < 0 ? [] : [{start, end: start + ${word.length}, href: '${href}'}] }})`})
 
 /** `at` is what comes after achat's address, such as `?safe`. */
 export const extend = ({page: {achat, run}, chat, me, untilItHas, stop, cutOff}: Started, at = '') => {
@@ -23,8 +24,7 @@ export const extend = ({page: {achat, run}, chat, me, untilItHas, stop, cutOff}:
     },
   })
   const endings = [extensions.connect(chat), achat.passOnArrivals(extensions.contributed, chat, userId), extensions.dispose]
-  const end = () => endings.splice(0).forEach(each => each())
-  onTestFinished(end)
+  onTestFinished(() => endings.forEach(end => end()))
 
   const {own} = extensions
   const only = (roomId: string): RoomExtension => {
@@ -36,10 +36,7 @@ export const extend = ({page: {achat, run}, chat, me, untilItHas, stop, cutOff}:
   const stateIn = (roomId: string) => (chat.roomExtensions.list(roomId).length ? extensions.state(roomId, only(roomId)).kind : null)
   const linksIn = (roomId: string, words: string) => extensions.layers.read(achat.points.textLinksFacet, roomId).flatMap(({find}) => find(words)).map(({href}) => href)
   /** The browser tells a page that it goes. Without that, what has just started would seem to have got stuck. */
-  const hide = () => {
-    run('dispatchEvent(new Event("pagehide"))')
-    end()
-  }
+  const hide = () => void run('dispatchEvent(new Event("pagehide"))')
   return {
     extensions, own, ran, only, stateIn, linksIn,
     /** What's said of the conversation's one, and where the links in these words lead there. */
@@ -62,7 +59,7 @@ export const extend = ({page: {achat, run}, chat, me, untilItHas, stop, cutOff}:
       extensions.follow(roomId, chat.roomExtensions.list(roomId))
     },
     untilIn: (roomId: string, state: string | null) => soon(() => expect(stateIn(roomId)).toBe(state)),
-    /** Reads the code of the conversation's one, and turns on what it read. Gives what the page shows of it. */
+    /** Reads the code of the conversation's one, again if its key isn't there yet, and turns on what it read. Gives what the page shows of it. */
     turnOn: async (roomId: string) => {
       const extension = only(roomId)
       const code = await soon(() => chat.roomExtensions.load(roomId, extension))

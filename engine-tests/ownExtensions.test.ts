@@ -8,7 +8,7 @@ import {eventsIn} from './shared.ts'
 
 const [FIRST, SECOND, OTHER] = ['https://cake.example/1', 'https://cake.example/2', 'https://cake.example/other']
 const [WORDS, LIST] = ['bring cake', '/account_data/dev.achat.extensions']
-const cake = (href: string) => ({name: 'Links', source: linking('cake', href)})
+const cake = (href: string) => linking('cake', href)
 
 it('has one of her own on each device that she let have it, and both follow each other', async () => {
   const {bob, roomId: room, newRoom, phone, open, another} = await people()
@@ -69,12 +69,11 @@ it('has one of her own on each device that she let have it, and both follow each
 
 it('takes a yes or a no to a conversation’s one for both devices, also to a version that she makes herself, and once she has left', async () => {
   const {alice, open, another} = await people()
-  const [{room_id: party}, {room_id: picnic}] = [await alice.createRoom({name: 'Party'}), await alice.createRoom({name: 'Picnic'})]
-  const [phone, tablet] = [await open(), await another().open()]
+  const [{room_id: party}, {room_id: picnic}, phone, tablet] = await Promise.all([alice.createRoom({name: 'Party'}), alice.createRoom({name: 'Picnic'}), open(), another().open()])
   await phone.unlock()
   await tablet.unlock()
   const [hers, there] = [extend(phone), extend(tablet)]
-  await hers.own.put({name: 'Other', source: linking('pie', OTHER, 'Other'), rooms: null})
+  await hers.own.put({...linking('pie', OTHER, 'Other'), rooms: null})
   await soon(() => expect(there.own.asking()?.items).toHaveLength(1))
 
   // On a device that doesn't follow the others yet, a yes counts only there.
