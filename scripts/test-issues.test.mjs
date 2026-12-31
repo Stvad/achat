@@ -4,7 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, it, onTestFinished} from 'vitest'
-import {KINDS, planIssues, readFinds, writeIssues} from './fuzz-issues.mjs'
+import {KINDS, planIssues, readFinds, writeIssues} from './test-issues.mjs'
 
 const RUN = 'https://github.com/x/y/actions/runs/1'
 const find = (name, text = 'It failed.') => ({name, text})

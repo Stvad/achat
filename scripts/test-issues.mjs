@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // An issue for each random test that failed at night, or a comment on the one that's open for it. For
 // .github/workflows/fuzz-nightly.yml, with the folder that has the reports of its parts:
-//   node scripts/fuzz-issues.mjs <folder> <address of the run> [--browser] [--dry-run]
+//   node scripts/test-issues.mjs <folder> <address of the run> [--browser] [--dry-run]
 // With --browser the same for the browser tests every few hours (.github/workflows/browser-round.yml).
 import {execFileSync} from 'node:child_process'
 import {existsSync, readdirSync, readFileSync} from 'node:fs'

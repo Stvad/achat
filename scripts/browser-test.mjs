@@ -7,7 +7,7 @@
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. `failsLate` is the issue about a fault of achat
 // that makes it fail with LATE: then it's left out there, unless it's named with `--only`.
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
-// With BROWSER_REPORT, how each run went is written to that file. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
+// With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -40,7 +40,7 @@ const usual = () => (only ?? all.filter(name => !APART.includes(name))).sort((a,
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null})))
   .filter((_, i) => i % parts === nth - 1)
 /** None if there's no report: then that run hasn't got as far. */
-const failedIn = report => (existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')) : []).filter(({failed}) => failed !== null)
+const failedIn = report => (existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')).runs : []).filter(({failed}) => failed !== null)
   .flatMap(({browserName, scenario, seed}) => Array.from({length: 3}, () => ({browserName, scenario, seed})))
 const wanted = again ? failedIn(again) : usual()
 if (!wanted.length) throw new Error('That’s nothing to test.')
@@ -110,7 +110,7 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     prepare: context => prepare?.(context, {browserName})})
   try {
     await inTime(run(world))
-    assert.deepEqual(world.problems, [])
+    assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return null
   } catch (error) {
@@ -138,13 +138,22 @@ const tryOne = async which => {
 }
 /** Whoever names a scenario wants to see it, also if it's known to fail. */
 const whyLeftOut = async ({scenario, seed}) => (seed === null || only ? undefined : (await import(`./browser/${scenario}.scenario.mjs`)).failsLate)
-const results = await runCrowd(wanted.map(which => async () => {
+const goThrough = async which => {
   const leftOut = await whyLeftOut(which)
   if (!leftOut) return {...which, failed: await tryOne(which)}
   console.log(`browser-test: ${which.browserName} ${which.scenario} is left out with LATE, because of ${leftOut}`)
   return {...which, failed: null, leftOut}
+}
+const runs = []
+/** After each one, because whoever ended this from outside would lose them all otherwise. */
+const report = isOver => process.env.BROWSER_REPORT && writeFileSync(process.env.BROWSER_REPORT, JSON.stringify({isOver, runs}))
+const results = await runCrowd(wanted.map(which => async () => {
+  const run = await goThrough(which)
+  runs.push(run)
+  report(false)
+  return run
 }))
-if (process.env.BROWSER_REPORT) writeFileSync(process.env.BROWSER_REPORT, JSON.stringify(results))
+report(true)
 await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
 const passed = results.length === wanted.length && results.every(({failed}) => failed === null)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
