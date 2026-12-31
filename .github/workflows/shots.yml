@@ -1,0 +1,39 @@
+name: Shots
+on:
+  push:
+    branches: [claude/double-tap-shots]
+concurrency: {group: double-tap-shots, cancel-in-progress: true}
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [after, before, chromium, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          browser: ${{ matrix.what == 'webkit' && 'webkit' || 'chromium' }}
+      - if: matrix.what == 'before'
+        run: git checkout 6e76b5c -- src
+      - run: pnpm build
+      - run: |
+          mkdir -p out
+          case ${{ matrix.what }} in
+            after|before) WHAT=${{ matrix.what }} node scripts/browser-test.mjs chromium --only double-tap-shots --shots out 2>&1 | tee out/log.txt ;;
+            *) node scripts/browser-test.mjs ${{ matrix.what }} $(sed 's/^/--only /' scripts/shots-only.txt) --shots out 2>&1 | tee out/log.txt ;;
+          esac
+      - if: always()
+        run: |
+          mkdir -p shots/${{ matrix.what }} && cp -r out/* shots/${{ matrix.what }}/ || true
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from ${{ matrix.what }}" -- shots
+          git reset -q --hard
+          for i in 1 2 3 4 5; do git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && break; sleep $i; done

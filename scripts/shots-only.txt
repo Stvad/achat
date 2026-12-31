@@ -1,0 +1,5 @@
+double-tap
+reactions
+swiping
+message-actions
+keyboard
