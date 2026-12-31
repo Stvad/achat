@@ -781,6 +781,63 @@ describe('threads', () => {
   })
 })
 
+describe('what’s in a thread goes only once each of its messages is known to be read', () => {
+  const nothingKnown = {id: GROUP, unread: 0, unreadInRoom: 0, threads: []}
+  it('and until then the app looks again', async () => {
+    const {push, now, read} = device()
+    await push(text('Who cooks?'))
+    await push({threadId: '$one', ...text('I do')})
+    await push({threadId: '$one', ...text('Or not')})
+    const asked = vi.fn(async () => false)
+    expect(await read([nothingKnown], undefined, asked)).toBe(true)
+    expect([now(GROUP), now(GROUP, '$one')?.[0]]).toEqual([undefined, 'Thread in Dinner (2)'])
+    expect(asked.mock.calls).toEqual([[GROUP, ['$1', '$2']]])
+    expect(await read([nothingKnown])).toBe(true)
+    expect(now(GROUP, '$one')).toBeUndefined()
+    expect(await read([nothingKnown]), 'nothing is left').toBe(false)
+  })
+  it('also if nobody can say', async () => {
+    const {push, now, read} = device()
+    await push({threadId: '$one', ...text('I do')})
+    expect(await read([nothingKnown], undefined, async () => { throw new Error('no connection') })).toBe(true)
+    expect(now(GROUP, '$one')).toBeDefined()
+  })
+  it('and where the notification doesn’t say that it’s about one', async () => {
+    const {push, shown, read} = device({show: 'nothing'})
+    await push({threadId: '$one'})
+    await read([nothingKnown], undefined, async () => false)
+    expect(shown.size).toBe(1)
+    await read([nothingKnown])
+    expect(shown.size).toBe(0)
+  })
+  it('without holding up the others', async () => {
+    const {push, now, read} = device()
+    await push(text('Who cooks?'))
+    await push({threadId: '$one', ...text('I do')})
+    await push({threadId: '$two', ...text('Me too')})
+    void read([nothingKnown], undefined, async (_, [id]) => (id === '$1' ? new Promise(() => {}) : true))
+    await vi.waitFor(() => expect([now(GROUP), now(GROUP, '$two')]).toEqual([undefined, undefined]))
+    expect(now(GROUP, '$one')).toBeDefined()
+  })
+  it('and stays for a message that has come while the app was asking', async () => {
+    const {push, now, read} = device()
+    await push({threadId: '$one', ...text('I do')})
+    await read([nothingKnown], undefined, async () => {
+      await push({threadId: '$one', ...text('Or not')})
+      return true
+    })
+    expect(now(GROUP, '$one')?.[0]).toBe('Thread in Dinner (2)')
+  })
+  it('so the service worker doesn’t go by the app’s number either', async () => {
+    const {push, now, tell} = device()
+    for (const said of ['I do', 'Or not']) await push({threadId: '$one', ...text(said)})
+    await tell(GROUP, [], 0, {threads: {$one: {left: 1, heard: ['$0', '$1']}}, isSure: true})
+    expect(now(GROUP, '$one')?.[0], 'one was read').toBe('Thread in Dinner')
+    await tell(GROUP, [], 0, {threads: {}, isSure: true}) // achat has started anew, and knows nothing yet
+    expect(now(GROUP, '$one')).toBeDefined()
+  })
+})
+
 it('leaves alone what the app may not have heard of yet, while nobody looks at it', async () => {
   const {push, now, read} = device()
   const unread = {id: GROUP, unread: 1, unreadInRoom: 1, threads: []}

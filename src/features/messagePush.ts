@@ -313,16 +313,39 @@ export interface ReadRoom {
 export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
   [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
-/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
- *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+/** Those about a room itself or its reactions go by a number that is the server's, or is known to be unsure. */
+const goesByNumber = (tag: string) => tag.endsWith(' room') || REACTIONS.test(tag)
+
+/**
+ * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With `before`, only where something was unread by
+ * then: the app may not have heard yet of what others announce. What can be in a thread goes only if each of its messages `areRead`. Right after a start
+ * nothing is known of a thread, which looks the same as nothing new, and what's gone doesn't come back.
+ *
+ * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
+ */
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (roomId: string, eventIds: readonly string[]) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
-  // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
+  // While it isn't known what's a reaction, a number can be too low for a moment.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
-  // Or the browser ended the service worker while it was taking this one down (public/sw/onScreen.js).
-  const isLeaving = (data: unknown) => (data as {isLeaving?: unknown} | null)?.isLeaving === true
-  await closeNotifications((tag, data) => isAboutMessages(tag) && (isRead(tag) || isLeaving(data)))
+  const isRead = (tag: string) => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
+  const toProve = new Map<string, {tag: string; roomId: string; arrived: unknown; eventIds: string[]}>()
+  let isAgain = false
+  await closeNotifications((tag, data) => {
+    const {isLeaving, roomId, arrived, ids = [arrived]} = (data ?? {}) as {isLeaving?: unknown; roomId?: unknown; arrived?: unknown; ids?: unknown}
+    // The browser ended the service worker while it was taking this one down (public/sw/onScreen.js).
+    if (isAboutMessages(tag) && isLeaving === true) return true
+    if (!isRead(tag)) return false
+    isAgain = true
+    if (goesByNumber(tag) || typeof roomId !== 'string') return true
+    toProve.set(`${tag} ${String(arrived)}`, {tag, roomId, arrived, eventIds: (Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string')})
+    return false
+  })
+  await Promise.all([...toProve.values()].map(async ({tag, roomId, arrived, eventIds}) => {
+    if (!await areRead(roomId, eventIds).catch(() => false)) return
+    // Not with a message that has come since.
+    await closeNotifications((other, data) => other === tag && (data as {arrived?: unknown} | null)?.arrived === arrived)
+  }))
+  return isAgain
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)

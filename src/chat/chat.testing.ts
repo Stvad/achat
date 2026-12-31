@@ -34,7 +34,7 @@ const quiet = (): ChatApi => ({
   history: {hasOlder: none, isCutOff: none, isHeldUp: none, isBehind: none, loadOlder: none, hasNewer: none, loadNewer: none, loadBackTo: none, find: none},
   around: {here: null, in: none},
   reading: {firstUnread: none, position: none, missed: none, markRead: none, typing: none, setTyping: none, sharing: none, share: none},
-  threads: {here: null, in: none, of: none, unread: none, mayBeFewer: none, news: none, settled: none, failed: none, list: none, markAllRead: none},
+  threads: {here: null, in: none, of: none, unread: none, mayBeFewer: none, news: none, settled: none, areRead: none, failed: none, list: none, markAllRead: none},
   drafts: createDevice().reopen(),
   replies: {canReply: none, load: none},
   pins: {list: none, watch: none, isPinned: none, mayChange: none, canPin: none, pin: none, unpin: none},

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Chrome on Android, where a notification reaches the screen only a while after `showNotification` has answered, and `close` can overtake it. Then
-// it stays there without its data, and a tap on it does nothing. Messages, reading and restarts in any order.
+// it stays there without its data, and a tap on it does nothing. Messages, reading and restarts in any order. And achat, which knows nothing of what's
+// new in a thread right after it has started, and hears of one message after the other.
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -16,6 +17,8 @@ const step = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('message'), place})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('read'), place, but: fc.constantFrom(0, 0, 1)})},
   {weight: 3, arbitrary: fc.record({act: fc.constant('look'), to: fc.constantFrom('visible', 'hidden', 'closed', 'only called visible')})},
+  {weight: 2, arbitrary: fc.record({act: fc.constant('start achat'), lacks: fc.constantFrom(1, 2, 50)})},
+  {weight: 2, arbitrary: fc.constant({act: 'hear'})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('dismiss'), place})},
   {weight: 1, arbitrary: fc.constant({act: 'end worker'})},
   {weight: 1, arbitrary: fc.constant({act: 'restart'})},
@@ -36,11 +39,17 @@ const phoneWith = (delays, shows, keepsOrder) => {
   const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
   const running = []
   const left = ({ids, read}) => ids.length - read
-  /** What an open achat does whenever something changes (src/features/messageNotifications.tsx): both at once. */
+  /** How many of the last messages in the thread achat doesn't know of. */
+  let lacking = 0
+  /** What an open achat does whenever something changes, and in between if it was told to look again (src/features/messageNotifications.tsx): both at once. */
   const follow = () => {
-    const [room, thread] = truth
+    const [room, {ids, read}] = truth
+    const known = ids.slice(0, Math.max(0, ids.length - lacking))
+    const thread = {ids: known, read: Math.min(read, known.length)}
+    // The server says how far the thread was read, also if achat doesn't know the messages.
+    const areRead = async (_, eventIds) => eventIds.every(id => !ids.slice(read).includes(id))
     running.push(phone.tell(GROUP, room.ids.slice(-10), left(room), {threads: {$t: {left: left(thread), heard: thread.ids.slice(-10)}}, isSure: isVisible()}))
-    running.push(phone.read([{id: GROUP, unread: left(room) + left(thread), unreadInRoom: left(room), unreadReactions: [], threads: left(thread) ? ['$t'] : []}]))
+    running.push(phone.read([{id: GROUP, unread: left(room) + left(thread), unreadInRoom: left(room), unreadReactions: [], threads: left(thread) ? ['$t'] : []}], undefined, areRead))
   }
   const message = at => {
     const eventId = `$${at}-${truth[at].ids.length}`
@@ -61,7 +70,7 @@ const phoneWith = (delays, shows, keepsOrder) => {
       Object.assign(windows[0], {visibilityState: to === 'hidden' ? to : 'visible', pretends: to === 'only called visible'})
     }
   }
-  return {phone, truth, running, left, follow, message, settle, look}
+  return {phone, truth, running, left, follow, message, settle, look, isOpen: () => windows.length > 0, lack: many => { lacking = many }}
 }
 const check = ({phone, truth}) => {
   for (const [tag, one] of phone.screen) expect(phone.shown.get(tag), `${tag} has its data, so a tap works`).toBe(one)
@@ -77,8 +86,8 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
     vi.useFakeTimers()
     try {
       const all = phoneWith(delays, shows, keepsOrder)
-      const {phone, truth, left, follow, message, settle, look} = all
-      for (const {act, place: at, but, to, ms} of steps) {
+      const {phone, truth, left, follow, message, settle, look, isOpen, lack} = all
+      for (const {act, place: at, but, to, ms, lacks} of steps) {
         if (act === 'message') message(at)
         else if (act === 'read') {
           truth[at].read = Math.max(truth[at].read, truth[at].ids.length - but)
@@ -87,6 +96,9 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
         } else if (act === 'look') {
           look(to)
           if (to !== 'closed') follow()
+        } else if (act === 'start achat' || act === 'hear') {
+          lack(lacks ?? 0)
+          if (isOpen()) follow()
         } else if (act === 'dismiss') {
           await settle() // only what's on the screen can be swiped away
           phone.dismiss(PLACES[at].tag)

@@ -424,7 +424,9 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   }
   const summaries = new WeakMap<RoomSummary, {news: ReadonlyMap<string, News>; summary: RoomSummary}>()
   return {
-    of, inRoom, refresh,
+    of, inRoom, refresh, comesAfter,
+    /** A reply that achat knows of, unless it was deleted. */
+    replyOf: (roomId: string, eventId: string) => (deleted.has(eventId) ? undefined : [notified, loaded].map(known => known.get(roomId)?.get(eventId)).find(reply => reply)),
     /** Only for what was loaded, because times can be wrong. */
     isBefore: (eventId: string, other: string) => isPlacedAfter(other, eventId),
     /** What a room has loaded now. */

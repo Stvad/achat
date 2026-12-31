@@ -857,8 +857,9 @@ const miscounted = async ({isSure, reading}, done) => {
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
-    // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) await takeDown(tag, data.arrived)
+    // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted. It knows
+    // nothing of what's new in threads right after a start, so those are left to it.
+    if (known.left === 0 && data.isCorrected && data.threadId === null) await takeDown(tag, data.arrived)
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }

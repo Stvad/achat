@@ -5,6 +5,7 @@ import {didFail, isLocked, isMessage, repliesTo, toDeleted, toMessage, type OwnM
 import {ANSWER_MS, askForThread} from './lockedReplies'
 import {inTime} from './people'
 import type {MarkRead, ReadUpTo} from './reading'
+import {createReadInThreads} from './readInThreads'
 import type {News, ThreadNews} from './threadNews'
 import {possibleTime} from './time'
 import {placeOf} from './timeline'
@@ -95,12 +96,13 @@ export const summarizeThreads = (items: readonly TimelineItemView[], read: (item
 
 /** What there is to know about a room's threads from outside them. `itemsIn` gives what a room has loaded, threads included, and
  *  `threadOf` finds out where one of these belongs, also if it can't be decrypted. */
-export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {itemsIn, threadOf, marking, readHere}: {
+export const createThreadList = (core: ChatCore, news: ThreadNews, {itemsIn, threadOf, marking, readHere}: {
   itemsIn: (roomId: string) => readonly TimelineItemView[]
   threadOf: (roomId: string, item: TimelineItemView) => Promise<string | null>
   marking: () => MarkRead
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
 }): Omit<ChatApi['threads'], keyof Limited> => {
+  const {engine, userId} = core
   const {timeline} = engine.rpc
   const toStart = (roomId: string, item: TimelineItemView): Message[] => {
     const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
@@ -151,6 +153,7 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     unread: (roomId, threadId) => newsIn(roomId, threadId).unread,
     mayBeFewer: (roomId, threadId) => newsIn(roomId, threadId).mayBeFewer,
     settled: news.settled,
+    areRead: createReadInThreads(core, news, readHere),
     news: roomId => news.newest(roomId),
     failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
     list: roomId => pageFrom(roomId, null),
