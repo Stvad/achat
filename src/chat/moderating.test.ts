@@ -80,6 +80,18 @@ it('keeps what it knew when it can’t ask, and asks again when the room is open
   vi.restoreAllMocks()
 })
 
+it('asks again in a room that is still at hand only if that failed the last time', async () => {
+  const {moderating, permissions} = setUp(new Error('no'), true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  moderating.look(ROOM)
+  await settle()
+  moderating.lookAgain(ROOM)
+  await vi.waitFor(() => expect(moderating.mayDeleteOthers(ROOM)).toBe(true))
+  moderating.lookAgain(ROOM)
+  expect(permissions).toHaveBeenCalledTimes(2)
+  vi.restoreAllMocks()
+})
+
 it.each<[string, Partial<Message>, [asMember: boolean, asAdmin: boolean]]>([
   ['yours', {mine: true}, [true, true]],
   ['somebody else’s', {mine: false}, [false, true]],
