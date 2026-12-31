@@ -28,7 +28,7 @@ jobs:
           mkdir -p out
           case ${{ matrix.what }} in
             after|before) WHAT=${{ matrix.what }} node scripts/browser-test.mjs chromium --only quoted-shots --shots out 2>&1 | tee out/log.txt ;;
-            *) node scripts/browser-test.mjs ${{ matrix.what }} --only quoted-pictures --only replies --only covered --only message-links --shots out 2>&1 | tee out/log.txt ;;
+            *) node scripts/browser-test.mjs ${{ matrix.what }} --only quoted-pictures --times 3 --shots out 2>&1 | tee out/log.txt ;;
           esac
       - if: always()
         run: |
