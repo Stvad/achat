@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -46,6 +47,10 @@ const chat = standIn({
     prepare: vi.fn(async () => {}),
     remove: async (id: string) => {
       reminders = reminders!.filter(reminder => reminder.id !== id)
+      changed()
+    },
+    move: async (id: string, at: number) => {
+      reminders = reminders!.map(reminder => (reminder.id === id ? {...reminder, at} : reminder))
       changed()
     },
   },
@@ -110,13 +115,8 @@ it('shows in a chat only what’s due there, and doesn’t say where that is', a
   expect(page.textContent, 'one of another chat is due').toBe('')
 })
 
-it('leads to the message, and to all of them, where each can be moved and removed', async () => {
+it('leads to the message and to all of them, can be moved where it’s due, and removed in the list', async () => {
   reminders = [remind('a', HOUR), remind('b', 0)]
-  const move = vi.fn(async (id: string, at: number) => {
-    reminders = reminders!.map(reminder => (reminder.id === id ? {...reminder, at} : reminder))
-    changed()
-  })
-  Object.assign(chat.reminders, {move})
   const runtime = resolveFacetRuntimeSync(remindersFeature)
   const [[Settings], [Screen]] = [runtime.read(settingsFacet), runtime.read(screensFacet)].map(all => all.map(({Component}) => Component as ComponentType<{argument: null}>))
   const visit = (Page: ComponentType<{argument: null}>) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Page argument={null} /></AppProvider>))
@@ -125,14 +125,14 @@ it('leads to the message, and to all of them, where each can be moved and remove
   expect([linkIn('.reminded'), linkIn('.all-reminders')]).toEqual(['#/room/!r/message/$b', '#/screen/reminders'])
   await act(async () => button('Change time').click())
   await act(async () => button('In 3 hours').click())
-  expect(move).toHaveBeenCalledExactlyOnceWith('b', 3 * HOUR)
+  expect(reminders.map(({id, at}) => [id, at])).toEqual([['a', HOUR], ['b', 3 * HOUR]])
   expect([page.querySelector('.reminder-due'), page.querySelector('dialog')]).toEqual([null, null])
   await visit(Settings)
   expect(page.textContent).toContain('2 reminders')
   expect(linkIn('a')).toBe('#/screen/reminders')
   await visit(Screen)
   expect([...page.querySelectorAll('.reminded')].map(({textContent}) => textContent)).toEqual(['Bea in Dinnerabout a', 'Bea in Dinnerabout b'])
-  await pass(1000) // for a tap that isn't the second half of one before
+  await pass(SECOND_TAP_MS)
   await act(async () => button('Remove').click())
   await act(async () => { await chat.reminders.remove('b') })
   expect(page.textContent).toContain('No reminders.')

@@ -298,17 +298,16 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.clock.fastForward('01:01:00')
   const due = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
   await due.waitFor()
-  await until('it to take taps', () => due.evaluate(banner => !banner.parentElement.hasAttribute('data-settling')))
+  await page.locator('.room-banners[data-settling]').waitFor({state: 'detached'})
+  assert.ok(await lies(due.getByRole('button').first()))
   assert.deepEqual(await due.evaluate(banner => {
-    const holder = banner.parentElement
-    const [button, {left, top, width, height}] = [banner.querySelector('button'), banner.getBoundingClientRect()]
-    const spot = button.getBoundingClientRect()
-    const at = (x, y) => document.elementFromPoint(x, y)
-    const before = button.contains(at(spot.x + spot.width / 2, spot.y + spot.height / 2))
-    holder.setAttribute('data-settling', '')
-    const during = [at(spot.x + spot.width / 2, spot.y + spot.height / 2), at(left + width / 2, top + height / 2)].map(hit => hit === banner)
-    holder.removeAttribute('data-settling')
-    return [before, ...during]
-  }), [true, true, true])
+    banner.parentElement.setAttribute('data-settling', '')
+    const hit = [banner.querySelector('button'), banner].map(element => {
+      const {x, y, width, height} = element.getBoundingClientRect()
+      return document.elementFromPoint(x + width / 2, y + height / 2) === banner
+    })
+    banner.parentElement.removeAttribute('data-settling')
+    return hit
+  }), [true, true])
   step('while what lies over the conversation takes no taps, they don’t reach what’s behind it')
 }
