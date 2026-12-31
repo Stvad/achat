@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {assertStill, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
 
+export const failsLate = 'https://github.com/Stvad/achat/issues/878'
+
 export const run = async ({page, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)
@@ -98,8 +100,11 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await onScreen(here.line)
     step(`${name}: a few that fit on the screen are all there, and read`)
 
-    await here.say('watching', 30)
-    await here.text('watching 29.').waitFor()
+    // An answer to the app brings twenty at most. If there are more, a thread goes to the first one that was left out, as after a break.
+    for (const what of ['watching', 'still watching', 'watching on']) {
+      await here.say(what, 10)
+      await here.text(`${what} 9.`).waitFor()
+    }
     await until('them to be read', here.isRead)
     assert.ok(await here.below() < 2)
     step(`${name}: what comes while somebody looks still scrolls in`)

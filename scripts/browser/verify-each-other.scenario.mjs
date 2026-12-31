@@ -4,6 +4,8 @@ import {CryptoEvent, VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index
 import {hold, until} from './fixture.mjs'
 import {emojiOn, newDevice, unlockWith} from './newcomer.mjs'
 
+export const failsLate = 'https://github.com/Stvad/achat/issues/921'
+
 export const run = async world => {
   const {page, app, gate, alice, bob, friend, friendsRecoveryKey, signIn, unlock, step, shot} = world
   await page.goto(app)

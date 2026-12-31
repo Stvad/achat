@@ -1,0 +1,23 @@
+# The browser tests every hour
+
+> **Status:** current, 2026-12-31. Why: [#808](https://github.com/Stvad/achat/issues/808).
+
+`browser-round.yml` runs all browser tests every hour, if `main` has changed since the round before: as they are, and in one of the two browsers, mostly in turns, once more with the server's answers held back, in another way each time (`LATE=<number>`). That takes about 40 minutes on two machines. It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
+
+What fails is tried three more times on the same commit. Each scenario that failed gets an issue with the label `browser round`, or a comment if one is open for it: whether it failed each time again or only now and then, and the command that repeats it. So leave the name in the quotes “…” of its title as it is, and close it once it's settled. The page of the run has the same, and the log of its part ends with what happened, by seconds. The run is green also when tests failed, because the issue says so already. It's red only if the round itself went wrong. Then the same commit gets another.
+
+A round that wrote a new issue also starts a Claude session in the cloud, which reads the open ones and offers a pull request. It's the one that looks into the nightly random tests ([fuzzing.md](fuzzing.md#when-one-fails)). What fails again while its issue is open starts none.
+
+What fails only with answers held back gets an issue of its own, “… with answers held back”, and **for now it starts no session**: at first there will be many of those, and the session "rock-solid tests" works through them (#808). That ends once a whole day has passed without a new one. Then take out `mayWait` in `scripts/browser-round.mjs`.
+
+## When it found something
+
+Each issue has to be settled, also if the next round is good: that one holds answers back in another way, and may just not have hit it.
+
+1. **Is it known?** Look through the other open issues for the scenario's name.
+2. **It failed each time again:** a change broke it, or, with `LATE`, the fault is older and nobody had held answers back in this way. So try the same command on the commit of the round before first. If it fails there, too, go on as in 3. Otherwise `git log <round before>..<this one>` names the few merges it can be. Try the scenario on the commits between, and tell the session or person whose change it was. If it does harm to somebody, such as with keys, messages or signing in, taking the change back comes first.
+3. **It failed only now and then:** the test or achat relies on something being quick. The list of what happened shows it, mostly: something came at another moment than the test or achat took for granted. Bring it back with the number it names.
+   - If a person with a slow connection would see something wrong, achat is at fault. Repair achat, with a fast test that fails without the repair.
+   - If only the test took something for granted, have it wait for what it goes by. Never loosen what it checks, wait for a time, or just try again.
+4. **A fault of achat that has to wait** gets an issue, and the scenario `export const failsLate = '<its address>'`, if it only fails with answers held back. The page of each round names what's left out for that. Take it out with the repair.
+5. A repair is a pull request like any other. In it, run the scenario twenty times in both browsers, half of them with `LATE`: `LATE=1 node scripts/browser-test.mjs --only <scenario> --times 10`, and the same without.

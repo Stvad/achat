@@ -59,6 +59,9 @@ export interface Stage {
   /** Set once these are out of the way, because a video was still being made smaller when Send was pressed: whether the dialog shows
    *  none, those that go out, or what was added since and waits for them. `away` also if it ended with an error. See `inDialog`. */
   behind: 'away' | 'going' | 'added' | null
+  /** What the dialog says about places: whether these files keep theirs. Null until that's known, and then it says nothing. It never turns
+   *  to yes by itself, and once it says no, no place goes out, whatever the chat is set to by then. */
+  keepsPlaces: boolean | null
   /** For the videos in here. */
   size: VideoSize
   /** For the photos in here. */
@@ -82,6 +85,10 @@ export interface Staging {
   setCaption(roomId: string, caption: string): void
   /** Remembers whom these words in the caption stand for. */
   mention(roomId: string, mention: Mention): void
+  /** Finds out what to say about places, each time the dialog opens. */
+  askPlaces(roomId: string): void
+  /** Somebody's choice, which holds for the chat (`Location.keep`). */
+  setKeepsPlaces(roomId: string, keep: boolean): Promise<void>
   /** The answer about the files that are there now and whose place is `unclear`. */
   setEvenWithPlace(roomId: string, send: boolean): void
   /** Makes the videos anew, also after Send was pressed, as long as nothing goes out. */
@@ -102,7 +109,7 @@ export interface Staging {
   send(roomId: string, replyTo?: Message, answered?: () => void): Promise<void>
 }
 
-const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, going: [], behind: null, size: DEFAULT_SIZE, photoSize: DEFAULT_PHOTO_SIZE, error: ''}
+const EMPTY: Stage = {items: [], caption: '', mentions: [], sending: false, checking: false, going: [], behind: null, keepsPlaces: null, size: DEFAULT_SIZE, photoSize: DEFAULT_PHOTO_SIZE, error: ''}
 export const CAPTION = 'caption'
 /** `video-tries` is for photos, too. */
 const [FILES, MENTIONS, TRIES, ANSWER] = ['files', 'caption-mentions', 'video-tries', 'files-answer']
@@ -164,7 +171,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const looks = new Map<number, {done: Promise<void>; stop: AbortController}>()
   const look = (roomId: string, id: number, file: File | Promise<File>, stop = new AbortController()) => {
     const {signal} = stop
-    const place = file instanceof File ? attachments.location.look(file, signal) : file.then(file => attachments.location.look(file, signal))
+    const placeOf = (file: File) => attachments.location.look(file, signal).catch(() => {
+      signal.throwIfAborted()
+      return attachments.location.look(file, signal) // looks at the same file are one, and whoever ends it ends it for all
+    })
+    const place = file instanceof File ? placeOf(file) : file.then(placeOf)
     /** Another look has begun since, because something else is to go out. */
     const isOld = () => looks.has(id) && looks.get(id)!.stop !== stop
     const done = Promise.all([limits.get(id), place.then(place => { if (!isOld()) update(roomId, id, {place}) })])
@@ -323,9 +334,30 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     letClose()
   }
 
+  /** No if that can't be found out: the place stays out then, and the dialog says so. */
+  const isKept = (roomId: string) => attachments.location.isKept(roomId).catch(() => false)
+  /** The newest question for `keepsPlaces` of each room, while it's open. Only its answer counts, or a late one could change what's said
+   *  about other files. */
+  const asking = new Map<string, Promise<void>>()
+  const ask = (roomId: string): Promise<void> => {
+    const asked = isKept(roomId).then(keepsPlaces => {
+      if (asking.get(roomId) !== asked) return
+      asking.delete(roomId)
+      show(roomId, {keepsPlaces})
+    })
+    asking.set(roomId, asked)
+    return asked
+  }
+  /** Waits until that's known. Another device can have said no since the dialog said yes. */
+  const settlePlaces = async (roomId: string) => {
+    if (of(roomId).keepsPlaces === null) await (asking.get(roomId) ?? ask(roomId))
+    if (of(roomId).keepsPlaces) await ask(roomId)
+  }
+
   /** Those that someone has to decide about first. `left` are the ones that nobody has taken out by then. */
   const undecided = async (roomId: string, left: () => readonly Staged[]): Promise<readonly Staged[]> => {
-    if (await attachments.location.isKept(roomId)) return []
+    await settlePlaces(roomId)
+    if (of(roomId).keepsPlaces) return []
     await Promise.all(left().map(async item => {
       await looks.get(item.id)?.done
       // If that look failed, or was ended for another one at the same file.
@@ -333,7 +365,6 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       update(roomId, item.id, {isChecked: false})
       await look(roomId, item.id, outgoing(item, of(roomId).photoSize))
     }))
-    if (await attachments.location.isKept(roomId)) return [] // since then
     return left().filter(({place, evenWithPlace}) => place === 'unclear' && !evenWithPlace)
   }
 
@@ -391,13 +422,23 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     remove: (roomId, id) => remove(roomId, [id]),
     setCaption: (roomId, caption) => change(roomId, {caption}),
     mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
+    askPlaces: roomId => {
+      if (of(roomId).sending) return
+      show(roomId, {keepsPlaces: null})
+      void ask(roomId)
+    },
+    setKeepsPlaces: (roomId, keep) => {
+      asking.delete(roomId)
+      show(roomId, {keepsPlaces: keep})
+      return attachments.location.keep(roomId, keep)
+    },
     setEvenWithPlace: (roomId, send) => show(roomId, {error: '', items: of(roomId).items.map(item => (item.place === 'unclear' ? {...item, evenWithPlace: send} : item))}),
     setSize: (roomId, size) => {
       const {sending, checking, items, size: before} = of(roomId)
       const videos = items.filter(({video}) => video)
       if (size === before || (sending && !checking)) return
       videos.forEach(({id}) => setTries(roomId, id, 0))
-      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
+      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, evenWithPlace: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
       videos.forEach(item => prepare(roomId, item))
     },
     setPhotoSize: (roomId, photoSize) => {
@@ -427,7 +468,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const own = isKnown ? before.ids : ids
       const mine = Symbol('sending')
       sendings.set(roomId, mine)
-      change(roomId, {sending: true, checking: true, going: ids, behind: null, error: ''})
+      const isYes = chosen.every(({place, evenWithPlace}) => place !== 'unclear' || evenWithPlace) // one box for all of them
+      change(roomId, {items: isYes ? chosen : chosen.map(item => ({...item, evenWithPlace: false})), sending: true, checking: true, going: ids, behind: null, error: ''})
       /** Those that nobody has taken out since. */
       const left = () => of(roomId).items.filter(({id}) => ids.includes(id))
       try {
@@ -451,12 +493,13 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
           break
         }
         const items = left()
+        const withoutPlace = !of(roomId).keepsPlaces
         change(roomId, {checking: false})
         const captioned = replyTo ? 0 : items.findLastIndex(({id}) => own.includes(id))
         for (const [i, item] of items.entries()) {
           const {id, evenWithPlace} = item
           const file = outgoing(item, of(roomId).photoSize)
-          await attachments.send(roomId, {file, evenWithPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
+          await attachments.send(roomId, {file, evenWithPlace, withoutPlace, spoiler: isHidden(file), ...(i === captioned && {caption: caption.trim(), mentions}), replyTo: i === 0 ? replyTo : undefined})
           if (i === 0) {
             if (answering.has(roomId)) setAnswering(roomId, {ids: own, to: undefined})
             letGo?.()
@@ -471,6 +514,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         change(roomId, {error: (error as Error).message})
       }
       change(roomId, {sending: false, checking: false, going: [], ...of(roomId).behind !== 'away' && {behind: null}})
+      if (of(roomId).keepsPlaces) void settlePlaces(roomId) // a no from another device can be why a file is left
     },
   }
 }

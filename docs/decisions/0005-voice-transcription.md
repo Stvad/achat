@@ -7,7 +7,7 @@
 - Under a voice message without text there's a button. On someone else's it's **Transcribe**, and the text stays on your device. On your own it's **Add transcript**, and the text is added to the message for everyone.
 - It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone. achat offers this under the first voice message you send on a device, and doesn't ask again after an answer. Turning it on covers that message too.
 - Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
-- If you call Claude at the start of your own, and it's in the room, its name becomes a mention, which can start a session ([asking Claude](../asking-claude.md#voice-messages)). Only the mention changes: the rest stays as it was heard.
+- The text is added word for word, as it was heard. If you call Claude at the start of it in the group chat, that can start a session ([asking Claude](../asking-claude.md#voice-messages)). The Worker decides that, and not the app, as the owner chose on 2026-12-31: whoever reads the messages for Claude should be the one to tell when it's called. Until then achat wrote a mention in place of the name.
 - With this on, the model is loaded as soon as you start recording, because loading takes longer than transcribing a short message (see the measurements below). That holds the memory during recordings too, also of those never sent. If a phone ends the app for it, the recording is still on the device, up to its last second, unless there was no space to keep it.
 - The first time asks before downloading the model, 405 MB. It can be removed again.
 
@@ -48,7 +48,7 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 
 ## Hearing a name
 
-When does “Claude …” call Claude, and when is it about Claude? `spokenName.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
+When does “Claude …” call Claude, and when is it about Claude? `worker/claude/called.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
 
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
 - The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”. Without a greeting a pause isn't enough (“Claude, by the way, has finished”): it also takes words that begin a request.

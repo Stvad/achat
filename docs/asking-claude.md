@@ -217,9 +217,9 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 “Hey Claude, make the dates bold” in a voice message is a request too, once its transcript is there. That takes achat on a device that can transcribe ([decision 5](decisions/0005-voice-transcription.md)), and either a tap on **Add transcript** or having that happen by itself.
 
-- achat turns the name into `@Claude` if you call Claude at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, with a request right after the name (“Claude, make …”, “Claude, I still want …”), or if you say “Claude,” and go on for a sentence or more. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
-- It knows Claude by the name of its account, in a room that isn't encrypted. If two people there look like Claude, it's nobody.
-- The first transcript counts like something typed, if it comes within 15 minutes of the voice message and from the same person. Correcting it later changes nothing, and neither does adding `@Claude` to it.
+- The words are added as they were heard, and the Worker decides whether they call Claude (`worker/claude/called.ts`). They do if you call it at the very start: after “hey”, “hi”, “hello”, “okay” or “at”, with a request right after the name (“Claude, make …”, “Claude, I still want …”), or if you say “Claude,” and go on for a sentence or more. So “Claude said that …” does nothing. If it didn't catch the name, answer the voice message with `@Claude`: the transcript goes along.
+- The words don't show whether Claude was called. You see it by its answer in the voice message's thread, or by the 👀 if a session is at work there.
+- The first words on it count like something typed with `@Claude`, if they come within 15 minutes of the voice message and from the same person. It doesn't matter which app adds them, or whether you type them yourself. Correcting them later changes nothing, and neither does adding `@Claude`.
 - In the thread of a session at work, it needs no name.
 - The session is told that it's a transcript, so that it's careful with odd words.
 - Transcripts for other people's voice messages stay on your device, so Claude never gets those.

@@ -12,7 +12,7 @@ import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github
 import {connectMatrix, fields, type MatrixEvent} from './matrix'
 import {isSame} from './hash'
 import {readPicture, readRoom} from './reading'
-import {parseRequest, parseTick} from './request'
+import {isVoice, parseRequest, parseTick} from './request'
 import {answerTick, catchUp, look, seeIfLive, worthALook} from './results'
 import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
@@ -81,7 +81,7 @@ export const isForClaude = (body: Record<string, unknown>): boolean => {
 const handle = async (desk: Desk, event: MatrixEvent): Promise<void> => {
   const ticked = parseTick(event)
   if (ticked) return answerTick(desk, event, ticked)
-  const message = event.content.msgtype === 'm.audio' ? await withFirstWords(desk, event) : event
+  const message = event.content.msgtype === 'm.audio' || isVoice(event) ? await withFirstWords(desk, event) : event
   const request = message && parseRequest(message, desk.settings.claude)
   if (request) await ask(desk, message, request)
 }
