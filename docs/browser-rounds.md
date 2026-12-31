@@ -8,6 +8,8 @@ What fails is tried three more times on the same commit. Each scenario that fail
 
 A round that wrote a new issue also starts a Claude session in the cloud, which reads the open ones and offers a pull request. It's the one that looks into the nightly random tests ([fuzzing.md](fuzzing.md#when-one-fails)). What fails again while its issue is open starts none.
 
+What fails only with answers held back gets an issue of its own, “… with answers held back”, and **for now it starts no session**: at first there will be many of those, and the session "rock-solid tests" works through them (#808). That ends once a whole day has passed without a new one. Then take out `mayWait` in `scripts/browser-round.mjs`.
+
 ## When it found something
 
 Each issue has to be settled, also if the next round is good: that one holds answers back in another way, and may just not have hit it.

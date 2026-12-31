@@ -45,6 +45,8 @@ it('has something to say in an issue for each scenario, and for a round that wen
   expect(text).toContain('On abc.')
   expect(names(sumUp([failing], 2))).toEqual(['pins', 'pins', 'Browser round'])
   expect(names(sumUp([failing], 1, 'failure'))).toEqual(['pins', 'pins', 'Browser round'])
+  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name, mayWait}) => [name, !!mayWait]), 'apart, if it only fails with answers held back')
+    .toEqual([['pins with answers held back', true], ['core', false], ['core', false]])
   // What failed before a part was cut off isn't lost with it.
   expect(names(sumUp([part({isOver: false, runs: [run('pins', 'no')]})], 1))).toEqual(['pins', 'Browser round'])
   expect(names(sumUp([good], 1))).toEqual([])

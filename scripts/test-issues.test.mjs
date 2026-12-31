@@ -130,12 +130,15 @@ describe('when that session is started', () => {
     expect([...NOT_THEN, {ref: 'refs/heads/claude/try'}].map(how => runs(job, {say: {outputs: {new: 'yes'}}}, how))).toEqual([false, false, false, false])
   })
 
-  it.each([['one is new', '[]', 'new=yes\n'], ['all are open already', '[{"number": 3, "title": "Browser test fails: “pins”"}]', '']])('hears whether an issue is new: %s', (_, open, said) => {
+  it.each([
+    ['one is new', '[]', false, 'new=yes\n'], ['all are open already', '[{"number": 3, "title": "Browser test fails: “pins”"}]', false, ''],
+    ['one is new and may wait', '[]', true, ''], ['only the one about held back answers is open', '[{"number": 3, "title": "Browser test fails: “pins with answers held back”"}]', false, 'new=yes\n'],
+  ])('hears whether an issue is new: %s', (_, open, mayWait, said) => {
     const folder = mkdtempSync(join(tmpdir(), 'achat-new-'))
     onTestFinished(() => rmSync(folder, {recursive: true}))
     const [finds, output] = [join(folder, 'finds'), join(folder, 'output')]
     mkdirSync(finds)
-    writeFileSync(join(finds, 'finds.json'), JSON.stringify([find('pins')]))
+    writeFileSync(join(finds, 'finds.json'), JSON.stringify([{...find('pins'), mayWait}]))
     writeFileSync(output, '')
     writeFileSync(join(folder, 'gh'), `#!/bin/sh\n[ "$2" = list ] && echo '${open}'\nexit 0\n`, {mode: 0o755})
     const {status} = spawnSync(process.execPath, ['scripts/test-issues.mjs', finds, RUN, '--browser'], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: output}})

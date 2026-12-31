@@ -153,7 +153,8 @@ jobs:
   triage:
     name: Have Claude look into it
     needs: say
-    # Only for something new: what fails again an hour later has its issue, and somebody who looks into it. And only for the round's own run: each call
+    # Only for something new: what fails again an hour later has its issue, and somebody who looks into it. And not for what fails only with answers held back,
+    # for now (docs/browser-rounds.md). And only for the round's own run: each call
     # starts a session, and one that starts this workflow to try its fix, or a re-run, would start the next.
     if: ${{ !cancelled() && needs.say.outputs.new == 'yes' && github.ref == 'refs/heads/main' && github.event_name == 'schedule' && github.run_attempt == 1 }}
     runs-on: ubuntu-slim

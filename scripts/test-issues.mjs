@@ -24,6 +24,7 @@ export const planIssues = (finds, open, run, {title, by, whatToDo} = KINDS.fuzz)
   [...Map.groupBy(finds, ({name}) => inTitle(name))].map(([part, same]) => ({
     number: open.find(one => one.title.includes(part))?.number ?? null,
     title: `${title}: ${part}`,
+    mayWait: same.every(({mayWait}) => mayWait),
     body: [`Found by [${by}](${run}), whose page also shows any part that was cancelled. What to do now: [${whatToDo.replace(/#.*/, '')}](${run.replace(/\/actions\/.*/, '')}/blob/main/${whatToDo}).`, ...new Set(same.map(({text}) => text))].join('\n\n'),
   }))
 
@@ -39,8 +40,8 @@ export const readFinds = (reports, {noName} = KINDS.fuzz) => {
   return finds.length ? finds : [{name: noName, text: 'It failed or ran into its time limit, and no part of it could say why. See the run’s page.'}]
 }
 
-/** Writes them all, also if GitHub refuses one, and gives back what went wrong. */
-export const writeIssues = (finds, run, gh, kind = KINDS.fuzz) => {
+/** Writes them all, also if GitHub refuses one, and gives back what went wrong. `onNew` hears of a new one that somebody should look into right away. */
+export const writeIssues = (finds, run, gh, kind = KINDS.fuzz, onNew = () => {}) => {
   const errors = []
   const attempt = (args, input) => {
     try {
@@ -52,8 +53,11 @@ export const writeIssues = (finds, run, gh, kind = KINDS.fuzz) => {
   attempt(['label', 'create', kind.label, '--description', kind.means, '--force'])
   // Only those with the label, which strangers can't give. If they can't be read, a second issue is better than none.
   const open = JSON.parse(attempt(['issue', 'list', '--label', kind.label, '--state', 'open', '--limit', '500', '--json', 'number,title']) ?? '[]')
-  for (const {number, title, body} of planIssues(finds, open, run, kind))
+  for (const {number, title, body, mayWait} of planIssues(finds, open, run, kind)) {
+    const before = errors.length
     attempt(number ? ['issue', 'comment', String(number), '--body-file', '-'] : ['issue', 'create', '--title', title, '--label', kind.label, '--body-file', '-'], body)
+    if (!number && !mayWait && errors.length === before) onNew()
+  }
   return errors
 }
 
@@ -63,12 +67,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const gh = (args, input) => {
     if (options.includes('--dry-run') && args[1] !== 'list') return console.log(`gh ${args.join(' ')}\n${input ?? ''}\n`)
     const answer = execFileSync('gh', args, {input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit']})
-    if (args[0] === 'issue' && args[1] === 'create' && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'new=yes\n') // for the workflow
     if (args[1] !== 'list') console.log(answer.trim())
     return answer
   }
   const files = existsSync(folder) ? readdirSync(folder).sort() : []
-  const errors = writeIssues(readFinds(Object.fromEntries(files.map(file => [file, readFileSync(join(folder, file), 'utf8')])), kind), run, gh, kind)
+  const errors = writeIssues(readFinds(Object.fromEntries(files.map(file => [file, readFileSync(join(folder, file), 'utf8')])), kind), run, gh, kind, () => process.env.GITHUB_OUTPUT && appendFileSync(process.env.GITHUB_OUTPUT, 'new=yes\n')) // for the workflow
   errors.forEach(({message}) => console.error(message))
   if (errors.length) process.exitCode = 1
 }
