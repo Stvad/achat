@@ -627,7 +627,7 @@ export interface UnlockWay {
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
-/** The colours that everything is drawn with (src/styles.css). Not the one of errors, which warnings about trust have, too. */
+/** The colours that everything is drawn with (src/styles.css). Not those of warnings and other small signs, which achat picks to fit (src/app/signs.ts). */
 export const THEME_COLOURS = ['bg', 'panel', 'ink', 'quiet', 'line', 'accent', 'on-accent', 'mine'] as const
 /** Such as `#1f5c4d`. One for both, or one for a light and one for a dark screen. */
 export type Colour = string | {light: string; dark: string}

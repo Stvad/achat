@@ -5,6 +5,7 @@
 .thread-people .picture { width: 22px; height: 22px; font-size: .6rem; box-shadow: 0 0 0 2px var(--panel); }
 .thread-people .picture + .picture { margin-left: -5px; }
 .thread-people small { margin-left: .3rem; }
+.unsent-sign { color: var(--error); }
 .thread-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .3rem; min-width: 0; }
 .thread-end > .trust { flex: 1 1 100%; }
 .thread-last { display: flex; flex: 1; gap: .3rem; min-width: 0; color: var(--quiet); }
@@ -23,7 +24,7 @@
 .thread-list > .chip { display: block; margin: 1rem auto; }
 .thread-list li { border-bottom: 1px solid var(--line); }
 .thread-list li a { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; align-items: center; min-height: 44px; padding: .6rem 1rem; color: inherit; text-decoration: none; }
-.thread-list time, .thread-list .badge, .thread-list .error { justify-self: end; font-size: .8rem; }
+.thread-list time, .thread-list .badge, .thread-list .unsent-sign { justify-self: end; font-size: .8rem; }
 .thread-sender { display: flex; align-items: center; gap: .3rem; font-weight: 600; }
 .thread-list .thread-end { grid-column: 1 / -1; font-size: .9rem; }
 .thread-about { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

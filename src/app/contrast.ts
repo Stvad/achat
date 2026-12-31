@@ -15,23 +15,27 @@ export const OWN = {
 } as const satisfies Record<string, Pair>
 type Name = keyof typeof OWN
 
-/** What stands on what. Lines are left out: nothing is said by them alone. */
+/** What stands on what. Lines are left out: nothing is said by them alone. So is the colour of warnings, which achat picks for what's there (`signs.ts`). */
 const ON: readonly (readonly [Name, readonly Name[]])[] = [
-  ['ink', ['bg', 'panel', 'mine']], ['quiet', ['bg', 'panel', 'mine']], ['accent', ['bg', 'panel', 'mine']], ['error', ['bg', 'panel', 'mine']], ['on-accent', ['accent']],
+  ['ink', ['bg', 'panel', 'mine']], ['quiet', ['bg', 'panel', 'mine']], ['accent', ['bg', 'panel', 'mine']], ['on-accent', ['accent']],
 ]
 /** Taste is up to people. This only keeps something from vanishing. */
 const LEAST = 3
-/** Nobody can change that colour, and one that's dark on every screen should be possible. Warnings have a ground of their own anyway. */
-const LEAST_ERROR = 2
+
+/** Red, green and blue of `#rgb` or `#rrggbb`, each between 0 and 1. */
+export const channels = (colour: string): number[] => {
+  const digits = colour.length === 4 ? [...colour.slice(1)].map(digit => digit + digit).join('') : colour.slice(1)
+  return [0, 2, 4].map(at => parseInt(digits.slice(at, at + 2), 16) / 255)
+}
+export const toColour = (parts: readonly number[]): string => `#${parts.map(part => Math.round(part * 255).toString(16).padStart(2, '0')).join('')}`
 
 /** Between 0 and 1, as WCAG has it. */
-const lightness = (colour: string): number => {
-  const digits = colour.length === 4 ? [...colour.slice(1)].map(digit => digit + digit).join('') : colour.slice(1)
-  const [r, g, b] = [0, 2, 4].map(at => parseInt(digits.slice(at, at + 2), 16) / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4))
+const lightness = (colour: string | readonly number[]): number => {
+  const [r, g, b] = (typeof colour === 'string' ? channels(colour) : colour).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4))
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
-/** From 1, where nothing can be seen, to 21. */
-export const contrast = (one: string, other: string): number => {
+/** From 1, where nothing can be seen, to 21. Takes channels, too, for what isn't rounded. */
+export const contrast = (one: string | readonly number[], other: string | readonly number[]): number => {
   const [dark, light] = [lightness(one), lightness(other)].sort((a, b) => a - b)
   return (light + 0.05) / (dark + 0.05)
 }
@@ -44,8 +48,7 @@ export const unreadable = (colours: Readonly<Partial<Record<Name, string | Pair 
   }
   for (const screen of ['light', 'dark'] as const) for (const [name, places] of ON) for (const place of places) {
     const found = contrast(of(name, screen), of(place, screen))
-    const least = name === 'error' ? LEAST_ERROR : LEAST
-    if (found < least) return `“${name}” can’t be read on “${place}” on a ${screen} screen: the contrast is ${found.toFixed(1)}, and ${least} is the least`
+    if (found < LEAST) return `“${name}” can’t be read on “${place}” on a ${screen} screen: the contrast is ${found.toFixed(1)}, and ${LEAST} is the least`
   }
   return null
 }

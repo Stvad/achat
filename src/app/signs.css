@@ -1,0 +1,10 @@
+/* The small signs, such as “Not encrypted”, stand on whatever is there, without a background of their own. Here is what that is, and nowhere else:
+   whatever gets a background and can have a sign or `--error` on it belongs in this list. For each ground, `signs.ts` picks colours that can be
+   read there. Without a theme they're achat's own. Of two that fit, the last counts. */
+:where(:root, .room, .panel) { --error: var(--error-on-bg, var(--own-error)); --verified: var(--verified-on-bg, var(--own-accent)); --note: var(--note-on-bg, var(--own-quiet)); }
+:where(.bubble, .pinned-line, .thread-replies) { --error: var(--error-on-panel, var(--own-error)); --verified: var(--verified-on-panel, var(--own-accent)); --note: var(--note-on-panel, var(--own-quiet)); }
+:where(.mine > .bubble, .rooms a[aria-current]) { --error: var(--error-on-mine, var(--own-error)); --verified: var(--verified-on-mine, var(--own-accent)); --note: var(--note-on-mine, var(--own-quiet)); }
+:where(.sheet) { --error: var(--error-on-panel, var(--own-error)); --verified: var(--verified-on-panel, var(--own-accent)); --note: var(--note-on-panel, var(--own-quiet)); }
+:where(.jump-to:focus-visible) { --error: var(--error-on-mine, var(--own-error)); --verified: var(--verified-on-mine, var(--own-accent)); --note: var(--note-on-mine, var(--own-quiet)); }
+:where(.quote) { --error: var(--error-on-quote, var(--own-error)); --verified: var(--verified-on-quote, var(--own-accent)); --note: var(--note-on-quote, var(--own-quiet)); }
+:where(.mine > .bubble .quote) { --error: var(--error-on-quote-mine, var(--own-error)); --verified: var(--verified-on-quote-mine, var(--own-accent)); --note: var(--note-on-quote-mine, var(--own-quiet)); }
