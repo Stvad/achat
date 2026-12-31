@@ -36,6 +36,14 @@ it('leaves one about which nothing is known, and takes it down once it was read,
   expect([looks, areRead.mock.calls.length], 'nobody asks about what’s gone').toEqual([0, 2])
 })
 
+it('takes down what was read also while it isn’t sure about a reaction, whose own notification stays', async () => {
+  const shownAbout = (tag: string) => ({tag, data: {roomId: '!lake:x', threadId: null, arrived: '$2', ids: ['$2']}, close: () => { shown = shown.filter(one => one.tag !== tag) }})
+  shown = [shownAbout('!lake:x room'), shownAbout('!lake:x reactions $mine')]
+  areRead.mockResolvedValue(true)
+  await startFollowing({threads: {news: () => news}, notifications: {areRead}, reactionNotifications: {isSettled: () => false}})
+  expect(shown.map(({tag}) => tag)).toEqual(['!lake:x reactions $mine'])
+})
+
 it('looks once more after it has taken one down, which could have been shown again just then', async () => {
   const [one] = shown
   areRead.mockResolvedValue(true)

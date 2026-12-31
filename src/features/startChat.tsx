@@ -123,7 +123,7 @@ const Room = ({address}: {address: RoomAddress}) => {
       <h3>{room?.name ?? address.address}</h3>
       <small className="quiet">{address.address}</small>
       {room?.topic && <p>{room.topic}</p>}
-      <p className="quiet">{room ? [room.people !== null && `${room.people} ${room.people === 1 ? 'person' : 'people'}`, room.encrypted === false ? 'not encrypted' : room.encrypted === null && 'may not be encrypted'].filter(Boolean).join(' · ') : 'The server says nothing about this room.'}</p>
+      <p className="encryption">{room ? [room.people !== null && `${room.people} ${room.people === 1 ? 'person' : 'people'}`, room.encrypted === false ? 'not encrypted' : room.encrypted === null && 'may not be encrypted'].filter(Boolean).join(' · ') : 'The server says nothing about this room.'}</p>
       {(!room || room.access === 'maybe') && <p className="quiet">You may need an invitation to join.</p>}
       <Problem text={error} />
       <button className="primary" disabled={busy} onClick={() => void open(() => chat.joining.join(address), room?.space ? () => roomListHref : roomHref)}>{busy ? 'Joining…' : 'Join'}</button>
