@@ -47,6 +47,7 @@ export const noteHere = () => current.getStore() ?? (() => {})
 
 /** For what is asked over and over until it says yes: what a client of ours asks for that isn't noted, or nothing else would be left. */
 export const unnoted = look => repeating.run(true, look)
+export const isAskedAgain = () => repeating.getStore() === true
 
 const nameOf = id => id.split(':')[0].slice(0, 8)
 const counted = all => Object.entries(Object.groupBy(all, one => one)).map(([one, {length}]) => length > 1 ? `${one} ×${length}` : one).join(', ')
@@ -110,7 +111,7 @@ export const noteRequest = (note, who, incoming, response) => {
 
 /** Sends a client's requests with `send`, and notes them. */
 export const notingRequests = (note, who, send = fetch) => async (url, options) => {
-  if (repeating.getStore()) return send(url, options)
+  if (isAskedAgain()) return send(url, options)
   const {ended} = noteAsked(note, who, options?.method ?? 'GET', url)
   try {
     const response = await send(url, options)

@@ -6,6 +6,7 @@ import {EngineError, type Engine} from '@/engine/engine'
 import {RecoveryBanner} from '../RecoveryBanner'
 import {mayInterrupt} from '../stayOpen'
 import {typeInto} from '../typing.testing'
+import {signingKeys} from '@/engine/status.testing'
 
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
@@ -39,7 +40,7 @@ const unlocked = async ({says, change, turn}: {says: string; change: (account: A
     if (call === 'see backup answered' && account.isBackupOff) await say(true) // for a moment
   })
   let tell: (event: CoreEvent) => void = () => {}
-  const say = (backup: boolean, holdsKeys = true) => act(async () => tell({type: 'encryption_status', status: {verification: holdsKeys ? 'verified' : 'unverified', recovery: 'incomplete', cross_signing_ready: holdsKeys, backup_unlocked: backup}} as CoreEvent))
+  const say = (backup: boolean, holdsKeys = true) => act(async () => tell({type: 'encryption_status', status: {verification: holdsKeys ? 'verified' : 'unverified', recovery: 'incomplete', signing_keys: signingKeys(holdsKeys), backup_unlocked: backup}} as CoreEvent))
   Object.assign(me.engine, {onEvent: (listener: typeof tell) => { tell = listener; return () => {} }})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -127,7 +128,7 @@ it('can be put off when only the backup is missing, also from the open form, unt
 
 it('can’t be put off on a device without any keys', async () => {
   const {me} = new Account().device()
-  const status = async () => ({verification: 'unverified', recovery: 'incomplete', cross_signing_ready: false, backup_unlocked: false})
+  const status = async () => ({verification: 'unverified', recovery: 'incomplete', signing_keys: signingKeys(false), backup_unlocked: false})
   Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)

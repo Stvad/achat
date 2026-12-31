@@ -1,7 +1,7 @@
 // For the scenarios about keys that achat gets while it's closed (public/sw/fetchKey.js, public/sw/login.js): signs in as on matrix.org, asks
 // the real service worker without a push, which only Chromium lets a test make, and takes guards away to see the tests fail.
 import {readFileSync} from 'node:fs'
-import {PASSWORD, post, until, untilHeard, untilKey} from './fixture.mjs'
+import {PASSWORD, post, until, untilKey, untilKnowsDevice} from './fixture.mjs'
 import {CLIENT, startAuthServer} from './authServer.mjs'
 
 const script = text => response => response.writeHead(200, {'content-type': 'text/javascript', 'cache-control': 'no-cache'}).end(text)
@@ -47,8 +47,7 @@ export const signInWithTokens = async ({page, app, gate, homeserver, me, bob, al
   await page.goto('about:blank')
   await page.goto(`${app}/#state=mine&code=one-time`)
   await page.getByRole('link', {name: /Secret plans/}).waitFor()
-  const aliceId = alice.getUserId()
-  await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.has(login.device_id))
+  await untilKnowsDevice(bob, alice.getUserId(), login.device_id)
   await unlock()
   // The service worker renews the login only once this achat has done so itself.
   server.expireAll()

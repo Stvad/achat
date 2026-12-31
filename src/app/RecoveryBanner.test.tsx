@@ -4,6 +4,7 @@ import {afterEach, expect, it, vi} from 'vitest'
 import type {Me} from '@/engine/recovery'
 import {forgetUnsavedKey, noteUnsavedKey} from '@/engine/unsavedKey'
 import {RecoveryBanner} from './RecoveryBanner'
+import {signingKeys} from '@/engine/status.testing'
 
 vi.mock('./context', async original => ({...await original<object>(), useFacet: () => []}))
 afterEach(() => {
@@ -22,7 +23,7 @@ it('offers a recovery key to a new account, until it’s put off, and then only 
     await act(async () => {})
     return {says: page.textContent, close: () => act(async () => root.unmount())}
   }
-  const isNew = {verification: 'unknown', recovery: 'disabled', cross_signing_ready: false, backup_unlocked: false}
+  const isNew = {verification: 'unknown', recovery: 'disabled', signing_keys: signingKeys(false), backup_unlocked: false}
   const first = await start(isNew)
   expect(first.says).toContain('If you lose this device, you lose your messages')
   expect(page.querySelector('a')!.textContent).toBe('Set it up')
@@ -32,7 +33,7 @@ it('offers a recovery key to a new account, until it’s put off, and then only 
   const second = await start(isNew)
   expect(second.says).toBe('')
   await second.close()
-  const isReady = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}
+  const isReady = {verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true}
   const third = await start(isReady)
   expect(third.says).toBe('')
   await act(async () => noteUnsavedKey('@me:x')) // on the screen for it, while this is there

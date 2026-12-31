@@ -9,6 +9,7 @@ import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
 import {bubbleWidthOf, frameOf, videoFrameOf} from './frame'
 import {canOpen, openPdf} from './openPdf'
+import {PhotoSetting} from './PhotoSize'
 import {Behind, VideoSetting} from './VideoSize'
 import {pictureId, Viewer} from './Viewer'
 import './media.css'
@@ -49,6 +50,7 @@ export const mediaFeature = [
   }),
   composerActionsFacet.of({id: 'attach-file', Component: Attach}),
   roomStatusFacet.of({id: 'videos-behind', Component: Behind}),
+  settingsFacet.of({id: 'photo-size', Component: PhotoSetting}),
   settingsFacet.of({id: 'video-size', Component: VideoSetting}),
   carriersFacet.of({id: 'files', carry: carryFiles}),
   backgroundFacet.of({id: 'words-without-files', start: takeAllBack}),

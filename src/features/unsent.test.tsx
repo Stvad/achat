@@ -30,7 +30,7 @@ const message = (body: string, status: Message['status'], over: Partial<Message>
 const show = async (messages: readonly Message[], outbox: object = {}, here: string | null = null, {isClosed = false, files = {}, uploads = {}, replaced = {tooLate: () => []}, media = async () => new Blob(['abc'], {type: 'image/jpeg'})}: {isClosed?: boolean; files?: object; uploads?: object; replaced?: object; media?: () => Promise<Blob>} = {}) => {
   const drafts = createDevice().reopen()
   const chat = standIn({
-    room: () => ({replaced: isClosed}), replaced, media, uploads, attachments: {refusal: async () => null, location: {look: async () => 'none'}}, drafts: {...drafts, files: {...drafts.files, ...files}},
+    room: () => ({replaced: isClosed}), replaced, media, uploads, attachments: {refusal: async () => null, smallerPhotos: async () => null, location: {look: async () => 'none'}}, drafts: {...drafts, files: {...drafts.files, ...files}},
     messages: () => messages, identities: {mayWrite: () => true}, threads: {here, of: vi.fn(async () => null)},
     outbox: {failed: () => messages.filter(({status}) => status === 'failed'), isHeldUp: () => messages.some(({status}) => status === 'sending'), canRetry: () => true, canDrop: () => true, refusedText: () => null, retry: vi.fn(async () => {}), drop: vi.fn(async () => {}), ...outbox},
   })

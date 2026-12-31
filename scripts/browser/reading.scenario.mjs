@@ -101,8 +101,11 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, sign
   assert.ok(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('.panel') !== null, [x + 20, y + 20]), 'a page over the conversation covers its buttons')
   await page.goBack()
   await page.locator('.panel').waitFor({state: 'detached'})
-  for (let sent = 0; sent < 40; sent++) await plainText(bob, busyRoom, `more ${sent}.`)
-  await until('the new messages', () => text('more 39.').count())
+  // More than twenty in one sync, and the list would start over with the newest ones.
+  for (let sent = 0; sent < 40; sent++) {
+    await plainText(bob, busyRoom, `more ${sent}.`)
+    if (sent % 10 === 9) await until('the new messages', () => text(`more ${sent}.`).count())
+  }
   await text('more 10.').evaluate(element => element.scrollIntoView({block: 'end'}))
   const readText = () => bob.getRoom(busyRoom).findEventById(receiptOf(bob, alice.getUserId(), busyRoom))?.getContent().body ?? ''
   await until('the ones on screen to count as read', () => /^more/.test(readText()))

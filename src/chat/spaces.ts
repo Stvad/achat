@@ -1,6 +1,7 @@
 import type {RoomListItemView, SpaceHierarchyRoomView} from '@/engine/generated/protocol'
 import type {ChatApi, SpaceRoom} from './api'
 import type {ChatCore} from './core'
+import {levelFor} from './levels'
 
 /** Every room under a space, those in spaces within it included. Spaces can contain each other. */
 export const roomsUnder = (spaceId: string, rooms: ReadonlyMap<string, RoomListItemView>): Set<string> => {
@@ -56,8 +57,8 @@ export const createSpaces = ({engine: {rpc}, rooms}: ChatCore): ChatApi['spaces'
       })
     },
     allowed: async spaceId => {
-      const permissions = await rpc.members.permissions({room_id: spaceId})
-      return {rooms: permissions.can_manage_children, invite: permissions.can_invite, change: permissions.can_change_settings}
+      const [permissions, levels] = await Promise.all([rpc.members.permissions({room_id: spaceId}), rpc.members.powerLevels({room_id: spaceId})])
+      return {rooms: permissions.can_manage_children, invite: permissions.can_invite, change: permissions.own_power_level >= levelFor('m.room.name', levels)}
     },
     add: async (spaceId, roomId) => { await rpc.spaces.add({space_id: spaceId, room_id: roomId}) },
     remove: async (spaceId, roomId) => { await rpc.spaces.remove({space_id: spaceId, room_id: roomId}) },

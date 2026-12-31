@@ -70,7 +70,6 @@ const phoneAndNewcomer = async () => {
   }
 }
 
-/** Waits until the engine there has heard a request of someone else's. */
 /** Until it hears a request of somebody's. Begin it before that. */
 const hears = ({engine}: Achat, from: string) => {
   let isHeard = false

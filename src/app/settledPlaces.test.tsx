@@ -81,7 +81,7 @@ it('being done with a reminder in the list', async () => {
 })
 
 it('taking out a picked file', async () => {
-  const chat = chatWith({attachments: {refusal: async () => null, location: {look: async () => 'none', isKept: async () => false}}, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}})
+  const chat = chatWith({attachments: {refusal: async () => null, smallerPhotos: async () => null, location: {look: async () => 'none', isKept: async () => false}}, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}})
   await show(chat, <Attach roomId="!r" />)
   await act(async () => void stagingOf(chat).add('!r', ['a', 'b', 'c'].map(name => new File(['x'], name))))
   await pass(1000)

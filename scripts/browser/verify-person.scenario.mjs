@@ -1,7 +1,7 @@
 // Comparing emoji with another person, who uses Element's library, and what achat says when their identity changes.
 import assert from 'node:assert/strict'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {device, openRoom, PASSWORD, until} from './fixture.mjs'
+import {device, eventsIn, openRoom, PASSWORD, until, untilHeard} from './fixture.mjs'
 import {emojiOn} from './newcomer.mjs'
 
 /** Keeps the engine at hand, to ask it what achat asks it. */
@@ -70,6 +70,8 @@ export const run = async ({page, app, homeserver, alice, bob, friend, roomId, si
   await page.getByRole('button', {name: 'They match', exact: true}).click()
   await screen.getByText(/has to say so too/).waitFor()
   assert.ok(!(await alice.getCrypto().getUserVerificationStatus(bobId)).isCrossSigningVerified(), 'one side alone verifies nobody')
+  const hasHers = () => eventsIn(bob, invited.roomId).some(event => event.getType() === 'm.key.verification.mac' && event.getSender() === alice.getUserId())
+  await untilHeard(bob, 'Bob’s app to have that', hasHers) // or its last two messages can change places (verify-lost-element)
   await theirs.confirm()
   await screen.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await until('Bob to see it too', trusts)
