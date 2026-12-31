@@ -184,7 +184,7 @@ it('counts a reply in the list and in its thread until that thread is read, here
 })
 
 it('has what a program says in passing there, but neither as new nor in the list, and it doesn’t hide a reply that came before much of it', async () => {
-  const {phone, say, root, listed, about, news, answer, inPassing, readRoom, readThread} = await quiet()
+  const {bob, phone, room, say, root, listed, about, news, answer, inPassing, readRoom, readThread} = await quiet()
   await say('what was said last')
   await soon(() => expect(listed().preview).toContain('what was said last'))
   await readRoom()
@@ -192,9 +192,15 @@ it('has what a program says in passing there, but neither as new nor in the list
   await inPassing('looking for a bowl')
   await soon(() => expect(about(root)!.thread).toMatchObject({replies: 1, unread: 0, last: {words: 'looking for a bowl'}}))
   expect(listed()).toMatchObject({unread: 0, preview: expect.stringContaining('what was said last'), lastActivity: before})
+  const slip = await say('a slip')
+  await soon(() => expect(listed().preview).toContain('a slip'))
+  await inPassing('looking around')
+  await soon(() => expect(about(root)!.thread!.last!.words).toBe('looking around'))
+  await bob.redactEvent(room, slip)
+  await soon(() => expect(listed().preview).toContain('what was said last'))
   await answer('I bring a bowl')
   const spoons = await inPassing('looking for spoons')
-  await soon(() => expect(about(root)!.thread).toMatchObject({replies: 3, unread: 1, mayBeFewer: false}))
+  await soon(() => expect(about(root)!.thread).toMatchObject({replies: 4, unread: 1, mayBeFewer: false}))
   await readThread(root, spoons)
   await soon(() => expect(news()).toEqual([0, 0, {}]))
 
