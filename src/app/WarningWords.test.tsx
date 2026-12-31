@@ -9,7 +9,7 @@ import {TrustNote} from './TrustNote'
 const hasLock = (what: ReactElement) => renderToStaticMarkup(what).includes('class="open-lock"')
 const issue = (code: 'sent_in_clear' | 'unsigned_device') => toTrustIssue({code, critical: true})!
 
-it('has an open lock wherever it says that something isn’t encrypted, and nowhere else', () => {
+it('has an open lock beside “Not encrypted”, over a chat, at a message and in a quote, and not beside other warnings', () => {
   expect(hasLock(<NotEncrypted room={{encrypted: false, invited: false}} />), 'over a chat').toBe(true)
   expect(hasLock(<NotEncrypted room={{encrypted: false, invited: false}} href="#/" />), 'over a thread').toBe(true)
   expect(hasLock(<TrustNote issue={issue('sent_in_clear')} />), 'at a message').toBe(true)
