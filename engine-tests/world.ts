@@ -131,6 +131,8 @@ export const createDevice = (bundles: Bundles) => {
   }
 
   return {
+    /** For what reads them beside achat, as the service worker does. */
+    databases,
     network,
     /** achat's page, freshly loaded. */
     openPage: () => {

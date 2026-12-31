@@ -2,7 +2,7 @@
 
 2026-12-26. **Built.** The owner chose to have our own server time them, and to have them ring on all of a person's devices. Not tried on real phones.
 
-You hold a message, choose "Remind me" and a time. When it comes, your devices that have notifications on ring, and achat shows the message until you say "Done" or choose another time.
+You hold a message, choose "Remind me" and a time. When it comes, your devices that have notifications on ring, and achat shows the message until you say "Done" or choose another time. It shows above the list of chats, which has them all. On a phone, where a chat covers that list, the chat itself also shows one, but only if it's about a message there or in one of its threads (changed 2026-12-31: before, every chat showed it).
 
 ## Where they are kept
 
@@ -32,10 +32,20 @@ A device tells the Worker the whole list again at every start and after every ch
 
 Two devices' lists can arrive at once or in the wrong order, so the Worker takes a list over in one transaction, and only if no device of that list has sent a newer revision.
 
-It never hears of the room, the sender or the message. The service worker finds the room's name on the device. If the phone hasn't heard of the reminder yet, the notification says only that there is one.
+It never hears of the room, the sender or the message. The service worker finds them on the device. If the phone hasn't heard of the reminder yet, the notification says only that there is one.
 
 - **The list's id is the permission.** Whoever knows it can change those times, and see the push keys they're for. It's random, and only in the encrypted list.
 - **Rejected: a Durable Object with an alarm** for each person. It would be exact to the second, but it's another kind of storage to look after, for less than a minute.
+
+### What the notification says
+
+Since 2026-12-31: who wrote the message and how it begins, as in the notification of a message, with "Reminder" before the chat's name. The encrypted list can't be read while achat is closed, so each device keeps a copy of what's needed.
+
+- **What's kept:** the message's sender and its first 140 characters, readable, in the small database that the service worker reads (`public/sw/kept.js`). The engine's own database on the same device holds the messages themselves readable, too (looked at in Chromium and WebKit, December 2026).
+- **Only while** notifications are on and show "Name and message", and only of a chat that no extension of yours hides or shortens. Never of a message with a warning, and with "only what's certain", not of one whose sender nobody can check. What's behind a spoiler isn't put into the list. In all those cases the notification says "Reminder about a message", with the chat's name unless an extension hides that, too.
+- **Until** the reminder is done, removed or replaced, as soon as this device hears of it, or until one of the above changes. Signing out, turning notifications off and choosing that they show less empty it at once. If the server ended the login, it's emptied when achat is opened next. What depends on the list, such as "only what's certain", waits until achat has read that again. Until then the service worker leaves such words out. Choosing to show less also takes such a notification off the screen, as it does with those of messages. The reminder stays in achat.
+- **If the message was deleted meanwhile**, the notification says none of its words, if this device's engine has heard of that and its database answers within a second. achat's own list goes on having them, as said above. An edit isn't followed: the notification has the old words.
+- **Rejected: reading the message from the engine's database when the push comes.** Nothing new would be kept. But it's there only on a device that has loaded it, and nobody could tell there whether achat would warn about it.
 
 ### Devices with notifications off, or signed out from elsewhere
 
@@ -43,7 +53,7 @@ The homeserver keeps a "pusher" for each device with notifications on, and delet
 
 1. A device with notifications off tells the Worker the times too, if another device has an achat pusher. Otherwise a reminder moved or removed there would still ring elsewhere at the old time.
 2. The Worker answers with the push keys of the devices that it wakes for this list.
-3. The device then asks the homeserver for the pushers, and has the Worker forget each device whose pusher is gone. Otherwise a phone signed out from elsewhere would go on ringing, with the names of rooms.
+3. The device then asks the homeserver for the pushers, and has the Worker forget each device whose pusher is gone. Otherwise a phone signed out from elsewhere would go on ringing, with the names of rooms and the beginnings of messages.
 
 Because of this, the Worker learns three things that it wouldn't otherwise:
 
@@ -67,5 +77,5 @@ About people with notifications off everywhere it learns nothing. Only when that
 ## To check on real phones
 
 - That it arrives with achat closed, and how late. An iPhone that loses its subscription silently ([the notification test](../notification-test.md) looks for that) also misses reminders. They still show when achat is opened.
-- That tapping the notification leads to the message.
+- That tapping the notification leads to the message, and that it says who wrote what. Also on an iPad on which achat stayed open (#854).
 - How an iPhone shows the empty date and time field.

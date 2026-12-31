@@ -29,7 +29,7 @@ export const prepare = async context => {
   }, phone.keys)
 }
 
-export const run = async ({browserName, page, context, app, bob, roomId, signIn, unlock, answerPush, step, shot}) => {
+export const run = async ({browserName, page, context, app, bob, friend, roomId, signIn, unlock, answerPush, step, shot}) => {
   if (browserName !== 'chromium') return step('only Chromium can be handed a push, so nothing is tested here')
 
   const pushes = []
@@ -68,7 +68,10 @@ export const run = async ({browserName, page, context, app, bob, roomId, signIn,
     await (await menuOf(page, 'can you bring the tickets?')).getByRole('button', {name: 'Remind me'}).click()
     await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
     await until('our server to have it', () => synced.some(({reminders}) => reminders.length === 1))
-    step('a reminder set in the app reaches our server')
+    const [serviceWorker] = context.serviceWorkers()
+    await until('its words to be there for the notification', () => serviceWorker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/reminded'))?.text()).then(kept => kept?.includes('can you bring')))
+    assert.ok(!JSON.stringify(synced).includes('can you bring'), 'our server hears nothing of them')
+    step('a reminder set in the app reaches our server, and its words stay here')
 
     const devtools = await context.newCDPSession(page)
     const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
@@ -77,7 +80,6 @@ export const run = async ({browserName, page, context, app, bob, roomId, signIn,
     }))
     await devtools.send('ServiceWorker.enable')
     const registrationId = await registered
-    const [serviceWorker] = context.serviceWorkers()
     // `getNotifications` now and then leaves one out. A tap can't be made from here, and only a real one may open a window.
     await serviceWorker.evaluate(() => {
       const {registration, clients} = self
@@ -105,7 +107,7 @@ export const run = async ({browserName, page, context, app, bob, roomId, signIn,
 
     await devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: await decrypt(pushes[0], phone)})
     const {title, body} = await until('the notification', () => serviceWorker.evaluate(() => self.shown))
-    assert.deepEqual([title, body], ['Secret plans', 'Reminder about a message'])
+    assert.deepEqual([title, body], ['Reminder: Secret plans', `${friend}: can you bring the tickets?`])
     await serviceWorker.evaluate(() => self.dispatchEvent(Object.assign(new self.ExtendableEvent('notificationclick'), {notification: {...self.shown, close: () => {}}})))
     const address = await until('achat to be opened', () => serviceWorker.evaluate(() => self.opened))
     assert.equal(address, `/#/room/${encodeURIComponent(roomId)}/message/${encodeURIComponent(eventId)}`)
@@ -114,7 +116,7 @@ export const run = async ({browserName, page, context, app, bob, roomId, signIn,
     await inConversation(page, 'can you bring the tickets?').waitFor()
     await page.getByRole('main').getByRole('complementary', {name: 'Reminder'}).waitFor()
     await shot('tapped')
-    step('the phone says which room it’s about, and a tap leads to the message')
+    step('the phone says who wrote what, and where, and a tap leads to the message')
   } finally {
     worker.stop()
     service.close()

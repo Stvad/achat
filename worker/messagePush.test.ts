@@ -254,10 +254,10 @@ describe('message notifications', () => {
   it('tries again to keep a choice also if the homeserver can’t be told of it', async () => {
     await messages.turnOnMessagePush(registrar)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const put = vi.fn(async () => {}).mockRejectedValueOnce(new Error('The browser gave up.'))
+    const put = vi.fn<(path: string) => Promise<void>>(async () => {}).mockRejectedValueOnce(new Error('The browser gave up.'))
     vi.stubGlobal('keptForNotifications', {make: async () => ({put}), forget: async () => true})
     await expect(messages.showInNotifications({...registrar, isRegistered: async () => { throw new Error('No connection') }}, 'nothing')).rejects.toThrow('No connection')
-    expect(put).toHaveBeenCalledTimes(2)
+    expect(put.mock.calls.filter(([path]) => path === '/show')).toHaveLength(2)
   })
 
   it.each(['signs out', 'turns them off'])('tries no more to keep a choice once somebody %s', async what => {
