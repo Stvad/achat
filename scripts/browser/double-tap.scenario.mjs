@@ -107,6 +107,21 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await shot('off')
   step('it can be turned off')
 
+  await page.goto(`${app}/#/`)
+  await openRoom(page, /Secret plans/)
+  await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '👏'}})
+  await onScreen(chip('👏'))
+  await chip('👏').click()
+  await until('Bob to see the applause', () => reactions().includes('👏'))
+  await chip('👏').hover()
+  const tip = page.getByRole('tooltip')
+  await tip.getByText(/^bob-\S+, You$/).waitFor()
+  const [names, view] = [await tip.boundingBox(), page.viewportSize()]
+  assert.ok(names.x >= 0 && names.y >= 0 && names.x + names.width <= view.width && names.y + names.height <= view.height, 'the names must fit the screen')
+  await text.hover()
+  await tip.waitFor({state: 'detached'})
+  step('a pointer over a reaction shows who it’s from')
+
   if (browserName !== 'chromium') return // the only one that lets a test hold a real finger on the screen, which also makes the browser send a click when it lifts
   const devtools = await page.context().newCDPSession(page)
   /** Until `opened` is there, and what the browser makes of the lifted finger has happened. */
@@ -133,11 +148,16 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await openRoom(page, /Secret plans/)
   const ofMessage = page.getByRole('dialog', {name: 'Message options'})
   await holdFinger(text, ofMessage)
-  assert.deepEqual(reactions(), [], 'nor press what appeared under it')
+  assert.deepEqual(reactions(), ['👏'], 'nor press what appeared under it')
   await closes(ofMessage)
+  const who = page.getByRole('dialog', {name: 'Who reacted'})
+  await holdFinger(chip('👏'), who)
+  await who.getByText(/👏\s*bob-\S+, You/).waitFor()
+  assert.deepEqual(reactions(), ['👏'], 'nor take the reaction back')
+  await closes(who)
   const place = page.locator('.message a.place')
   await holdFinger(place, ofMessage)
   await ofMessage.getByRole('button', {name: 'Copy coordinates'}).waitFor()
   assert.equal(page.context().pages().length, 1, 'holding a place must not open the map')
-  step('holding a finger on a room, a message or a place opens its menu, and lifting it does nothing more')
+  step('holding a finger on a room, a message, a reaction or a place shows what there is to it, and lifting it does nothing more')
 }
