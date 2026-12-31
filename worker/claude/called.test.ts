@@ -95,13 +95,16 @@ it.each([
   'Claude don’t show the weekday.', 'Claude, um, make it blue.', 'Claude maybe we could sort them by date.', 'Claude, just make it blue.', 'Claude help me with the search.', 'Claude, let people mute a thread.', 'Claude, set the text to large.',
   'Claude, is there a way to pin messages?', 'Claude, does the search work offline?', 'Claude did you see the last message?', 'Claude is it possible to pin messages?',
   'Claude I get no notifications on my phone.', 'Claude, I can’t find the search.', 'Claude, you forgot the dates.', 'Claude, the search is slow, isn’t it?', 'Claude, it would be nice if photos were larger.', 'Claude, this is good, but the text is too small.',
+  'Claude, one more thing, the buttons overlap when the phone is sideways.', 'Claude, photos come out sideways.', 'Claude, Bob says he can\'t upload videos, can you look?', 'Claude I\'d love to pin a message.', 'Claude would it be possible to get bigger emoji?',
+  'Claude so, like, the text is tiny on my tablet.', 'Claude remind me where you put the dark theme switch.', 'Claudum, is there any way to hide the typing dots?', 'Clawed the back button takes me to the wrong place.',
   'Cloud, make the dates bold.', 'Cloud can you make the dates bold?',
 ])('takes “%s” for a request, too', heard => expect(afterName(heard)).not.toBeNull())
 
 it.each([
   // Nothing is asked.
-  'Claude, thanks.', 'Claude, thank you so much.', 'Claude, this is great.', 'Claude that was quick.', 'Claude, it works now.', 'Claude, well done.', 'Claude, you’re the best.', 'Claude, I love it.', 'Claude, that looks really good.',
+  'Claude, thanks.', 'Claude, thank you so much.', 'Claude, this is great.', 'Claude that was quick.', 'Claude, it works now.', 'Claude, well done.', 'Claude, you’re the best.', 'Claude, I love it.', 'Claude, that looks really good.', 'Claude, this is so much better than before.', 'Claude, well done on the search.', 'Claude, no worries. Take your time.', 'Claude, that works beautifully now. Cheers.', 'Claude, you\'re a star.',
   // About it, or it could be.
+  'Claude fixed that.', 'Claude put the settings somewhere I can actually find them.', 'Claude moved the search to the top.', 'Claude added dark mode for tables.', 'Claude stopped the keyboard from covering the last message.',
   'Claude the bot made this for us.', 'Claude, my friend, has finished.', 'Claude did the dates.', 'Claude does the dates every morning.', 'Claude is there already.', 'Claude I know was right.', 'Claude if you ask me is too slow.',
   'Claude, Ann and Bob are coming over to see the new photos.', 'Claude let me see it.', 'Claude set it to large.', 'Claude change was merged.', 'Claude, actually, has finished.', 'Claude, well, did it.', 'Claude put it there.', 'Claude, the one who made this, is asleep.',
   // It means the weather.
