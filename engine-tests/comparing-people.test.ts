@@ -5,7 +5,7 @@ import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
 import {deafen} from './accounts.ts'
 import {type Achat, deviceOf, people, soon} from './achat.ts'
-import {bothSayTheyMatch, DONE, emojiIn, nowOf, pause, requestsTo, seesEmojiOf, untilIt, untilTheySeeTheSame, verify} from './comparing.ts'
+import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, pause, requestsTo, seesEmojiOf, untilIt, untilTheySeeTheSame, verify} from './comparing.ts'
 import {device, encryption, PASSWORD, until} from './shared.ts'
 
 const aliceWithKeys = async () => {
@@ -13,6 +13,7 @@ const aliceWithKeys = async () => {
   const achat = await all.open()
   await achat.unlock()
   const [aliceId, bobId] = [all.alice.getUserId()!, all.bob.getUserId()!]
+  await hasKeysOf(achat, bobId)
   return {...all, achat, aliceId, bobId, trust: async ({chat}: Achat = achat) => (await chat.identities.look(bobId)).trust}
 }
 /** A chat of two that both know as that. */
@@ -147,6 +148,7 @@ const bothWithAchat = async () => {
   const {phone: his, open} = deviceOf(friend)
   const theirs = await open()
   await theirs.unlockWith(friendsRecoveryKey)
+  await hasKeysOf(theirs, aliceId)
   const id = await directChat(alice, bob)
   await Promise.all(([[hers, bobId], [theirs, aliceId]] as const).map(([{chat}, other]) => soon(() => expect([chat.room(id)?.personId, chat.verifyPerson.canVerify()]).toEqual([other, true]))))
   return {...all, his, here: hers.chat.verifyPerson, there: theirs.chat.verifyPerson}

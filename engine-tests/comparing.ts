@@ -46,6 +46,10 @@ export const bothSayTheyMatch = async (...sides: Side[]) => {
 /** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
 export const stepIn = ({url}: {url: string}) => /\/sendToDevice\/m\.key\.verification\.(\w+)/.exec(url)?.[1]
 
+/** Until achat has somebody's keys from the server. Before that it can't ask them anything, and says so. */
+export const hasKeysOf = ({engine}: Achat, userId: string) =>
+  soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).verification).not.toBe('unknown'))
+
 /** What another app gets asked, in its order. */
 export const requestsTo = (client: MatrixClient) => {
   const all: VerificationRequest[] = []
