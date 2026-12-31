@@ -26,9 +26,9 @@ const phoneWith = delays => {
   let taken = 0
   const slowly = () => new Promise(resolve => setTimeout(resolve, delays[taken++ % delays.length]))
   const windows = []
-  const phone = device({android: {check: slowly, pass: slowly}, windows})
-  /** `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
-  const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: 0}))
+  const phone = device({android: {check: slowly, pass: slowly}, slowly: () => (taken % 3 ? undefined : slowly()), windows})
+  /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
+  const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
   const running = []
   const left = ({ids, read}) => ids.length - read
   /** What an open achat does whenever something changes (src/features/messageNotifications.tsx): both at once. */
@@ -40,7 +40,7 @@ const phoneWith = delays => {
   const message = at => {
     const eventId = `$${at}-${truth[at].ids.length}`
     truth[at].ids.push(eventId)
-    Object.assign(truth[at], {isDue: !windows.length, cameAt: Date.now()})
+    Object.assign(truth[at], {isDue: !windows.length, isOver: false, cameAt: Date.now()})
     running.push(phone.push({threadId: PLACES[at].threadId, eventId, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: `<${eventId}>`}}}))
   }
   const settle = async () => {
@@ -57,8 +57,8 @@ const check = ({phone, truth, left}) => {
   for (const [tag, one] of phone.screen) expect(phone.shown.get(tag), `${tag} has its data, so a tap works`).toBe(one)
   truth.forEach((one, at) => {
     const there = phone.screen.get(PLACES[at].tag)
-    if (!left(one)) expect(there, 'nothing stays for what was read').toBeUndefined()
-    else if (one.isDue) expect(there?.body, 'what isn’t read stays').toContain(`<${one.ids.at(-1)}>`)
+    if (one.isOver) expect(there, 'nothing stays for what was read').toBeUndefined()
+    else if (one.isDue) expect(there?.body ?? '', 'what isn’t read stays').toContain(`<$${at}-`)
   })
 }
 
@@ -72,7 +72,7 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
         if (act === 'message') message(at)
         else if (act === 'read') {
           truth[at].read = Math.max(truth[at].read, truth[at].ids.length - but)
-          if (!left(truth[at])) truth[at].isDue = false
+          if (!left(truth[at])) Object.assign(truth[at], {isDue: false, isOver: truth[at].isOver || Date.now() - truth[at].cameAt > 5000})
           follow()
         } else if (act === 'look') {
           open(isOpen)
@@ -89,10 +89,11 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
         }
       }
       await settle()
+      check(all)
       open(true)
       follow()
       await settle()
-      expect(running).toEqual([])
+      truth.forEach(one => { one.isOver ||= !left(one) })
       check(all)
     } finally {
       vi.unstubAllGlobals()

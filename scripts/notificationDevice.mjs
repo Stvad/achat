@@ -143,6 +143,13 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
     known.clear()
     start()
   }
+  /** Somebody taps on it, and achat comes up at once. */
+  const tap = async tag => {
+    self.bringUp = async (to, cache, onUp) => onUp()
+    known.add(tag)
+    await listeners.notificationclick({notification: shown.get(tag), action: '', waitUntil: () => {}})
+    await vi.advanceTimersByTimeAsync(0)
+  }
   /** Somebody swipes it away. */
   const dismiss = tag => {
     shown.delete(tag)
@@ -160,5 +167,5 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, restartBrowser, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, setAppBadge}
 }

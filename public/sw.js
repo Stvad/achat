@@ -702,15 +702,19 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 /** By tag, how many are on their way at once, the newest of them that's there already, and the message whose notification was taken down. */
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
-const newestOf = one => one && (self.onScreen.isLeaving(one) ? undefined : races.get(one.tag)?.there?.data ?? one.data)
+const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
 /** Takes down the notification with this tag, or only that of the message that `arrived`. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  for (const one of await self.registration.getNotifications({tag})) {
-    if (arrived && one.data?.arrived !== arrived) continue
-    const {gone} = await self.onScreen.takeDown(one) ?? {}
-    if (gone) goOnWith(gone)
-  }
+  let [one, before] = []
+  do {
+    before = given
+    ;[one] = await self.registration.getNotifications({tag})
+  } while (given !== before) // One that came later didn't wait for this any more, and mustn't go in its place.
+  if (!one || (arrived && one.data?.arrived !== arrived)) return
+  given++ // whoever has just looked has to look again
+  const {gone} = await self.onScreen.takeDown(one) ?? {}
+  if (gone) goOnWith(gone)
 }
 /** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
 const takeDownAll = which => inTurn(async () => {

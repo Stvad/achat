@@ -68,6 +68,53 @@ it('leaves a message alone that comes while the one before is taken down', async
   expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
 })
 
+it('shows nothing again while a chat that was read is taken down, and leaves what comes just then', async () => {
+  const phone = phoneOn()
+  await phone.push({eventId: '$one', ...text('one')})
+  await wait(1)
+  await phone.read([room(0)])
+  await phone.read([room(0)])
+  expect(phone.history).toHaveLength(2)
+  const read = phone.read([room(0)])
+  await phone.push({eventId: '$two', ...text('two')})
+  await read
+  await wait(10_000)
+  expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
+})
+
+it('leaves a message that is being shown for long while the one before is taken down', async () => {
+  let ms = 0
+  const phone = phoneOn({before: () => after(ms)()})
+  await phone.push({eventId: '$one', ...text('one')})
+  await wait(5000)
+  ms = 2500 // longer than anything waits for it
+  const second = phone.push({eventId: '$two', ...text('two')})
+  await wait(100)
+  ms = 0
+  const read = phone.read([room(0)])
+  await wait(10_000)
+  await Promise.all([second, read])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
+  expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+})
+
+it('takes down what was tapped at once, also if it’s from before Chrome was started anew, but not while it’s being shown again', async () => {
+  const phone = phoneOn()
+  await phone.push({eventId: '$one', ...text('one')})
+  await phone.push({eventId: '$two', ...text('two')})
+  await wait(5000)
+  phone.restartBrowser()
+  await phone.tap(TAG)
+  expect([onScreen(phone), phone.history.length]).toEqual([[], 2])
+  await phone.push({eventId: '$three', ...text('three')})
+  await phone.push({eventId: '$four', ...text('four')})
+  await wait(5000)
+  await phone.tell(GROUP, ['$three', '$four'], 1, {isSure: true})
+  await phone.tap(TAG)
+  await wait(5000)
+  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+})
+
 it('takes down nothing that has come since the app looked', async () => {
   const phone = phoneOn()
   await phone.push({eventId: '$one', ...text('one')})
