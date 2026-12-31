@@ -1,11 +1,13 @@
 import {act} from 'react'
-import {createRoot} from 'react-dom/client'
+import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {roomMarksFeature} from '@/features/roomMarks'
 import {roomWordsFeature} from '@/features/roomWords'
+import {spacesFeature} from '@/features/spaces'
 import {AppProvider, composersOf} from './context'
 import type {RoomWordsSource} from './extensionPoints'
 import {createGuard} from './extensions/guard'
@@ -15,6 +17,7 @@ import type {Extensions} from './extensions/running'
 import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
 import {takeFocus} from './shortcuts/focus'
+import {typeInto} from './typing.testing'
 
 const room = (name: string, lastActivity: number) => ({id: `!${name}:x`, name, lastActivity, unread: 0, mentions: 0, preview: '', previewRead: null}) as RoomSummary
 
@@ -196,6 +199,117 @@ it('ends a search where the list stays beside what was opened, and only when som
   expect(takeFocus(), 'the link that had it can be gone').toBe(true)
   page.addEventListener('click', event => event.preventDefault(), {once: true, capture: true}) // as after a long press
   expect(await clicked(1280)).toEqual(['boo', 500])
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+describe('all of the list', () => {
+  const marks = {favourite: vi.fn(async () => {}), lowPriority: vi.fn(async () => {}), unread: vi.fn(async () => {}), notify: vi.fn(async () => {})}
+  const rooms = [
+    {...room('Lake', 9), mentions: 1, unread: 2, picture: 'mxc://x/lake'}, room('Books', 8), {...room('Bea', 7), unread: 3, direct: true, personId: '@bea:x'}, {...room('Attic', 12), quietNews: true, notify: 'mentions' as const},
+    {...room('Dusk', 1), favourite: true, markedUnread: true}, {...room('News', 10), lowPriority: true, quietNews: true, notify: 'none' as const},
+  ]
+  let page: HTMLElement
+  let root: Root
+  const draw = async (now: readonly RoomSummary[] = rooms) => {
+    const chat = standIn({
+      rooms: () => now, outbox: {failed: () => []}, pictures: {url: async picture => `blob:${picture}`}, marks,
+      spaces: {list: () => [{id: '!v:x', name: 'Village', roomIds: new Set(['!Books:x'])}]},
+    })
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([roomMarksFeature, spacesFeature])}><RoomList selected={null} /></AppProvider>))
+  }
+  beforeEach(async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private readonly tell: (entries: object[]) => void) {}
+      observe() { this.tell([{isIntersecting: true}]) }
+      disconnect() {}
+    })
+    root = createRoot(page = document.body.appendChild(document.createElement('div')))
+    await draw()
+  })
+  afterEach(async () => {
+    await act(async () => root.unmount())
+    page.remove()
+    vi.unstubAllGlobals()
+  })
+  const names = () => [...page.querySelectorAll('.room-name')].map(({textContent}) => textContent)
+  const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent).startsWith(name))!.click())
+  const rowOf = (name: string) => [...page.querySelectorAll('.rooms > li')].find(row => row.querySelector('.room-name')?.textContent === name)!
+  const signsOf = (name: string) => [...rowOf(name).querySelectorAll('[aria-label]:not(button)')].map(sign => sign.getAttribute('aria-label'))
+
+  it('says of each what’s new there, a mention unlike the rest, and what makes no noise', async () => {
+    await press('Low priority')
+    expect(['Lake', 'Books', 'Bea', 'Attic', 'Dusk', 'News'].map(signsOf)).toEqual([['1 mentions'], [], ['3 unread'], ['New messages, without notifications'], ['Favourite', 'Marked unread'], ['Notifications off', 'New messages, without notifications']])
+  })
+
+  it('has the picture of each or its initials, and people look different from groups', () => {
+    const pictures = [...page.querySelectorAll('.picture')].map(picture => [picture.querySelector('img')?.getAttribute('src') ?? picture.textContent, picture.classList.contains('person')])
+    expect(pictures).toEqual([['D', false], ['A', false], ['blob:mxc://x/lake', false], ['B', false], ['B', true]])
+  })
+
+  it('has favourites on top, and folds away what has low priority', async () => {
+    expect(names()).toEqual(['Dusk', 'Attic', 'Lake', 'Books', 'Bea'])
+    await press('Low priority')
+    expect(names()).toEqual(['Dusk', 'Attic', 'Lake', 'Books', 'Bea', 'News'])
+  })
+
+  it('shows only what somebody chose, and all of it again after a second press', async () => {
+    await press('Unread')
+    expect(names(), 'what makes no noise comes last, though it’s the newest').toEqual(['Dusk', 'Lake', 'Bea', 'Attic'])
+    await press('People')
+    expect(names()).toEqual(['Bea'])
+    await press('Village')
+    expect(names()).toEqual(['Books'])
+    await press('Village')
+    expect(names()).toHaveLength(5)
+  })
+
+  it('looks past that for a name, also among what has low priority', async () => {
+    await press('People')
+    await act(async () => typeInto(page.querySelector('input')!, 'ew'))
+    expect(names()).toEqual(['News'])
+    await act(async () => typeInto(page.querySelector('input')!, ''))
+    expect(names()).toEqual(['Bea'])
+  })
+
+  it.each<[string, string, () => unknown, unknown[]]>([
+    ['Books', 'Add to favourites', () => marks.favourite, ['!Books:x', true]], ['Dusk', 'Remove from favourites', () => marks.favourite, ['!Dusk:x', false]],
+    ['Books', 'Move to low priority', () => marks.lowPriority, ['!Books:x', true]], ['Books', 'Mark as unread', () => marks.unread, ['!Books:x']],
+    ['Books', 'Turn notifications off', () => marks.notify, ['!Books:x', 'none']],
+  ])('does with %s what its menu says: %s', async (name, action, mark, given) => {
+    vi.clearAllMocks()
+    await press(`Options for ${name}`)
+    await press(action)
+    expect(mark()).toHaveBeenCalledExactlyOnceWith(...given)
+    expect(page.querySelector('dialog')).toBeNull()
+  })
+
+  it('keeps the menu of a room open while rooms move', async () => {
+    await press('Options for Books')
+    const menu = page.querySelector('dialog')!
+    await draw([{...rooms[1], unread: 1, lastActivity: 20}, ...rooms.filter(({name}) => name !== 'Books')])
+    expect(names()[1]).toBe('Books')
+    expect([menu.isConnected, menu.closest('li'), page.querySelector('dialog') === menu]).toEqual([true, null, true])
+  })
+})
+
+it('keeps a room that was left behind for a newer one only while something waits there, in a thread too, and finds it in a search', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const old = {...room('Lake', 1), leftBehind: true, replaced: true}
+  const chat = standIn({rooms: () => [old, room('Books', 2)], outbox: {failed: () => []}})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  const inThread = composersOf(chat).in('$t')
+  inThread.setText(old.id, 'mine leaks')
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  const names = () => [...page.querySelectorAll('.room-name')].map(name => name.textContent)
+  expect(names()).toEqual(['Books', 'Lake'])
+  expect(page.textContent).toMatch(/Draft in a thread:\s*mine leaks/)
+  await act(async () => inThread.setText(old.id, ''))
+  expect(names()).toEqual(['Books'])
+  await act(async () => typeInto(page.querySelector('input')!, 'lak'))
+  expect(names()).toEqual(['Lake'])
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
 })

@@ -2,9 +2,11 @@ import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi, type Mock} from 'vitest'
 import {AppProvider, useComposers, useDraft} from '@/app/context'
+import {messageRenderersFacet} from '@/app/extensionPoints'
 import type {ChatApi, Message, SharedPlace} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {placesFeature} from '.'
 import {PlaceMessage} from './PlaceMessage'
 import {Sheet} from '@/app/Sheet'
 import {SharePlace} from './SharePlace'
@@ -231,4 +233,9 @@ it('stays open when sending fails', async () => {
   await press('Send location')
   expect(page.querySelector('[role=alert]')?.textContent).toBe('The engine stopped.')
   expect(sendButton().disabled).toBe(false)
+})
+
+it.each(['m.location', 'live-location'])('is what shows a message of the kind %s', kind => {
+  const {Component} = resolveFacetRuntimeSync(placesFeature).read(messageRenderersFacet).find(({matches}) => matches({kind} as Message))!
+  expect(Component).toBe(PlaceMessage)
 })

@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider, useSheets} from '@/app/context'
-import {overlaysFacet} from '@/app/extensionPoints'
+import {actionsFacet, overlaysFacet, type MessageAction} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -34,4 +34,22 @@ it('says when the server wouldn’t delete a message, and in which chat if that�
   ])
   await act(async () => root.unmount())
   expect(listeners.size).toBe(0)
+})
+
+it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the message from Bea (@bea:x) for everyone?']])('deletes only after asking (one’s own: %s)', async (mine, question) => {
+  const deleted = vi.fn(async () => {})
+  const chat = standIn({changes: {delete: deleted}})
+  const message = {mine, senderName: 'Bea', senderId: '@bea:x'} as Message
+  const action = resolveFacetRuntimeSync([messageActionsFeature]).read(actionsFacet).find((each): each is MessageAction => each.id === 'delete')!
+  const press = async (answer: boolean) => {
+    const confirm = vi.fn(() => answer)
+    vi.stubGlobal('confirm', confirm)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    await action.run({message, chat} as Parameters<typeof action.run>[0])
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(question)
+  }
+  await press(false)
+  expect(deleted).not.toHaveBeenCalled()
+  await press(true)
+  expect(deleted).toHaveBeenCalledExactlyOnceWith(message)
 })
