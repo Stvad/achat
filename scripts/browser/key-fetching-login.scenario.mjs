@@ -35,8 +35,9 @@ const sleep = async ({page, answers}) => {
   await until('the engine to sleep', () => isAsleep)
   return wakeUp
 }
-/** In a page beside it: whether the engine's keys can be read. Not while it sleeps in the middle of writing them. */
+/** In a page beside it: whether the engine's keys can be read, and its login. Not while it sleeps in the middle of writing them, or with the lock for the login. */
 const canReadKeys = () => Promise.race([new Promise(resolve => setTimeout(resolve, 2000, false)), (async () => {
+  if ((await navigator.locks.query()).held.some(({name}) => name === 'achat-login')) return false
   const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
   const database = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto')).name))
   const reading = answer(database.transaction('core').objectStore('core').get('account'))
