@@ -56,7 +56,7 @@
   const [TRIES, AGAIN_MS] = [4, 50]
   /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
    *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. `toMake` is
-   *  for one that isn't there. `login` is which of the `logins` it's for. */
+   *  for one that isn't there. `login` is which of the `logins` it's for, or null for any. */
   const act = (mode, work, {toMake, ms, made, login = logins} = {}) => {
     let [isLate, transaction] = [false, null]
     const once = async () => {
@@ -64,7 +64,7 @@
       if (!database) return null
       try {
         if (isLate) return null
-        if (login !== logins) throw new SignedOut('Somebody has signed out.')
+        if (login !== null && login !== logins) throw new SignedOut('Somebody has signed out.')
         return await new Promise((resolve, reject) => {
           transaction = database.transaction(STORE, mode)
           const store = transaction.objectStore(STORE)
@@ -202,7 +202,7 @@
       logins++
       const empty = async () => {
         await inTime(making, FORGET_MS / 2).catch(() => {}) // or it would be there with a mark after this
-        await act('readwrite', store => { if (wanted()) store.clear() }, {ms: FORGET_MS})
+        await act('readwrite', store => { if (wanted()) store.clear() }, {ms: FORGET_MS, login: null})
       }
       const forgetHere = () => empty().catch(async () => {
         if (wanted()) await inTime(new Promise((resolve, reject) => {

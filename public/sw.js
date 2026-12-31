@@ -756,11 +756,12 @@ const takeDownAll = (which, onEach) => inTurn(async () => {
     onEach()
   }
 })
-/** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own.
+/** Not once somebody has signed out, or chose to see less, or only texts that are certain, if it has one. What a reaction is about is always the
+ *  person's own.
  *  Undefined if that can't be read now. */
 const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
   const now = await knownOf(roomId)
-  return now.isUnsure ? undefined : SAYS.indexOf(now.show) >= SAYS.indexOf(show) && (!now.onlyCertain || !!onlyCertain || !!reactions)
+  return now.isUnsure ? undefined : SAYS.indexOf(now.show) >= SAYS.indexOf(show) && (show !== 'message' || !now.onlyCertain || !!onlyCertain || !!reactions)
 }
 /** When to look again whether one may stay, if nobody could tell. */
 const LOOK_AGAIN_MS = [1000, 3000, 10_000, 30_000]

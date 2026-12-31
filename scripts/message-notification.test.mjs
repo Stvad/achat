@@ -430,6 +430,21 @@ it('takes one down later if nobody could tell right after it was shown that it s
   }
 })
 
+it('leaves one without a text there, also where only certain texts are wanted', async () => {
+  const made = device()
+  made.kept['/show'] = {show: 'message', onlyCertain: true}
+  const {known} = made.self.keptForNotifications
+  const awake = Date.now() + 5000
+  made.self.keptForNotifications.known = async () => {
+    if (Date.now() < awake) throw new Error('The browser gave up.')
+    return known()
+  }
+  await made.push(text('Are you coming?'), 100)
+  expect(made.now(GROUP)).toEqual(['achat', 'New message'])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(made.now(GROUP)).toEqual(['achat', 'New message'])
+})
+
 it('does so also after it has corrected a number', async () => {
   let isBroken = false
   const made = device({before: async () => { if (isBroken) made.breakAt('/show') }})
