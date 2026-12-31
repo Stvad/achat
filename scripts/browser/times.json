@@ -2,7 +2,6 @@
  "chromium": {
   "answers": 21,
   "asleep": 95,
-  "before-sending": 14,
   "beside": 16,
   "bridged-chats": 59,
   "busy-server": 27,
@@ -132,7 +131,6 @@
  "webkit": {
   "answers": 25,
   "asleep": 88,
-  "before-sending": 16,
   "beside": 21,
   "bridged-chats": 63,
   "busy-server": 26,
