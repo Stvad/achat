@@ -22,8 +22,8 @@ export const run = async world => {
   void verifier.verify()
   const sas = await theirs
   await emojiOn(page)
+  await sas.confirm() // first, or its last two messages can change places (verify-lost-element)
   await page.getByRole('button', {name: 'They match', exact: true}).click()
-  await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await page.getByRole('button', {name: 'Done'}).click()
   const banner = page.getByText('This device is verified, but not connected to the backup of your messages.')

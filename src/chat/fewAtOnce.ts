@@ -12,7 +12,7 @@ export const fewAtOnce = (most: number, longestMs: number) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([act(), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new TookTooLong('The server didn’t answer in time.')), longestMs)
+        timer = setTimeout(() => reject(new TookTooLong('It took too long.')), longestMs)
       })])
     } finally {
       clearTimeout(timer)

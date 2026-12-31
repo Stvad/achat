@@ -1,6 +1,6 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until, untilHeard} from './fixture.mjs'
+import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until, untilHeard, untilKnowsDevice} from './fixture.mjs'
 import {confirmSaved, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
@@ -25,8 +25,8 @@ const stored = page => page.evaluate(async () => {
 })
 
 export const run = async world => {
-  const {homeserver, gate, bob, browserName, step, shot} = world
-  const {user, id} = await register(homeserver, `carol-${browserName}`)
+  const {homeserver, gate, alice, bob, step, shot} = world
+  const {user, id} = await register(homeserver, `carol-of-${alice.getUserIdLocalpart()}`)
   const sent = []
   gate.meddle = ({path, body}) => void sent.push(path, body)
   const first = await newDevice(world, user)
@@ -37,6 +37,7 @@ export const run = async world => {
   const {room_id: roomId} = await bob.createRoom({name: 'Old times', invite: [id], initial_state: [encryption]})
   assert.equal((await post(`${homeserver}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, first.token)).status, 200)
   await until('Bob to see her', () => bob.getRoom(roomId)?.getJoinedMemberCount() === 2)
+  await untilKnowsDevice(bob, id, await deviceIdOf(homeserver, first.token))
   await bob.sendTextMessage(roomId, 'written before there was a key')
   await page.getByRole('link', {name: /Old times/}).click()
   await inConversation(page, 'written before there was a key').waitFor()

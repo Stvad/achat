@@ -2,7 +2,7 @@
 // walk.mov is two seconds of a test picture with a tone, on its side, "taken" in the sea off Nigeria.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, menuOf, openRoom, openSettings, until} from './fixture.mjs'
+import {chooseFiles, decrypted, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 
 /** The usual one has no H.264. */
 export const channel = 'chromium'
@@ -33,11 +33,6 @@ export const prepare = context => context.addInitScript(() => {
 })
 
 const PLACE = '+10.1234+020.5678/'
-const decrypted = async (client, {url, key, iv}) => {
-  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
-  const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
-  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
-}
 
 export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)

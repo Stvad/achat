@@ -9,6 +9,7 @@ import {formatSize} from '../format'
 import {isHidden, shownName} from '../keptFile'
 import {TellsEveryone} from '../tellsEveryone'
 import {addHere, takeBack} from './addHere'
+import {PhotoSizes} from './PhotoSize'
 import {StuckNote, VideoSizes} from './VideoSize'
 import {inDialog, isBeingMade, stagingOf, type Staged, type Unkept} from './staging'
 
@@ -104,7 +105,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
   const chat = useChat()
   const staging = stagingOf(chat)
   const stage = useSyncExternalStore(staging.subscribe, () => staging.of(roomId))
-  const {caption, mentions, sending, checking, behind, going, size, error} = stage
+  const {caption, mentions, sending, checking, behind, going, size, photoSize, error} = stage
   const items = inDialog(stage)
   /** What's in here was added while others go out, and has to wait for them. */
   const isNext = behind === 'added' && sending
@@ -236,6 +237,7 @@ export const Attach = ({roomId}: {roomId: string}) => {
         {caption && <CaptionNotKept />}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="staged-options">
+          <PhotoSizes roomId={roomId} items={items} size={photoSize} disabled={underway || isNext} />
           <VideoSizes roomId={roomId} items={items} size={size} disabled={underway || isNext} />
           <StuckNote items={items} />
           {items.some(({place}) => place !== 'none') && <Places roomId={roomId} items={items} disabled={sending} />}
