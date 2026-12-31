@@ -59,7 +59,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
 
   assert.equal(await quoteIn('about hidden').locator('.tiny-picture').count(), 0)
   assert.ok(!isFetched(behind), 'what’s hidden isn’t even fetched')
-  await bob.sendEvent(oldRoom, 'm.room.message', {msgtype: 'm.image', body: '* light.png', 'm.new_content': {msgtype: 'm.image', body: 'light.png', file: light, info: {size: 40_000}, [HIDDEN]: true}, 'm.relates_to': {rel_type: 'm.replace', event_id: ids.light}})
+  await bob.sendEvent(oldRoom, 'm.room.message', {msgtype: 'm.image', body: '* light.png', file: light, 'm.new_content': {msgtype: 'm.image', body: 'light.png', file: light, info: {size: 40_000}, [HIDDEN]: true}, 'm.relates_to': {rel_type: 'm.replace', event_id: ids.light}})
   await quoteIn('about light').locator('.tiny-picture').waitFor({state: 'detached'})
   await quoteIn('about light').getByText('Photo', {exact: true}).waitFor()
   await bob.redactEvent(oldRoom, ids.lake)
