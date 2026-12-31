@@ -459,9 +459,9 @@ export interface Arrival {
   /** The server's id for it. */
   eventId: string
   senderId: string
-  /** In plain text, as a quote of it would have it. With a `trustIssue` it can be what a notification would say, and have words that the sender hid. */
+  /** In plain text, without words that the sender hid. Empty for what has none, such as a poll. With a `trustIssue` it can be what a notification would say. */
   text: string
-  /** It's meant for this person in particular. */
+  /** It's meant for this person in particular, as far as the server says. That's never checked. */
   mention: boolean
   /** Why it isn't certain who wrote this, or that anybody did: the server could have made it up. */
   trustIssue: TrustIssue | null
