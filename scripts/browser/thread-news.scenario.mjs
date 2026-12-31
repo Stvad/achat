@@ -73,9 +73,12 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await back(thread)
   await rowIn(room, 'who brings what?').waitFor()
   await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
+  await page.getByRole('link', {name: 'Threads', exact: true}).click()
+  await list.getByRole('link', {name: /who brings what\?/}).waitFor()
+  await back(list)
   await toList()
   await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
-  step('a reply shows on the conversation and on the message it’s about until it’s read, and the header leads right to it')
+  step('a reply shows on the conversation and on the message it’s about until it’s read, and the header leads right to it, and to all threads once it is')
 
   const {event_id: otherId} = await bob.sendTextMessage(roomId, 'when do we meet?')
   await openRoom(page, /Secret plans/)
@@ -195,7 +198,7 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await until('it to count as read there', async () => (await receiptsIn(alice, longRoom))[lateId]?.['m.read']?.[alice.getUserId()])
   await back(thread)
   await page.getByRole('heading', {name: 'Long read'}).getByRole('link').click()
-  await page.getByRole('link', {name: 'Threads', exact: true}).click()
+  await page.getByRole('region', {name: 'About'}).getByRole('link', {name: 'Threads', exact: true}).click()
   await list.getByRole('link', {name: /asked long ago/}).waitFor() // of which the room hasn't loaded the message
   await back(list)
   await page.evaluate(() => { location.hash = '#/' })
