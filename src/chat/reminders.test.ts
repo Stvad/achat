@@ -499,7 +499,8 @@ describe('without a connection', () => {
         return {...world, asked, answers}
       }
       const news = {type: 'account_data_changed', event_type: 'dev.achat.reminders'} as const
-      const locked = {state: 'locked', can_seal: false, content: null}
+      /** With another key than this device has. */
+      const locked = {state: 'locked', can_seal: true, content: null}
 
       it('once more if the key came while it was asking', async () => {
         const {reminders, emit, asked, answers} = await setUpSlow()
