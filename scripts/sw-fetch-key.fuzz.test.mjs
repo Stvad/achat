@@ -3,7 +3,7 @@
 // apps send, and the engine's real store, is for the browser scenarios `key-fetching*`.
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {describe, expect, it, vi} from 'vitest'
+import {describe, expect, it, onTestFinished, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
 
 const {subtle} = crypto
@@ -40,7 +40,7 @@ const roomKey = async (over = {}) => {
 /** Instead of ten seconds. */
 const REST_MS = 300
 /** A phone with a session with Bob's device, and what waits for it on the server. */
-const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}} = {}) => {
+const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}, borrowLogin = vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))} = {}) => {
   const [mine, theirs, sealing, signing, master, myKey] = [await pair('X25519', ['deriveBits']), await pair('X25519', ['deriveBits']), await pair('Ed25519', ['sign', 'verify']), await pair('Ed25519', ['sign', 'verify']), base64(random(32)), base64(random(32))]
   const curve = base64(random(32))
   const root = random(32)
@@ -95,9 +95,9 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
     if (server.failures-- > 0) throw new TypeError('Failed to fetch')
     return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
   }
-  const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
+  const self = {borrowLogin}
   new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
-  return {wanted, asked, modes, server, stores, borrowLogin: self.borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+  return {wanted, asked, modes, server, stores, borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
 
 /** Looks like one of Bob's, and nobody can read it. */
@@ -119,11 +119,15 @@ it.each([
 
 it.each([
   ['can’t be read as long as a page sleeps that is writing it', () => new Promise(() => {})], ['can’t be read', async () => { throw new DOMException('', 'TimeoutError') }],
-])('says that it’s switched off also while the login %s', async (_, login) => {
-  const {read, server, borrowLogin} = await phone({isNewChain: true})
-  borrowLogin.mockImplementation(login)
+])('says that it’s switched off also while the login %s', async (_, borrowLogin) => {
+  const unhandled = vi.fn() // a mock in the place of `borrowLogin` would handle its own
+  process.on('unhandledRejection', unhandled)
+  onTestFinished(() => void process.off('unhandledRejection', unhandled))
+  const {read, server} = await phone({isNewChain: true, borrowLogin})
   server.isOn = () => Response.json({on: false})
   expect((await read()).why).toBe('switched off')
+  await new Promise(setImmediate)
+  expect(unhandled).not.toHaveBeenCalled()
 })
 
 it('asks nothing more from when it’s switched off, also where it was on before', async () => {
