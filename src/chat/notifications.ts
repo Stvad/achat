@@ -3,7 +3,7 @@ import type {ChatCore} from './core'
 
 const PUSH_APP = 'dev.achat.web'
 
-export const createNotifications = ({engine: {rpc}, deviceId}: ChatCore): ChatApi['notifications'] => {
+export const createNotifications = ({engine: {rpc}, deviceId}: ChatCore, areRead: ChatApi['notifications']['areRead']): ChatApi['notifications'] => {
   /** Without those of other apps, such as Element. */
   const registeredKeys = async () => (await rpc.push.webPushers()).flatMap(({app_id, pushkey}) => (app_id === PUSH_APP ? [pushkey] : []))
   return {
@@ -19,5 +19,6 @@ export const createNotifications = ({engine: {rpc}, deviceId}: ChatCore): ChatAp
     },
     isRegistered: async key => (await registeredKeys()).includes(key),
     registeredKeys,
+    areRead,
   }
 }

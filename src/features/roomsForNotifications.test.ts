@@ -1,64 +1,33 @@
 // What the app leaves for the service worker about rooms (`followRooms` in messageNotifications.tsx), when the storage fails or takes long.
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {backgroundFacet} from '@/app/extensionPoints'
+import {beforeEach, expect, it, vi} from 'vitest'
 import {createGuard} from '@/app/extensions/guard'
-import {createLayers} from '@/app/extensions/layers'
 import {bring} from '@/app/extensions/offer'
-import type {RoomSummary} from '@/chat/api'
-import {standIn} from '@/chat/chat.testing'
-import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {messageNotificationsFeature} from './messageNotifications'
+import {LAKE, pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
-const LAKE = {id: '!lake:x', name: 'Lake', direct: false, unread: 0, unreadInRoom: 0, unreadReactions: [], lastEventId: null, personId: null, picture: null} as unknown as RoomSummary
 /** How the next tries at the storage go: each waits for one of these. */
 let tries: (() => Promise<void>)[]
 /** What was written about rooms, one after the other. */
 let written: Record<string, {look?: {show?: string}}>[]
-let end = () => {}
 beforeEach(() => {
-  vi.useFakeTimers({now: 1_000_000})
   ;[tries, written] = [[], []]
-  localStorage.setItem('achat.notifications', '{"wanted":true}')
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const registration = {getNotifications: async () => [], active: {postMessage: () => {}}, pushManager: {getSubscription: async () => null}}
-  vi.stubGlobal('navigator', {userAgent: '', platform: '', maxTouchPoints: 0, onLine: true, serviceWorker: {getRegistration: async () => registration, ready: Promise.resolve(registration)}})
-  vi.stubGlobal('PushManager', class {})
-  vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
-  vi.stubGlobal('keptForNotifications', {make: async () => ({
-    match: async (path: string) => { if (path === '/me') await tries.shift()?.() }, delete: async () => {}, keys: async () => [],
+  return pretendBrowser({kept: {
+    match: async (path: string) => { if (path === '/me') await tries.shift()?.() },
     put: async (path: string, value: Response) => { if (path === '/rooms') written.push(await value.json() as typeof written[number]) },
-  })})
-})
-afterEach(() => {
-  end()
-  localStorage.clear()
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
-  vi.useRealTimers()
+  }})
 })
 const fails = async () => { throw new Error('The browser gave up.') }
 const start = async () => {
-  const layers = createLayers(resolveFacetRuntimeSync(messageNotificationsFeature))
-  const listeners = new Set<() => void>()
-  const rooms = [LAKE]
-  const chat = standIn({rooms: () => rooms, ready: () => true, live: () => true, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener)), threads: {settled: () => true, news: () => []}, people: {me: '@me:x'}, reactionNotifications: {isSettled: () => true}})
-  const work = layers.read(backgroundFacet).find(({id}) => id === 'notifications-follow-rooms')!
-  end = work.start(chat, {read: layers.read, broughtBy: layers.broughtBy, waiting: () => [], subscribe: layers.subscribe})
-  await pass(0)
+  const {layers, change} = await startFollowing()
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   return {
-    /** The chat says that something changed, and the rooms are the same. */
-    change: async () => {
-      listeners.forEach(listener => listener())
-      await pass(0)
-    },
+    change,
     hide: async () => {
       layers.set('one', {kind: 'person', rooms: null}, bring(({notificationLooksFacet: looks}) => looks.of({id: 'one', look: () => ({show: 'nothing'})}), 'person', guard, () => {}))
       await pass(0)
     },
   }
 }
-const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 it('tries again with a later change, and not with each', async () => {
   tries = [fails, fails]

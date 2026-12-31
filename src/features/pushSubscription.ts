@@ -134,12 +134,13 @@ const takeDown = (worker: ServiceWorker, which: readonly {tag: string; arrived: 
   }
 })
 
+/** Safari on an iPhone has no `getNotifications` until the app is installed. */
+export const notificationsThere = async (): Promise<readonly Notification[]> => await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []
 /** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. It does that itself where it can:
  *  only it knows which ones are just being shown, and Chrome on Android leaves those behind (public/sw/onScreen.js). */
 export const closeNotifications = async (matches: (tag: string, data: unknown) => boolean, wanted = () => true): Promise<void> => {
   const registration = await navigator.serviceWorker?.getRegistration()
-  // Safari on an iPhone has no `getNotifications` until the app is installed.
-  const find = async () => (await registration?.getNotifications?.() ?? []).filter(({tag, data}) => matches(tag, data))
+  const find = async () => (await notificationsThere()).filter(({tag, data}) => matches(tag, data))
   const nameOf = ({tag, data}: Notification) => ({tag, arrived: (data as {arrived?: unknown} | null)?.arrived})
   const these = (await find()).map(nameOf)
   if (!wanted() || !these.length) return
