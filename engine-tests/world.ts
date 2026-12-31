@@ -38,7 +38,7 @@ export const createDevice = (bundles: Bundles) => {
     /** Nobody there hears of what comes later. */
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
     const send = async (request: Request) => {
-      if (!connection || isOver()) throw new TypeError('Failed to fetch')
+      if (!connection) throw new TypeError('Failed to fetch')
       return fetch(request, {signal: AbortSignal.any([request.signal, connection.signal, ended.signal])})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {

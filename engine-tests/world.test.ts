@@ -24,25 +24,23 @@ it('hears nothing without a connection, also not from a request that was under w
 })
 
 it('sends nothing any more from a page that was closed', async () => {
-  const {bob, roomId, open, phone} = await people()
+  const {roomId, open, phone} = await people()
   const {chat, untilItHas, untilBobKnowsIt, cutOff} = await open()
   await Promise.all([untilItHas(roomId), untilBobKnowsIt()])
-  const [asked, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const [asked, held, became] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<string>()]
   phone.network.between = async (request, send) => {
-    if (/\/send\/m\.room\.encrypted\//.test(request.url)) {
-      asked.resolve()
-      await held.promise
-    }
-    return send(request)
+    if (!/\/send\/m\.room\.encrypted\//.test(request.url)) return send(request)
+    asked.resolve()
+    await held.promise
+    const answer = send(request)
+    answer.then(({status}) => became.resolve(`answered ${status}`), () => became.resolve('never sent'))
+    return answer
   }
   void chat.sendText(roomId, {body: 'too late'}).catch(() => {})
   await asked.promise
   cutOff()
   held.resolve()
-  await plainText(bob, roomId, 'and after that')
-  const heard = () => bob.getRoom(roomId)!.getLiveTimeline().getEvents().map(event => event.getContent().body)
-  await soon(() => expect(heard()).toContain('and after that'))
-  expect(heard()).not.toContain('too late')
+  expect(await became.promise).toBe('never sent')
 })
 
 it('drops what was being written when a page ends, and keeps no database open', async () => {
