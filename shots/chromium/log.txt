@@ -1,18 +1,71 @@
-(node:2775) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:3203) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 388 KB | Original, 2.4 MB | 721 ms in chromium
 [chromium] video-size: a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what
-[chromium] photo-size FAILED AssertionError [ERR_ASSERTION]: 2908330
-    at run (file:///home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:60:10)
-    at runNextTicks (node:internal/process/task_queues:65:5)
-    at process.processImmediate (node:internal/timers:541:9)
-    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
-    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
-  generatedMessage: false,
-  code: 'ERR_ASSERTION',
-  actual: false,
-  expected: true,
-  operator: '==',
-  diff: 'simple'
+[chromium] video-size: it can go as it is, without the place
+[chromium] photo-size: a photo gets smaller by itself with all its pixels, the right way up, and says when but not where it was taken
+[chromium] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
+[chromium] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 682 KB | Original, 3.7 MB | 370 ms in chromium
+[chromium] media: someone can be tagged in a caption
+[chromium] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 499 KB | Original, 2.6 MB | 332 ms in chromium
+[chromium] media: a picture has its space before it’s there
+[chromium] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
+[chromium] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
+[chromium] media: pictures can be pasted and dropped, and nothing goes out without asking
+[chromium] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 534 KB | Original, 4.4 MB | 956 ms in chromium
+[chromium] video-size: one that achat was closed over is there again, and is made smaller then
+[chromium] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 234 KB | Original, 1.9 MB | 569 ms in chromium
+[chromium] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
+[chromium] media: on a computer, what’s typed after pasting a picture is its caption
+[chromium] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 513 KB | Original, 5.0 MB | 522 ms in chromium
+[chromium] video-size: what’s chosen in Settings counts for the next video
+browser-test: chromium video-size passed (18.9s)
+[chromium] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 296 KB | Original, 4.2 MB | 329 ms in chromium
+[chromium] media: a photo goes without the place it was taken, unless this chat keeps it
+[chromium] media: a PNG goes without a place that is compressed
+[chromium] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 609 KB | Original, 23.0 MB | 807 ms in chromium
+[chromium] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
+[chromium] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.8 MB | Smaller, 441 KB | Original, 6.5 MB | 539 ms in chromium
+[chromium] forward: a picture can be forwarded from its menu, and going back leads to where it was
+[chromium] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
+[chromium] forward: and from the viewer, where cancelling sends nothing
+[chromium] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 329 KB | Original, 7.4 MB | 335 ms in chromium
+[chromium] photo-measure: parts: {"decode":63,"draw":19,"glance at the bitmap":7,"glance at the canvas":11,"glance, medium":0,"encode":137,"half":5,"encode half":42}
+[chromium] photo-measure: wide: ["display-p3",true,true,[254,0,0,255]]
+browser-test: chromium photo-measure passed (29.8s)
+[chromium] forward: a forwarded photo gets the same question about its place
+[chromium] media: a picture stays open while it’s sent
+[chromium] forward: one from a thread goes to the other conversation itself, and going back leads to the thread
+[chromium] media: an upload shows how far it is, and can be cancelled
+[chromium] media: a video shows its first frame, and plays
+[chromium] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
+browser-test: chromium media passed (34.0s)
+[chromium] forward: a text goes in the text box of the other conversation, as a quote
+browser-test: chromium forward passed (13.0s)
+[chromium] share: something shared while signed out waits until it’s sent or discarded
+[chromium] drafts: after a reload, a reply is still there with what it answers
+[chromium] share: a shared link goes to the conversation picked, once you press send
+[chromium] share: a shared photo gets the same questions as one chosen in achat, and what was half written stays
+[chromium] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
+[chromium] drafts: what was typed is the caption of files added after it, and back in the text box without them
+[chromium] share: what’s shared goes to the room picked, also when a thread in it was open
+[chromium] drafts: files that were picked are still there, with their caption
+[chromium] share: on a full device nothing shared is lost without a word, and an earlier one stays
+[chromium] share: discarding it or signing out leaves nothing behind
+browser-test: chromium share passed (12.9s)
+[chromium] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
+[chromium] photo-size FAILED locator.waitFor: Timeout 40000ms exceeded.
+Call log:
+  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible
+
+    at choose (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:76:47)
+    at async run (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:95:3)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  log: [
+    "  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible"
+  ],
+  name: 'TimeoutError'
 } 
 The page said:
 ‹
@@ -20,79 +73,34 @@ Secret plans
 Start of the conversation
 Today
 “bob-chromium-photo-size” joined
-New messages
 bob-chromium-photo-size
 written before achat existed
-9:52 AM
+10:11 AM
+⋯
+10:11 AM
 ⋯
 +
+×
+Smaller, 426 KB ▾
+Include location in this chat
+Cancel
+Send
 Failed to load resource: the server responded with a status of 404 (Not Found)
 WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
 WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
 WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-photo-size:localhost" device_id="IQSQRJGYTK" curve25519_key="curve25519:1iLWvx89kXLZsxSt9NCoHZTGGyEYXbRuilIStreorEw" ed25519_key="ed25519:CzOWMcfGLNPzTkR4ybt6ir3Y+lYFtWFYvFTqkWWAfBg"
+WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-photo-size:localhost" device_id="MSKEJEGNJB" curve25519_key="curve25519:ALQxWOdWUpfQUG98DiMAF3QbHI1JF2bSvBELVCjKUnY" ed25519_key="ed25519:cHo+OM2iB7nNAt/sOyT/nOgkoWGXDO/D8vCDNOvGBwM"
 WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-photo-size:localhost" device_id="IQSQRJGYTK" curve25519_key="curve25519:1iLWvx89kXLZsxSt9NCoHZTGGyEYXbRuilIStreorEw" ed25519_key="ed25519:CzOWMcfGLNPzTkR4ybt6ir3Y+lYFtWFYvFTqkWWAfBg"
-WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!Dg82DSzJ_Siz-sT0zWfvUF3G5Mu_C3uDtKoUcn4V5_g"}:decrypt_room_event{room_id="!Dg82DSzJ_Siz-sT0zWfvUF3G5Mu_C3uDtKoUcn4V5_g" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" ev
+WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA"}:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" ev
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
-WARN decrypt_room_event{room_id="!Dg82DSzJ_Siz-sT0zWfvUF3G5Mu_C3uDtKoUcn4V5_g" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s-0VOHol3PseS_ywKIpDYvtaNw6GDBBPckIZGZn-fEQ" event_id="$s-0VOHol3PseS_ywKIpDYvtaNw6GDBBPckIZGZn-fEQ" origin_server_ts="202
-WARN retry_decryption:decrypt_room_event{room_id="!Dg82DSzJ_Siz-sT0zWfvUF3G5Mu_C3uDtKoUcn4V5_g" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s-0VOHol3PseS_ywKIpDYvtaNw6GDBBPckIZGZn-fEQ" event_id="$s-0VOHol3PseS_ywKIpDYvtaNw6GDBBPckIZGZn-fEQ" orig
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!Dg82DSzJ_Siz-sT0zWfvUF3G5Mu_C3uDtKoUcn4
+WARN decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" origin_server_ts="202
+WARN retry_decryption:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" orig
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcU
 WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
 No available adapters.
-[chromium] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 388 KB | Original, 2.4 MB | 668 ms in chromium
-[chromium] video-size: it can go as it is, without the place
-[chromium] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
-[chromium] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 682 KB | Original, 3.7 MB | 593 ms in chromium
-[chromium] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
-[chromium] media: someone can be tagged in a caption
-[chromium] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 499 KB | Original, 2.6 MB | 808 ms in chromium
-[chromium] media: a picture has its space before it’s there
-[chromium] video-size: one that achat was closed over is there again, and is made smaller then
-[chromium] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
-[chromium] media: pictures can be pasted and dropped, and nothing goes out without asking
-[chromium] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 534 KB | Original, 4.4 MB | 1153 ms in chromium
-[chromium] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
-[chromium] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 234 KB | Original, 1.9 MB | 528 ms in chromium
-[chromium] video-size: what’s chosen in Settings counts for the next video
-browser-test: chromium video-size passed (24.1s)
-[chromium] media: on a computer, what’s typed after pasting a picture is its caption
-[chromium] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 513 KB | Original, 5.0 MB | 592 ms in chromium
-[chromium] forward: a picture can be forwarded from its menu, and going back leads to where it was
-[chromium] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 296 KB | Original, 4.2 MB | 576 ms in chromium
-[chromium] forward: and from the viewer, where cancelling sends nothing
-[chromium] forward: a forwarded photo gets the same question about its place
-[chromium] media: a photo goes without the place it was taken, unless this chat keeps it
-[chromium] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 609 KB | Original, 23.0 MB | 930 ms in chromium
-[chromium] media: a PNG goes without a place that is compressed
-[chromium] forward: one from a thread goes to the other conversation itself, and going back leads to the thread
-[chromium] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
-[chromium] forward: a text goes in the text box of the other conversation, as a quote
-browser-test: chromium forward passed (22.7s)
-[chromium] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.8 MB | Smaller, 441 KB | Original, 6.5 MB | 1321 ms in chromium
-[chromium] drafts: after a reload, a reply is still there with what it answers
-[chromium] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
-[chromium] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 329 KB | Original, 7.4 MB | 550 ms in chromium
-[chromium] photo-measure: wide: ["display-p3",true,true,[254,0,0,255]]
-browser-test: chromium photo-measure passed (39.3s)
-[chromium] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
-[chromium] drafts: what was typed is the caption of files added after it, and back in the text box without them
-[chromium] media: a picture stays open while it’s sent
-[chromium] media: an upload shows how far it is, and can be cancelled
-[chromium] media: a video shows its first frame, and plays
-[chromium] share: something shared while signed out waits until it’s sent or discarded
-[chromium] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
-browser-test: chromium media passed (46.1s)
-[chromium] drafts: files that were picked are still there, with their caption
-[chromium] share: a shared link goes to the conversation picked, once you press send
-[chromium] share: a shared photo gets the same questions as one chosen in achat, and what was half written stays
-[chromium] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
-[chromium] share: what’s shared goes to the room picked, also when a thread in it was open
-[chromium] share: on a full device nothing shared is lost without a word, and an earlier one stays
+Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently
 [chromium] drafts: a recording that was cut off is there up to about the last second
-[chromium] share: discarding it or signing out leaves nothing behind
-browser-test: chromium share passed (18.1s)
 [chromium] drafts: on a device that is full, a recording says that it isn’t kept
 [chromium] drafts: on a device that is full, text says that it isn’t kept, until it is
 [chromium] drafts: files that wait in a thread show outside it, after a reload too, until they’re gone
@@ -101,5 +109,5 @@ browser-test: chromium share passed (18.1s)
 [chromium] drafts: half-filled forms are still there, and so is a time for a reminder
 [chromium] drafts: after the server signed this device out, the draft is there on signing in again
 [chromium] drafts: signing out says that it deletes drafts, and does
-browser-test: chromium drafts passed (55.8s)
+browser-test: chromium drafts passed (46.8s)
 browser-test: FAIL
