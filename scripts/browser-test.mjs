@@ -135,7 +135,7 @@ const tryOne = async which => {
   }
 }
 /** Whoever names a scenario wants to see it, also if it's known to fail. */
-const whyLeftOut = async ({scenario, seed}) => (seed === null || only ? undefined : (await import(`./browser/${scenario}.scenario.mjs`)).failsLate)
+const whyLeftOut = async ({scenario, seed}) => (seed === null || only ? undefined : (await import(`./browser/${scenario}.scenario.mjs`).catch(() => ({}))).failsLate) // one that can't be loaded fails when it's tried
 const goThrough = async which => {
   const leftOut = await whyLeftOut(which)
   if (!leftOut) return {...which, failed: await tryOne(which)}
