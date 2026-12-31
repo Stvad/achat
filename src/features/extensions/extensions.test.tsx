@@ -881,7 +881,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
   /** What's above the conversation, in its header, or above the list of rooms. */
   const WAYS = {banner: runtime.read(roomBannersFacet)[0].Component, header: runtime.read(roomActionsFacet)[0].Component, notice: runtime.read(noticesFacet)[0].Component}
   const showWay = async (where: keyof typeof WAYS) => {
-    const Way: ComponentType<{roomId: string}> = WAYS[where]
+    const Way = WAYS[where] as ComponentType<{roomId: string}>
     await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Way roomId={ROOM} /></AppProvider>))
     await settle()
     const link = page.querySelector('a')
