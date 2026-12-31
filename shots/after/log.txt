@@ -1,7 +1,7 @@
-(node:3016) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2840) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] picture-captions-shots: theirs
-[chromium] picture-captions-shots: small pictures: undefinedxundefined undefined of 143140, 960x720 34683 of 155869
+[chromium] picture-captions-shots: small pictures: undefinedxundefined undefined of 143692, 960x720 34732 of 156066
 [chromium] picture-captions-shots: own
-browser-test: chromium picture-captions-shots passed (115.1s)
+browser-test: chromium picture-captions-shots passed (190.8s)
 browser-test: PASS
