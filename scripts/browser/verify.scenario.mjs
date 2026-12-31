@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {isBesideRooms, openRoom, openSettings, until, untilHeard} from './fixture.mjs'
-import {emojiOn, ownDevice, newDevice, seesAsVerified} from './newcomer.mjs'
+import {anotherOwnDevice, emojiOn, ownDevice, seesAsVerified} from './newcomer.mjs'
 
 export const run = async world => {
   const {page, app, alice, homeserver, me, signIn, step, shot} = world
@@ -52,7 +52,7 @@ export const run = async world => {
   await settings.getByRole('link', {name: 'Back to rooms'}).click()
   step('only the key for reminders is missing then, and Settings offers to enter the recovery key')
 
-  const {page: other, close} = await newDevice(world, me)
+  const {page: other, close} = await anotherOwnDevice(world)
   await other.getByRole('link', {name: 'Use another device'}).click()
   await other.getByRole('button', {name: 'Ask my other devices'}).click()
   await page.getByText('Did you just sign in somewhere?').waitFor()

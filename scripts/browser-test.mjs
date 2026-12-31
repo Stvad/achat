@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
 // it gets another kind of Chromium: the usual one refuses all notifications, for example.
+// With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -15,12 +16,13 @@ import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
+import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 
-const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
-  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, shots: {type: 'string'},
+const {values: {only, part, times, shots}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -28,9 +30,11 @@ const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^
 const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
+if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
 const wanted = partOf((only ?? all.filter(name => !APART.includes(name)))
-  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario}))), part, tookBefore)
+  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
+  .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
 if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
@@ -44,17 +48,20 @@ const PER_HOMESERVER = 3
 /** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
 const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 const homeservers = new Set()
-const withHomeserver = async use => {
-  let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
+/** A scenario's people have the same names each time, so it gets each server only once. */
+const withHomeserver = async (what, use) => {
+  let homeserver = [...homeservers].find(({users, had}) => users < PER_HOMESERVER && !had.has(what))
   if (!homeserver) {
-    homeservers.add(homeserver = {users: 0, started: startHomeserver(AS_A_BRIDGES)})
+    homeservers.add(homeserver = {users: 0, had: new Set(), started: startHomeserver(AS_A_BRIDGES)})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
   }
   homeserver.users++
+  homeserver.had.add(what)
   try {
     return await use(await homeserver.started)
   } finally {
     homeserver.users--
+    if (times > 1 && !homeserver.users && homeservers.delete(homeserver)) await homeserver.started.then(({stop}) => stop(), () => {})
   }
 }
 
@@ -84,7 +91,8 @@ const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 
 
 /** More than the longest that a test usually waits for something. */
 const SHOWN_MS = 15_000 * PATIENCE + 10_000
-const attempt = async ({browserName, scenario}, homeserver, timeline) => {
+const seeded = seed => seed === null ? '' : ` with LATE=${seed}`
+const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
@@ -93,11 +101,11 @@ const attempt = async ({browserName, scenario}, homeserver, timeline) => {
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [])
-    console.log(`browser-test: ${browserName} ${scenario} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
+    console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true
   } catch (error) {
     timeline.note('test', `failed: ${error.message}`)
-    console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
+    console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     await world.shot('failure')?.catch(() => {})
     return false
   } finally {
@@ -109,10 +117,12 @@ const attempt = async ({browserName, scenario}, homeserver, timeline) => {
 
 const tryOne = async which => {
   const timeline = startTimeline()
+  const {browserName, scenario, seed} = which
+  const late = work => seed === null ? work() : withLateness(`${seed} ${browserName} ${scenario}`, timeline.note, work)
   try {
-    return await withHomeserver(homeserver => inTime(timeline.during(() => attempt(which, homeserver, timeline)), LIMIT_S + 60))
+    return await withHomeserver(`${browserName} ${scenario}`, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
   } catch (error) {
-    console.error(`[${which.browserName}] ${which.scenario} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
+    console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     return false
   }
 }
