@@ -1,6 +1,6 @@
 // The header of a chat: it says so when the chat isn't encrypted, and otherwise nothing about that.
 import assert from 'node:assert/strict'
-import {encryption, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {encryption, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const LONG = 'Everybody who helps with the garden behind the old school on weekends'
 
@@ -9,13 +9,14 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const {room_id: openId} = await bob.createRoom({name: LONG, invite: [me]})
   await alice.joinRoom(openId)
   const {event_id: rootId} = await (await plainText(bob, openId, 'who brings the rake?')).json()
-  await sendInThread(bob, openId, rootId, 'I do')
+  const {event_id: replyId} = await sendInThread(bob, openId, rootId, 'I do')
   await page.goto(app)
   await signIn()
   await unlock()
 
   const header = page.locator('.conversation > header')
   const warning = header.getByText('Not encrypted')
+  const threads = header.getByRole('link', {name: /^Threads?(, |$)/})
   const isWhole = async (what, within) => {
     await what.waitFor()
     const [box, around, needs] = await Promise.all([what.boundingBox(), within.boundingBox(), what.evaluate(element => element.scrollWidth)])
@@ -29,9 +30,12 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     await shot(`open-${width}`)
     assert.ok(await isWhole(warning, header), `at ${width} px a long name must leave the warning whole`)
     assert.ok((await header.getByRole('link', {name: LONG}).boundingBox()).width > 60, `at ${width} px the name must still be there`)
+    assert.ok(await isWhole(threads, header), `at ${width} px a long name must leave the way to the threads whole`)
+    const [icon, name] = await Promise.all([threads, header.locator('.name')].map(each => each.boundingBox()))
+    assert.ok(icon.y < name.y + name.height && name.y < icon.y + icon.height, `at ${width} px it must be in the same row as the name`)
   }
   // As the controls of an extension, which can be of any width.
-  await header.locator('.chip').evaluate(chip => { for (let i = 0; i < 3; i++) chip.after(Object.assign(chip.cloneNode(true), {id: 'more'})) })
+  await threads.evaluate(link => { for (let i = 0; i < 3; i++) link.after(Object.assign(document.createElement('span'), {id: 'more', className: 'chip', textContent: 'By an extension'})) })
   await page.setViewportSize({width: 320, height: 844})
   assert.ok(await isWhole(warning, header), 'other controls in the header must leave the warning whole')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'nor may they make the page wider than the screen')
@@ -49,6 +53,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const above = thread.locator('header')
   assert.ok(await isWhole(above.getByText('Not encrypted'), above))
   await shot('thread')
+  await until('the reply to count as read', async () => (await receiptsIn(alice, openId))[replyId]?.['m.read']?.[me]?.thread_id === rootId)
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()
   step('a thread that covers the chat says it too')
 
@@ -107,7 +112,18 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.setViewportSize({width: 1280, height: 844})
   assert.ok(!await badge.isVisible(), 'the list is in sight there')
   await page.setViewportSize({width: 390, height: 844})
+  step('the way back says how much waits in other chats, as the browser’s tab does, and moves nothing')
+
+  const inHeader = async () => JSON.stringify(await Promise.all([threads, header.locator('.name')].map(each => each.boundingBox())))
+  await header.getByRole('link', {name: 'Threads', exact: true}).waitFor()
+  await shot('no-new-replies')
+  const withoutNews = await inHeader()
+  await sendInThread(bob, openId, rootId, 'and a hose')
+  await header.getByRole('link', {name: 'Thread, 1 new', exact: true}).getByText('1', {exact: true}).waitFor()
+  await shot('new-reply')
+  assert.equal(await inHeader(), withoutNews, 'nothing in the header may move when a number of new replies comes')
+  step('the way to the threads is always there, and the number on it moves nothing')
+
   await badge.click()
   await page.getByRole('link', {name: /Choir/}).waitFor()
-  step('the way back says how much waits in other chats, as the browser’s tab does, and moves nothing')
 }
