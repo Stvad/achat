@@ -16,24 +16,15 @@
   const hasArrived = ({arrivedBy}) => Date.now() >= arrivedBy
   /** One that's only still there because it can't be closed yet. */
   const isLeaving = ({data}) => data?.isLeaving === true
-  const show = async (title, options) => {
+  const show = (title, options) => {
     const {tag} = options
-    const state = shown.get(tag) ?? {last: 0}
-    shown.set(tag, state)
-    state.last++
-    const isOnItsWay = () => { state.arrivedBy = Date.now() + ARRIVES_MS }
-    isOnItsWay()
-    try {
-      await self.registration.showNotification(title, options)
-    } finally {
-      isOnItsWay()
-    }
+    shown.set(tag, {arrivedBy: Date.now() + ARRIVES_MS})
+    return self.registration.showNotification(title, options)
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-  const closeOnceArrived = async (tag, state) => {
-    const mine = state.last
-    while (!hasArrived(state)) await pause(state.arrivedBy - Date.now())
-    for (const one of await self.registration.getNotifications({tag})) if (state.last === mine && isLeaving(one)) one.close() // or a message has taken its place
+  const closeOnceArrived = async (tag, mine) => {
+    await pause(ARRIVES_MS)
+    for (const one of await self.registration.getNotifications({tag})) if (shown.get(tag) === mine && isLeaving(one)) one.close() // or a message has taken its place
   }
 
   self.onScreen = {
@@ -41,7 +32,7 @@
     /** Chrome asks for no notification for a push while achat is visible (`push_messaging_notification_manager.cc`). Safari does. */
     needsNoneWhileVisible: !!userAgentData,
     /** It was on the screen, and the browser can take down what was tapped. */
-    wasTapped: ({tag}) => { if (tag && !shown.has(tag)) shown.set(tag, {last: 0, arrivedBy: 0}) },
+    wasTapped: ({tag}) => { if (tag && !shown.has(tag)) shown.set(tag, {arrivedBy: 0}) },
     /** Resolves once it says nothing any more, to `gone`: a promise for when it's off the screen. */
     takeDown: async one => {
       const {tag} = one
@@ -49,8 +40,10 @@
       if (!canStayBehind || !tag || (state && hasArrived(state))) return one.close()
       if (state && isLeaving(one)) return
       // With an `arrived` of its own, as each message has: whoever wants this one gone doesn't mean the message that takes its place.
-      await show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})
-      return {gone: closeOnceArrived(tag, shown.get(tag))}
+      const showing = show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})
+      const mine = shown.get(tag)
+      await showing
+      return {gone: closeOnceArrived(tag, mine)}
     },
   }
 }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Chrome on Android: what's on the screen has its data, or a tap on it does nothing. In any order: notification-order.fuzz.test.mjs.
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {closeNotifications} from '../src/features/pushSubscription.ts'
 import {device, GROUP} from './notificationDevice.mjs'
 
@@ -96,6 +96,68 @@ it('leaves a message that is being shown for long while the one before is taken 
   await Promise.all([second, read])
   expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+})
+
+describe('when the browser takes long', () => {
+  /** How long the next ones take, one after the other. */
+  let [showing, looking] = [[], []]
+  beforeEach(() => { [showing, looking] = [[], []] })
+  const slowPhone = () => phoneOn({before: () => after(showing.shift() ?? 0)(), slowly: () => after(looking.shift() ?? 0)()})
+
+  it('waits for one that’s being shown again before it takes that down', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    await phone.push({eventId: '$two', ...text('two')}, 10)
+    await wait(5000)
+    showing = [500]
+    const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
+    await wait(100)
+    const read = phone.read([room(0)])
+    await wait(10_000)
+    await Promise.all([corrected, read])
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  })
+
+  it('leaves a message alone that comes just before the one that was read goes', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    const read = phone.read([room(0)])
+    await wait(2900)
+    await read
+    looking = [1000] // of what takes the first one down, after 3 seconds
+    await wait(500)
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(10_000)
+    await second
+    expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
+    expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+  })
+
+  it('takes down none that came while it was looking', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    await wait(5000)
+    looking = [0, 2500] // the page, and then the service worker, for longer than a message waits for it
+    const read = phone.read([room(0)])
+    await wait(100)
+    const second = phone.push({eventId: '$two', ...text('two')}, 10)
+    await wait(10_000)
+    await Promise.all([read, second])
+    expect(onScreen(phone)[0][1]).toContain('two')
+  })
+
+  it('brings nothing back that was taken down while a message looked for what’s there', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    await wait(5000)
+    looking = [2500]
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(100)
+    const read = phone.read([room(0)])
+    await wait(10_000)
+    await Promise.all([read, second])
+    expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
+  })
 })
 
 it('takes down what was tapped at once, also if it’s from before Chrome was started anew, but not while it’s being shown again', async () => {
