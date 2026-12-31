@@ -99,7 +99,10 @@ const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
  *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
 export const unlockWithRecoveryKey = async (me: Me, key: string): Promise<Backup> => {
   // The account signs this device with it. The server drops the signature of one that it doesn't know, and nothing sends that again.
-  await onceKnown(() => askForIdentity(me))
+  await onceKnown(async () => {
+    await me.engine.rpc.encryption.keyBackupStatus() // it renews the token if that has run out, which the question after it can't
+    return askForIdentity(me)
+  })
   const backup = await recover(me.engine, key, false)
   if (backup === 'opened' || backup === 'off') forgetUnsavedKey() // they have one that works
   return backup

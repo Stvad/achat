@@ -162,7 +162,7 @@ describe('a new recovery key for a new account', () => {
       const {me, calls} = newDevice(account, 3)
       const unlocked = unlockWithRecoveryKey(me, key)
       await vi.advanceTimersByTimeAsync(0)
-      expect(calls).toEqual(['see identity'])
+      expect(calls, 'the engine first, which renews the token').toEqual(['see backup', 'see identity'])
       await vi.advanceTimersByTimeAsync(5000)
       expect(await unlocked).toBe('opened')
       const refused = expect(unlockWithRecoveryKey(newDevice(account, Infinity).me, key)).rejects.toThrow('Try again in a moment')
