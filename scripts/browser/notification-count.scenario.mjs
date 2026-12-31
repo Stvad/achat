@@ -1,7 +1,7 @@
 // The number of messages in a notification's title and the line about a mention, with real pushes and notifications. The number is right again
-// once some were read elsewhere.
+// once some were read elsewhere. And one about a thread stays while achat has only just started, and doesn't know yet what's new there.
 import assert from 'node:assert/strict'
-import {plainText, pretendPush, sendInThread, until} from './fixture.mjs'
+import {hold, plainText, pretendPush, sendInThread, until} from './fixture.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -11,9 +11,7 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:') localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const failsLate = 'https://github.com/Stvad/achat/issues/877'
-
-export const run = async ({page, context, browserName, app, homeserver, alice, bob, signIn, unlock, step}) => {
+export const run = async ({page, context, browserName, app, homeserver, gate, alice, bob, signIn, unlock, step}) => {
   if (browserName !== 'chromium') return step('only where pushes can be made')
   await context.grantPermissions(['notifications'])
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
@@ -69,8 +67,10 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     await push(eventId, body)
     await shows({room: [`Lake house${sent.length > 1 ? ` (${sent.length})` : ''}`, ['I do.', 'Or not.', 'Who can?'].slice(0, sent.length).map((text, i) => (i ? `\u200E \u200E \u200E \u200E ${text}` : `Bob: ${text}`)).join('\n')]})
   }
+  let inThread
   for (const body of ['a small one', 'a big one']) {
     const {event_id: eventId} = await sendInThread(bob, id, root, body)
+    inThread = eventId
     await push(eventId, body, root)
     await untilShown()
   }
@@ -78,6 +78,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   step('the title says how many there are, in the room and in a thread')
 
   assert.equal((await read(sent[1], 'main')).status, 200)
+  const goOn = hold(gate, 'lookupsHeld')
   await page.goto(app)
   await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', 'Bob: a small one\n\u200E \u200E \u200E \u200E a big one']})
   step('and only those that are left, once achat hears that some were read elsewhere')
@@ -85,11 +86,19 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   assert.equal((await read(sent[2], 'main')).status, 200)
   await until('the room’s own to go', async () => !(await shown()).room)
   assert.equal((await shown()).thread?.[0], 'Thread in Lake house (2)')
-  step('until none is left')
+  step('until none is left. What’s in a thread stays, also while achat doesn’t know of it yet')
+
+  goOn()
+  // The engine tells of one after the other, so the number can be too low for a moment.
+  await until('achat to have heard of both', async () => (await page.title()).startsWith('(3)') && (await shown()).thread?.[0] === 'Thread in Lake house (2)')
+  assert.equal((await read(inThread, root)).status, 200)
+  await until('the thread’s to go once it was read elsewhere', async () => !(await shown()).thread, 40_000) // achat looks again after ten seconds at the latest
+  step('and goes once it was read on another device')
 
   // Last, because achat can forget what's new in a thread if it's closed right after starting (issue 638).
   await page.goto('about:blank')
   await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
+  expectedToShow = await worker.evaluate(() => self.shown) // corrected numbers were shown, too
   await push('$answer', 'You could.', null, {user_ids: [alice.getUserId()]})
   await untilShown()
   assert.deepEqual((await shown()).room, ['Lake house', 'You were mentioned\nBob: You could.'])
