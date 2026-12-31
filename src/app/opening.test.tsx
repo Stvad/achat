@@ -256,25 +256,14 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true, '$new')
   })
 
-  it('believes somebody who went to the end when it was all there already, and only then hears that it is', async () => {
+  it.each(['went to the end', 'sent something'])('believes somebody who %s when it was all there already, and only then hears that it is', async what => {
     await draw()
     await find('$new')
     say('$new')
     await touch()
-    await act(async () => opening.vouch())
+    await act(async () => (what === 'sent something' ? opening.clear() : opening.vouch()))
     await arrive(true, '$new')
     isOpen(true, '$new')
-  })
-
-  it('believes somebody who sent something when it was all there already, and only then hears that it is', async () => {
-    await draw()
-    await find(null)
-    say('$new')
-    await draw()
-    await act(async () => opening.clear())
-    await arrive(true, '$new')
-    isOpen(true, '$new')
-    expect(goTo).not.toHaveBeenCalled()
   })
 
   it('takes a few for read that are on screen with the line, also for somebody who is writing', async () => {

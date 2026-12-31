@@ -155,7 +155,7 @@ it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])(
   else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
 })
 
-it('what was there when they sent something counts as read, also if only then it’s known that this is all', async () => {
+it('counts as read what was there when they sent something, also when the word that this is all comes after that', async () => {
   layOut()
   missed = Promise.withResolvers()
   await open()
