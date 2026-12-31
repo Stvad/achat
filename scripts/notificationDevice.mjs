@@ -35,7 +35,8 @@ export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
  *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. `android` is for Chrome there, as read in
  *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
  *  each notification is on its way to the screen after `showNotification` has answered. `computer` is for Chromium there, as read in the source of version 162:
- *  `display` is how long one takes from being noted to the screen, before `showNotification` answers, and whoever lists them meanwhile deletes what's noted. Firefox has `isQuiet` without `isChromium`.
+ *  `display` is how long one takes from being noted to the screen, before `showNotification` answers, and whoever lists them meanwhile deletes what's noted.
+ *  Firefox has `isQuiet` without `isChromium`.
  *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
  *  The storage answers only `wakesAfter` so many milliseconds. `isSafari` keeps several with the same tag, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). It lists them as the
  *  system does, in an order that nobody promises: `listed` changes it. */
@@ -63,8 +64,6 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
   let displaying = Promise.resolve()
   /** None overtakes another here either. */
   const display = one => (displaying = Promise.all([displaying, computer.display()]).then(() => void screen.set(one.tag, one)))
-  /** Takes what isn't on the screen for something left behind, whichever tag was asked for (`platform_notification_context_impl.cc`). */
-  const forgetOthersThan = (onScreen, noted) => noted.filter(([tag, one]) => !onScreen.has(tag) && shown.get(tag) === one).forEach(([tag]) => shown.delete(tag))
   /** By its tag, also if another one has taken its place. */
   const closeOnAndroid = tag => {
     shown.delete(tag)
@@ -106,14 +105,15 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
           history.push({title, body, icon, silent, renotify, actions, data, navigate})
           const key = isSafari ? `${tag} ${history.length}` : tag
           const close = () => shown.get(key) === one && shown.delete(key)
-          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : computer ? void (shown.delete(tag), screen.delete(tag)) : isSafari ? void setTimeout(close, 20) : close())}
+          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : computer ? dismiss(tag) : isSafari ? void setTimeout(close, 20) : close())}
           shown.set(key, one)
           if (android) arrive(one)
           if (computer) await display(one)
           await after()
         }),
         getNotifications: whileRunning(async ({tag} = {}) => {
-          if (computer) forgetOthersThan(new Set(screen.keys()), [...shown])
+          // What isn't on the screen counts as left behind, whichever tag was asked for (`platform_notification_context_impl.cc`).
+          if (computer) for (const tag of shown.keys()) if (!screen.has(tag)) shown.delete(tag)
           const found = listed([...shown.values()].filter(one => tag === undefined || one.tag === tag))
           await slowly(tag)
           return found

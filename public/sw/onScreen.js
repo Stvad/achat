@@ -10,8 +10,8 @@
   const {userAgentData} = self.navigator
   const isAndroid = userAgentData?.platform === 'Android'
   const canStayBehind = isAndroid
-  /** Chromium on computers deletes what it has noted of a notification if anybody lists them, also a page, before it's on the screen. Nobody can
-   *  change it any more then, or take it down, and a tap on it does nothing. */
+  /** Chromium on computers deletes what it has noted of a notification if anybody lists them, also a page, before it's on the screen. Nobody finds
+   *  it any more then, to change it or take it down, and a tap on it does nothing. */
   const canBeForgotten = !!userAgentData && !isAndroid
   const LISTS_MS = 1000
 

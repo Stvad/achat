@@ -511,8 +511,9 @@ const handleReminder = async ({id}) => {
     : {title: where || 'achat', body: 'Reminder about a message'}
   const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
   const options = {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)}
-  await self.onScreen.show(saying.title, options)
-  await ifForgotten(tag, how => self.onScreen.show(saying.title, {...options, ...how}))
+  const showIt = how => self.onScreen.show(saying.title, {...options, ...how})
+  await showIt()
+  await ifForgotten(tag, showIt)
   if (said) await checkAgain(tag, data)
 }
 
@@ -657,6 +658,8 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChang
 
 /** Goes up whenever the browser is given a notification or one is taken down, so that whoever has looked at what's there knows to look again. */
 let given = 0
+/** The same for each tag alone. */
+const lastWithTag = new Map()
 /** By tag, what the last one says until it shows. */
 const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
@@ -838,6 +841,7 @@ const putRight = async (tag, race) => {
  *  one later. */
 const inOrder = async (tag, act) => {
   const number = ++given
+  lastWithTag.set(tag, number)
   const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
@@ -852,11 +856,11 @@ const inOrder = async (tag, act) => {
     if (!--race.running) races.delete(tag)
   }
 }
-/** Shows one anew if the browser has forgotten it, unless something was shown or taken down meanwhile. Once is enough: it takes the place of what's on the
- *  screen by now, and that's never forgotten. */
+/** Shows one anew if the browser has forgotten it, unless it was changed or taken down meanwhile. Once is enough: it takes the place of what's on the
+ *  screen by now, and that isn't forgotten. */
 const ifForgotten = async (tag, showAgain) => {
-  const before = given
-  if (await self.onScreen.isForgotten(tag) && given === before) await showAgain({renotify: false, silent: true})
+  const before = lastWithTag.get(tag)
+  if (await self.onScreen.isForgotten(tag) && lastWithTag.get(tag) === before) await showAgain({renotify: false, silent: true})
 }
 /** A newer one replaces the last with this tag. */
 const give = async (tag, data, options) => {
