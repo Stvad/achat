@@ -376,15 +376,15 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const last = messages.at(-1)
   const newest = loaded.at(-1)
+  const sending = newest?.mine && ['sending', 'waiting'].includes(newest.status) ? newest.id : null
+  /** Unknown until the conversation has loaded. One can be on its way then from before, or have been written while it was loading. */
+  const [wasSending, setWasSending] = useState<string | null>()
   const [openedAt] = useState(() => Date.now())
-  /** One can still be on its way from before. */
-  const sending = newest?.mine && ['sending', 'waiting'].includes(newest.status) && newest.sentAt >= openedAt ? newest.id : null
-  const [wasSending, setWasSending] = useState<string | null>(null)
   /** What was just sent, until the view goes there. It can have been sent before it's drawn. */
   const [justSent, setJustSent] = useState<string | null>(null)
-  if (sending !== wasSending) {
+  if (newest && sending !== wasSending) {
     setWasSending(sending)
-    if (sending) setJustSent(sending)
+    if (sending && (wasSending !== undefined || newest.sentAt >= openedAt)) setJustSent(sending)
   }
   useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
   // Something else could get its id later.

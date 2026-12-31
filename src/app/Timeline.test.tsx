@@ -190,6 +190,15 @@ it('goes to what they sent before the conversation had loaded', async () => {
   expect(topOf(rows().at(-1)!)).toBe(view - height)
 })
 
+it('doesn’t take one from before for that, though it comes with the rest only then', async () => {
+  const {rows, topOf, view} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBeGreaterThan(view)
+})
+
 it('counts only what’s on the screen as read of what came while they were away, also when their message goes out by itself', async () => {
   layOut()
   firstUnreadId = null
