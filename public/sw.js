@@ -671,12 +671,12 @@ const composeReaction = (push, {room, told: about, show = 'nothing', last}) => {
 }
 
 /** The data of a notification with one more message in it than `last`, that of the one it replaces. `told` is undefined if nothing can be. */
-const compose = (push, {room, told, show = 'nothing', last}) => {
+const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}) => {
   const {words} = self
   const {roomId, eventId} = push
   const threadId = isOpen(show) ? push.threadId : undefined
   const {who, where, titleSaysWho} = placeOf(push, {room, show})
-  const {lines: earlier = [], arrived, ids = [arrived], had = earlier.reduce((sum, {count = 1}) => sum + count, 0), count = had, mentionedAt} = last?.show === show ? last : {}
+  const {lines: earlier = [], arrived, ids = [arrived], had = earlier.reduce((sum, {count = 1}) => sum + count, 0), count = had, mentionedAt} = last?.show === show && (last.onlyCertain ?? false) === onlyCertain ? last : {}
   // The homeserver sends one again if it didn't hear that it arrived.
   const isRepeated = ids.includes(eventId)
   const {text, isForMe} = show === 'message' && who && told ? told : {}
@@ -686,7 +686,7 @@ const compose = (push, {room, told, show = 'nothing', last}) => {
   return {
     isRepeated,
     data: {
-      roomId, threadId, arrived: newest.arrived, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show,
+      roomId, threadId, arrived: newest.arrived, ids: isRepeated ? ids : [...ids, eventId].slice(-REMEMBERED), lines, show, ...(onlyCertain && {onlyCertain}),
       heading: threadId && where ? `Thread ${titleSaysWho ? 'with' : 'in'} ${where}` : where || 'achat',
       /** Whom the title names, so that the text needn't. */
       titled: titleSaysWho ? who : null,
@@ -798,7 +798,7 @@ const GATHER_MS = 250
 /** By tag, the texts to be put in, by message. */
 const gathered = new Map()
 /** Puts the text of a message into the notification that came without it. Resolves to whether that's there now. */
-const fillIn = async (push, {text, isForMe}) => {
+const fillIn = async (push, {text, isForMe}, wasOnlyCertain) => {
   if (!self.words.isCounted(text)) return false // only calls, of which nothing would be shown
   const tag = tagOf(push.roomId, push.threadId)
   if (!gathered.has(tag)) {
@@ -809,7 +809,7 @@ const fillIn = async (push, {text, isForMe}) => {
     }))})
   }
   const {texts, filled} = gathered.get(tag)
-  texts.set(push.eventId, {text, isForMe: isForMe && push.sender?.id})
+  texts.set(push.eventId, {text, isForMe: isForMe && push.sender?.id, wasOnlyCertain})
   const done = await Promise.race([filled, pause(GIVE_UP_MS)]).catch(error => console.warn('A text couldn’t be put in', error))
   return !!done?.has(push.eventId)
 }
@@ -818,14 +818,15 @@ const fillAll = async (tag, {roomId}, texts) => {
   for (;;) {
     const before = given
     const [known, look] = await Promise.all([knownOf(roomId), lookIn(roomId)])
-    const {room, show} = known
+    const {room, show, onlyCertain} = known
     if (show !== 'message') return new Set()
     const coming = onItsWay.get(tag)
     const [there] = await self.registration.getNotifications({tag}).catch(() => [])
     if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
     let data = coming ?? newestOf(there) // none once it was read, dismissed or taken down
     const done = new Set()
-    for (const [id, {text, isForMe}] of data?.show === show ? texts : []) {
+    for (const [id, {text, isForMe, wasOnlyCertain}] of data?.show === show ? texts : []) {
+      if (onlyCertain && !wasOnlyCertain) continue
       const filled = self.words.withText(data.lines ?? [], id, text)
       if (!filled) continue
       done.add(id)
@@ -833,7 +834,8 @@ const fillAll = async (tag, {roomId}, texts) => {
     }
     if (!done.size) return done
     await give(tag, data, {...look, ...addressFor(data, known), renotify: false, silent: true, actions: [REPLY]})
-    if ((await knownOf(roomId)).show === show) return done
+    const now = await knownOf(roomId)
+    if (now.show === show && now.onlyCertain === onlyCertain) return done
     await takeDown(tag) // signed out meanwhile, or chose to see less
     return new Set()
   }
@@ -847,7 +849,9 @@ const handleMessage = async push => {
   const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
   const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
-  const reading = knownOf(roomId).then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain}, kept)))
+  /** What was chosen when the message was to be read. */
+  const asked = knownOf(roomId)
+  const reading = asked.then(({room, show, onlyCertain}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, {encrypted: room.encrypted, onlyCertain}, kept)))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
       return {why: 'error', error: error?.name}
@@ -868,13 +872,14 @@ const handleMessage = async push => {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId)
-      const {room, show} = known
+      const {room, show, onlyCertain} = known
       const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
       const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
       if (given !== before) continue // One that came later didn't wait for this any more, and must not be replaced.
-      const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told, show, last})
+      const mayTell = !onlyCertain || (await asked).onlyCertain // or it was read by the looser choice
+      const {data, isRepeated} = (isAboutReaction ? composeReaction : compose)(push, {room, told: mayTell ? told : undefined, show, onlyCertain, last})
       // Each one of the room carries it on, and it's gone once they all are: whoever dealt with them wants to hear of what's new.
       const now = Date.now()
       const lastSound = (kind, isAnywhere = false) => Math.max(0, ...[...there.map(newestOf), ...coming.values()].map(data => ((isAnywhere || data?.roomId === roomId) && data?.[kind] <= now ? data[kind] : 0)))
@@ -889,7 +894,7 @@ const handleMessage = async push => {
       else if (last?.invited) data.invited = last.invited
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
-      const wanted = ({show, room: {look}}) => JSON.stringify([show, look])
+      const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
       const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) await takeDown(tag, data.arrived)
@@ -901,7 +906,7 @@ const handleMessage = async push => {
   if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
-  const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told)})}))
+  const filled = soon?.then(async ({told, ...more}) => ({...more, ...(told && canChangeQuietly() && {isFilled: await fillIn(push, told, (await asked).onlyCertain)})}))
   if (filled) goOnWith(filled)
   await Promise.all([noted, noteText?.({...read, soon: filled})])
 }

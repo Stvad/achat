@@ -21,7 +21,7 @@ A message can come with a key that this device doesn't have yet. While achat is 
 That left out all chats from a bridge. Its bot encrypts with its own device what people write elsewhere, and their accounts have no keys. It also left out messages whose key came from the backup, and those from a device that its owner hasn't confirmed.
 
 - **By default** any key counts that was made for this room and opens the message.
-- **With “Show the text only if it's certain who wrote it”** in Settings, for each device, it's as before. Chats from a bridge then say only “New message”.
+- **With “Show the text only if it's certain who wrote it”** in Settings, for each device, it's as before. Chats from a bridge then say only “New message”. Chats that aren't encrypted show their text either way: who wrote it, only the homeserver ever says there.
 - **Either way:** a key made for another room never counts, nor does a text for another room. What came without encryption into an encrypted room stays without its text. The choice of what notifications show, and an extension that wants less, go first.
 
 **What the default gives up.** Who wrote a message, only the homeserver says then. It could make up a message from anybody, with a key of its own, and a notification would show it.
