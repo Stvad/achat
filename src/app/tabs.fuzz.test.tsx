@@ -513,27 +513,36 @@ fuzz('erases no login that nobody asked to erase when the browser loses the note
   })))
 
 it('leaves nothing that listens, which would keep every case in memory until there’s none left', async () => {
-  const listening = new Map<string, number>()
-  const count = (type: string, by: number) => listening.set(type, (listening.get(type) ?? 0) + by)
-  const [ofWindow, ofDocument] = [[addEventListener, removeEventListener], [document.addEventListener.bind(document), document.removeEventListener.bind(document)]]
-  const counted = (real: typeof addEventListener, by: number) => (...given: Parameters<typeof addEventListener>) => {
-    count(given[0], by)
-    real(...given)
+  type Listen = typeof addEventListener
+  let listening: Parameters<Listen>[] = []
+  const watched = (target: Window | Document) => {
+    const [add, remove]: Listen[] = [target.addEventListener.bind(target), target.removeEventListener.bind(target)]
+    return {
+      addEventListener: (...given: Parameters<Listen>) => {
+        listening.push(given)
+        add(...given)
+      },
+      removeEventListener: (...given: Parameters<Listen>) => {
+        listening = listening.filter(([type, listener]) => type !== given[0] || listener !== given[1])
+        remove(...given)
+      },
+    }
   }
-  vi.stubGlobal('addEventListener', counted(ofWindow[0], 1))
-  vi.stubGlobal('removeEventListener', counted(ofWindow[1], -1))
-  Object.assign(document, {addEventListener: counted(ofDocument[0], 1), removeEventListener: counted(ofDocument[1], -1)})
-  await inWorld(async world => {
-    await visit(world, 0)
-    await world.open() // it closes while its engine and its page still listen
-    world.close(world.browser.pages[0])
-    await visit(world, 0)
-    expect(listening.get('online')).toBeGreaterThan(0)
-    expect(listening.get('visibilitychange')).toBeGreaterThan(0)
-  })
-  Reflect.deleteProperty(document, 'addEventListener')
-  Reflect.deleteProperty(document, 'removeEventListener')
-  expect([...listening].filter(([, many]) => many > 0)).toEqual([])
+  Object.entries(watched(window)).forEach(given => vi.stubGlobal(...given))
+  Object.assign(document, watched(document))
+  try {
+    await inWorld(async world => {
+      await visit(world, 0)
+      await world.open() // it closes while its engine and its page still listen
+      world.close(world.browser.pages[0])
+      await visit(world, 0)
+      expect(listening.map(([type]) => type)).toEqual(expect.arrayContaining(['online', 'visibilitychange']))
+    })
+  } finally {
+    Reflect.deleteProperty(document, 'addEventListener')
+    Reflect.deleteProperty(document, 'removeEventListener')
+  }
+  expect(listening).toEqual([])
 })
 
 it('erases a login when someone signs out', () => inWorld(async world => {
