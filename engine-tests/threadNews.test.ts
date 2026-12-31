@@ -227,7 +227,7 @@ it('tells the server what was read also when achat was closed before that had he
     return new Promise(() => {}) // it never gets to the server
   }
   achat().chat.threads.markAllRead(room).catch(() => {})
-  await asked.promise
+  await soon(() => asked.promise)
   expect(await receiptsIn(alice, room)).not.toHaveProperty([untold])
   achat().cutOff()
   phone.network.between = null
