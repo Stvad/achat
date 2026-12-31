@@ -43,10 +43,14 @@ it('shows what was typed last, before and after it’s sent, and never anything 
   expect(find('dinner at **9**')).toMatchObject({isChanging: true, content: {html: expect.stringContaining('<strong>9</strong>')}})
   await edit('dinner at **9**', 'dinner at 10')
   const shown = new Set<string>()
-  chat.subscribe(() => chat.messages(roomId).filter(({mine}) => mine).forEach(({body}) => shown.add(body)))
+  const look = () => chat.messages(roomId).filter(({mine}) => mine).forEach(({body}) => shown.add(body))
+  chat.subscribe(look)
   letGo()
   await bobHas('dinner at 10')
-  await soon(() => expect(find('dinner at 10')?.isChanging).toBe(false))
+  await soon(() => {
+    look() // the chat tells of changes only now and then
+    expect(find('dinner at 10')?.isChanging).toBe(false)
+  })
   expect([...shown]).toEqual(['dinner at 10'])
   await stop()
   await (await open()).sent('dinner at 10')
