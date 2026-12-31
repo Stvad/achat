@@ -114,7 +114,7 @@ it('changes the marks in an open chat as they read, says when that was, and noth
   const lamp = await say(cabin, 'And the lamp')
   await listed(achat, cabin, 'And the lamp', false)
 
-  await achat.stop()
+  achat.cutOff()
   achat = await open()
   await listed(achat, cabin, 'And the lamp', false)
   await marks({'Found them all': true, 'And the lamp': false})

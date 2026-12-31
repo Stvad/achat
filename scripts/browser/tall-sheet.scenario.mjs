@@ -44,7 +44,10 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   const {room_id: tent} = await alice.createRoom({name: 'Tent', invite: [bob.getUserId()], is_direct: true, initial_state: [encryption]})
   await bob.joinRoom(tent)
   await alice.setAccountData('m.direct', {[bob.getUserId()]: [tent]})
-  await alice.sendTextMessage(tent, 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp')
+  const {event_id: tarp} = await alice.sendTextMessage(tent, 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp')
+  // The mark for what was read has a colour of its own.
+  const readUpTo = (room, id) => post(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(room)}/receipt/m.read/${encodeURIComponent(id)}`, bob.getAccessToken())
+  await readUpTo(tent, tarp)
   const {room_id: space} = await alice.createRoom({name: 'Summer', creation_content: {type: 'm.space'}})
   const {room_id: group} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(group)
@@ -53,14 +56,14 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await alice.invite(group, cleo.getUserId())
   await cleo.joinRoom(group)
   const {event_id: nine} = await (await plainText(cleo, group, 'Nine is fine')).json()
-  await post(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(group)}/receipt/m.read/${encodeURIComponent(nine)}`, bob.getAccessToken())
+  await readUpTo(group, nine)
   cleo.stopClient()
   await page.goto(app)
   await signIn()
   await unlock()
   // Encrypted: the picker says of others that they aren't, in place of the last words.
   const row = (where, name) => where.locator('.rooms > li', {hasText: name})
-  const markOf = where => row(where, 'Tent').getByRole('img', {name: 'Yours, sent'})
+  const markOf = where => row(where, 'Tent').getByRole('img', {name: 'Yours, read'})
   await markOf(page).waitFor()
   const [words, when] = await Promise.all(['.preview', '.room-when'].map(part => row(page, 'Tent').locator(part).boundingBox()))
   assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
@@ -417,4 +420,28 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await assertReadable(['bar trust'])
   await page.emulateMedia({colorScheme: null})
   step('with a theme that has hardly any contrast, small signs can be read on what’s behind them, wherever they stand')
+
+  await page.setViewportSize({width: 390, height: 844})
+  await page.clock.install()
+  await page.goto(`${app}/#/room/${encodeURIComponent(evening)}`)
+  await page.reload()
+  await (await menuOf(page, 'shall we?')).getByRole('button', {name: 'Remind me'}).click()
+  await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
+  await page.locator('.message', {hasText: 'shall we?'}).getByRole('link', {name: /⏰/}).waitFor()
+  await page.clock.fastForward('01:01:00')
+  const due = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
+  await due.waitFor()
+  await page.locator('.room-banners[data-settling]').waitFor({state: 'detached'})
+  await shot('reminder')
+  assert.ok(await lies(due.getByRole('button').first()))
+  assert.deepEqual(await due.evaluate(banner => {
+    banner.parentElement.setAttribute('data-settling', '')
+    const hit = [banner.querySelector('button'), banner].map(element => {
+      const {x, y, width, height} = element.getBoundingClientRect()
+      return document.elementFromPoint(x + width / 2, y + height / 2) === banner
+    })
+    banner.parentElement.removeAttribute('data-settling')
+    return hit
+  }), [true, true])
+  step('while what lies over the conversation takes no taps, they don’t reach what’s behind it')
 }
