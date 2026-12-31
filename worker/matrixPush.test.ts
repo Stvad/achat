@@ -75,8 +75,21 @@ describe('the Matrix push gateway', () => {
     expect(await passedOn({...from, type: 'm.room.encrypted', content: {...content, device_id: 'PHONE', sender_key: 'key'}})).toEqual({...base, threadId, sender, room, event: {type: 'm.room.encrypted', content}})
   })
 
+  it('says that words are hidden, and passes on nothing else of formatted text', async () => {
+    const content = async (formatted_body: unknown) => (await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'It was Sam', formatted_body}})).event!.content
+    for (const html of ['It was <span data-mx-spoiler>Sam</span>', '<SPAN DATA-MX-SPOILER="end">Sam</SPAN>']) expect(await content(html)).toEqual({msgtype: 'm.text', body: 'It was Sam', formatted_body: '<span data-mx-spoiler>'})
+    for (const html of ['It was <b>Sam</b>', {}, undefined]) expect(await content(html)).toEqual({msgtype: 'm.text', body: 'It was Sam'})
+  })
+
+  it('cuts a caption and a file’s name alike, because a text that’s the name isn’t shown', async () => {
+    const name = `${'long '.repeat(150)}.jpg`
+    const {body, filename}: {body?: string; filename?: string} = (await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.image', body: name, filename: name}})).event!.content
+    expect(body).toBe(filename)
+  })
+
   it('still says who and where if the message doesn’t fit', async () => {
-    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toHaveLength(500)
+    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toBe(`${'é'.repeat(500)}…`)
+    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'letters '.repeat(100)}})).event!.content.body, 'up to between two words').toBe(`${'letters '.repeat(61)}letters…`)
     expect(await passedOn({...from, type: 'm.room.encrypted', content: {ciphertext: 'x'.repeat(5000)}})).toEqual({...base, threadId, sender, room})
   })
 

@@ -221,6 +221,25 @@ describe('having loaded', () => {
     expect(chat.ready()).toBe(true)
   })
 
+  it('goes by the last message in a chat of one’s own bridge, also if it’s known only after the list that it’s one', async () => {
+    const [ME, FAY] = ['@me:x', '@fay:own.bridge']
+    const [said, joining] = [item('said', {sender: FAY, sender_name: 'Fay', is_own: false, timestamp: 100}), item('joined', {sender: ME, is_own: true, timestamp: 5000, content: {kind: 'membership', user_id: ME, change: 'joined'}})]
+    const bridges = Promise.withResolvers<object>()
+    const {engine, emit} = fakeEngine({
+      account: {setReadReceipts: async () => null, data: ({event_type: type}: {event_type: string}) => (type === 'dev.achat.invitations' ? bridges.promise : Promise.resolve({}))},
+      timeline: {subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, subscribe: async () => ({subscription: 2, items: [said, joining], read_marker: null}), paginate: async () => ({reached_end: true, added: false})},
+    })
+    const chat = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+    onTestFinished(() => chat.dispose())
+    await Promise.resolve()
+    emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{room_id: '!r:x', display_name: 'Fay', state: 'joined', room_kind: 'text', is_direct: true, direct_targets: [FAY], tags: [], counts: {}, notification: {},
+      latest_event: {sender: ME, own: true, sender_label: null, kind: 'text', body: '', timestamp: 5000, sending: false, event_id: '$joined'}}]}]})
+    await vi.waitFor(() => expect(chat.rooms()).toHaveLength(1))
+    expect(chat.rooms()[0].preview).toBe('')
+    bridges.resolve({servers: ['own.bridge']})
+    await vi.waitFor(() => expect(chat.rooms()[0].preview).toBe('said'))
+  })
+
   it('doesn’t wait for a list that can’t be had', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const {promise, reject} = Promise.withResolvers<never>()

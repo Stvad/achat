@@ -65,7 +65,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     const {event_id: eventId} = await (await plainText(bob, id, body)).json()
     sent.push(eventId)
     await push(eventId, body)
-    await shows({room: [`Lake house${sent.length > 1 ? ` (${sent.length})` : ''}`, ['I do.', 'Or not.', 'Who can?'].slice(0, sent.length).map((text, i) => (i ? `\u2002\u2002${text}` : `Bob: ${text}`)).join('\n')]})
+    await shows({room: [`Lake house${sent.length > 1 ? ` (${sent.length})` : ''}`, ['I do.', 'Or not.', 'Who can?'].slice(0, sent.length).map((text, i) => (i ? `\u200E \u200E \u200E \u200E ${text}` : `Bob: ${text}`)).join('\n')]})
   }
   for (const body of ['a small one', 'a big one']) {
     const {event_id: eventId} = await sendInThread(bob, id, root, body)
@@ -77,7 +77,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
 
   assert.equal((await read(sent[1], 'main')).status, 200)
   await page.goto(app)
-  await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', 'Bob: a small one\n\u2002\u2002a big one']})
+  await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', 'Bob: a small one\n\u200E \u200E \u200E \u200E a big one']})
   step('and only those that are left, once achat hears that some were read elsewhere')
 
   assert.equal((await read(sent[2], 'main')).status, 200)

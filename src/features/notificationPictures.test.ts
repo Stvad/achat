@@ -26,7 +26,10 @@ beforeEach(() => {
   works()
   keeper = createPictureKeeper(urlOf, draw)
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 it('keeps the picture of each room, its letters if it has none, and nothing without either', async () => {
   await follow([room('!a:x', {picture: 'mxc://a'}), room('!b:x'), room('!c:x', {name: '!!!'})])
@@ -102,10 +105,65 @@ it('goes on without a picture that never comes, and after storage failed', async
   expect(Object.keys(icons())).toContain('!c:x')
 })
 
-it('has enough with the rooms that are used', async () => {
+it('has them also for hundreds of rooms where nobody has written for long, but not for any number', async () => {
+  await follow(Array.from({length: 510}, (_, i) => room(`!${i}:x`, {lastActivity: i})))
+  expect(kept.size).toBe(500)
+  expect([kept.has('/picture/!10%3Ax'), kept.has('/picture/!9%3Ax')]).toEqual([true, false])
+})
+
+it('gets the pictures of the newest rooms first', async () => {
+  await follow([1, 3, 2].map(at => room(`!${at}:x`, {picture: `mxc://${at}`, lastActivity: at})))
+  expect(urlOf.mock.calls.flat()).toEqual(['mxc://3', 'mxc://2', 'mxc://1'])
+})
+
+it('turns to what changed as soon as it can, not only after all others', async () => {
+  const slow = Promise.withResolvers<string>()
+  urlOf.mockImplementationOnce(() => slow.promise)
+  const [a, b] = [room('!a:x', {picture: 'mxc://a', lastActivity: 2}), room('!b:x', {picture: 'mxc://b'})]
+  const first = follow([a, b])
+  await vi.waitFor(() => expect(urlOf).toHaveBeenCalled())
+  const second = follow([a, b, room('!c:x')])
+  slow.resolve('blob:mxc://a')
+  await Promise.all([first, second])
+  expect(draw.mock.calls.map(([{id}]) => id)).toEqual(['!a:x', '!c:x', '!b:x'])
+})
+
+it('asks for a few at most while none can be had, gives the rest letters, and next time begins with others', async () => {
+  const now = Array.from({length: 10}, (_, i) => room(`!${i}:x`, {picture: `mxc://${i}`, lastActivity: -i}))
+  urlOf.mockRejectedValue(new Error('too busy'))
+  await follow(now)
+  expect(urlOf.mock.calls.flat()).toEqual(['mxc://0', 'mxc://1', 'mxc://2'])
+  expect(Object.keys(icons())).toHaveLength(10)
+  urlOf.mockImplementation(async picture => {
+    if (/[0-2]$/.test(picture)) throw new Error('gone')
+    return `blob:${picture}`
+  })
+  keeper.retry()
+  await follow(now)
+  expect(Object.values(icons()).filter(icon => icon.startsWith('data:blob'))).toHaveLength(7)
+  works()
+  keeper.retry()
+  await follow(now)
+  expect(icons()['!0:x'], 'whenever it can be had after all').toBe('data:blob:mxc://0')
+})
+
+it('tries again what failed also while it’s still busy with the others', async () => {
+  const slow = Promise.withResolvers<string>()
+  urlOf.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(() => slow.promise)
+  const now = [room('!a:x', {picture: 'mxc://a', lastActivity: 2}), room('!b:x', {picture: 'mxc://b'})]
+  const first = follow(now)
+  await vi.waitFor(() => expect(urlOf).toHaveBeenCalledTimes(2))
+  keeper.retry()
+  const second = follow(now)
+  slow.resolve('blob:mxc://b')
+  await Promise.all([first, second])
+  expect(icons()).toEqual({'!a:x': 'data:blob:mxc://a', '!b:x': 'data:blob:mxc://b'})
+})
+
+it('has fewer where they take much more space', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('iPad')
   await follow(Array.from({length: 40}, (_, i) => room(`!${i}:x`, {lastActivity: i})))
   expect(kept.size).toBe(30)
-  expect(kept.has('/picture/!39%3Ax')).toBe(true)
 })
 
 it('draws the sign that an extension wants there, whatever picture there is, and the picture again without one', async () => {

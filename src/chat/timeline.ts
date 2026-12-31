@@ -76,10 +76,12 @@ interface Options {
   arrive?: (items: readonly TimelineItemView[]) => void
   /** Changes in the list what the engine can't tell of a locked message. Again after each change, because the engine still can't. */
   putRight?: (items: TimelineItemView[]) => void
+  /** Gets what isn't in the list because it only says something about something else, also when its key comes later. */
+  hear?: (items: readonly TimelineItemView[]) => void
   /** Makes it a list around this message. */
   centre?: string | null
 }
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, putRight = () => {}, centre = null}: Options = {}): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, putRight = () => {}, hear = () => {}, centre = null}: Options = {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
@@ -152,7 +154,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     } else if (event.type === 'timeline_pagination') {
       reachedStart = event.reached_start
       if (!event.loading) loads++ // a page can be only what isn't in the list
-    } else return
+    } else {
+      if (event.type === 'timeline_aggregations') hear(event.items)
+      return
+    }
     void changed(sending)
   })
 
