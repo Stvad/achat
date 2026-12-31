@@ -830,9 +830,11 @@ describe('what’s in a thread goes only once each of its messages is known to b
   })
   it('so the service worker doesn’t go by the app’s number either', async () => {
     const {push, now, tell} = device()
-    for (const said of ['I do', 'Or not']) await push({threadId: '$one', ...text(said)})
-    await tell(GROUP, [], 0, {threads: {$one: {left: 1, heard: ['$0', '$1']}}, isSure: true})
-    expect(now(GROUP, '$one')?.[0], 'one was read').toBe('Thread in Dinner')
+    for (const said of ['I do', 'Or not', 'Who else?']) await push({threadId: '$one', ...text(said)})
+    await tell(GROUP, [], 0, {threads: {$one: {left: 1, heard: ['$0']}}, isSure: true})
+    expect(now(GROUP, '$one')?.[0], 'achat has only heard of the first one').toBe('Thread in Dinner (3)')
+    await tell(GROUP, [], 0, {threads: {$one: {left: 1, heard: ['$0', '$2']}}, isSure: true})
+    expect(now(GROUP, '$one')?.[0], 'two were read').toBe('Thread in Dinner')
     await tell(GROUP, [], 0, {threads: {}, isSure: true}) // achat has started anew, and knows nothing yet
     expect(now(GROUP, '$one')).toBeDefined()
   })

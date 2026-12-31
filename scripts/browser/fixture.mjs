@@ -171,6 +171,8 @@ export const startGate = async homeserver => {
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
+    lookupsHeld: null,
     /** The requests that have no answer yet. */
     unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -231,6 +233,7 @@ export const startGate = async homeserver => {
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
       if (++gate.pagesAsked > 1 && gate.held) {
