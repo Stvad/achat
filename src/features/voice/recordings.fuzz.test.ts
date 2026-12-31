@@ -90,6 +90,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
           return id
         }
         const {later, answer, answerAll} = createAnswers()
+        vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = () => later(() => .1).catch(() => 0).then(sound => ({getChannelData: () => Float32Array.of(sound)})) })
 
         const send = async (room: string, {file, threadId}: OutgoingAttachment) => {
           const {no, sound} = read(file, await file.arrayBuffer())
@@ -129,7 +130,7 @@ fuzz('sends a recording, throws it away when asked, or still has it, however oft
             const off = () => { microphone.on = false }
             const last = () => later(() => microphone.give(true))
             return {
-              level: () => 0.5,
+              level: () => (microphone.recorded?.no ?? 0) % 2 / 2, // every other one is measured afterwards
               stop: () => { off(); return last().then(() => new Blob(chunks)) },
               cancel: () => { off(); void last().catch(() => {}) },
               onPiece: listener => { hear = listener },
