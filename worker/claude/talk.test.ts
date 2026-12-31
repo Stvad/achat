@@ -508,7 +508,7 @@ describe('a message in the thread', () => {
       world.starts = [new Response('{}', {status: 400})]
       thread = (await world.write(OWNER, '@Claude show dates')).id
       await add(FRIEND, '@Claude in red')
-      expect(world.last().body).toMatch(/^Nobody is at work in this thread. Only whoever asked/)
+      expect(world.last().body).toMatch(/^I take requests from the owner and/)
     })
 
     it('doesn’t pass for the asker’s once they aren’t invited any more, also when they answer somebody', async () => {
@@ -544,17 +544,91 @@ describe('a message in the thread', () => {
       await world.push(id)
       expect(world.sent).toHaveLength(before)
       await add(FRIEND, '@Claude in green')
-      expect(world.last()).toMatchObject({body: expect.stringMatching(/Nobody is at work.*start your own request/), content: {'m.mentions': {user_ids: [FRIEND]}}})
+      expect(world.last()).toMatchObject({body: expect.stringMatching(/Nobody is at work.*only the owner and members invited by the owner can start one/), content: {'m.mentions': {user_ids: [FRIEND]}}})
     })
 
-    it('starts their own request under a message of theirs that wasn’t taken elsewhere', async () => {
+    it('goes on in the thread when they answer a message of it from the room', async () => {
       world.invited.set(FRIEND, OWNER)
       await world.session({state: 'leaving'})
-      const {id} = await world.write(FRIEND, '@Claude dark mode', {'m.relates_to': {'m.in_reply_to': {event_id: world.sent[0].id}}})
-      expect(world.briefs).toHaveLength(1)
-      thread = id
-      await add(FRIEND, '@Claude dark mode')
-      expect(world.briefs).toHaveLength(2)
+      await world.write(FRIEND, '@Claude dark mode', {'m.relates_to': {'m.in_reply_to': {event_id: world.sent[0].id}}})
+      expect(world.briefs[1]).toMatchObject({request: '@Claude dark mode', earlier_requests_in_this_thread: [{request: '@Claude show the weekday', asked_by: 'somebody else'}]})
+      expect(world.last().content).toMatchObject({'m.relates_to': {event_id: thread}})
+    })
+
+    describe('who is invited, once the session has ended,', () => {
+      beforeEach(async () => {
+        world.invited.set(FRIEND, OWNER)
+        world.invited.set(ADMIN, OWNER)
+        await add(FRIEND, 'in red')
+        await world.session({seen: 1})
+        await world.session({seen: 1, state: 'leaving'})
+        pass(1)
+      })
+
+      it('starts the next one with @Claude, as a request of their own that waits for the owner', async () => {
+        const {id} = await add(FRIEND, '@Claude in blue')
+        await world.push(id)
+        expect(world.briefs).toHaveLength(2)
+        // Their own words from before aren't marked as somebody else's.
+        expect(world.briefs[1]).toMatchObject({request: '@Claude in blue', earlier_requests_in_this_thread: [{asked_by: 'somebody else', said_since: [{who: 'they', text: 'in red'}]}]})
+        expect(world.rows('SELECT asker, look_because FROM claude_runs ORDER BY rowid')).toEqual([{asker: OWNER, look_because: expect.anything()}, {asker: FRIEND, look_because: expect.stringContaining('somebody else')}])
+        expect(world.last()).toMatchObject({body: expect.stringMatching(/^On it/), content: {'m.mentions': {user_ids: [FRIEND]}}})
+      })
+
+      it('then says what goes there, and whoever asked before can steer it, but not stop it', async () => {
+        await add(ADMIN, '@Claude in blue')
+        await add(ADMIN, 'and bold')
+        await add(FRIEND, 'and short')
+        await add(FRIEND, '@Claude stop')
+        expect(await world.session()).toMatchObject({stop: false, follow_ups: [{text: 'and bold'}, {text: '(by somebody else who may steer) and short'}, {text: '(by somebody else who may steer) @Claude stop'}]})
+        await add(ADMIN, 'stop')
+        expect(await world.session({seen: 4})).toMatchObject({stop: true})
+      })
+
+      it('stops nothing of others with “@Claude stop”, and starts nothing', async () => {
+        await add(FRIEND, '@Claude stop')
+        expect(world.last().body).toMatch(/^Nothing that you asked for is running/)
+        expect(world.briefs).toHaveLength(1)
+        expect(world.rows('SELECT stop_at FROM claude_runs')).toEqual([{stop_at: null}])
+      })
+
+      it('stops only their own', async () => {
+        await add(FRIEND, '@Claude in blue')
+        await add(FRIEND, 'stop')
+        expect(world.rows('SELECT asker FROM claude_runs WHERE stop_at IS NOT NULL')).toEqual([{asker: FRIEND}])
+      })
+
+      it('isn’t taken for the one whom a question was for', async () => {
+        await add(OWNER, '@Claude in blue')
+        await world.session({said: {id: 'one', text: 'Light or dark?'}})
+        await world.session({state: 'leaving'})
+        pass(1)
+        await add(FRIEND, 'dark')
+        expect(world.briefs).toHaveLength(2)
+        await add(FRIEND, '@Claude dark')
+        expect(world.briefs[2]).not.toHaveProperty('answers_question')
+        expect(JSON.stringify(world.briefs[2])).toContain('Light or dark?')
+      })
+
+      it('uses up their own requests of the day, and nobody else’s', async () => {
+        world = createWorld({dailyLimit: 1})
+        vi.stubGlobal('fetch', world.fakeFetch)
+        world.invited.set(FRIEND, OWNER)
+        thread = (await world.write(OWNER, '@Claude show dates')).id
+        for (const words of ['@Claude in red', '@Claude in blue']) {
+          await world.session({state: 'leaving'})
+          await add(FRIEND, words)
+        }
+        expect(world.briefs).toHaveLength(2)
+        expect(world.last().body).toContain('That’s all for today')
+      })
+    })
+
+    it('starts the next one, too, if the session ends at that moment', async () => {
+      world.invited.set(FRIEND, OWNER)
+      rightBefore('INSERT INTO claude_follow_ups', () => world.session({state: 'leaving'}))
+      await add(FRIEND, '@Claude in red')
+      expect(world.briefs[1]).toMatchObject({request: '@Claude in red'})
     })
 
     it('starts nothing in a thread without a request', async () => {
@@ -1258,6 +1332,7 @@ it('rejects an older request pushed into another person’s newer thread', async
   pass(-1)
   await add(FRIEND, '@Claude change dates')
   expect(world.briefs).toHaveLength(1)
+  expect(world.last().body).toContain('Please write it again')
 })
 
 describe('when the clock of the asker’s homeserver is ahead', () => {

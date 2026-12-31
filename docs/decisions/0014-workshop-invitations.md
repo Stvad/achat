@@ -12,7 +12,9 @@ Keep the existing scheduled task and its per-person limits. This uses the ownerâ
 
 - **Friends invited by the owner can steer it.** They could ask for the same themselves. If they disagree, whoever asked has the last word. That's only what the session is told: no program checks it.
 - **For everybody else in the room it's information,** not an instruction, because other members can let people in.
-- **Only whoever asked and the owner can stop a session or start another in the thread.** So an old thread can't use up somebody else's requests.
+- **Only whoever asked and the owner can stop a session.**
+- **Everybody who may ask can start the next one in the thread, with `@Claude`** (requested 2026-12-31; before, only whoever asked and the owner could). It's a request of their own: it counts as one of theirs that day, so an old thread can't use up somebody else's, and they're then the one who has the last word. Whoever asked before can steer it, or start the one after it.
+- **An answer without `@Claude` to a session's last question still takes whoever asked, or the owner.** Friends also talk among themselves there.
 - **Such a change always waits for the owner,** as with any words that aren't the asker's.
 - **What others say has less room of its own** in what the next session gets, so that nobody can crowd out what the asker said.
 

@@ -197,7 +197,7 @@ Since 2026-12-28, whoever began it. The owner chose it: they either leave a pull
 
 ### Undoing
 
-“@Claude undo that” in the thread makes a pull request that takes the change back. Whoever asked for the change can write that, and the owner. Others ask in the room, without answering a message of that thread. It's a request like any other, with the same approval. As an answer to one of Claude's messages, it means the change that the message is about, and otherwise the latest of the thread. If that isn't merged, there's nothing to take back, and Claude says so.
+“@Claude undo that” in the thread makes a pull request that takes the change back. Everybody who may ask for changes can write that. It's a request like any other, with the same approval. As an answer to one of Claude's messages, it means the change that the message is about, and otherwise the latest of the thread. If that isn't merged, there's nothing to take back, and Claude says so.
 
 - The session keeps what others have built since, and says what it couldn't take back. `worker/claude/task-prompt.md` says how. Tried once on a real change that later work had built on, by an agent with those instructions, not yet from the chat.
 - It takes as long as any request. A bad change that can't wait is quicker to undo on GitHub ([decision 8](decisions/0008-deploying.md)).
@@ -275,15 +275,15 @@ Nobody tells us which pull requests a change to `main` has broken. So after each
 | `stop` | The session ends after what it's doing right now. A pull request that is ready then waits for the owner, and nobody keeps it up to date any more. With one that is still a draft, nothing more happens |
 | Something, when there's a pull request already | It waits for the owner, because what you wrote may not be in it |
 | Something that answers another person's message, without `@Claude` | The session gets it with what it answers, or else the next one does, and the change waits for the owner. It doesn't count as an answer to the session's question, and `stop` stops nothing. With `@Claude`, it's said to Claude like anything else |
-| Anything, though the request is somebody else's | The session gets it, marked as not by whoever asked, or else the next one in the thread does. If the owner has invited you, it can change what's built, but whoever asked has the last word. Otherwise it's only information. You can't stop the session or start another there, and once it has ended, nothing tells you so unless you write `@Claude`. The change waits for the owner |
+| Anything, though the request is somebody else's | The session gets it, marked as not by whoever asked, or else the next one in the thread does. If the owner has invited you, it can change what's built, but whoever asked has the last word. Otherwise it's only information. You can't stop the session. The change waits for the owner. Once it has ended, nothing tells you so unless you write `@Claude` or have asked for something there before |
 | Text, after a session has ended whose last words were a question | A new session, which gets the request, the question and your answer. It counts as one of your requests that day |
 | Any other text, after the session has ended | Claude says once that it takes an `@Claude` to go on, unless somebody said `stop`. If the change is merged or closed, that notifies nobody, because it may be a "thanks" |
-| `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what both sides said |
+| `@Claude …`, after the session has ended | A new session, which knows what was asked in the thread before, and the latest of what was said. Everybody whom the owner has invited can do that, whoever asked before. It's then their request, and counts as one of theirs that day |
 | Something the session didn't get before it went silent | Claude says so, within an hour and a half |
 
 **What counts as a question:** that the last sentence of the session's last words ends with a question mark (`endsInQuestion` in `worker/claude/words.ts`). Not one in a quotation, in quotation marks or in code. The owner chose on 2026-12-27 that only answers to questions start a session, so that a late "thanks" costs nothing. A "thanks" right after an unanswered question does start one. It's a simple rule, so Claude says at the end of a session whether an answer is enough.
 
-- **It takes somebody who could ask for more there**: whoever made the request, or the owner. Once the owner has gone on with a friend's request, only they can, and Claude tells the friend when they write there. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
+- **It takes whoever made the thread's latest request, or the owner.** Others write `@Claude` with their answer. If somebody else has gone on with your request, Claude tells you so when you write there and nobody is at work. A picture without words, a reaction, an edit, or something that answers another message isn't an answer.
 - **Of several answers at once, one starts a session.** It gets the others, too, if they're by whoever asked or the owner. If not, Claude tells them.
 - **Only the latest session in the thread counts.** Once an answer has reached it, or somebody said `stop`, the question is closed. So is it if the session says something else after it, but not what it says in passing when it has put something right: nobody is notified of that.
 - **After three days a question is closed**, so that something meant for a friend in an old thread starts nothing.
@@ -299,7 +299,7 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 
 | | Can | Can't |
 |---|---|---|
-| A current member invited directly by the owner | Ask for a change, and steer their own request and those of others | Approve anything, stop somebody else's session, or overrule whoever asked. The last is only what sessions are told |
+| A current member invited directly by the owner | Ask for a change, and steer their own request and those of others, and start the next session in any thread | Approve anything, stop somebody else's session, or overrule whoever asked. The last is only what sessions are told |
 | Anyone else in the room | Tell a session something in its thread, as information | Ask for a change, steer or stop one |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
 | A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
