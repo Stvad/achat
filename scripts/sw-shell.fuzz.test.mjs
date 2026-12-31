@@ -126,8 +126,8 @@ const setUp = () => {
       told.push(news)
       world.hear?.(news)
     }}]}}
-    // Long enough for all that isn't slow.
-    const wait = act => void turns(8).then(act)
+    // Long enough for all that isn't slow. A look at whether anything still comes is longer than what's very slow.
+    const wait = (act, ms) => void turns(ms < 10_000 ? 8 : 100).then(act)
     /** The browser can stop it at any time: then nothing that it asked for comes any more. After `world.stopsAfter` more questions. */
     let isStopped = false
     const alive = act => (...given) => {

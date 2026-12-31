@@ -63,6 +63,8 @@ What a change does is read from a merge into today's `main`, not from comparing 
 9. **Keeping versions touches only its own cache**, `achat-shell-v1`: never the login, the keys or what's written but not sent.
 10. **A file is never written over.** Somebody may be reading it, and in WebKit that ends the process that has the storage. The page then says “Starting…” forever, because React draws through that process too. There can be two downloads of a file after achat was in the background. The one with more in it stays, because one can end too early without an error, and what's shorter is deleted first.
 
+11. **It doesn't wait for what doesn't come.** A newer service worker takes over only once the one before has nothing left to wait for, however often achat is loaded again. A download can hang for ever, such as after a phone was asleep. So once no download has brought anything for a minute, it stops waiting, and asks the server anew for whatever is wanted after that. A slow one goes on for as long as it brings something. The price: the browser may then end the service worker, and a download that would have gone on after more than a minute begins anew. In Chromium the newer one may still have to wait for the next reload, if the page itself is reading a download that stopped halfway.
+
 ## What this trusts
 
 - **What merges by itself, once that's on, nobody has read.** The rules above keep out mistakes in the places where those cost most, not malice: code in any part of the app can read what the app can, messages included. So this trusts that a session isn't led astray by something it reads, such as a package or a web page.
