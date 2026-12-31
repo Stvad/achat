@@ -2,7 +2,7 @@ import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {dropFurtherTaps, dropSecondTap, Settled, useSettled} from './settled'
-import {startTapping} from './settled.testing'
+import {pressAt, startTapping} from './settled.testing'
 
 let page: HTMLElement
 let root: Root
@@ -129,6 +129,14 @@ it('drops only a second tap in the same place, after one on something that goes 
   expect([click(1150, 212, 'mousedown'), click(1150, 20, 'mousedown')], 'nor would the focus go').toEqual([true, false])
   expect([click(1150, 20), click(1500, 200), heard.mock.calls.length]).toEqual([false, false, 2])
   button.remove()
+})
+
+it('takes no press for a second half once there was one elsewhere', () => {
+  const goesOn = (type: string, timeStamp: number, clientX?: number) => document.body.dispatchEvent(pressAt(type, timeStamp, {clientX}))
+  dropSecondTap({timeStamp: 1000, clientX: 50, clientY: 50})
+  expect([goesOn('mousedown', 1050), goesOn('contextmenu', 1060)]).toEqual([false, false])
+  goesOn('pointerdown', 1100, 300)
+  expect(goesOn('mousedown', 1200)).toBe(true)
 })
 
 it('drops all that go on as fast after a double tap, for however long, and none after a pause', async () => {

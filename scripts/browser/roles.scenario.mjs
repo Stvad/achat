@@ -22,8 +22,10 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const people = page.getByRole('region', {name: 'People'})
   const bobs = people.getByRole('button', {name: new RegExp(bobId.slice(1, bobId.indexOf(':')))})
   const menuOf = async row => {
-    await row.click()
-    return page.getByRole('dialog', {name: 'Person options'})
+    const menu = page.getByRole('dialog', {name: 'Person options'})
+    // Right after a menu closed, a press on what lay under it counts as the second half of a double click, and is dropped.
+    await until('the menu', async () => await menu.isVisible() || (await row.click(), menu.isVisible()))
+    return menu
   }
   /** Presses it, and answers what it asks. Resolves to the question. */
   const press = async (row, name, yes = true) => {

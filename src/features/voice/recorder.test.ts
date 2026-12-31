@@ -174,12 +174,45 @@ it('keeps a recording it can’t repackage as it is, but not one with nothing in
   expect(recorder.of('!b')).toEqual({phase: 'none', error: 'Nothing was recorded.'})
 })
 
+it('takes the wave from the recorded sound if none was measured while recording, also after achat closed', async () => {
+  const {recorder, microphone, sent, hear, device} = setUp()
+  microphone.level = () => 0
+  vi.stubGlobal('OfflineAudioContext', class {
+    decodeAudioData = async () => ({getChannelData: () => Float32Array.from({length: 300}, (_, i) => [.05, .1, .2][Math.floor(i / 100)])})
+  })
+  await recorder.start('!a')
+  vi.advanceTimersByTime(300)
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(0)
+  const again = await reopened(device)
+  await again.recorder.send('!a')
+  await recorder.send('!a')
+  for (const {mock} of [again.sent, sent]) expect(mock.calls[0][1].voice!.waveform.map(level => +level.toFixed(2))).toEqual([.25, .5, 1])
+  vi.unstubAllGlobals()
+})
+
+it('doesn’t unpack a recording for its wave while the page has the only copy', async () => {
+  const {recorder, microphone, hear, device} = setUp()
+  const unpack = vi.fn()
+  vi.stubGlobal('OfflineAudioContext', unpack)
+  microphone.level = () => 0
+  await recorder.start('!a')
+  device.fill()
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(300)
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
+  expect(unpack).not.toHaveBeenCalled()
+  recorder.discard('!a')
+  vi.unstubAllGlobals()
+})
+
 it('turns the microphone off when recording fails to start', async () => {
-  const track = {stop: vi.fn()}
+  const [track, close] = [{stop: vi.fn()}, vi.fn()]
   vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
   vi.stubGlobal('AudioContext', class {
     async resume() {}
-    close() {}
+    close = close
     createAnalyser() { return {fftSize: 8} }
     createMediaStreamSource() { return {connect() {}} }
   })
@@ -189,6 +222,7 @@ it('turns the microphone off when recording fails to start', async () => {
   })
   await expect(captureMicrophone()).rejects.toThrow('busy')
   expect(track.stop).toHaveBeenCalled()
+  expect(close, 'the meter too').toHaveBeenCalled()
   vi.unstubAllGlobals()
 })
 
