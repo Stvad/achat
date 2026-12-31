@@ -187,14 +187,16 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       wake?.()
       wake = null
     }}
-    /** As it was live before this: it asks the server itself, tries the one before once the newest is refused, and saves over whatever is there. */
-    const older = async tokens => {
+    /** As it was live before this: it asks the server itself, tries the one before once the newest is refused, and saves over whatever is there. But
+     *  not once another achat has its place: it asks for that right before (`isMine`, in its savedSession.ts since 26 December 2026). */
+    const older = async (tokens, isMine) => {
       const ask = refresh => fetch(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: refresh})})).catch(() => null)
       const before = await beforeOnDisk()
       for (const refresh of [tokens.refresh_token, ...(before?.of === tokens.refresh_token ? [before.refresh_token] : [])]) {
         const answer = await ask(refresh)
         if (answer?.ok) {
           const fresh = await answer.json()
+          if (!await unlessOver(isMine())) return null
           await unlessOver(putOnDisk(fresh, undefined, {refresh_token: refresh}))
           return fresh
         }
@@ -223,7 +225,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
           continue
         }
         const before = naps
-        const fresh = isOlder ? await older(tokens) : await renew(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})}))
+        const fresh = isOlder ? await older(tokens, isMine) : await renew(new Request('https://auth.x/token', {method: 'POST', body: new URLSearchParams({grant_type: 'refresh_token', refresh_token: tokens.refresh_token})}))
           .then(answer => (answer.ok ? answer.json() : 'refused'), () => null)
         if (fresh === 'refused') return void (achat.state = 'signed out')
         if (fresh) {
@@ -672,6 +674,30 @@ describe('an achat from before there was one keeper of the login', () => {
     const achat = openAchat({isOlder: true})
     await pass(15_000)
     expect([achat.state, worker.why]).toEqual(['works', 'achat is open'])
+  })
+
+  it('leaves the next one’s login alone when it wakes up in the middle of a renewal, and another has its place', async () => {
+    const server = loginServer()
+    let backMs = 0
+    const {openAchat, onDisk} = await device({...renewedOnce(server), server, backMs: () => backMs})
+    const first = openAchat({isOlder: true})
+    await pass(1000)
+    server.expireAll()
+    backMs = 5000
+    await pass(100_000) // it has asked for a new one, and the answer is on its way
+    first.sleep()
+    await pass(10_000)
+    backMs = 0
+    const second = openAchat({isOlder: true})
+    await pass(1000)
+    const its = await onDisk()
+    first.wake()
+    await pass(1000)
+    expect([second.state, await onDisk()]).toEqual(['works', its])
+    second.end()
+    const next = openAchat()
+    await pass(5000)
+    expect(next.state).toBe('works')
   })
 
   it('and this one can follow each other in any order', async () => {
