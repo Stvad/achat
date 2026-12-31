@@ -11,8 +11,6 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:') localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const failsLate = 'https://github.com/Stvad/achat/issues/877'
-
 export const run = async ({page, context, browserName, app, homeserver, gate, alice, bob, signIn, unlock, step}) => {
   if (browserName !== 'chromium') return step('only where pushes can be made')
   await context.grantPermissions(['notifications'])
