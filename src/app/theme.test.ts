@@ -65,7 +65,7 @@ it('offers all the colours there are, except the one of warnings', () => {
   for (const [name, {light, dark}] of Object.entries(OWN)) expect(root, 'the ones that readability is judged by').toContain(`--own-${name}: light-dark(${light}, ${dark});`)
 })
 
-const SMALL_SIGNS = ['trust', 'trust-sign', 'quote-sign', 'encryption', 'verified-sign', 'not-sent', 'unsent-sign', 'by-extension']
+const SMALL_SIGNS = ['trust', 'trust-sign', 'quote-sign', 'encryption', 'verified-sign', 'not-sent', 'unsent-sign', 'by-extension', 'open-lock']
 const OWN_SIGNS = '&, & * { --error: var(--own-error); --verified: var(--own-accent); --note: var(--own-quiet); }'
 const givenBack = (rule: string) => [...rule.matchAll(/^ {2}--([\w-]+): var\(--own-([\w-]+)\)/gm)].map(([, name, own]) => [name, own])
 
@@ -109,7 +109,7 @@ it('has colours for signs on every ground, each for the ground that is there', (
 })
 
 it('draws every small sign in one of these colours, and puts nothing behind it', () => {
-  for (const name of SMALL_SIGNS.filter(one => one !== 'not-sent')) { // which has the colour of what’s around it
+  for (const name of SMALL_SIGNS.filter(one => !['not-sent', 'open-lock'].includes(one))) { // which have the colour of the words around them
     const rules = allCss.split('\n').filter(line => new RegExp(`^\\.${name}( svg)? \\{`).test(line))
     expect(rules.some(line => /(color|stroke): var\(--(error|verified|note)\)/.test(line)), name).toBe(true)
   }

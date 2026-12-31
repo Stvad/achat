@@ -1,13 +1,14 @@
 import {useState} from 'react'
 import type {Message} from '@/chat/api'
 import {ABOUT_SIGN} from '@/chat/trust'
+import {WarningWords} from './WarningWords'
 
 /** Says why a message may not be what its sender wrote. Something true of a whole history gets
  *  a small sign that explains itself when tapped, and is as quiet for a screen reader; anything about one
  *  message is spelled out. */
 export const TrustNote = ({issue}: {issue: NonNullable<Message['trustIssue']>}) => {
   const [open, setOpen] = useState(false)
-  if (issue.level !== 'sign') return <span className={`trust ${issue.level}`}>{issue.text}</span>
+  if (issue.level !== 'sign') return <span className={`trust ${issue.level}`}><WarningWords text={issue.text} /></span>
   return (
     <>
       <button className="trust-sign" title={issue.text} aria-label="About this message" aria-expanded={open} onClick={() => setOpen(!open)}>
