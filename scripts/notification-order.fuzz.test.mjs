@@ -53,7 +53,7 @@ const phoneWith = delays => {
   }
   return {phone, truth, running, left, follow, message, settle, open}
 }
-const check = ({phone, truth, left}) => {
+const check = ({phone, truth}) => {
   for (const [tag, one] of phone.screen) expect(phone.shown.get(tag), `${tag} has its data, so a tap works`).toBe(one)
   truth.forEach((one, at) => {
     const there = phone.screen.get(PLACES[at].tag)
@@ -67,7 +67,7 @@ fuzz('on Android, whatever is on the screen in the end has its data, and nothing
     vi.useFakeTimers()
     try {
       const all = phoneWith(delays)
-      const {phone, truth, left, running, follow, message, settle, open} = all
+      const {phone, truth, left, follow, message, settle, open} = all
       for (const {act, place: at, but, isOpen, ms} of steps) {
         if (act === 'message') message(at)
         else if (act === 'read') {

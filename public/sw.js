@@ -706,7 +706,7 @@ const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
 /** Takes down the notification with this tag, or only that of the message that `arrived`. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  let [one, before] = []
+  let one, before
   do {
     before = given
     ;[one] = await self.registration.getNotifications({tag})
