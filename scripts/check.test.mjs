@@ -10,7 +10,8 @@ const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)
 it('leaves nothing out on GitHub', () => {
   expect(jobCalled('rest')).toContain('- run: pnpm check --without test:browser\n')
   const browser = jobCalled('browser')
-  expect(browser).toContain('- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}\n')
+  expect(browser).toContain("- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} ${{ github.event_name == 'pull_request' && '--again HEAD^1' || '' }}\n")
+  expect(browser).toContain('fetch-depth: 2')
   expect(browser).toContain('      matrix:\n        browser: [chromium, webkit]\n        part: [1/3, 2/3, 3/3]\n    runs-on:')
   // What is skipped counts as passed. For a draft it's every job, and then the run says that it was skipped.
   for (const job of jobs) expect(job).toMatch(/^ {4}if: \$\{\{ (!cancelled\(\) && )?!github\.event\.pull_request\.draft \}\}$/m)

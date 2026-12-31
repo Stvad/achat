@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--again <commit>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
 // it gets another kind of Chromium: the usual one refuses all notifications, for example.
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
+// `--again` runs those many more times that changed since a commit (scripts/browser/again.mjs).
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -15,12 +16,14 @@ import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
+import {changedSince} from './readers.mjs'
+import {runsAgain} from './browser/again.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {startTimeline} from './browser/timeline.mjs'
 
-const {values: {only, part, times, shots}, positionals} = parseArgs({allowPositionals: true, options: {
-  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, shots: {type: 'string'},
+const {values: {only, part, times, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, again: {type: 'string'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -32,10 +35,12 @@ const [nth, parts] = part.split('/').map(Number)
 
 // The longest first, so they aren't left for the end, nor all in one part.
 const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']
-const wanted = (only ?? all.filter(name => !APART.includes(name))).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
+const usual = all.filter(name => !APART.includes(name))
+const once = (only ?? [...usual]).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
-  .filter((_, i) => i % parts === nth - 1)
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null})))
+const wanted = [...once, ...(again ? runsAgain(changedSince(again), usual, browserNames) : [])]
+  .filter((_, i) => i % parts === nth - 1)
 if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
@@ -62,7 +67,7 @@ const withHomeserver = async (what, use) => {
     return await use(await homeserver.started)
   } finally {
     homeserver.users--
-    if (times > 1 && !homeserver.users && homeservers.delete(homeserver)) await homeserver.started.then(({stop}) => stop(), () => {})
+    if ((again || times > 1) && !homeserver.users && homeservers.delete(homeserver)) await homeserver.started.then(({stop}) => stop(), () => {})
   }
 }
 
