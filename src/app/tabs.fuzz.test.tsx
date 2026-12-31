@@ -17,7 +17,7 @@ import {settingsHref} from './route'
 
 const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
 vi.mock('@/features', () => ({features: []}))
-vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget()}))
+vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget(), lookAtKept: async () => ({match: async () => undefined})}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
 vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
