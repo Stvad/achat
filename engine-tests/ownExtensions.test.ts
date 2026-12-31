@@ -1,15 +1,17 @@
 // A person's own extension: added on one device, asked about once on the other, and off on both at once. And one yes or no to a conversation's extension, which counts on
 // both. Every order in which that can happen is in src/app/extensions/own.test.ts, and what the page about them says in src/features/extensions.
 import {expect, it} from 'vitest'
+import {messageWith} from '../shared/extension.ts'
 import {people, soon} from './achat.ts'
 import {extend, linking} from './extending.ts'
+import {eventsIn} from './shared.ts'
 
 const [FIRST, SECOND, OTHER] = ['https://cake.example/1', 'https://cake.example/2', 'https://cake.example/other']
 const [WORDS, LIST] = ['bring cake', '/account_data/dev.achat.extensions']
 const cake = (href: string) => ({name: 'Links', source: linking('cake', href)})
 
 it('has one of her own on each device that she let have it, and both follow each other', async () => {
-  const {roomId: room, newRoom, phone, open, another} = await people()
+  const {bob, roomId: room, newRoom, phone, open, another} = await people()
   const {id: workshop} = await newRoom('Workshop')
   const first = await open()
   await first.unlock()
@@ -27,7 +29,8 @@ it('has one of her own on each device that she let have it, and both follow each
   before.leave() // before it hears that. It has to know the list for its own, or the others hear of nothing it decides.
   phone.network.between = null
 
-  const hers = extend(await open())
+  const again = await open()
+  const hers = extend(again)
   await soon(() => expect(hers.linksIn(workshop, WORDS)).toEqual([FIRST]))
   const tablet = await another().open()
   await tablet.unlock()
@@ -52,6 +55,11 @@ it('has one of her own on each device that she let have it, and both follow each
   await soon(() => expect(links()).toEqual([[], [FIRST]]))
   hers.own.setRooms(id, null)
   await soon(() => expect(links()).toEqual([[FIRST], [FIRST]]))
+
+  // As “Send it to somebody” does, who gets exactly what was shown (src/features/extensions/send.test.tsx).
+  const message = messageWith(cake(FIRST).source)!
+  await again.chat.sendText(workshop, {body: message})
+  await soon(() => expect(eventsIn(bob, workshop).map(event => event.getContent().body)).toContain(message))
   await hers.close()
 
   const safe = extend(await open(), '?safe')
