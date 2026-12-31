@@ -51,6 +51,8 @@ export interface Timeline {
   /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. Fails
    *  when it's closed before, as after it couldn't be opened. */
   whole(): Promise<boolean>
+  /** How often something was found that had been missing. `whole` says only whether anything was since it last fell behind. */
+  readonly finds: number
   /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
@@ -104,6 +106,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   let isBehind = threadId !== null
   /** Since it fell behind. */
   let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
+  let finds = 0
+  const noteFind = () => {
+    gotMissing = true
+    finds++
+  }
   /** What was shown before the first older page that was loaded while it's behind. */
   let shownBefore: Set<string | null> | null = null
   let catchingUp: Promise<void> | null = null
@@ -265,7 +272,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
-      if (added !== null) gotMissing = true
+      if (added !== null) noteFind()
       if (!complete) await loadOlder(NEWEST_REPLIES) // fills the gap that's left
       else {
         await loading?.catch(() => {})
@@ -290,7 +297,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (onceMore) return
       // A page may have filled the gap, and then the engine finds nothing missing. Not compared once the page is
       // loaded: a receipt can pass for its messages.
-      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) gotMissing = true
+      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) noteFind()
       shownBefore = null
       isBehind = false
       isWhole.resolve()
@@ -334,6 +341,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     get hasNewer() { return hasNewer },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
+    get finds() { return finds },
     get isHeldUp() { return isHeldUp },
   }
 }

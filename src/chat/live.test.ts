@@ -197,3 +197,28 @@ it('waits for a thread that may lack replies, also when achat has long been in t
   expect(await missed).toBe(true)
   expect(missedIn(thread)).toBeNull()
 })
+
+it.each([false, true])('says that something was missed in a thread also if achat falls behind once more after that was found: %s', async isBehindAgain => {
+  const answers = [{added_reply: '$missed', complete: true}]
+  const {engine, emit} = fakeEngine({timeline: {
+    subscribe: async () => ({subscription: 1, items: [item('old'), item('newest')]}),
+    refreshThread: async () => {
+      if (answers.length) emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+      return answers.shift() ?? {added_reply: null, complete: true}
+    },
+  }})
+  let hear: (answered: boolean) => void = () => {}
+  engine.onRoomsAnswered = (listener: Parameters<Engine['onRoomsAnswered']>[0]) => {
+    hear = listener
+    return () => {}
+  }
+  const thread = openTimeline(engine, '!r', async () => {}, '$root')
+  const {missedIn} = createLive({engine, onDispose: () => {}, changed: () => {}} as unknown as ChatCore)
+  const missed = missedIn(thread)
+  hear(true)
+  await pass(900)
+  expect(thread.isBehind, 'it was found').toBe(false)
+  if (isBehindAgain) thread.catchUp()
+  await pass(5000)
+  expect(await missed).toBe(true)
+})
