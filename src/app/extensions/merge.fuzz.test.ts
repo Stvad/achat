@@ -20,6 +20,12 @@ fuzz('gives all devices the same, whatever they hear first and how often', 300, 
   expect(isSame(merge(merge(a, b), b), merge(a, b))).toBe(true)
 }))
 
+it('gives both devices the same when one of them wrote down that another switched it off no times', () => {
+  const mine: OwnExtension = {id: 'one', carried: {roomId: '!a', id: 'x', eventId: '$1'}, name: 'a', from: null, hash: 'x', at: '', rooms: ['!a'], removed: false, changes: 1, offs: {}, takes: {people: ['@a:x'], offs: {}, asks: {}}}
+  const theirs: OwnExtension = {...mine, takes: {people: ['@a:x'], offs: {phone: 0}, asks: {phone: 0}}}
+  expect(merge(mine, theirs)).toEqual(merge(theirs, mine))
+  expect([isSame(mine, theirs), isTaking(merge(mine, theirs))], 'and nobody has to write it down again').toEqual([true, true])
+})
 it.each([
   ['whose it was', null], ['when it was sent', {id: '@a:x', name: 'A', isChanged: false, isSure: true}],
 ])('keeps %s if another achat, which doesn’t know of that, says the same without it', (_, without) => {
