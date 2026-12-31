@@ -285,7 +285,7 @@ it('reads an encrypted message with the key on the device', async () => {
   const {push, now} = device({decryptMessage})
   const {event: {content}} = encrypted({'m.relates_to': {'m.in_reply_to': {}}})
   await push({roomId: SECRET, ...event(content, 'm.room.encrypted')})
-  expect(decryptMessage).toHaveBeenCalledWith({roomId: SECRET, sender: '@bob:x', content}, expect.any(Function))
+  expect(decryptMessage).toHaveBeenCalledWith({roomId: SECRET, sender: '@bob:x', person: undefined, bridge: undefined, content}, expect.any(Function))
   expect(now(SECRET)).toEqual(['Plans', 'Bob: At 7'])
 })
 

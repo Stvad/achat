@@ -120,18 +120,18 @@
   /** Whether achat would show text with a key from this device without a warning. That's the engine's own rule for a new key, by what it has
    *  stored (`from_cross_signed_device` in matrix-sdk-crypto's sender_data.rs): the sender's identity has signed the device. If the person
    *  here verified the sender once, that must still hold, too. */
-  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
+  const isTheirs = async (keysIn, owner, me, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
     const deviceId = named ?? about?.device_id
     const [[theirs, mine], devices] = await Promise.all([
-      Promise.all([sender, me].map(async id => {
+      Promise.all([owner, me].map(async id => {
         const row = await answer(keysIn('identities').get(id))
         return row ? unpacked(row) : {}
       })),
-      answer(keysIn('devices').getAll(IDBKeyRange.bound(`${sender}\u001D`, `${sender}\u001E`))),
+      answer(keysIn('devices').getAll(IDBKeyRange.bound(`${owner}\u001D`, `${owner}\u001E`))),
     ])
     const identity = theirs.Other
     const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
-    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
+    if (!identity || !device || device.user_id !== owner || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
     if (!await isSignedBy(identity.self_signing_key, device)) return false
     return !identity.previously_verified || (mine.Own?.verified === 'Verified' && isSignedBy(mine.Own.user_signing_key, identity.master_key))
   }
@@ -155,12 +155,12 @@
 
   const refuse = why => ({why})
   /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. */
-  const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender}) => withKeys(store, async keysIn => {
+  const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender, person, bridge}) => withKeys(store, async keysIn => {
     const budget = {steps: STEPS_AT_MOST}
-    /** Something from this sender that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
+    /** Something from them that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
     let isClosed = false
     for (const {type, sender: from, content} of events) {
-      if (type !== 'm.room.encrypted' || from !== sender || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
+      if (type !== 'm.room.encrypted' || (from !== sender && from !== bridge?.bot) || content?.algorithm !== 'm.olm.v1.curve25519-aes-sha2') continue
       const {sender_key: device, ciphertext} = content
       const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
       if (typeof device !== 'string' || !message) continue
@@ -171,7 +171,8 @@
       isClosed ||= !told
       if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
       if (told.sender !== from || told.recipient !== userId || told.recipient_keys?.ed25519 !== ed25519) return refuse('not sure')
-      if (!await isTheirs(keysIn, sender, userId, told, device)) return refuse('not sure')
+      if (!await isTheirs(keysIn, from, userId, told, device)) return refuse('not sure')
+      if (from !== sender && await self.bridged.refusal({bridge, person, owner: from, sender}, keysIn)) return refuse('not sure')
       const session = await megolmSession(told.content.session_key).catch(() => undefined)
       return session?.id === sessionId ? {session} : refuse('not sure')
     }
