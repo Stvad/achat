@@ -92,6 +92,7 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   expect(before.slice(0, 3)).toEqual(['where to?', 'the lake', 'or the hills'])
   expect(before.length, 'nothing was missing, so this tests nothing').toBeLessThan(missed.length)
   expect(thread.history.isBehind(room), 'or what’s below the gap would count as read').toBe(true)
+  expect(await thread.reading.firstUnread(room), 'of those that are here').toBe(ids[missed.indexOf(before[3]!)])
   const missing = thread.reading.missed(room)
   letGo()
   expect(await missing).toBe(true)
