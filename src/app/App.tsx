@@ -11,7 +11,7 @@ import {forgetBecomingDirect} from '@/chat/staysDirect'
 import {createEngineChat} from '@/chat/engineChat'
 import {forgetUnstarted} from '@/chat/unstarted'
 import {forgetInBackground} from '@/engine/background'
-import {afterSignOut, finishErasing, isErasing, NothingLeft, otherLogins, signOut, wipe, type AfterSignOut} from '@/engine/device'
+import {afterSignOut, finishErasing, isErasing, NothingLeft, otherLogins, signOut, wipe, type AfterSignOut, type AlsoForget} from '@/engine/device'
 import {startEngine, type Engine} from '@/engine/engine'
 import type {SessionInfo} from '@/engine/generated/protocol'
 import {completeOAuth, type OAuthCallback} from '@/engine/oauth'
@@ -219,8 +219,11 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 /** If a fresh engine gets stuck too, starting one after the other would only be in the way. */
 const RESTART_AGAIN_MS = 10 * 60_000
 
-/** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+/** Forgets what features keep outside the engine's databases. At once: what shows also while achat is closed. */
+const outsideEngine: AlsoForget = {
+  atOnce: [forgetNotifications, forgetReminderPushes],
+  atTheEnd: [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetQuickReactions, forgetReached, forgetReactions, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop],
+}
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
 const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. Before anybody signs in again, close achat everywhere, here too, and open it again.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */

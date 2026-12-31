@@ -53,6 +53,9 @@ export const wasSwitchedOffSince = (before: OwnExtension, after: OwnExtension) =
 export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes}: OwnExtension) =>
   JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null]] : [])])
 
+/** Two that say the same in other words, such as that a device switched it off no times, still have one that comes first. */
+const orderOf = (extension: OwnExtension) => contentOf(extension) + JSON.stringify(extension.takes ?? null)
+
 /**
  * One extension as two devices have it, each perhaps with changes that the other doesn't know. Whatever the order in
  * which devices hear of each other, all end up with the same.
@@ -65,7 +68,7 @@ export const contentOf = ({carried, name, from, hash, at, rooms, removed, versio
  * the person didn't agree to, or that came without asking because they chose that (`takes`).
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : contentOf(a) <= contentOf(b) ? a : b
+  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : orderOf(a) <= orderOf(b) ? a : b
   const asks = mergeCounts(a.asks, b.asks)
   const came = mergeCame(a.came, b.came)
   return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}

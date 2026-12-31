@@ -43,8 +43,8 @@ export const run = async ({page, app, alice, signIn, step}) => {
   alice.http.authedRequest = send
   await page.getByRole('button', {name: 'Start again'}).click()
   const next = await compareWithElement(1)
+  await next.confirm() // first, or its last two messages can change places by themselves
   await page.getByRole('button', MATCH).click()
-  await next.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await page.getByRole('button', {name: 'Done'}).click()
   await readsHistory(page)

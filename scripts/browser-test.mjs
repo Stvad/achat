@@ -17,6 +17,8 @@ import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
+import {partOf} from './browser/parts.mjs'
+import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 
 const {values: {only, part, times, shots}, positionals} = parseArgs({allowPositionals: true, options: {
@@ -28,15 +30,11 @@ const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^
 const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
-const [nth, parts] = part.split('/').map(Number)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-// The longest first, so they aren't left for the end, nor all in one part.
-const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']
-const wanted = (only ?? all.filter(name => !APART.includes(name))).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
+const wanted = partOf((only ?? all.filter(name => !APART.includes(name)))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
-  .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null})))
-  .filter((_, i) => i % parts === nth - 1)
+  .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
 if (!wanted.length) throw new Error('That’s nothing to test.')
 
 // The SDK also logs through a global logger that ignores the one it's given.
