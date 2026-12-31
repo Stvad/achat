@@ -27,6 +27,9 @@ export const timelineButtonsFeature = [
   timelineButtonsFacet.of({
     id: 'newest',
     show: at => {
+      const {length: many} = at.skipped
+      // There's nowhere to go then, but this is still the way to be done with them.
+      if (!at.away && many) return {text: '↓', label: `Count the ${many > 1 ? `${many} messages` : 'message'} that you jumped over as read`, count: many}
       if (!at.away || at.canGoBack) return null
       const {words, ...news} = newsIn(at)
       return {text: '↓', label: `Go to the newest message${words}`, ...news}

@@ -147,6 +147,8 @@ const press = async (text: string, after = SECOND_TAP_MS) => {
   await pause()
 }
 
+const button = (over: Partial<TimelineButton>) => timelineButtonsFacet.of({id: 'x', show: () => ({text: 'x', label: 'x'}), run: () => {}, ...over})
+
 it('↓ says how many messages of others are below what somebody has got to', async () => {
   await open(lines(100))
   expect(shown()).toEqual([])
@@ -364,7 +366,7 @@ it('goes on telling what was read after somebody has read a mention below on ano
   expect(told.at(-1)).toBe(true)
 })
 
-it('has what was missed count as read only once it’s known whether a mention is among it', async () => {
+it('has what was missed count as read only with ↓, and then only up to a mention that’s among it', async () => {
   await open(lines(20))
   const before = told.length
   const late = Promise.withResolvers<string>()
@@ -376,17 +378,20 @@ it('has what was missed count as read only once it’s known whether a mention i
   await act(async () => late.resolve('$20'))
   await load(messages)
   await pause()
-  expect(shown()).toEqual(['@'])
-  expect(told.at(-1)).toBe('$49')
+  expect(shown()).toEqual(['@', '↓99+'])
+  expect(told, 'nobody has seen the others').toHaveLength(before)
+  await press('↓')
+  expect([shown(), told.at(-1)]).toEqual([['@'], '$49'])
 })
 
-it('has what’s here count as read when nobody can say what was missed', async () => {
+it('goes by what’s here when nobody can say what was missed', async () => {
   await open(lines(20))
   isOffline = true
   await load(lines(220, [50, 205]).slice(200))
   await pause()
   expect(told).not.toContain('$204')
   await wait(GIVE_UP_MS + ASK_AGAIN_MS)
+  await press('↓')
   expect(told.at(-1), 'only a mention that’s here holds it').toBe('$204')
 })
 
@@ -451,6 +456,7 @@ it('asks again before it gives up on what a list that started over lacks', async
   await wait(ASK_AGAIN_MS)
   await load(messages)
   await pause()
+  await press('↓')
   expect([shown(), told.at(-1)]).toEqual([['@'], '$49'])
 })
 
@@ -536,11 +542,11 @@ it('asks again later after it has given up', async () => {
   isOffline = true
   await load(lines(220, [50, 205]).slice(200))
   await wait(GIVE_UP_MS + ASK_AGAIN_MS)
-  expect(shown()).toEqual(['@'])
+  expect(shown()[0]).toBe('@')
   isOffline = false
   await load(lines(221, [50, 205]))
   await pause()
-  expect(shown()).toEqual(['@2'])
+  expect(shown()[0]).toBe('@2')
 })
 
 it('doesn’t go on asking when nothing is held back', async () => {
@@ -711,19 +717,118 @@ it.each([[1, 'before anything new came'], [2, 'after that']])('goes on from the 
   expect(told).toEqual(['$110'])
 })
 
-it('says nothing of what’s on the screen after a link has led past unread ones, until they reach the end', async () => {
-  ;[unreadFrom, jumpsTo] = ['$20', 60]
-  await open(lines(100))
-  await scrollBy(100)
-  expect(told).toEqual([])
-})
+describe('what somebody jumped over', () => {
+  /** In steps, as by hand. */
+  const scrollTo = async (n: number) => {
+    const by = () => Math.min(timeline().scrollHeight - VIEW, n * HEIGHT) - timeline().scrollTop
+    while (by()) await scrollBy(Math.sign(by()) * Math.min(400, Math.abs(by())))
+  }
 
-it('says at once what was read when it’s known, because somebody may leave', async () => {
-  const late = Promise.withResolvers<string>()
-  ;[unreadFrom, jumpsTo] = [late.promise, 95]
-  await open(lines(100))
-  await act(async () => late.resolve('$20'))
-  expect(told).toEqual([true])
+  it('stays new after @, and what’s read further down says nothing', async () => {
+    unreadFrom = '$20'
+    await open(lines(100, [60]))
+    await press('@')
+    await scrollTo(100)
+    expect(isOnScreen(99)).toBe(true)
+    expect(shown(), 'and ↓ is still there').toEqual(['↓26'])
+    await load(lines(101, [60]))
+    await pause()
+    expect(told.at(-1), 'also when something new comes').toBe('$28')
+  })
+
+  it.each([60, 95])('stays new after a link, also if that leads to the end (to %i)', async to => {
+    ;[unreadFrom, jumpsTo] = ['$20', to]
+    await open(lines(100))
+    await scrollTo(100)
+    expect(told).toEqual([])
+  })
+
+  it('stays new when it’s known only later how far was read', async () => {
+    const late = Promise.withResolvers<string>()
+    ;[unreadFrom, jumpsTo] = [late.promise, 95]
+    await open(lines(100))
+    await act(async () => late.resolve('$20'))
+    await pause()
+    expect(told).toEqual([])
+  })
+
+  it('is read once they’ve scrolled through it, and all that they saw below with it', async () => {
+    unreadFrom = '$20'
+    await open(lines(100, [60]))
+    await press('@')
+    await scrollTo(80)
+    await scrollTo(20)
+    expect(told.at(-1)).toBe('$89')
+    await scrollTo(100)
+    expect(told.at(-1)).toBe(true)
+  })
+
+  it('is read once they’ve scrolled through it however fast', async () => {
+    unreadFrom = '$20'
+    await open(lines(100, [60]))
+    await press('@')
+    await scrollBy(-timeline().scrollTop)
+    await scrollBy(100 * HEIGHT - VIEW)
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('is read with a tap on ↓, also if older ones are loaded only then', async () => {
+    const [all, late] = [lines(100), Promise.withResolvers<string>()]
+    ;[unreadFrom, jumpsTo] = [late.promise, 80]
+    await open(all.slice(60))
+    await press('↓')
+    await load(all)
+    await act(async () => late.resolve('$20'))
+    await pause()
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('is read with a tap on ↓ at the end, too', async () => {
+    ;[unreadFrom, jumpsTo] = ['$20', 95]
+    await open(lines(100))
+    expect(shown()).toEqual(['↓70'])
+    await press('↓')
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('is read once they’ve written something', async () => {
+    ;[unreadFrom, jumpsTo] = ['$20', 95]
+    await open(lines(100))
+    const mine = {mine: true, eventId: null}
+    await load([...messages, line(100, {...mine, status: 'sending'})])
+    await load([...lines(100), line(100, {mine: true})])
+    await pause()
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('has nothing count that they wrote themselves in between', async () => {
+    ;[unreadFrom, jumpsTo] = ['$20', 95]
+    await open(lines(100).map((one, i) => (i >= 20 && i < 90 ? {...one, mine: true} : one)))
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('stays new after the way back, from where they went on reading', async () => {
+    unreadFrom = '$20'
+    await open(lines(100), button({run: ({goToId}) => void goToId('$80')}) as never)
+    await press('x')
+    expect(isOnScreen(80)).toBe(true)
+    await press('↓ Back').catch(() => {})
+    await scrollTo(20)
+    told = []
+    await scrollTo(100)
+    expect(told.at(-1)).toBe(true)
+  })
+
+  it('counts again once the chat is marked as unread from there', async () => {
+    await open(lines(100))
+    await scrollTo(0)
+    await scrollTo(100)
+    ;[unreadFrom, markedUnread, told] = ['$20', true, []]
+    await load(messages)
+    await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
+    await pause()
+    expect(told).not.toContain(true)
+  })
 })
 
 it('doesn’t bring back what was read elsewhere where it opened at a certain message', async () => {
@@ -783,8 +888,8 @@ it('has nothing count as read there before it’s known where the unread ones be
   expect([isOnScreen(99), told, shown()]).toEqual([true, [], []])
   await act(async () => late.resolve('$20'))
   await pause()
-  expect(shown()).toEqual(['@'])
-  expect(told).not.toContain(true)
+  expect(shown()).toEqual(['@', '↓70'])
+  expect(told).toEqual([])
 })
 
 it('still holds it back while the list starts over with the newest messages', async () => {
@@ -799,7 +904,7 @@ it('still holds it back while the list starts over with the newest messages', as
   await act(async () => late.resolve('$60'))
   await load(lines(140, [60]))
   await pause()
-  expect([shown(), told.includes(true)]).toEqual([['@'], false])
+  expect([shown()[0], told.includes(true)]).toEqual(['@', false])
   await press('@')
   expect(isOnScreen(60)).toBe(true)
 })
@@ -862,7 +967,6 @@ it('↓ works at once after @ has led to the last mention, because it stays wher
   expect(isOnScreen(99)).toBe(true)
 })
 
-const button = (over: Partial<TimelineButton>) => timelineButtonsFacet.of({id: 'x', show: () => ({text: 'x', label: 'x'}), run: () => {}, ...over})
 it('asks a button again after every change of the chat, and says why it didn’t work', async () => {
   let text = 'one'
   await open(lines(20), button({show: () => ({text, label: text}), run: () => { throw new Error('That can’t be done here.') }}) as never)
@@ -895,14 +999,13 @@ it('a button can lead to any message by its id, with a way back', async () => {
   expect(isOnScreen(99)).toBe(true)
 })
 
-it('and goes nowhere if something before it is still unread, which a button hears', async () => {
+it('and to one with unread ones before it, which stay new', async () => {
   unreadFrom = '$20'
   const went = vi.fn()
-  await open(lines(100), button({run: async ({goToId}) => went(await goToId('$30'))}) as never)
-  const before = timeline().scrollTop
+  await open(lines(100), button({run: async ({goToId}) => went(await goToId('$60'))}) as never)
   await press('x')
-  expect(went).toHaveBeenCalledWith(false)
-  expect(timeline().scrollTop).toBe(before)
+  expect(went).toHaveBeenCalledWith(true)
+  expect([isOnScreen(60), told.at(-1)]).toEqual([true, '$28'])
 })
 
 it('counts one that’s longer than the screen as seen once it begins there', async () => {
@@ -923,7 +1026,7 @@ it('knows of a mention also when the first unread message is found only after so
   expect(shown()).toEqual([])
   await act(async () => late.resolve('$20'))
   await pause()
-  expect(shown()).toEqual(['@'])
+  expect(shown()[0]).toBe('@')
 })
 
 it('has nothing count as read when somebody touches it before the first unread message is found', async () => {
@@ -936,6 +1039,8 @@ it('has nothing count as read when somebody touches it before the first unread m
   expect([isOnScreen(99), told]).toEqual([true, []])
   await act(async () => late.resolve('$20'))
   await pause()
+  expect(told, 'nor what nobody has seen').toEqual([])
+  await press('↓')
   expect(told.at(-1)).toBe(true)
 })
 

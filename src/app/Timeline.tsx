@@ -1,7 +1,6 @@
 import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import {useAway} from './away'
-import {useCarefulJump} from './carefulJump'
 import {forgetNewestJump, useChat, useChatData, useJump, useJumpTarget, useMove, useWholeChat} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {TimelineWays} from './extensionPoints'
@@ -16,7 +15,7 @@ import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
-import {readable, readingFrom} from './seen'
+import {furthest, readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
@@ -117,7 +116,10 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     const edge = scroller.current!.getBoundingClientRect().bottom
     const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
     const shown = rows.item(cutOff - 1)?.dataset.id
-    const message = all.slice(0, Math.min(most, all.findIndex(({id}) => id === shown) + 1)).findLast(isSent)
+    const inSight = all.findIndex(({id}) => id === shown) + 1
+    const reached = furthest(all, seen.get())
+    // Further down than one that's cut off: they've been there, and what held it back has been read since.
+    const message = all.slice(0, Math.min(most, reached > inSight + 1 ? reached : inSight)).findLast(isSent)
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => {
@@ -313,7 +315,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, line, isCurrent, search, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
+  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
   // Moving it from above what's on the screen to below leaves the list as high as it was, so nothing else tells of that.
   useLayoutEffect(settle, [settle, line])
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
@@ -323,7 +325,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isInUse = !isOld && settled && !jump && !failed && !covered
   const isLooking = isInUse && counts
   const ready = isLooking && sure
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
+  const {tracker: seen, update: lookAgain, finish, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, leaps: steady.leaps, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search, marks})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
@@ -349,8 +351,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     callOff()
     vouch()
     goToBottom()
-  }, [isOld, leave, callOff, vouch, goToBottom])
-  const jumpCarefully = useCarefulJump(roomId)
+    finish()
+    readSoon() // at the end already, nothing scrolls
+  }, [isOld, leave, callOff, vouch, goToBottom, finish, readSoon])
+  const jumpTo = useJump()
   const ways: TimelineWays = {
     goToNewest,
     goBack: () => {
@@ -363,9 +367,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       vouch()
       if (eventId !== null && loaded.some(known => known.eventId === eventId)) goToFound(eventId)
     },
-    goToId: eventId => {
+    goToId: async eventId => {
       vouch()
-      return jumpCarefully(eventId)
+      await jumpTo(roomId, eventId)
+      return true
     },
   }
   useEffect(() => {
@@ -394,7 +399,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     clearLine()
     stay()
     goToBottom()
-  }, [isSentDrawn, goToBottom, clearLine, stay])
+    finish()
+  }, [isSentDrawn, goToBottom, clearLine, stay, finish])
 
   return (
     <div className="timeline-frame">

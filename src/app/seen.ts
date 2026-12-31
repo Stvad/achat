@@ -14,10 +14,14 @@ export interface ReadTo {
 export interface Seen {
   /** The server's ids of what was on this screen. */
   shown: ReadonlySet<string>
+  /** Those, and what they scrolled past too quickly for that. */
+  passed: ReadonlySet<string>
+  /** The newest message when they went to the end or wrote something. That says that all before it is done, except mentions. */
+  doneTo: Message | null
   /** Null until it's known. */
   read: ReadTo | null
 }
-export const NOTHING_SEEN: Seen = {shown: new Set(), read: null}
+export const NOTHING_SEEN: Seen = {shown: new Set(), passed: new Set(), doneTo: null, read: null}
 
 export const isSent = ({eventId}: Message) => eventId !== null
 const isMention = ({highlighted, mine, eventId}: Message) => highlighted && !mine && eventId !== null
@@ -59,27 +63,43 @@ export const readingFrom = ({shown, read}: Seen): number | null => {
   return !wasThere ? null : upTo ? upTo.sentAt : from ? from.sentAt - 1 : null
 }
 
-/** The messages from `first` to `last` are on the screen. */
-export const look = (messages: readonly Message[], seen: Seen, first: number, last: number): Seen => {
-  const more = messages.slice(first, last + 1).flatMap(({eventId}) => (eventId !== null && !seen.shown.has(eventId) ? [eventId] : []))
-  return more.length ? {...seen, shown: new Set([...seen.shown, ...more])} : seen
+const withMore = (known: ReadonlySet<string>, messages: readonly Message[]) => {
+  const more = messages.flatMap(({eventId}) => (eventId !== null && !known.has(eventId) ? [eventId] : []))
+  return more.length ? new Set([...known, ...more]) : known
+}
+/** The messages from `first` to `last` are on the screen, and those from `since` to `until` were passed on the way there. */
+export const look = (messages: readonly Message[], seen: Seen, first: number, last: number, [since, until] = [first, last]): Seen => {
+  const [shown, passed] = [withMore(seen.shown, messages.slice(first, last + 1)), withMore(seen.passed, messages.slice(since, until + 1))]
+  return shown === seen.shown && passed === seen.passed ? seen : {...seen, shown, passed}
 }
 
 const isMissed = ({shown}: Seen) => (message: Message) => isMention(message) && !shown.has(message.eventId!)
 
 /** `below` are those of others that nobody has got to, here or elsewhere, and `mentions` all that they haven't seen, in order. */
-export const unseenIn = (messages: readonly Message[], seen: Seen): {below: readonly Message[]; mentions: readonly Message[]} => {
+export const unseenIn = (messages: readonly Message[], seen: Seen): {below: readonly Message[]; mentions: readonly Message[]; skipped: readonly Message[]} => {
   const unread = seen.read ? messages.slice(beginOf(messages, seen.read) ?? 0) : []
   const below = unread.slice(unread.findLastIndex(({eventId}) => eventId !== null && seen.shown.has(eventId)) + 1).filter(({mine}) => !mine)
   // Extensions get these, too.
-  return {below: Object.freeze(below), mentions: Object.freeze(unread.filter(isMissed(seen)))}
+  return {below: Object.freeze(below), mentions: Object.freeze(unread.filter(isMissed(seen))), skipped: Object.freeze(skippedIn(messages, seen))}
 }
 
-/** How many of the messages may count as read: none from a mention on that they went past, and none at all while there may be
- *  one before what's loaded. */
+const lastPassed = (messages: readonly Message[], {passed}: Seen) => messages.findLastIndex(({eventId}) => eventId !== null && passed.has(eventId))
+/** The unread ones of others that they jumped over: they've been further down, but not there. */
+export const skippedIn = (messages: readonly Message[], seen: Seen): readonly Message[] => {
+  const begin = seen.read && beginOf(messages, seen.read)
+  if (begin === null) return []
+  const done = seen.doneTo && beginOf(messages, {from: null, upTo: seen.doneTo})
+  return messages.slice(Math.max(begin, done ?? 0), lastPassed(messages, seen) + 1).filter(({eventId, mine}) => !mine && eventId !== null && !seen.passed.has(eventId))
+}
+
+/** How many of the messages may count as read: none from one on that they jumped over or a mention that they haven't seen, and none
+ *  at all while there may be one before what's loaded. */
 export const readable = (messages: readonly Message[], seen: Seen): number => {
   const begin = seen.read && beginOf(messages, seen.read)
   if (begin === null) return 0
-  const missed = messages.findIndex((message, i) => i >= begin && isMissed(seen)(message))
+  const [skipped] = skippedIn(messages, seen)
+  const missed = messages.findIndex((message, i) => i >= begin && (message === skipped || isMissed(seen)(message)))
   return missed < 0 ? messages.length : missed
 }
+/** Up to where they have been, of these. What they jumped over before that can have been read since. */
+export const furthest = (messages: readonly Message[], seen: Seen): number => lastPassed(messages, seen) + 1

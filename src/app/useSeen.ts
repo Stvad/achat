@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import {allUnread, isKnownIn, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
@@ -49,18 +49,27 @@ export const GIVE_UP_MS = 10_000
  *  again, and only `isPlaceLost` knows of that. How far was read is asked as soon as it `mayAsk`, because the buttons
  *  say it before anything counts. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
  *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. With
- *  another `search`, nothing holds any more that was known about how far they've read. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, isPlaceLost, mayAsk, unreadFrom, isCurrent, search}: {ready: boolean; isPlaceLost: () => boolean; mayAsk: boolean; unreadFrom: string | null; isCurrent: boolean; search: string}) => {
+ *  another `search`, nothing holds any more that was known about how far they've read. `marks` counts how often it was marked as
+ *  unread, and `leaps` how often the view was sent somewhere: what's in between, nobody has passed. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, isPlaceLost, leaps, mayAsk, unreadFrom, isCurrent, search, marks}: {ready: boolean; isPlaceLost: () => boolean; leaps: RefObject<number>; mayAsk: boolean; unreadFrom: string | null; isCurrent: boolean; search: string; marks: number}) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
   const [heldAt, setHeldAt] = useState<string | null>(null)
+  /** What was on the screen before, by the server's ids. */
+  const last = useRef<{leaps: number; ids: readonly string[]} | null>(null)
+  /** What lies between that and these rows, if somebody scrolled there. */
+  const wayTo = ([first, end]: [number, number]): [number, number] => {
+    const from = last.current?.leaps === leaps.current ? last.current.ids.map(id => messages.findIndex(({eventId}) => eventId === id)).filter(i => i >= 0) : []
+    last.current = {leaps: leaps.current, ids: messages.slice(first, end + 1).flatMap(({eventId}) => eventId ?? [])}
+    return [Math.min(first, ...from), Math.max(end, ...from)]
+  }
   const update = () => {
     setIsLost(isTooFarBack(messages, tracker.get()))
     setHeldAt(messages[readable(messages, tracker.get())]?.eventId ?? null)
     if (!ready || isPlaceLost() || document.visibilityState !== 'visible') return
     const rows = shownIn(scroller.current!, messages)
-    if (rows) tracker.set(look(messages, tracker.get(), ...rows))
+    if (rows) tracker.set(look(messages, tracker.get(), ...rows, wayTo(rows)))
   }
   const latest = useRef(update)
   // Each time it's drawn: the view may have been moved.
@@ -97,6 +106,11 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     refusedSince.current = null
     tracker.set({...tracker.get(), read: null})
   }, [tracker, search])
+  // What was on the screen before the mark isn't read again by that.
+  useLayoutEffect(() => {
+    last.current = null
+    tracker.set({...tracker.get(), passed: NOTHING_SEEN.passed, doneTo: null})
+  }, [tracker, marks])
   useEffect(() => {
     if (!mayAsk) return
     let stale = false
@@ -143,5 +157,10 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
       clearTimeout(timer)
     }
   }, [chat, roomId, tracker, mayAsk, unreadFrom, isCurrent, search, unread, newest, isLost, turn])
-  return {tracker, update, heldAt}
+  /** They went to the end, or wrote something. */
+  const finish = useCallback(() => {
+    tracker.set({...tracker.get(), doneTo: chat.messages(roomId).findLast(isSent) ?? null})
+    latest.current()
+  }, [chat, roomId, tracker])
+  return {tracker, update, finish, heldAt}
 }

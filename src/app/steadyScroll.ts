@@ -90,6 +90,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   /** Whether there's more below. */
   const [away, setAway] = useState(!follows)
   const goal = useRef<Goal | null>(null)
+  /** How many times the view was sent somewhere, and didn't get there by scrolling or by following the end. */
+  const leaps = useRef(0)
   /** Where the view was when it last matched what's remembered, what was below it, and its height. */
   const rested = useRef<{top: number; below: number; height: number} | null>(null)
   /** What was on the screen before the last drawing, if somebody had scrolled there and the event was still to come. */
@@ -240,6 +242,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     const top = typeof where === 'number' ? where : topOf(el) + (where === 'middle' ? Math.max(TOP_GAP_PX, (el.clientHeight - height) / 2) : TOP_GAP_PX)
     const isBackThere = typeof where === 'number' && stop.current !== null
     letGo()
+    leaps.current++
     if (isBackThere) stop.current = []
     const gap = typeof where === 'number' ? -Infinity : TOP_GAP_PX // a place may have begun above the edge
     goal.current = {element: row, top, gap, height: el.clientHeight, last: lastRow(el)}
@@ -247,6 +250,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   }, [scroller, settle, letGo])
   const goToBottom = useCallback(() => {
     letGo()
+    leaps.current++
     atBottom.current = true
     settle()
   }, [settle, letGo])
@@ -264,5 +268,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     remember()
   }, [isLost, remember])
 
-  return {atBottom, away, lost, isLost, isStopped, settle, look, onScroll, goTo, goToBottom, goOn, here}
+  return {atBottom, leaps, away, lost, isLost, isStopped, settle, look, onScroll, goTo, goToBottom, goOn, here}
 }
