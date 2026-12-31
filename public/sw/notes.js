@@ -8,6 +8,7 @@
   const pause = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value))
   const within = (ms, promise, otherwise) => Promise.race([promise.catch(() => otherwise), pause(ms, otherwise)])
 
+  const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
   /** Only achat itself: other pages have this address too, and pages inside of achat's. */
   const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
     .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
@@ -31,5 +32,5 @@
   /** The last ones with this one, which can take the place of what was noted of the same thing before. */
   const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-MOST)
 
-  self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote}
+  self.notes = {pause, within, openWindows, windowsOfAchat, isVisible, seenAs, read, change, withNote}
 }

@@ -280,7 +280,10 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?
   const unread = unreadPlaces(rooms)
   // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  await closeNotifications(tag => isAboutMessages(tag) && !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0]))
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
+  // Or the browser ended the service worker while it was taking this one down (public/sw/onScreen.js).
+  const isLeaving = (data: unknown) => (data as {isLeaving?: unknown} | null)?.isLeaving === true
+  await closeNotifications((tag, data) => isAboutMessages(tag) && (isRead(tag) || isLeaving(data)))
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
@@ -319,12 +322,16 @@ export const forgetNotifications = async (wanted: () => boolean): Promise<void> 
     exclusively(async () => {
       if (!wanted()) return
       forget()
-      // At once, because signing out waits only so long (src/engine/device.ts), and this is what ends them for good.
-      const release = async () => { if (await navigator.serviceWorker?.getRegistration() && wanted()) await releaseSubscription('messages', wanted) }
-      const failed = (await Promise.allSettled([release(), wipe(wanted)])).find(result => result.status === 'rejected')
-      if (failed) throw failed.reason
+      const release = async () => {
+        if (await navigator.serviceWorker?.getRegistration() && wanted()) await releaseSubscription('messages', wanted)
+      }
+      // At the same time, because the service worker can take long to answer, and signing out doesn't wait for ever.
+      throwFirst(await Promise.allSettled([wipe(wanted), release()]))
     }),
   ])
+  throwFirst(results)
+}
+const throwFirst = (results: readonly PromiseSettledResult<unknown>[]): void => {
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason
 }

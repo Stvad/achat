@@ -3,7 +3,7 @@
 import {execFileSync} from 'node:child_process'
 
 const READERS = [
-  [/^public\//, ['manifest', 'service-worker', 'login-orders.fuzz', 'message-notification', 'reaction-notification', 'start', 'missing-text', 'sw-decrypt.fuzz', 'sw-fetch-key.fuzz', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^public\//, ['manifest', 'service-worker', 'login-orders.fuzz', 'message-notification', 'reaction-notification', 'start', 'missing-text', 'sw-decrypt.fuzz', 'sw-fetch-key.fuzz', 'sw-quiet', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
   [/^public\/_headers$/, ['src/engine/servers.test.ts']],
   [/^public\/sw\/kept\.js$/, ['scripts/kept.test.mjs', 'scripts/kept.fuzz.test.mjs', 'scripts/notification-order.test.mjs']],
   [/^src\/engine\/(renewals|savedSession|soleTab)\.ts$/, ['scripts/login-orders.fuzz.test.mjs']],

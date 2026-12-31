@@ -10,9 +10,9 @@ const script = text => response => response.writeHead(200, {'content-type': 'tex
 const BREAKS = {
   lock: ['login', "'achat-login'", "'achat-other'"], // then neither waits for the other
   compare: ['login', 'if (tokens?.refresh_token !== had) return', ''],
-  older: ['login', 'if (await isOther()) return OPEN\n      for', 'for'],
-  old: ['login', 'if (needsBefore && !before) return OLD', ''], // scripts/login-orders.fuzz.test.mjs
-  beside: ['login', 'store.put({of: after.refresh_token, refresh_token: before}, BEFORE)', ''],
+  older: ['login', 'if (await isOlderThere()) return OPEN\n      for', 'for'],
+  old: ['login', 'if (needsBefore && !(before && login.before.at)) return isUnsure ? NOT : OLD', ''], // scripts/login-orders.fuzz.test.mjs
+  beside: ['login', 'store.put({of: after.refresh_token, refresh_token: before, at: Date.now(), lasts}, BEFORE)', ''],
   store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
   sender: ['fetchKey', '(!onlyCertain || await isTheirs(keysIn, sender, userId, told, device))', 'true'],
   signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],

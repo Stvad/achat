@@ -55,10 +55,11 @@ const stored = (tokens, more = 0) => new TextEncoder().encode(JSON.stringify({ac
 const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts[0].session.credentials.user
 
 /** `storageMs`, `thereMs` and `backMs` say how long the next one takes, for `achat` or the `worker`. `fails` whether the storage does. `busy`
- *  what the login server says instead of an answer, as `[status, text]`. */
-const device = async ({tokens, before, server, storageMs = () => 0, thereMs = () => 0, backMs = () => 0, fails = () => false, busy = () => null, locks = {hang: false}}) => {
+ *  what the login server says instead of an answer, as `[status, text]`. With `isApart` the service worker and achat don't see each other's locks,
+ *  as on an iPad. */
+const device = async ({tokens, before, server, storageMs = () => 0, thereMs = () => 0, backMs = () => 0, fails = () => false, busy = () => null, locks = {hang: false}, isApart = false}) => {
   /** What went to the login server, and what was used before it was on the device. */
-  const [renewals, tooSoon, dead] = [[], [], []]
+  const [renewals, tooSoon, dead, byWorker] = [[], [], [], []]
   const databases = new IDBFactory()
   await new Promise(resolve => {
     const opening = databases.open('achat-session', 1)
@@ -69,20 +70,26 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     }
     opening.onsuccess = () => resolve(opening.result.close())
   })
-  const held = []
-  const queue = []
-  const letNextIn = () => {
-    for (const one of [...queue]) {
-      if (held.some(({name, isShared}) => name === one.name && !(isShared && one.isShared))) continue
-      queue.splice(queue.indexOf(one), 1)
-      one.enter()
+  const browserLocks = () => {
+    const held = []
+    const queue = []
+    const letNextIn = () => {
+      for (const one of [...queue]) {
+        if (held.some(({name, isShared}) => name === one.name && !(isShared && one.isShared))) continue
+        queue.splice(queue.indexOf(one), 1)
+        one.enter()
+      }
     }
+    const letGo = lock => {
+      if (held.includes(lock)) held.splice(held.indexOf(lock), 1)
+      letNextIn()
+    }
+    return {held, queue, letNextIn, letGo}
   }
-  const letGo = lock => {
-    if (held.includes(lock)) held.splice(held.indexOf(lock), 1)
-    letNextIn()
-  }
+  const ofAchat = browserLocks()
+  const ofWorker = isApart ? browserLocks() : ofAchat
   const start = who => {
+    const {held, queue, letNextIn, letGo} = who === 'worker' ? ofWorker : ofAchat
     const me = {isOver: false, awake: Promise.resolve()}
     /** Whoever was ended hears of nothing any more, and whoever sleeps only once it wakes up. */
     const unlessOver = async work => {
@@ -139,6 +146,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         if (input.url?.startsWith('https://hs.x/')) return unlessOver(new Response(null, {status: await use(input.headers.get('authorization').slice(7)) ? 200 : 401}))
         const token = new URLSearchParams(body ?? await input.text()).get('refresh_token')
         renewals.push(token)
+        if (who === 'worker') byWorker.push(token)
         const no = busy(token)
         if (no) return unlessOver(new Response(no[1], {status: no[0]}))
         // The server gets it, whatever became of who sent it.
@@ -289,7 +297,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     const renewing = start('worker').load(LOGIN).renewLogin(login)
     return pass(20_000).then(() => renewing)
   }
-  return {openAchat, renewNow, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
+  return {beforeOnDisk, byWorker, openAchat, renewNow, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
@@ -314,7 +322,7 @@ const renewedOnce = server => {
   const first = server.issue()
   const tokens = server.renew(first.refresh_token)
   server.use(tokens.access_token)
-  return {tokens, before: {of: tokens.refresh_token, ...first}}
+  return {tokens, before: {of: tokens.refresh_token, refresh_token: first.refresh_token, at: Date.now(), lasts: 300_000}}
 }
 /** A renewal that came late has ended the newest login, and the one before works again. */
 const endedLate = () => {
@@ -322,8 +330,27 @@ const endedLate = () => {
   const first = server.issue()
   const tokens = server.renew(first.refresh_token)
   server.renew(first.refresh_token)
-  return {server, tokens, before: {of: tokens.refresh_token, ...first}}
+  return {server, tokens, before: {of: tokens.refresh_token, refresh_token: first.refresh_token, at: Date.now(), lasts: 300_000}}
 }
+
+it('has the service worker leave alone what an older achat has renewed: that can be open where nobody sees its locks', async () => {
+  const server = loginServer()
+  const {tokens, before: {of, refresh_token}} = renewedOnce(server)
+  const {wakeWorker, openAchat, renewals, onDisk} = await device({tokens, before: {of, refresh_token}, server})
+  server.expireAll()
+  const worker = wakeWorker()
+  await pass(20_000)
+  expect([worker.hasRead, worker.why, renewals, await onDisk()]).toEqual([false, 'achat first', [], tokens.refresh_token])
+  // Once this achat has renewed it, the service worker may, too.
+  const achat = openAchat()
+  await pass(5000)
+  expect(achat.state).toBe('works')
+  achat.end()
+  server.expireAll()
+  const next = wakeWorker()
+  await pass(20_000)
+  expect([next.hasRead, next.hasRenewed]).toEqual([true, true])
+})
 
 it('works after achat was closed at any moment of getting on with the one before', async () => {
   for (let ms = 0; ms < 60; ms += 2) {
@@ -756,3 +783,79 @@ fuzz('an older achat that has taken the place of a sleeping one is never signed 
     expect(achat.state).toBe('works')
   },
 ))
+
+describe('where the service worker sees no locks of achat, as on an iPad', () => {
+  const pushes = ['push', 'push', 'push', 'push', 'stop']
+  const doing = (...all) => fc.array(fc.record({does: fc.constantFrom(...pushes, ...all), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000), fc.nat(120_000))}), {minLength: 1, maxLength: 16})
+
+  fuzz('both renew at once, and nobody is signed out or uses what isn’t on the device', 15, fc.asyncProperty(
+    times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), times(fc.nat(9).map(one => (one ? null : [502, '']))), doing('sleep', 'wake', 'reopen', 'run out', 'run out', 'expire', 'late'),
+    async (storageMs, thereMs, backMs, fails, busy, steps) => {
+      let isCalm = false
+      const unlessCalm = (trouble, usual) => () => (isCalm ? usual : trouble())
+      const server = loginServer()
+      const {openAchat, wakeWorker, tooSoon, dead, beforeOnDisk} = await device({...renewedOnce(server), server, isApart: true,
+        storageMs: unlessCalm(storageMs, 0), thereMs: unlessCalm(thereMs, 0), backMs: unlessCalm(backMs, 0), fails: unlessCalm(fails, false), busy: unlessCalm(busy, null)})
+      let achat = openAchat()
+      const workers = []
+      const check = () => expect([achat.state === 'signed out', tooSoon, dead]).toEqual([false, [], []])
+      for (const {does, ms} of steps) {
+        if (does === 'push') workers.push(wakeWorker())
+        else if (does === 'stop') workers.at(-1)?.end()
+        else if (does === 'late') server.renew((await beforeOnDisk()).refresh_token) // one that was given up gets to the server only now
+        else if (does === 'run out') server.expireAll()
+        else if (does === 'expire') await pass(300_000)
+        else if (does === 'reopen') {
+          achat.end()
+          achat = openAchat()
+        } else achat[does]()
+        await pass(ms)
+        check()
+      }
+      achat.wake()
+      await pass(60_000)
+      isCalm = true
+      achat.state = undefined
+      await pass(160_000)
+      check()
+      expect(achat.state).toBe('works')
+      server.expireAll()
+      const last = wakeWorker()
+      await pass(20_000)
+      expect([last.hasRead, last.why], 'the service worker isn’t stuck').toEqual([true, undefined])
+    },
+  ))
+
+  fuzz('it never renews what an older achat has renewed, and does again after this one has', 10, fc.asyncProperty(
+    times(mostly(40, 1, 2000)), times(mostly(200, 1, 6000)), times(mostly(200, 1, 6000)), doing('sleep', 'wake', 'run out', 'run out', 'expire'), async (storageMs, thereMs, backMs, steps) => {
+      let isCalm = false
+      const server = loginServer()
+      const {openAchat, wakeWorker, byWorker} = await device({...renewedOnce(server), server, isApart: true,
+        storageMs: () => (isCalm ? 0 : storageMs()), thereMs: () => (isCalm ? 0 : thereMs()), backMs: () => (isCalm ? 0 : backMs())})
+      const older = openAchat({isOlder: true})
+      await pass(450_000) // until it has renewed the login: before that it can be signed out (decision 25)
+      const workers = []
+      for (const {does, ms} of steps) {
+        if (does === 'push') workers.push(wakeWorker())
+        else if (does === 'stop') workers.at(-1)?.end()
+        else if (does === 'run out') server.expireAll()
+        else if (does === 'expire') await pass(300_000)
+        else older[does]()
+        await pass(ms)
+        expect([older.state, byWorker]).toEqual(['works', []])
+      }
+      older.wake()
+      await pass(200_000)
+      expect(older.state).toBe('works')
+      older.end()
+      const achat = openAchat()
+      await pass(450_000)
+      expect(achat.state).toBe('works')
+      isCalm = true
+      server.expireAll()
+      const last = wakeWorker()
+      await pass(20_000)
+      expect([last.hasRead, last.why], 'the service worker isn’t stuck').toEqual([true, undefined])
+    },
+  ))
+})
