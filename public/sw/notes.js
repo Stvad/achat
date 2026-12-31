@@ -1,4 +1,4 @@
-// Notes about what happened with notifications, for whoever wants to say why something went wrong: `tap.js` and `texts.js` write them,
+// Notes about what happened with notifications, for whoever wants to say why something went wrong: `tap.js`, `texts.js` and `pushes.js` write them,
 // and Settings shows them (src/features/notificationNotes.tsx). They stay on this device, and go with the rest on signing out. Never
 // anything that tells which conversation or person it was about.
 {

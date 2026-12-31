@@ -1,5 +1,5 @@
 // What the last taps on notifications led to, as the service worker noted it (public/sw/tap.js). For whoever wants to say why one did nothing.
-import {NotificationNotes, windowsText, type Note} from './notificationNotes'
+import {NotificationNotes, seconds, windowsText, type Note} from './notificationNotes'
 import {openKept} from './messagePush'
 import {aboutNotesKeeper} from './notesKeeper'
 import {isApple} from './pushTrouble'
@@ -25,7 +25,6 @@ export interface NotedTap extends Required<Note> {
 
 const readTaps = async () => ({notes: await (await openKept()).match('/taps').then(kept => kept?.json()) as NotedTap[] | undefined ?? []})
 
-const seconds = (ms = 0) => `${(ms / 1000).toFixed(1)}\u00A0s`
 const cameUp = ({ms, windows, tried, pages}: NotedTap): string => {
   if (!windows.some(({visible}) => visible) || tried.some(({did}) => did === 'open')) return `achat came up after ${seconds(ms)}`
   return pages?.some(({drawn}) => drawn !== undefined) ? 'achat was on the screen' : 'the browser said that achat was already on the screen'
