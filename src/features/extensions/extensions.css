@@ -48,7 +48,7 @@
 .extensions label small, .for-whom small { display: block; color: var(--quiet); font-size: .85rem; }
 .for-whom button { padding-block: .6rem; }
 .for-whom button:disabled { opacity: .5; cursor: default; }
-.by-extension { display: block; font-size: .75rem; }
+.by-extension { display: block; color: var(--note); font-size: .75rem; }
 .send-extension { display: grid; gap: .9rem; padding: .5rem 1rem 1rem; }
 .send-extension .answers button { width: auto; padding: 0 1rem; text-align: center; }
 .send-extension .answers .primary { background: var(--accent); }

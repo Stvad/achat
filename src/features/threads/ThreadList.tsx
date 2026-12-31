@@ -22,7 +22,7 @@ const ThreadRow = ({start}: {start: Start}) => {
         <span className="thread-about">{inWords(start)}</span>
         {thread.last && <LastReply last={thread.last} />}
         <span className="quiet thread-count"><Participants people={thread.people} />{thread.replies === 1 ? '1 reply' : `${thread.replies} replies`}{hasDraft && <b> · Draft</b>}</span>
-        {thread.failed ? <span className="error">Not sent</span> : isNew && <span className="badge">New</span>}
+        {thread.failed ? <span className="unsent-sign">Not sent</span> : isNew && <span className="badge">New</span>}
       </a>
     </li>
   )

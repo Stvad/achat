@@ -1,7 +1,8 @@
 import {useMemo} from 'react'
 import {useFacet} from './context'
 import {unreadable} from './contrast'
-import {themesFacet, type Theme} from './extensionPoints'
+import {themesFacet, type Colour, type Theme} from './extensionPoints'
+import {signsOn} from './signs'
 
 export type ThemeStyle = Readonly<Record<`--${string}`, string>>
 
@@ -12,11 +13,15 @@ const together = (themes: readonly Theme[]): Theme['colours'] => themes.reduce<T
   if (problem) console.warn(`The colours of “${id}” don’t go with the others: ${problem}`)
   return problem ? before : both
 }, {})
-/** For the `style` of what it's about. Everything inside is drawn with these. */
-export const styleOf = (themes: readonly Theme[]): ThemeStyle => Object.fromEntries(Object.entries(together(themes)).map(([name, colour]) =>
+const inCss = (colours: Readonly<Record<string, Colour>>): ThemeStyle => Object.fromEntries(Object.entries(colours).map(([name, colour]) =>
   [`--${name}`, typeof colour === 'string' ? colour : `light-dark(${colour.light}, ${colour.dark})`]))
+/** For the `style` of what it's about. Everything inside is drawn with these, and the signs in there with colours that fit them. Nothing if no theme counts. */
+export const styleOf = (themes: readonly Theme[]): ThemeStyle => {
+  const colours = together(themes)
+  return Object.keys(colours).length > 0 ? inCss({...colours, ...signsOn(colours)}) : {}
+}
 
-/** Warnings then get colours of their own (`[data-themed]` in src/styles.css). */
+/** Where something is decided, it then keeps achat's own colours (`[data-themed]` in src/styles.css). */
 export const hasColours = (theme: ThemeStyle) => Object.keys(theme).length > 0
 
 /** Inside a room, with those of the room. */
