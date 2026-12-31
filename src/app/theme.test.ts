@@ -64,3 +64,8 @@ it('gives back achat’s own colours, all of them, where someone decides whom an
   expect([...look.matchAll(/--([\w-]+): var\(--own-([\w-]+)\)/g)].map(([, name, own]) => [name, own])).toEqual(THEME_COLOURS.map(name => [name, name]))
   expect(look).toMatch(/^ {2}background-color: var\(--panel\); color: var\(--ink\);$/m)
 })
+
+it('has achat’s own colours in a room for all that its theme leaves out, as readability is judged', () => {
+  const [, colours] = /^\.room\[data-themed\] \{([^}]*)\}/m.exec(css)!
+  expect([...colours.matchAll(/--([\w-]+): var\(--own-([\w-]+)\)/g)].map(([, name, own]) => [name, own])).toEqual(THEME_COLOURS.map(name => [name, name]))
+})
