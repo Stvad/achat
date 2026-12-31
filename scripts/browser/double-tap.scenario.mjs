@@ -1,4 +1,5 @@
 // Tapping a message twice reacts with the default emoji, and again takes that back. Which one that is gets chosen in Settings.
+// And a finger that stays, on a room.
 import assert from 'node:assert/strict'
 import {onScreen, openRoom, openSettings, sendInThread, sky, until} from './fixture.mjs'
 
@@ -105,4 +106,17 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await section.getByText('does nothing').waitFor()
   await shot('off')
   step('it can be turned off')
+
+  if (browserName !== 'chromium') return // the only one that lets a test hold a real finger on the screen, which also makes the browser send a click when it lifts
+  await page.goto(`${app}/#/`)
+  const devtools = await page.context().newCDPSession(page)
+  const {x, y} = await page.getByRole('link', {name: /Secret plans/}).boundingBox()
+  await devtools.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: x + 100, y: y + 20}]})
+  const sheet = page.getByRole('dialog', {name: 'Room options'})
+  await sheet.waitFor()
+  await devtools.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  assert.ok(await sheet.isVisible(), 'lifting the finger must not close the menu')
+  assert.ok(!page.url().includes('room'), 'a long press must not open the room')
+  step('holding a finger on a room opens its menu, and lifting it does nothing more')
 }
