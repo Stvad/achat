@@ -76,6 +76,8 @@ const BY_WEIGHT = [NOT_ALL, A_PICTURE, A_LINK, OTHERS_WORDS]
 export const BY_ANOTHER = '(by somebody else) '
 export const BY_A_FRIEND = '(by somebody else who may steer) '
 
+const withoutMark = (text: string) => text.slice([BY_A_FRIEND, BY_ANOTHER].find(mark => text.startsWith(mark))?.length ?? 0)
+
 /** What `in_passing` is for a session's words that weren't posted. */
 const WITHHELD = 2
 /** Before them, for the next session: its people don't know what they say. */
@@ -233,7 +235,8 @@ export const connectRuns = (db: Database) => {
       `, id, asker, owner)
       return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures}) => ({
         isAside: isAside === 1,
-        words: {who, text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(text => asTheyKnow(isAside && text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}…` : text))}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})},
+        // Marked for the session of whoever had asked then.
+        words: {who, text: isAside && who === 'they' ? withoutMark(text) : text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(text => asTheyKnow(isAside && text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}…` : text))}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})},
       }))
     },
     /** What the last session in this thread asked at the end, before `at`, if that's still open: it's at most three days old, nobody has told it to stop,

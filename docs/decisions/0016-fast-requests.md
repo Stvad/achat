@@ -140,7 +140,7 @@ So it stays at five. The same with how the tests without a browser are spread, w
 | **engine tests in halves** | 5 | 13 | 4.6 / 17.3 | 4.2 / 12.5 | 6.9 / 20.0 | 4.3 / 10.0 |
 | the same | 4 | 11 | 5.3 / 17.7 | 3.8 / 12.3 | 7.1 / 16.0 | 5.1 / 9.1 |
 
-The halves were measured on GitHub: beside the rest 171 seconds, beside half of the unit tests 179, with setting up. Alone, all engine tests take 236. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
+On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in one run. Alone, all engine tests take 236. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
 
 ## What Codex finds
 
