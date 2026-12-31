@@ -18,11 +18,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 interface State {unread?: number; news?: string[]; failed?: boolean; mayBeFewer?: boolean; draft?: boolean; invited?: boolean; at?: string}
 
-const seenOf = (link: HTMLAnchorElement | null) => link && {label: link.getAttribute('aria-label'), href: link.getAttribute('href'), sign: [link.querySelector('.badge')].map(badge => badge && [badge.className.replace('badge', '').trim(), badge.textContent])[0]}
-
-const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, press?: (link: HTMLAnchorElement) => Promise<void>) => {
+const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, then?: (icon: HTMLButtonElement) => Promise<void>) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  location.hash = at
+  history.replaceState({}, '', at)
+  dispatchEvent(new HashChangeEvent('hashchange'))
   const threads = {unread: () => unread, mayBeFewer: () => mayBeFewer, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
   const drafts = createDevice().reopen()
   if (draft) drafts.save('text', `${ROOM} $a`, {text: 'half'})
@@ -30,41 +29,64 @@ const inHeader = async ({news = [], unread = news.length, failed = false, mayBeF
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Threads roomId={ROOM} /></AppProvider>))
-  const link = page.querySelector('a')
-  if (press) await press(link!)
-  const seen = seenOf(link)
+  const icon = page.querySelector('button')
+  const badge = icon?.querySelector('.badge')
+  const seen = icon && {label: icon.getAttribute('aria-label'), sign: badge ? [badge.className.replace('badge', '').trim(), badge.textContent] : null}
+  if (then) await then(icon!)
   await act(async () => root.unmount())
+  page.remove()
   return seen
 }
 
-it.each([
-  ['all threads if nothing is new', {}, 'Threads', panelHref(ROOM, 'threads'), null],
-  ['all threads if one is open and nothing is new', {at: threadHref(ROOM, '$a')}, 'Threads', panelHref(ROOM, 'threads'), null],
-  ['the only thread with something new', {news: ['$a'], unread: 3}, 'Thread, 3 new', threadHref(ROOM, '$a'), ['', '3']],
-  ['all of them if there are more', {news: ['$a', '$b']}, 'Threads, 2 new', panelHref(ROOM, 'threads'), ['', '2']],
-  ['all of them if that one is open already', {news: ['$a'], at: threadHref(ROOM, '$a')}, 'Threads, 1 new', panelHref(ROOM, 'threads'), ['', '1']],
-  ['it with a dot if some may be steps', {news: ['$a'], mayBeFewer: true}, 'Thread, new', threadHref(ROOM, '$a'), ['dot', '']],
-  ['all of them if one has a draft', {draft: true}, 'Threads, with a draft', panelHref(ROOM, 'threads'), ['draft-badge', '']],
-  ['what’s new before a draft', {news: ['$a'], draft: true}, 'Thread, 1 new', threadHref(ROOM, '$a'), ['', '1']],
-  ['all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true, draft: true}, 'Threads, something wasn’t sent', panelHref(ROOM, 'threads'), ['not-sent-badge', '!']],
-  ['it with 99 as the highest number', {news: ['$a'], unread: 99}, 'Thread, 99 new', threadHref(ROOM, '$a'), ['', '99']],
-  ['it with a sign for more than that', {news: ['$a'], unread: 100}, 'Thread, 100 new', threadHref(ROOM, '$a'), ['', '99+']],
-])('the icon in the header leads to %s', async (_, state: State, label, href, sign) => {
-  expect(await inHeader(state)).toEqual({label, href, sign})
+const press = (icon: HTMLElement, timeStamp: number) => act(async () => {
+  icon.dispatchEvent(Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 370, clientY: 30}), 'timeStamp', {value: timeStamp}))
 })
 
-it('leads only to the thread when it’s tapped twice, although it leads to the list from then on', async () => {
-  const tap = (link: HTMLAnchorElement, timeStamp: number) => act(async () => {
-    const event = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 370, clientY: 30}), 'timeStamp', {value: timeStamp})
-    link.dispatchEvent(event)
-    if (!event.defaultPrevented) location.hash = link.hash // as a browser does
+it.each([
+  ['only the icon if nothing is new', {}, 'Threads', null],
+  ['how many are new', {news: ['$a'], unread: 3}, 'Threads, 3 new', ['', '3']],
+  ['99 as the highest number', {unread: 99}, 'Threads, 99 new', ['', '99']],
+  ['a sign for more than that', {unread: 100}, 'Threads, 100 new', ['', '99+']],
+  ['a dot if some may be steps', {unread: 1, mayBeFewer: true}, 'Threads, new', ['dot', '']],
+  ['a pencil for a draft', {draft: true}, 'Threads, with a draft', ['draft-badge', '']],
+  ['what’s new before a draft', {unread: 1, draft: true}, 'Threads, 1 new', ['', '1']],
+  ['that something wasn’t sent before all else', {unread: 1, failed: true, draft: true}, 'Threads, something wasn’t sent', ['not-sent-badge', '!']],
+  ['that it closes the list', {at: panelHref(ROOM, 'threads')}, 'Close threads', null],
+  ['that it closes a thread', {unread: 1, at: threadHref(ROOM, '$a')}, 'Close threads, 1 new', ['', '1']],
+  ['that it opens them where another page is over a thread', {at: panelHref(ROOM, 'about', undefined, '$a')}, 'Threads', null],
+])('the header has %s', async (_, state: State, label, sign) => {
+  expect(await inHeader(state)).toEqual({label, sign})
+})
+
+it.each([
+  ['opens all threads if nothing is new', {}, panelHref(ROOM, 'threads')],
+  ['opens the only thread with something new', {news: ['$a']}, threadHref(ROOM, '$a')],
+  ['opens all of them if there are more', {news: ['$a', '$b']}, panelHref(ROOM, 'threads')],
+  ['opens all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, panelHref(ROOM, 'threads')],
+  ['opens that thread from under another page', {news: ['$a'], at: panelHref(ROOM, 'about', undefined, '$a')}, threadHref(ROOM, '$a')],
+  ['closes the list', {news: ['$a'], at: panelHref(ROOM, 'threads')}, roomHref(ROOM)],
+  ['closes a thread, also with something new in another', {news: ['$b'], at: threadHref(ROOM, '$a')}, roomHref(ROOM)],
+])('the icon %s', async (_, state: State, href) => {
+  await inHeader(state, async icon => {
+    await press(icon, 1000)
+    await press(icon, 1150) // the second half of a double tap
   })
-  await inHeader({news: ['$a']}, async link => {
-    await tap(link, 1000)
-    await vi.waitFor(() => act(async () => expect(link.getAttribute('href')).toBe(panelHref(ROOM, 'threads'))))
-    await tap(link, 1150)
+  expect(location.hash).toBe(href)
+})
+
+it('closes nothing in another conversation', async () => {
+  const there = threadHref('!other:x', '$a')
+  await inHeader({at: there}, icon => press(icon, 1000))
+  expect(location.hash).not.toBe(roomHref('!other:x'))
+})
+
+it('closes again what it opened', async () => {
+  await inHeader({}, async icon => {
+    await press(icon, 1000)
+    await vi.waitFor(() => act(async () => expect(icon.getAttribute('aria-label')).toBe('Close threads')))
+    await press(icon, 2000)
   })
-  expect(location.hash).toBe(threadHref(ROOM, '$a'))
+  expect(location.hash).toBe(roomHref(ROOM))
 })
 
 it('isn’t there for an invitation', async () => {

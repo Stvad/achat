@@ -1,5 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import {wayBack} from './leave'
+import {leaveSide, wayBack} from './leave'
 import {aroundHref, panelHref, roomHref, threadHref} from './route'
 
 const ROOM = '!r:x'
@@ -56,4 +56,22 @@ it('stays at an older place, whichever page over it is closed', () => {
   now += 1000
   wayBack(ROOM, null, '$old').fromPanel()
   expect(location.hash).toBe(over(roomHref(ROOM)))
+})
+
+it.each([
+  ['a thread, opened from the conversation', threadHref(ROOM, '$t'), roomHref(ROOM), 1],
+  ['a thread, opened from the list', threadHref(ROOM, '$t'), panelHref(ROOM, 'list'), 0],
+  ['a thread, opened from another', threadHref(ROOM, '$t'), threadHref(ROOM, '$u'), 0],
+  ['a thread, opened from another conversation', threadHref(ROOM, '$t'), roomHref('!other:x'), 0],
+])('leaves everything beside the conversation at once: %s', (_, href, before, times) => {
+  at(href, before)
+  leaveSide()
+  expect(back).toHaveBeenCalledTimes(times)
+  if (!times) expect(location.hash).toBe(roomHref(ROOM))
+})
+
+it('stays at an older place when it leaves what’s beside that', () => {
+  at(aroundHref(threadHref(ROOM, '$t'), '$old'), roomHref(ROOM))
+  leaveSide()
+  expect([location.hash, back.mock.calls.length]).toEqual([aroundHref(roomHref(ROOM), '$old'), 0])
 })

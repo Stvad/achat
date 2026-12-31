@@ -11,13 +11,14 @@
 .thread-last > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thread-last > b { flex: none; max-width: 50%; color: var(--ink); font-weight: 600; }
 .badge.not-sent-badge { background: var(--error); color: var(--bg); }
-.threads-link { position: relative; }
-.threads-link:last-child { margin-right: -.6rem; }
-.threads-link > svg { width: 24px; height: 24px; fill: currentColor; }
+.threads-button { position: relative; }
+.threads-button:last-child { margin-right: -.6rem; }
+.threads-button[data-open] { background: var(--mine); }
+.threads-button > svg { width: 24px; height: 24px; fill: currentColor; }
 /* Over the icon, so that nothing in the header moves when it comes, grows or goes. */
-.threads-link > .badge { top: .3rem; right: .2rem; box-shadow: 0 0 0 2px var(--bg); }
-.threads-link > .badge.dot { top: .45rem; right: .4rem; min-width: 0; margin: 0; padding: 0; }
-.threads-link > .draft-badge { display: grid; place-items: center; height: 1.1rem; padding: 0; background: var(--quiet); color: var(--bg); }
+.threads-button > .badge { top: .3rem; right: .2rem; box-shadow: 0 0 0 2px var(--bg); }
+.threads-button > .badge.dot { top: .45rem; right: .4rem; min-width: 0; margin: 0; padding: 0; }
+.threads-button > .draft-badge { display: grid; place-items: center; height: 1.1rem; padding: 0; background: var(--quiet); color: var(--bg); }
 .draft-badge > svg { width: .7rem; height: .7rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .thread-list > .chip { display: block; margin: 1rem auto; }
 .thread-list li { border-bottom: 1px solid var(--line); }
