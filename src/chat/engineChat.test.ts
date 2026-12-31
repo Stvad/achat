@@ -282,7 +282,10 @@ it('asks to verify somebody where the engine does, and writes to them where they
 })
 
 describe('starting a chat before the engine has said which rooms there are', () => {
-  beforeEach(() => void vi.useFakeTimers())
+  beforeEach(() => {
+    localStorage.clear()
+    vi.useFakeTimers()
+  })
   afterEach(() => void vi.useRealTimers())
   const begin = (rooms: object[], subscribeRoomList = async () => ({subscription: 1})) => {
     const createDm = vi.fn(async () => '!new:x')
@@ -291,10 +294,15 @@ describe('starting a chat before the engine has said which rooms there are', () 
       account: {setReadReceipts: async () => null, data: async () => null, inviteTriage: async () => [{room_id: '!theirs:x', inviter: '@b:x'}]},
       room_state: {fullState: async () => ['@me:x', '@b:x'].map(state_key => ({type: 'm.room.member', state_key, content: {membership: 'join'}}))},
     })
+    const answers = new Set<(answered: boolean) => void>()
+    vi.mocked(engine.onRoomsAnswered).mockImplementation(listener => {
+      answers.add(listener)
+      return () => void answers.delete(listener)
+    })
     const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
     onTestFinished(() => chat.dispose())
     const list = () => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: rooms.map(room => ({room_kind: 'room', is_direct: true, direct_targets: ['@b:x'], latest_event: null, ...room}))}]})
-    return {opened: chat.joining.direct('@b:x'), createDm, list, emit}
+    return {opened: chat.joining.direct('@b:x'), createDm, list, emit, answer: () => answers.forEach(hear => hear(true))}
   }
 
   it.each([['the chat with them', {room_id: '!old:x', state: 'joined', encrypted: true}], ['their invitation', {room_id: '!theirs:x', state: 'invited'}]])('leads to %s', async (_, room) => {
@@ -319,18 +327,21 @@ describe('starting a chat before the engine has said which rooms there are', () 
     expect(await opened).toBe('!old:x')
   })
 
-  it('makes one at once if there are no rooms', async () => {
-    const {createDm, list, emit} = begin([])
+  it('makes one if there are no rooms, once the server’s news is in the list', async () => {
+    const {createDm, list, emit, answer} = begin([])
     await vi.advanceTimersByTimeAsync(0)
     list()
     emit({type: 'sync_status', state: 'live'})
     await vi.advanceTimersByTimeAsync(100)
+    expect(createDm).not.toHaveBeenCalled()
+    answer()
+    await vi.advanceTimersByTimeAsync(1500)
     expect(createDm).toHaveBeenCalledOnce()
   })
-  it('waits for nothing if the engine can’t say', async () => {
+  it('doesn’t wait for long if the engine can’t say', async () => {
     vi.spyOn(console, 'error').mockImplementationOnce(() => {})
     const {createDm} = begin([], async () => { throw new Error('broken') })
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(5000)
     expect(createDm).toHaveBeenCalledOnce()
   })
 })
