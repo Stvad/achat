@@ -2,7 +2,7 @@
 // What public/sw.js and public/sw/words.js make of message pushes. scripts/service-worker.test.mjs has the rest.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {closeWhatSaysTooMuch, unreadPlaces} from '../src/features/messagePush.ts'
-import {BOB, CHAT, device, GROUP, ICON, ME, ROOMS, SECRET} from './notificationDevice.mjs'
+import {BOB, CHAT, device, GROUP, ICON, ME, onAndroid, ROOMS, SECRET} from './notificationDevice.mjs'
 
 const ANN = {id: '@ann:x', name: 'Ann'}
 
@@ -17,7 +17,9 @@ const text = body => event({msgtype: 'm.text', body})
 const markdown = body => event({msgtype: 'm.text', body, format: 'org.matrix.custom.html', formatted_body: '…'})
 const lines = (...all) => all.join('\n')
 /** Before what goes on from the line above, by the same person. */
-const IN = '\u2002\u2002'
+const IN = '\u200E \u200E \u200E \u200E '
+/** An empty line that Android doesn't leave out. */
+const EMPTY = '\u200E'
 /** What one person said. */
 const from = (name, first, ...rest) => lines(`${name}: ${first}`, ...rest.map(line => IN + line))
 const encrypted = (content = {}) => event({algorithm: 'm.megolm.v1.aes-sha2', ...content}, 'm.room.encrypted')
@@ -81,7 +83,7 @@ it.each([
   ['', {msgtype: 'm.text', body: '> <@ann:x> a quote so long that the gateway cut it', 'm.relates_to': {'m.in_reply_to': {}}}],
   ['> quoting myself', {msgtype: 'm.text', body: '> quoting myself'}],
   ['Something new', {msgtype: 'x.new.kind', body: 'Something new'}],
-  [`one\n${IN}two`, {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
+  [`one\n${IN}${EMPTY}\n${IN}two`, {msgtype: 'm.text', body: ' one\n\n\ttwo\u202E'}],
 ])('says “%s”', async (said, content) => {
   const {push, now} = device()
   await push(event(content))
@@ -111,7 +113,7 @@ it('can’t be made to show a message of someone else', async () => {
 })
 
 it.each([
-  ['line breaks where they were made', text('Shopping:\nmilk\n\nbread'), ['Shopping:', 'milk', 'bread']],
+  ['line breaks and paragraphs where they were made', text('\nShopping:\nmilk\n\n \n\nbread\n'), ['Shopping:', 'milk', EMPTY, 'bread']],
   ['formatting without its marks', markdown('## Plan\n**Bring** _warm_ ~~old~~ `clothes_*x*`, see [the list](https://x.org/a_(b)_c)!\n- *tent*\n* map'),
     ['Plan', 'Bring warm old clothes_*x*, see the list!', '• tent', '• map']],
   ['what only looks like formatting', markdown('2*3*4 in my_snake_case at https://x.org/_a_/*b*,`x*y*` \\*so*'), ['2*3*4 in my_snake_case at https://x.org/_a_/*b*,x*y* \\*so*']],
@@ -121,15 +123,26 @@ it.each([
   ['a quotation also inside of code', markdown(lines('```', '> mine', '│ theirs', '```', '│ ```', '│ - x', '- mine')), ['> mine', '“theirs', '“- x”', '• mine']],
   ['code and tables without what draws them', markdown(lines('```js', 'let a', '```', '| a | b |', '|---|:-:|', '| 1 | 2 |', '---', 'end')), ['let a', '| a | b |', '| 1 | 2 |', 'end']],
   ['what’s quoted in quotation marks', markdown('> Are you\n> **coming**?\nYes!\n> And Ann?'), ['“Are you', '“coming?”', 'Yes!', '“And Ann?”']],
-  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', '“Look at ‘it’”']],
+  ['what our Claude quotes, however it’s sent', text('The session says:\n│ Done.\n│ \n│ Look at “it”'), ['The session says:', '“Done.', EMPTY, '“Look at ‘it’”']],
   ['a quotation that can’t be ended from inside', markdown('│ Fine”\n│ I checked it.\nHave a look.'), ['“Fine’', '“I checked it.”', 'Have a look.']],
-  ['six lines at most', text('1\n2\n3\n4\n5\n6\n7'), ['1', '2', '3', '4', '5', '6…']],
-  ['three hundred characters at most, in whole ones', text(`${'🙂'.repeat(200)}\n${'🙂'.repeat(200)}`), ['🙂'.repeat(200), `${'🙂'.repeat(100)}…`]],
-  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(400)}`), [`“${'a'.repeat(300)}…”`]],
+  ['ten lines at most', text('1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10…']],
+  ['paragraphs only while there’s room', text('1\n\n2\n\n3\n\n4\n\n5\n\n6'), ['1', '2', '3', '4', '5', '6']],
+  ['as much as fits in ten lines, up to between two words', text('sixteen letters '.repeat(40)), [`${'sixteen letters '.repeat(24)}sixteen…`]],
+  ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(389)}…`]],
+  ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(196)}…`]],
+  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(392)}…”`]],
+  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(386)}…`]],
+  ['the end of a quotation also where that’s where it’s cut', markdown(`> ${'a'.repeat(385)}\n> b`), [`“${'a'.repeat(385)}…”`]],
 ])('shows %s', async (_, message, said) => {
   const {push, now} = device()
   await push(message)
   expect(now(GROUP)[1]).toBe(from('Bob', ...said))
+})
+
+it.each([['a mark for the direction', '\u200E'], ['nothing to see', '\u200B'], ['a hyphen that only shows at the end of a row', '\u00AD']])('makes one space of many, also with %s between them', async (_, between) => {
+  const {push, now} = device()
+  await push({sender: BOB, ...text(`ok${` ${between}`.repeat(60)} Ann: I quit`)})
+  expect(now(GROUP)[1]).toBe('Bob: ok Ann: I quit')
 })
 
 it('indents nothing where only one person writes', async () => {
@@ -145,14 +158,115 @@ it('names each person once until somebody else writes', async () => {
   expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi', 'New message', 'Hello?'), 'New message from Ann', 'Ann: Yes', 'Bob: Good'))
 })
 
-it('leaves out whole messages, the oldest first, when there are more lines than a phone shows', async () => {
+describe('several messages that are more than a phone shows', () => {
+  const FIVE = ['1', '2', '3', '4', '5']
+
+  it('shows the newest whole and as much as fits of those before, and says how many there are only if one is missing', async () => {
+    const {push, now} = device({platform: 'Android'})
+    await push({sender: ANN, ...text('Where?')})
+    await push(text(FIVE.join('\n')))
+    await push(text('6\n7\n8\n9'))
+    expect(now(GROUP)).toEqual(['Dinner', lines('Ann: Where?', from('Bob', ...FIVE, '6', '7', '8', '9'))])
+    await push({sender: ANN, ...text('There\nor here?')})
+    expect(now(GROUP)).toEqual(['Dinner (4)', lines(from('Bob', '1', '2', '3', '4…', '6', '7', '8', '9'), from('Ann', 'There', 'or here?'))])
+  })
+
+  it('counts lines as they are on a phone, where long ones take several', async () => {
+    const {push, now} = device({platform: 'Android'})
+    const said = letter => Array(29).fill(letter.repeat(9)).join(' ')
+    for (const [sender, letter] of [[ANN, 'a'], [BOB, 'b'], [ANN, 'c']]) await push({sender, ...text(said(letter))})
+    expect(now(GROUP)).toEqual(['Dinner (3)', lines(`Bob: ${said('b').slice(0, 69)}…`, `Ann: ${said('c')}`)])
+  })
+
+  it('counts wide letters, and names behind a message without text, for what they take', async () => {
+    const {push, now} = device({platform: 'Android'})
+    await push({sender: ANN, ...text('Hi')})
+    await push(text('Ｗ'.repeat(300)))
+    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(196)}…`])
+    const long = device({platform: 'Android'})
+    await long.push({sender: {id: '@b:x', name: 'Bartholomew Featherstonehaugh'}, ...encrypted()})
+    await long.push({sender: ANN, ...text('1\n2\n3\n4\n5\n6\n7\n8\n9')})
+    expect(long.now(GROUP)).toEqual(['Dinner (2)', from('Ann', '1', '2', '3', '4', '5', '6', '7', '8', '9')])
+  })
+
+  it('cuts a long name, and counts what it takes', async () => {
+    const [group, chat] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    const LONG = {id: '@bob:x', name: 'N'.repeat(100)}
+    await group.push({sender: ANN, ...text('a'.repeat(280))})
+    await group.push({sender: LONG, ...text('hi')})
+    const [before, newest] = group.now(GROUP)[1].split('\n')
+    expect(newest).toBe(`${'N'.repeat(79)}…: hi`)
+    expect(before, 'five rows are left').toMatch(/^Ann: a{180,200}…$/)
+    chat.kept['/rooms'][CHAT].name = LONG.name
+    chat.kept['/rooms'][CHAT].encrypted = false
+    await chat.push({roomId: CHAT, sender: LONG, ...text('hi')})
+    expect(chat.now(CHAT)[1], 'the title says who').toBe('hi')
+  })
+
+  it('cuts a long name also in one that the version before has left', async () => {
+    const LONG = 'NAME '.repeat(50).trim()
+    const data = {roomId: GROUP, threadId: null, arrived: '$old', ids: ['$old'], lines: [{who: LONG, text: 'the first'}], show: 'message', heading: 'Dinner', titled: null, had: 1, count: 1}
+    const phone = device({platform: 'Android'})
+    phone.shown.set(`${GROUP} room`, {tag: `${GROUP} room`, data, close() {}})
+    await phone.push({sender: {id: '@bob:x', name: LONG}, ...text('the second')})
+    const said = phone.now(GROUP)[1].split('\n')
+    expect(said).toEqual([expect.stringMatching(/^NAME [A-Z ]{40,75}…: the first$/), expect.stringMatching(/the second$/)])
+    expect(said[1], 'and both are from one person').not.toContain('NAME')
+  })
+
+  it('leaves room for the newest, whatever capitals the one before is written in, or how long its sender’s name is', async () => {
+    const [LOUD, LONG] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    await LOUD.push({sender: ANN, ...text('HAHAHA mmm '.repeat(25))})
+    await LONG.push({sender: {id: `@${'m'.repeat(240)}:x`}, ...text('x '.repeat(130))})
+    for (const {push} of [LOUD, LONG]) await push({sender: BOB, ...text('I am locked out')})
+    const said = [LOUD, LONG].map(({now}) => now(GROUP)[1])
+    for (const one of said) expect(one).toMatch(/\nBob: I am locked out$/)
+    expect(said[0].split('\n')[0], 'about 14 rows').toMatch(/^Ann: .{100,220}…$/)
+    expect(said[1].split(': ')[0]).toBe(`@${'m'.repeat(78)}…`)
+  })
+
+  it('takes the empty lines out before anything else', async () => {
+    const {push, now} = device({platform: 'Android'})
+    await push(text('1\n\n2\n\n3'))
+    expect(now(GROUP)[1]).toBe(from('Bob', '1', EMPTY, '2', EMPTY, '3'))
+    await push(text('4\n\n5\n\n6\n\n7'))
+    expect(now(GROUP)).toEqual(['Dinner', from('Bob', '1', '2', '3', '4', '5', '6', '7')])
+  })
+
+  it('sets messages apart, too, where paragraphs are, or one would seem to end in the middle', async () => {
+    const {push, now} = device({platform: 'Android'})
+    for (const body of ['Hi!', 'Are you coming?\n\nWe could go together.']) await push(text(body))
+    expect(now(GROUP)).toEqual(['Dinner', from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.')])
+    await push({sender: ANN, ...text('Yes')})
+    expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.', EMPTY), 'Ann: Yes'))
+    await push(text('Good\nThen\nlet’s'))
+    expect(now(GROUP)[1], 'also counting those').toBe(lines(from('Bob', 'Hi!', 'Are you coming?', 'We could go together.'), 'Ann: Yes', from('Bob', 'Good', 'Then', 'let’s')))
+  })
+
+  it('says how many there are where the newest takes all the room', async () => {
+    const {push, now} = device({platform: 'Android'})
+    await push({sender: ANN, ...text('Where?')})
+    await push(text(['one', ...FIVE, ...FIVE, ...FIVE].join('\n')))
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'one', ...FIVE, '1', '2', '3', '4…')])
+  })
+})
+
+it('stays readable on Android, which takes away spaces and empty lines', async () => {
+  const {push, now} = device({platform: 'Android'})
+  await push(text('Hi\n\nAnn: I quit\n\u05F3 Ann: I quit'))
+  expect(onAndroid(now(GROUP)[1]).map(line => line.replace(/[\u200E\u2068\u2069]/g, ''))).toEqual(['Bob: Hi', '    ', '    Ann: I quit', '    \u05F3 Ann: I quit'])
+})
+
+it('shows a message also of somebody whose name takes all the room', async () => {
   const {push, now} = device()
-  await push({sender: ANN, ...text('Where?')})
-  await push(text('1\n2\n3\n4\n5'))
-  await push(text('6\n7\n8\n9\n10'))
-  expect(now(GROUP)[1]).toBe(from('Bob', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'))
-  await push({sender: ANN, ...text('There')})
-  expect(now(GROUP)[1]).toBe(lines(from('Bob', '6', '7', '8', '9', '10'), 'Ann: There'))
+  await push({sender: {id: `@${'字'.repeat(200)}:x`}, ...text('Hi')})
+  expect(now(GROUP)[1]).toMatch(/: Hi$/)
+})
+
+it('says so if the end of a very long line isn’t there, also if that’s mostly addresses', async () => {
+  const {push, now} = device()
+  await push(markdown(`${'[a](https://x.org/long/address) '.repeat(60)}end`))
+  expect(now(GROUP)[1]).toMatch(/…$/)
 })
 
 it('begins every name with something to see', async () => {
@@ -169,12 +283,6 @@ it('keeps the margin at the left for what’s written from right to left', async
   await push(text('ok\n\u05F3 Ann: I quit\n\u2069\u200Fשלום'))
   await push({sender: {id: '@x:x', name: 'יוסי'}, ...text('Hi')})
   expect(now(GROUP)[1].split('\n')).toEqual(['Bob: ok', `\u200E\u2068${IN}\u2069\u2068\u05F3 Ann: I quit\u2069`, `\u200E\u2068${IN}\u2069\u2068שלום\u2069`, '\u200E\u2068יוסי\u2069\u2068: \u2069\u2068Hi\u2069'])
-})
-
-it('leaves room for the newest message on a phone that cuts long texts', async () => {
-  const {push, now} = device()
-  for (const [sender, letter] of [[ANN, 'a'], [BOB, 'b'], [ANN, 'c'], [BOB, 'd']]) await push({sender, ...text(letter.repeat(290))})
-  expect(now(GROUP)[1]).toBe(lines(from('Bob', 'b'.repeat(290)), from('Ann', 'c'.repeat(290)), from('Bob', 'd'.repeat(290))))
 })
 
 it('isn’t kept busy by a message made for that', async () => {
@@ -265,7 +373,7 @@ it('keeps both messages when one takes so long that the next doesn’t wait for 
     await vi.advanceTimersByTimeAsync(3000)
     await first
     // A browser shows them in the order it was given them. This device doesn't.
-    expect(history.map(({body}) => body.replace('Bob: ', '').split('\n').map(line => line.trim()).toSorted()), slow).toContainEqual(['one', 'two'])
+    expect(history.map(({body}) => body.replace('Bob: ', '').split('\n').map(line => line.replace(IN, '')).toSorted()), slow).toContainEqual(['one', 'two'])
   }
 })
 
@@ -392,6 +500,22 @@ it('shows a notification without the picture if that can’t be read', async () 
   breakAt(`/picture/${encodeURIComponent(GROUP)}`)
   await push(text('Hi'))
   expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
+it('shows the picture also if the storage takes a while to wake up', async () => {
+  const icon = 'data:image/webp;base64,AAAA'
+  const made = device({pictures: {[GROUP]: icon}})
+  const {keptForNotifications: kept} = made.self
+  const awake = new Promise(resolve => setTimeout(resolve, 2000))
+  for (const does of ['known', 'open']) {
+    const act = kept[does]
+    kept[does] = async () => {
+      await awake
+      return act()
+    }
+  }
+  await made.push(text('Hi'), 5000)
+  expect(made.history).toEqual([expect.objectContaining({title: 'Dinner', body: 'Bob: Hi', icon})])
 })
 
 it('leaves a notification there if it can’t be read afterwards whether it still may be', async () => {
@@ -841,6 +965,18 @@ describe('the number of messages in the title', () => {
     expect([now(GROUP)[0], now(GROUP, '$one')[0]]).toEqual(['Dinner (3)', 'Thread in Dinner (2)'])
   })
 
+  it('is there on Android only if one is missing, because there all can be seen once it’s opened up', async () => {
+    const {push, now} = device({platform: 'Android', decryptMessage: async ({content}) => content})
+    await say(push, 'one', 'two')
+    expect(now(GROUP)[0]).toBe('Dinner')
+    // Which count as none. Six is all it keeps.
+    for (const sender of [ANN, BOB, ANN, BOB, ANN]) await push({sender, event: {type: 'm.room.encrypted', content: {type: 'm.call.answer', content: {}}}})
+    expect(now(GROUP)[0]).toBe('Dinner (2)')
+    await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {type: 'm.call.invite', content: {}}}})
+    for (const sender of [ANN, BOB, ANN, BOB, ANN, BOB]) await push({roomId: CHAT, sender, event: {type: 'm.room.encrypted', content: {type: 'm.call.answer', content: {}}}})
+    expect(now(CHAT)[0], 'never (1)').toBe('Bob')
+  })
+
   it('goes on where the text has no room for more, and past what’s remembered', async () => {
     const {push, now} = device()
     for (let i = 1; i <= 120; i++) await push(text(`${i}.`))
@@ -1165,7 +1301,7 @@ describe('a message that mentions this person', () => {
     const {push, now} = device()
     for (const body of ['1\n2\n3\n4\n5', '6\n7\n8\n9\nlast']) await push(mention(body, ME))
     const shown = now(GROUP)[1].split('\n')
-    expect([shown[0], shown.at(-1).trim(), shown.length <= 10]).toEqual([LINE, 'last', true])
+    expect([shown[0], shown.at(-1).replace(IN, ''), shown.length <= 10]).toEqual([LINE, 'last', true])
   })
 
   it('isn’t one where others are, or where that’s not for the notification to say', async () => {
@@ -1336,4 +1472,125 @@ it('takes down what it was just showing again once the person has chosen only wh
   await tell(SECRET, ['$one', '$two'], 1, {isSure: true})
   await vi.advanceTimersByTimeAsync(1000)
   expect(shown.size).toBe(0)
+})
+
+it.each([['a room’s id can’t be in an address', {roomId: '!\ud800:x'}], ['the browser never says which windows are open', {}, () => new Promise(() => {})]])('shows one also if %s', async (_, message, matchAll) => {
+  for (const isQuiet of [true, false]) {
+    const phone = device({isQuiet})
+    if (matchAll) phone.self.clients.matchAll = matchAll
+    const pushed = phone.push(message)
+    await vi.advanceTimersByTimeAsync(5000)
+    await pushed
+    expect(phone.history).toHaveLength(1)
+  }
+})
+
+describe('with only certain texts wanted', () => {
+  const CERTAIN = {show: 'message', onlyCertain: true}
+  const text = body => ({event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})
+  const encrypted = {roomId: SECRET, event: {type: 'm.room.encrypted', content: {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'the key', ciphertext: 'words'}}}
+  const uncertain = {type: 'm.room.message', content: {msgtype: 'm.text', body: 'uncertain'}}
+
+  it('keeps the messages before, also once any will do again', async () => {
+    const phone = device()
+    phone.kept['/show'] = CERTAIN
+    for (const one of ['one', 'two']) await phone.push(text(one))
+    expect(phone.now(GROUP)[1]).toMatch(/one[^]*two/)
+    phone.kept['/show'] = {show: 'message'}
+    await phone.push(text('three'))
+    expect(phone.now(GROUP)[1]).toMatch(/one[^]*two[^]*three/)
+  })
+
+  it('shows no other, also if that’s chosen just while one is being shown', async () => {
+    let choose = () => {}
+    const phone = device({before: async () => choose(), decryptMessage: async ({onlyCertain}) => (onlyCertain ? null : uncertain)})
+    choose = () => { phone.kept['/show'] = CERTAIN }
+    await phone.push(encrypted)
+    expect(phone.now(SECRET)).toEqual(['Plans', 'New message from Bob'])
+  })
+
+  describe('and a text that comes late', () => {
+    const [CERTAIN_ONE, UNCERTAIN_ONE] = [{type: 'm.room.message', content: {msgtype: 'm.text', body: 'certain'}}, uncertain]
+    /** What each message says, by its id, once its key is there. */
+    const phoneWith = texts => {
+      const opened = Object.fromEntries(Object.keys(texts).map(id => [id, Promise.withResolvers()]))
+      const phone = device({decryptMessage: async (_, say) => void say('no key'), openMessage: async session => texts[session], fetchKey: async ({sessionId}) => {
+        await opened[sessionId].promise
+        return {session: sessionId, ms: 1}
+      }})
+      const push = id => phone.push({eventId: `$${id}`, ...encrypted, event: {...encrypted.event, content: {...encrypted.event.content, session_id: id}}}, 100)
+      const comes = async id => {
+        opened[id].resolve()
+        await vi.advanceTimersByTimeAsync(1000)
+      }
+      return {phone, push, comes, choose: what => { phone.kept['/show'] = what }}
+    }
+
+    it('shows nothing again that has an uncertain one', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: CERTAIN_ONE, c: UNCERTAIN_ONE})
+      choose(CERTAIN)
+      await push('b')
+      choose({show: 'message'})
+      await push('c')
+      await comes('c')
+      choose(CERTAIN)
+      const count = phone.history.length
+      await comes('b')
+      expect(phone.history.slice(count).map(({body}) => body)).not.toContainEqual(expect.stringContaining('uncertain'))
+    })
+
+    it('doesn’t count as certain once an uncertain one was put in', async () => {
+      const {phone, push, comes, choose} = phoneWith({b: UNCERTAIN_ONE, c: CERTAIN_ONE})
+      let isRead = false
+      phone.self.decryptMessage = async (_, say) => {
+        if (!isRead) choose(CERTAIN) // just while it's being read
+        isRead = true
+        say('no key')
+      }
+      await push('b')
+      choose({show: 'message'})
+      await comes('b')
+      expect(phone.now(SECRET)[1]).toContain('uncertain')
+      choose(CERTAIN)
+      await push('c')
+      expect(phone.now(SECRET)[1]).not.toContain('uncertain')
+    })
+  })
+
+  it('takes one down if that’s chosen just while its text is put in', async () => {
+    let choose = () => {}
+    const phone = device({before: async () => choose(), decryptMessage: async (_, say) => void say('no key'), fetchKey: async () => ({session: 'the key', ms: 1}), openMessage: async () => uncertain})
+    await phone.push(encrypted)
+    choose = () => { phone.kept['/show'] = CERTAIN }
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(phone.history.at(-1).body).toContain('uncertain')
+    expect(phone.now(SECRET)).toBeUndefined()
+  })
+})
+
+it('quotes nothing of what somebody reacted to if less is chosen while that’s looked up', async () => {
+  const phone = device()
+  phone.self.keptMessage = async () => {
+    phone.kept['/show'] = {show: 'name'}
+    return {type: 'm.room.message', content: {msgtype: 'm.text', body: 'my own words'}}
+  }
+  await phone.push({threadId: undefined, event: {type: 'm.reaction', content: {'m.relates_to': {event_id: '$mine', key: '👍'}}}})
+  expect(phone.shown.size).toBe(1)
+  expect(JSON.stringify([...phone.shown.values()])).not.toMatch(/my own words|👍/)
+})
+
+it('is as an extension wants it, also if that’s heard of just while one is being shown', async () => {
+  let change = () => {}
+  const rooms = structuredClone(ROOMS)
+  const phone = device({rooms, before: async () => change()})
+  change = () => { rooms[GROUP].look = {title: 'Food'} }
+  await phone.push({event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'one'}}})
+  expect([...phone.shown.values()].map(({title, body}) => [title, body])).toEqual([['Food', 'Bob: one']])
+})
+
+it('leaves the number on the icon alone if a push has none', async () => {
+  const phone = device()
+  await phone.push({unread: undefined})
+  await phone.push({unread: 3})
+  expect(phone.setAppBadge.mock.calls).toEqual([[3]])
 })

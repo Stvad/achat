@@ -13,6 +13,9 @@ const number = (name: string): number | undefined => {
   return Number(given)
 }
 
+/** The real ones: a test may have faked them by the time they're needed, and nobody would let that time pass. */
+const [now, nextTask] = [performance.now.bind(performance), setImmediate]
+
 /** Any fixed number: the gate tries the same cases every time, so it can't fail at random. */
 const GATE_SEED = 20261225
 /** For one round of cases, and making a failing one small. Longer means that it hangs. */
@@ -21,18 +24,19 @@ const ROUND_MS = 60_000
 /**
  * A test that `property` holds. The gate tries `cases` cases, the same ones each time. With
  * `FUZZ_TIME_MS` it goes on with new ones for that long, in rounds of `cases`. The property gets one
- * case at a time and is always waited for, so it may replace globals.
+ * case at a time, so it may replace globals. But the case in which a round is cut off, after `ROUND_MS`,
+ * goes on beside the next test.
  */
 export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> | fc.IAsyncProperty<T>): void => {
   const [budget, seed, path] = [number('FUZZ_TIME_MS'), number('FUZZ_SEED'), process.env.FUZZ_PATH || undefined]
   it(name, async () => {
     if (budget === undefined || seed !== undefined) return void await fc.assert(property, {numRuns: cases, seed: seed ?? GATE_SEED, path, endOnFailure: path !== undefined, includeErrorInReport: true})
-    const end = performance.now() + budget
+    const end = now() + budget
     do {
       await fc.assert(property, {numRuns: cases, interruptAfterTimeLimit: ROUND_MS, markInterruptAsFailure: true, includeErrorInReport: true})
       // Memory held weakly, such as happy-dom's documents, is given back only between two tasks.
-      await new Promise(resolve => setImmediate(resolve))
-    } while (performance.now() < end)
+      await new Promise(resolve => nextTask(resolve))
+    } while (now() < end)
   }, (budget ?? 0) + 2 * ROUND_MS)
 }
 

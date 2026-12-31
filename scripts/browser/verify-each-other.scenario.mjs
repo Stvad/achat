@@ -44,8 +44,20 @@ export const run = async world => {
   const [here, there] = await Promise.all(pages.map(emojiOn))
   assert.deepEqual(here, there)
   await shot('emoji')
+  const others = Promise.withResolvers()
+  let [sentByHer, overtook] = [0, false]
+  // Her confirmation is slow to go out, and his is there first. In the chat, nothing tells it from what ends the comparison.
+  gate.meddle = async ({method, path, token}) => {
+    if (method !== 'PUT' || !/\/send\/m\.room\.encrypted\//.test(path)) return
+    if (token !== gate.tokens[0]) return others.resolve()
+    if (++sentByHer > 1) return
+    await others.promise
+    await new Promise(resolve => setTimeout(resolve, 2000)) // eslint-disable-line tests/no-waiting -- to see that something doesn't happen
+    overtook = sentByHer > 1
+  }
   await Promise.all(pages.map(on => on.getByRole('button', {name: 'They match', exact: true}).click()))
   await Promise.all(pages.map(on => on.getByRole('heading', {name: 'Verified', exact: true}).waitFor()))
+  assert.ok(!overtook, 'the end has to wait for the confirmation')
   step('two people who ask each other at the same moment are told, and get to compare when one of them tries again')
   await close()
 }

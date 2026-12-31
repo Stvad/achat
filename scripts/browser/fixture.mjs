@@ -134,9 +134,9 @@ const asCloudflare = (response, status) => response.writeHead(status, {'content-
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const [note, devices] = [noteHere(), []]
+  const note = noteHere()
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', /** Of each device, in the order in which they came. */ tokens: [], pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -156,8 +156,8 @@ export const startGate = async homeserver => {
     const own = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1]
     const token = own ?? gate.token
     gate.token = token
-    if (own && !devices.includes(own)) devices.push(own)
-    const say = noteRequest(note, own ? `device ${devices.indexOf(own) + 1}` : 'nobody', incoming, response)
+    if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
+    const say = noteRequest(note, own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody', incoming, response)
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -368,7 +368,7 @@ export const keysInBackup = (client, wanted) => until('the key backup', async ()
 export const deviceIdOf = async (homeserver, token) =>
   (await (await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${token}`}})).json()).device_id
 
-const setUpPeople = async (homeserver, name) => {
+export const setUpPeople = async (homeserver, name) => {
   const [me, friend] = [`alice-${name}`, `bob-${name}`]
   const [alice, bob] = await Promise.all([device(homeserver, `${me}`, {register: true}), device(homeserver, `${friend}`, {register: true})])
   const [recoveryKey, friendsRecoveryKey] = await Promise.all([setUpRecovery(alice, `${me}`), setUpRecovery(bob, `${friend}`)])

@@ -110,13 +110,17 @@ fuzz('each device hears who wrote and where, and all of the message that fits', 
     expect(status).toBe(those(({isKnown, answer}) => isKnown && [429, 500, 0].includes(answer)).length ? 502 : 200)
     expect(rejected).toEqual(those(({isKnown, answer}) => !isKnown || [404, 410].includes(answer)).map(i => phones[i].keys.p256dh))
     const start = (text: string, length: number) => [...text].slice(0, length).join('') || undefined
+    /** Whole, or as far as between two words, with a sign that there was more. */
+    const mostOf = (text = '') => (text ? expect.toSatisfy((some: unknown) => some === text || (
+      typeof some === 'string' && [...text].length > 500 && some.endsWith('…') && text.startsWith(some.slice(0, -1)) && /^\s*\S{0,30}$/.test(start(text, 500)!.slice(some.length - 1)))) : undefined)
     // What's encrypted can be read whole or not at all.
-    const shown = 'ciphertext' in parts ? parts : {body: start(parts.body, 500), filename: start(parts.filename ?? '', 500)}
+    const shown = 'ciphertext' in parts ? parts : {body: mostOf(parts.body), filename: mostOf(parts.filename)}
+    const longest = 'ciphertext' in parts ? parts : {body: start(parts.body, 501), filename: start(parts.filename ?? '', 501)}
     for (const payload of heard.values()) {
       const {event, ...rest} = JSON.parse(payload) as {event?: object}
       expect(rest).toEqual({type: 'message', roomId: '!room:x', eventId: '$event', unread, sentAt: expect.any(Number), threadId: thread?.startsWith('$') ? thread : null, sender: {id: '@bob:x', name: start(name, 100)}, room: start(room, 100)})
       if (event) expect(event).toEqual({type, content: {...shown, ...(isReply && {'m.relates_to': {'m.in_reply_to': {}}})}})
-      else expect(new TextEncoder().encode(JSON.stringify(shown)).length).toBeGreaterThan(SURELY_FITS)
+      else expect(new TextEncoder().encode(JSON.stringify(longest)).length).toBeGreaterThan(SURELY_FITS)
     }
   }))
 

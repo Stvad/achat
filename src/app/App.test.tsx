@@ -40,7 +40,7 @@ vi.mock('@/chat/engineChat', () => ({
   }),
 }))
 /** Says how syncing goes, as each engine that was started would. */
-const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[]}))
+const account = vi.hoisted(() => ({signedIn: true, wasSignedOut: true, backedUp: true, others: [] as {account_id: string; user_id: string}[], logout: async (): Promise<null> => null}))
 const engines = vi.hoisted(() => [] as {ended: boolean; ending: Promise<void>; sync: Set<(state: string) => void>; tell: Set<(event: object) => void>; crash?: (message: string) => void}[])
 /** Another tab wants its place. */
 const takeOver = vi.hoisted(() => ({now: () => {}}))
@@ -52,7 +52,7 @@ vi.mock('@/engine/engine', () => ({
     engines.push(own)
     return {hasUndelivered: () => delivering.isOne, onCrash: (listener: (message: string) => void) => { own.crash = listener }, onLoaded: () => {}, onEvent: (listener: (event: object) => void) => (own.tell.add(listener), () => own.tell.delete(listener)), stop: () => { own.ended = true; return own.ending },
       onSyncState: (listener: (state: string) => void) => (own.sync.add(listener), () => own.sync.delete(listener)), rpc: {
-      session: {logout: async () => null, removeAccount: async () => null, restore: async () => {
+      session: {logout: () => account.logout(), removeAccount: async () => null, restore: async () => {
         if (!broken.reason) return account.signedIn ? {user_id: '@me:x', device_id: 'D1'} : null
         own.crash!(broken.reason) // as the real one: it says so, and the call fails too
         throw new Error(broken.reason)
@@ -381,6 +381,26 @@ describe('when syncing gets into trouble', () => {
       await settle()
       expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
     })
+
+  it('takes what shows while achat is closed away as soon as somebody signs out, before the server has answered', async () => {
+    await open('#/screen/settings')
+    vi.stubGlobal('confirm', () => true)
+    vi.stubGlobal('indexedDB', {databases: async () => []})
+    localStorage.setItem('achat.notifications', '{"wanted":true}')
+    localStorage.setItem('achat.reminder-push', '{}')
+    const answered = Promise.withResolvers<null>()
+    account.logout = () => answered.promise
+    await press('Sign out')
+    await vi.waitFor(() => expect(localStorage.getItem('achat.erasing')).not.toBeNull())
+    await settle()
+    expect([localStorage.getItem('achat.notifications'), localStorage.getItem('achat.reminder-push'), localStorage.getItem('achat.erasing') !== null]).toEqual([null, null, true])
+    account.logout = async () => null
+    answered.resolve(null)
+    await vi.waitFor(async () => {
+      await settle()
+      expect(localStorage.getItem('achat.erasing')).toBeNull()
+    }, 5000)
+  })
 
   it('says so over everything else when text isn’t kept', async () => {
     chat.textsAreKept = false
