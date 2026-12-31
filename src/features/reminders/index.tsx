@@ -18,12 +18,12 @@ import {useReminders} from './useReminders'
 const PANEL = 'remind'
 const SCREEN = 'reminders'
 
-/** What it's about, leading there. */
-const Reminded = ({reminder: {roomId, eventId, senderName, text, trustIssue}}: {reminder: Reminder}) => {
+/** What it's about, leading there. `isHere` in its own chat. */
+const Reminded = ({reminder: {roomId, eventId, senderName, text, trustIssue}, isHere = false}: {reminder: Reminder; isHere?: boolean}) => {
   const room = useChatData(chat => chat.room(roomId), [roomId])
   return (
     <a className="reminded" href={messageHref(roomId, eventId)}>
-      <b>{room && room.name !== senderName ? `${senderName} in ${room.name}` : senderName}</b>
+      <b>{!isHere && room && room.name !== senderName ? `${senderName} in ${room.name}` : senderName}</b>
       <span>{text || 'A message that can’t be shown here'}</span>
       {trustIssue && <QuoteWarning issue={trustIssue} />}
     </a>
@@ -46,14 +46,15 @@ const Actions = ({reminder, done}: {reminder: Reminder; done: string}) => {
   )
 }
 
-/** The reminder that has been due the longest, until it's dealt with. */
-const Due = () => {
-  const {due, all} = useReminders()
+/** The reminder that has been due the longest, until it's dealt with. In a chat only one about that chat: it covers the conversation. */
+const Due = ({roomId}: {roomId?: string}) => {
+  const {due: everywhere, all} = useReminders()
+  const due = roomId === undefined ? everywhere : everywhere.filter(reminder => reminder.roomId === roomId)
   const [first] = due
   if (!first) return null
   return (
     <aside className="banner reminder-due" aria-label="Reminder" key={first.id}>
-      <Reminded reminder={first} />
+      <Reminded reminder={first} isHere={roomId !== undefined} />
       <Actions reminder={first} done="Done" />
       {all!.length > 1 && <a className="all-reminders" href={screenHref(SCREEN)}>{due.length > 1 ? `${due.length - 1} more due` : 'All reminders'}</a>}
     </aside>

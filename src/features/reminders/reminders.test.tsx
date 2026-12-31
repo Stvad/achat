@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {messageExtrasFacet, noticesFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, noticesFacet, roomBannersFacet} from '@/app/extensionPoints'
 import type {Message, Reminder} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -30,7 +30,7 @@ const changed = () => {
   version++
   listeners.forEach(listener => listener())
 }
-const remind = (id: string, at: number): Reminder => ({id, roomId: '!r', eventId: `$${id}`, at, senderName: 'Bea', text: `about ${id}`, trustIssue: null})
+const remind = (id: string, at: number, roomId = '!r'): Reminder => ({id, roomId, eventId: `$${id}`, at, senderName: 'Bea', text: `about ${id}`, trustIssue: null})
 const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
@@ -92,6 +92,22 @@ it('shows a reminder when it’s due, the oldest first, until it’s dealt with'
   expect(page.textContent).toContain('about b')
   await act(async () => { await chat.reminders.remove('b') })
   expect(page.textContent).toBe('')
+})
+
+it('shows in a chat only what’s due there, and doesn’t say where that is', async () => {
+  reminders = [remind('a', 0, '!other'), remind('b', 0), remind('c', 0), remind('d', HOUR)]
+  const runtime = resolveFacetRuntimeSync(remindersFeature)
+  const [Banner] = runtime.read(roomBannersFacet).map(({Component}) => Component)
+  const enter = (roomId: string) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Banner roomId={roomId} /></AppProvider>))
+  await enter('!third')
+  expect(page.textContent).toBe('')
+  await enter('!r')
+  const words = () => [...page.querySelectorAll('.reminded, .all-reminders')].map(({textContent}) => textContent)
+  expect(words()).toEqual(['Beaabout b', '1 more due'])
+  await act(async () => button('Done').click())
+  expect(words()).toEqual(['Beaabout c', 'All reminders'])
+  await act(async () => button('Done').click())
+  expect(page.textContent, 'one of another chat is due').toBe('')
 })
 
 it('notices what became due while a phone had stopped achat’s timers', async () => {
