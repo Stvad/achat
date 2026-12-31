@@ -63,7 +63,7 @@ it.each([
   ['opens the only thread with something new', {news: ['$a']}, threadHref(ROOM, '$a')],
   ['opens all of them if there are more', {news: ['$a', '$b']}, panelHref(ROOM, 'threads')],
   ['opens all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, panelHref(ROOM, 'threads')],
-  ['opens all of them if that one is there already, under another page', {news: ['$a'], at: panelHref(ROOM, 'about', undefined, '$a')}, panelHref(ROOM, 'threads')],
+  ['opens that thread from under another page', {news: ['$a'], at: panelHref(ROOM, 'about', undefined, '$a')}, threadHref(ROOM, '$a')],
   ['closes the list', {news: ['$a'], at: panelHref(ROOM, 'threads')}, roomHref(ROOM)],
   ['closes a thread, also with something new in another', {news: ['$b'], at: threadHref(ROOM, '$a')}, roomHref(ROOM)],
 ])('the icon %s', async (_, state: State, href) => {
@@ -72,6 +72,12 @@ it.each([
     await press(icon, 1150) // the second half of a double tap
   })
   expect(location.hash).toBe(href)
+})
+
+it('closes nothing in another conversation', async () => {
+  const there = threadHref('!other:x', '$a')
+  await inHeader({at: there}, icon => press(icon, 1000))
+  expect(location.hash).not.toBe(roomHref('!other:x'))
 })
 
 it('closes again what it opened', async () => {

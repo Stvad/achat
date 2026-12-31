@@ -39,7 +39,7 @@ const LIST = 'threads'
 const MOST = 99
 const PENCIL = <svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L6 12.3z" /></svg>
 
-const SHOW = 'threads'
+const TOGGLE = 'threads'
 
 /** Whether the list of threads or one of them is what shows beside the room, or over it. */
 const isOpen = ({threadId, panel}: Route) => (panel === null ? threadId !== null : panel === LIST)
@@ -47,15 +47,15 @@ const isOpen = ({threadId, panel}: Route) => (panel === null ? threadId !== null
 /** Leads to the thread if only one has something new, because the message it's about can be far back. */
 const toggle = ({roomId, chat: {threads}, open}: Place<'openRoom'>) => {
   const route = routeNow()
-  if (isOpen(route)) return leaveSide()
+  if (route.roomId === roomId && isOpen(route)) return leaveSide() // an extension can run it late
   const [first, ...others] = threads.news(roomId)
-  const isOne = first && !others.length && first.threadId !== route.threadId && !threads.failed(roomId)
+  const isOne = first && !others.length && !threads.failed(roomId)
   open(isOne ? threadHref(roomId, first.threadId) : panelHref(roomId, LIST))
 }
 
 /** In the room's header, always in the same place. */
 const Threads = ({roomId}: {roomId: string}) => {
-  const run = useAction('openRoom', SHOW, usePlaceIn(roomId))
+  const run = useAction('openRoom', TOGGLE, usePlaceIn(roomId))
   const sheets = useSheets()
   const unread = useChatData(({threads}) => threads.unread(roomId), [roomId])
   const mayBeFewer = useChatData(({threads}) => threads.mayBeFewer(roomId), [roomId])
@@ -89,7 +89,7 @@ export const threadsFeature = [
   }),
   roomActionsFacet.of({id: 'thread-news', Component: Threads}),
   actionsFacet.of({
-    about: 'openRoom', id: SHOW, label: 'Open or close the threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
+    about: 'openRoom', id: TOGGLE, label: 'Open or close the threads of the conversation', group: 'Getting around', keys: 'Mod+Shift+T',
     applies: ({roomId, chat}) => !chat.room(roomId)?.invited, // nothing in there can be read yet
     run: toggle,
   }),

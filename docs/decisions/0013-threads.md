@@ -11,7 +11,7 @@ What's said in a thread shows only in the thread, apart from the start of its la
 | Opening a room | At its own first unread message. Replies don't move it | The same |
 | Beginning a thread | It opens at once, with the message and the cursor in the text box, also without a connection. If something after that message can't be decrypted yet, it may be a reply, and then the thread waits for the server. | The same |
 | A notification, search result, quote, reminder or link to a reply | Opens the thread there | The same |
-| The message a thread is about is far back | The list of threads leads to it. An icon in the room's header, always there, opens the thread itself while it's the only one with something new, and otherwise the list | "Threads" in the sidebar, for all rooms |
+| The message a thread is about is far back | The list of threads leads to it. An icon in the room's header, always there, opens the thread itself while it's the only one with something new and everything was sent, and otherwise the list | "Threads" in the sidebar, for all rooms |
 | It was deleted | "This message was deleted" stays, with its replies | The same |
 | A reply that didn't send | "Not sent" on the message it's about and in the list, and "!" on the icon in the header | In the thread |
 | Something half written in a thread | Stays in that thread. "Draft" on the message it's about, in the list and in the room list, and a pencil on the icon in the header | "Drafts" in the sidebar |
@@ -22,7 +22,7 @@ What's said in a thread shows only in the thread, apart from the start of its la
 
 **The icon in the header** (30 December 2026). Until then there was a button "Thread 1" or "Threads 2", only while something was new, unsent or half written. The owner wants it to stay, as an icon with the number. So it's in every chat, also in one without threads, where the list says how to start one. The number, a dot where achat can't be sure how many are new, "!" and the pencil lie over the icon, so that nothing beside it moves. There's one at a time: "!" comes before what's new, and that before a draft. Only an invitation doesn't have it.
 
-**The icon and ⌘⇧T close them, too** (31 December 2026, asked for by the owner). Both run one action, `threads`, so whoever changes that changes both. If the list or a thread shows beside the conversation, or over it, the action closes all of it, and otherwise it opens what the table says. The × at the top differs in one case: it leads from a thread back to the list, if that's where the thread was opened. If another page covers the thread, such as "About", the action opens the threads. The icon is a button and no link, so it can't be opened in a new tab.
+**The icon and ⌘⇧T close them, too** (31 December 2026, asked for by the owner). Both run one action, `threads`, so whoever changes that changes both. If the list or a thread shows beside the conversation, or over it, the action closes all of it, and otherwise it opens what the table says. The × at the top differs in one case: it leads from a thread back to the list, if that's where the thread was opened. After the icon has closed both, the browser's back button leads to the list. If another page covers the thread, such as "About", the action opens the threads. The icon is a button and no link, so it can't be opened in a new tab.
 
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 

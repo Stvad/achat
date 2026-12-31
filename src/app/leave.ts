@@ -68,13 +68,13 @@ export const leaveScreen = (byKeys: boolean) => {
   if (byKeys) focusAt(to, from)
 }
 
-/** To the conversation, from all that's beside it or over it, also where one page led to another. Whoever was writing or choosing
- *  in there goes on in its text box. */
+/** To the conversation, from all that's beside it or over it, also where one page led to another. If the focus was in there, the
+ *  conversation's text box gets it. */
 export const leaveSide = () => {
-  const [from, before] = [routeNow(), routeBefore()]
+  const from = routeNow()
   const {roomId, around} = from
   if (roomId === null) return
   const isInside = !!document.activeElement?.closest('.room > .panel')
-  const to = leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && before.panel === null)
+  const to = wayBack(roomId, null, around).fromPanel()
   if (isInside) focusAt(to, from)
 }
