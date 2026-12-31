@@ -29,7 +29,10 @@ const canvas = () => {
         },
         getImageData: (_x: number, top: number, width: number, height: number) => {
           const data = new Uint8ClampedArray(width * height * 4).fill(drawing.alpha && drawing.grey)
-          for (let at = 3; at < data.length; at += 4) data[at] = drawing.height > 16 && top + (at >> 2) / width >= clearFrom ? 0 : drawing.alpha
+          for (let at = 3; at < data.length; at += 4) {
+            const row = top + (at >> 2) / width
+            data[at] = row >= drawing.height || (drawing.height > 16 && row >= clearFrom) ? 0 : drawing.alpha
+          }
           return {data}
         },
       }
