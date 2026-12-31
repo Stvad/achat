@@ -1,4 +1,4 @@
-import {BEFORE, blankGps, entriesOf, EXIF, exifEnd, onlyPlace, TIFF_HEAD, TIFF_MARK, viewOf} from './exif'
+import {BEFORE, blankGps, entriesOf, EXIF, exifEnd, onlyPlaceAndDate, TIFF_HEAD, TIFF_MARK, viewOf} from './exif'
 import {mayTellPlace} from './placeMarks'
 import {asText, changePng, isPng, joined, type PngChanges} from './pngText'
 
@@ -352,24 +352,25 @@ export const takeOutLocation = (file: File, signal?: AbortSignal): Promise<Witho
 
 const JPEG = /^\xff\xd8/
 const JFIF = /^\xff\xd8\xff\xe0/
-/** Writes the place in `photo` into `jpeg`, which was drawn from it. The same `jpeg` if there's none that can be read. */
-export const withPlaceOf = async (photo: File, jpeg: File): Promise<File> => {
-  const [from, picture] = (await Promise.all([photo, jpeg].map(file => file.arrayBuffer()))).map(bytes => new Uint8Array(bytes))
+/** EXIF that says nothing but where and when `photo` was taken. Null if neither can be read. */
+export const placeAndDateOf = async (photo: File): Promise<Uint8Array<ArrayBuffer> | null> => {
+  const from = new Uint8Array(await photo.arrayBuffer())
   const text = asText(from)
-  const [place] = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
+  const all = [...text.matchAll(EXIF)].flatMap(({index, 0: {length}}) => {
     const start = index + length
-    try {
-      return onlyPlace(from.subarray(start, exifEnd(from, text, start))) ?? []
-    } catch {
-      return []
-    }
+    return onlyPlaceAndDate(from.subarray(start, exifEnd(from, text, start))) ?? []
   })
-  if (!place || !JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
+  return (all.find(({hasPlace}) => hasPlace) ?? all[0])?.said ?? null
+}
+/** Writes that into `jpeg`, which was drawn from the photo. */
+export const sayPlaceAndDate = async (jpeg: File, said: Uint8Array<ArrayBuffer>): Promise<File> => {
+  const picture = new Uint8Array(await jpeg.arrayBuffer())
+  if (!JPEG.test(asText(picture.subarray(0, 2)))) return jpeg
   const mark = new TextEncoder().encode('Exif\0\0')
-  const size = 2 + mark.length + place.length
+  const size = 2 + mark.length + said.length
   // Some programs want what a drawn JPEG begins with to stay first.
   const at = JFIF.test(asText(picture.subarray(0, 4))) ? 4 + new DataView(picture.buffer).getUint16(4) : 2
-  return new File([picture.subarray(0, at), Uint8Array.of(0xff, 0xe1, size >> 8, size & 0xff), mark, place, picture.subarray(at)], jpeg.name, {type: jpeg.type, lastModified: jpeg.lastModified})
+  return new File([picture.subarray(0, at), Uint8Array.of(0xff, 0xe1, size >> 8, size & 0xff), mark, said, picture.subarray(at)], jpeg.name, {type: jpeg.type, lastModified: jpeg.lastModified})
 }
 
 export const withoutLocation = async (file: File): Promise<File> => (await takeOutLocation(file)).file
