@@ -385,7 +385,7 @@ export interface BackSign {
 export const backSignsFacet = listFacet<BackSign>('back-signs', 'person', {sign: asks(orNothing(shape<{text: string; label: string}>({text, label: text})), null)})
 
 /** What a button over the end of a conversation knows of it. In a thread, `chat` is the thread's. At an older place
- *  (`chat.around.here`) it's that one's, `away` is always true, and nothing is `below` or in `mentions`: what's new isn't in that list. */
+ *  (`chat.around.here`) it's that one's, `away` is always true, and nothing is `below`, in `mentions` or `skipped`: what's new isn't in that list. */
 export interface TimelineNow {
   chat: ChatApi
   roomId: string
@@ -397,14 +397,17 @@ export interface TimelineNow {
   below: readonly Message[]
   /** Mentions of them that haven't been on the screen, in order. Also further up, if they jumped past one. */
   mentions: readonly Message[]
+  /** Unread messages of others that they jumped over. They stay unread until somebody scrolls through them or goes to the newest. */
+  skipped: readonly Message[]
 }
 export interface TimelineWays {
+  /** Says that all before it is done, too, except `mentions`. */
   goToNewest(): void
   goBack(): void
   /** To one of `below` or `mentions`, or another that's loaded. */
   goTo(message: Message): void
   /** To any message of the room, by the server's id: also one that isn't loaded, or that's in a thread. `goBack` leads back from there.
-   *  Doesn't go there, and gives false, if something before it is still unread: that would count as read then. */
+   *  What's unread before it stays so. Always gives true: it used to refuse, and extensions may still ask. */
   goToId(eventId: string): Promise<boolean>
 }
 /** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the
@@ -627,7 +630,7 @@ export interface UnlockWay {
 }
 export const unlockWaysFacet = listFacet<UnlockWay>('unlock-ways', 'none', {label: text, href: text, applies: asks(yes, false)})
 
-/** The colours that everything is drawn with (src/styles.css). Not the one of errors, which warnings about trust have, too. */
+/** The colours that everything is drawn with (src/styles.css). Not those of warnings and other small signs, which achat picks to fit (src/app/signs.ts). */
 export const THEME_COLOURS = ['bg', 'panel', 'ink', 'quiet', 'line', 'accent', 'on-accent', 'mine'] as const
 /** Such as `#1f5c4d`. One for both, or one for a light and one for a dark screen. */
 export type Colour = string | {light: string; dark: string}

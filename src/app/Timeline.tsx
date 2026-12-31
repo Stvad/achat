@@ -1,7 +1,6 @@
 import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
 import {useAway} from './away'
-import {useCarefulJump} from './carefulJump'
 import {forgetNewestJump, useChat, useChatData, useJump, useJumpTarget, useMove, useWholeChat} from './context'
 import {useDrawnPart} from './drawnPart'
 import type {TimelineWays} from './extensionPoints'
@@ -12,11 +11,11 @@ import {MessageList} from './MessageList'
 import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
-import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
-import {GO_TO_NEWEST} from './shortcuts/focus'
+import {BeforeDrawing, placeIn, rowOf, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
+import {GO_TO_NEWEST, WENT_FAR} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
-import {readable, readingFrom} from './seen'
+import {furthest, isMoreBelow, readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
@@ -80,7 +79,7 @@ const isSent = ({status}: Message) => status === 'sent'
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. And not past a mention
  *  of them that they jumped over (`seen`), or no device would tell of it any more. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
+const useMarkRead = (roomId: string, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -102,7 +101,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     waits.current = chat.messages(roomId) !== all
     if (waits.current) return
     const most = readable(all, seen.get())
-    if (atBottom.current && most === all.length) {
+    // The end is said to be there a little earlier, and one that's new can still be below.
+    if (atBottom.current && most === all.length && !isMoreBelow(all, seen.get())) {
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
@@ -114,17 +114,14 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     readTo.current ??= readingFrom(seen.get())
     const before = readTo.current
     if (before === null) return
-    const edge = scroller.current!.getBoundingClientRect().bottom
-    const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
-    const shown = rows.item(cutOff - 1)?.dataset.id
-    const message = all.slice(0, Math.min(most, all.findIndex(({id}) => id === shown) + 1)).findLast(isSent)
+    const message = all.slice(0, Math.min(most, furthest(all, seen.get()))).findLast(isSent)
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => {
       readTo.current = before
       setFailures(n => n + 1)
     })
-  }, [chat, roomId, scroller, atBottom, isLost, ready, unreadFrom, seen])
+  }, [chat, roomId, atBottom, isLost, ready, unreadFrom, seen])
 
   const lastId = messages.at(-1)?.id
   // The count can come after the message, and be what shows that something is still unread.
@@ -313,7 +310,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, line, isCurrent, search, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
+  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
   // Moving it from above what's on the screen to below leaves the list as high as it was, so nothing else tells of that.
   useLayoutEffect(settle, [settle, line])
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
@@ -323,8 +320,8 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isInUse = !isOld && settled && !jump && !failed && !covered
   const isLooking = isInUse && counts
   const ready = isLooking && sure
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
+  const {tracker: seen, update: lookAgain, finish, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, leaps: steady.leaps, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search, marks})
+  const readSoon = useMarkRead(roomId, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
   const hasActed = useRef(false)
@@ -342,15 +339,20 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }
   const {leave, goOn, isGoing, toSent} = useWayToNewest(roomId)
   // What's sent shows only among the newest, so nobody wants to be led away from there any more.
-  useWhenSent(roomId, isOld ? wholeChat : chat, () => (isOld ? toSent() : callOff()))
+  useWhenSent(roomId, isOld ? wholeChat : chat, () => {
+    if (isOld) return toSent()
+    callOff()
+    finish()
+  })
   // Each says that the person has done something here.
   const goToNewest = useCallback(() => {
     if (isOld) return leave()
     callOff()
     vouch()
     goToBottom()
-  }, [isOld, leave, callOff, vouch, goToBottom])
-  const jumpCarefully = useCarefulJump(roomId)
+    finish()
+  }, [isOld, leave, callOff, vouch, goToBottom, finish])
+  const jumpTo = useJump()
   const ways: TimelineWays = {
     goToNewest,
     goBack: () => {
@@ -363,9 +365,10 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
       vouch()
       if (eventId !== null && loaded.some(known => known.eventId === eventId)) goToFound(eventId)
     },
-    goToId: eventId => {
+    goToId: async eventId => {
       vouch()
-      return jumpCarefully(eventId)
+      await jumpTo(roomId, eventId)
+      return true
     },
   }
   useEffect(() => {
@@ -373,28 +376,37 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     el.addEventListener(GO_TO_NEWEST, goToNewest)
     return () => el.removeEventListener(GO_TO_NEWEST, goToNewest)
   }, [goToNewest])
+  const {leaps} = steady
+  useEffect(() => {
+    const el = scroller.current!
+    const leap = () => { leaps.current++ }
+    el.addEventListener(WENT_FAR, leap)
+    return () => el.removeEventListener(WENT_FAR, leap)
+  }, [leaps])
 
   const last = messages.at(-1)
   const newest = loaded.at(-1)
-  const sending = newest?.mine && newest.status === 'sending' ? newest.id : null
-  const [wasSending, setWasSending] = useState<string | null>(null)
+  const sending = newest?.mine && ['sending', 'waiting'].includes(newest.status) ? newest.id : null
+  /** Unknown until the conversation has loaded. One can be on its way then from before, or have been written while it was loading. */
+  const [wasSending, setWasSending] = useState<string | null>()
+  const [openedAt] = useState(() => Date.now())
   /** What was just sent, until the view goes there. It can have been sent before it's drawn. */
   const [justSent, setJustSent] = useState<string | null>(null)
-  if (sending !== wasSending) {
+  if (newest && sending !== wasSending) {
     setWasSending(sending)
-    if (sending) setJustSent(sending)
+    if (sending && (wasSending !== undefined || newest.sentAt >= openedAt)) setJustSent(sending)
   }
   useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
   // Something else could get its id later.
   useEffect(() => (justSent === null ? undefined : afterTaps(() => LANDING_MS, () => setJustSent(null))), [justSent])
-  const isSentDrawn = justSent !== null && messages.some(({id}) => id === justSent)
+  const sentKind = justSent === null ? undefined : messages.find(({id}) => id === justSent)?.kind
   useLayoutEffect(() => {
-    if (!isSentDrawn) return
+    if (sentKind === undefined) return
     setJustSent(null)
-    clearLine()
+    clearLine(sentKind !== 'm.notice') // which can be an extension's, that answers by itself
     stay()
     goToBottom()
-  }, [isSentDrawn, goToBottom, clearLine, stay])
+  }, [sentKind, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">

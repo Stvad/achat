@@ -8,15 +8,18 @@ it('shows reminders after a start without a connection, from a copy that nobody 
   await Promise.all([first.untilItHas(roomId), first.unlock()])
   const written = () => first.chat.messages(roomId).find(({body}) => body === 'written before achat existed')
   await soon(() => expect(written()?.eventId).toBeTruthy())
+  let address = ''
+  phone.network.between = async (request, send) => {
+    if (request.url.endsWith('/dev.achat.reminders')) address = request.url
+    return send(request)
+  }
   await first.chat.reminders.set(written()!, 1000)
   await soon(() => expect(first.chat.reminders.list()?.[0].text).toBe('written before achat existed')) // as achat looks at each start
-  const copy = async () => {
-    const cache = await phone.caches.open('achat-list-copies')
-    return (await Promise.all((await cache.keys()).map(async ({url}) => (await cache.match(url))!.text()))).join()
-  }
+  const copy = async () => await (await (await phone.caches.open('achat-list-copies')).match(address))?.text() ?? ''
   await soon(async () => expect(await copy()).toContain('ciphertext'))
   expect(await copy()).not.toMatch(/reminders|written|revision/)
   await first.stop()
+  phone.network.between = null
 
   phone.network.setOnline(false)
   const {chat} = await open()

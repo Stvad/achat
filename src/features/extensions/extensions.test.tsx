@@ -1,14 +1,16 @@
-import {act} from 'react'
+import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {panelsFacet, roomBannersFacet, screensFacet} from '@/app/extensionPoints'
+import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet} from '@/app/extensionPoints'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {ExtensionCode, Identity, OwnExtensionList, RoomExtension, RoomPerson} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
+import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pointing} from '../changeThis/pointing'
 import {extensionsFeature} from './index'
@@ -87,11 +89,7 @@ let extensions: ReturnType<typeof createExtensions>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({
-    put: async (key: string, value: Response) => void kept.set(key, await value.text()),
-    match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key),
-  })})
+  keepCodeHere()
   const digest = crypto.subtle.digest.bind(crypto.subtle)
   hashing = 0
   vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...what) => {
@@ -443,6 +441,7 @@ describe('a new version in a conversation', () => {
     await changed()
     expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New:   \'new\',', 'Gone:   \'old\','])
     expect([isBrief(), page.textContent!.includes('All of its code')]).toEqual([true, false])
+    expect(page.textContent).toContain('Like the one you have, it can do everything that you can do in achat.')
     await press('Update')
     expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
     expect(page.querySelector('ins')).toBeNull()
@@ -873,5 +872,114 @@ describe('offering for everyone', () => {
     await tap()
     expect(box()!.checked).toBe(true)
     expect(page.querySelector('.for-everyone [role=alert]')!.textContent).toBe('no')
+  })
+})
+
+describe('what leads to extensions, and what the pages say while there’s something to decide', () => {
+  /** What's above the conversation, in its header, or above the list of rooms. */
+  const WAYS = {banner: runtime.read(roomBannersFacet)[0].Component, header: runtime.read(roomActionsFacet)[0].Component, notice: runtime.read(noticesFacet)[0].Component}
+  const showWay = async (where: keyof typeof WAYS) => {
+    const Way = WAYS[where] as ComponentType<{roomId: string}>
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Way roomId={ROOM} /></AppProvider>))
+    await settle()
+    const link = page.querySelector('a')
+    return link && [link.getAttribute('aria-label') ?? link.textContent, decodeURIComponent(link.getAttribute('href')!)]
+  }
+  const PAGE = `#/room/${ROOM}/extensions`
+  const says = (text: string) => expect(page.textContent).toContain(text)
+
+  it('says in the conversation that it has one, or another version, until that’s decided', async () => {
+    const asks = (words: string) => [`${words}Look at it`, PAGE]
+    expect(await showWay('banner')).toEqual(asks('This conversation has an extension'))
+    expect(await showWay('header'), 'none is on').toBeNull()
+    await showPanel()
+    says('Off, until you turn it on.')
+    await press('Turn on')
+    expect(await showWay('banner')).toBeNull()
+    expect(await showWay('header')).toEqual(['Extensions that are on', PAGE])
+    list = [one('b', '$2')]
+    extensions.follow(ROOM, list)
+    expect(await showWay('banner')).toEqual(asks('An extension of this conversation has changed'))
+    expect(await showWay('header')).toBeNull()
+    await showPanel()
+    await press('Leave off')
+    expect(await showWay('banner'), 'they’ve said no').toBeNull()
+  })
+
+  it('says who added it, and removes it for everyone only for who may, and once they say so', async () => {
+    says('Added by Ann.')
+    expect(button('Remove for everyone')).toBeUndefined()
+    const remove = vi.fn(async () => {})
+    Object.assign(chat.roomExtensions, {remove})
+    mayChange = true
+    await act(async () => root.render(null))
+    await showPanel()
+    const asked = vi.fn(() => false)
+    vi.stubGlobal('confirm', asked)
+    await press('Remove for everyone')
+    expect([asked.mock.calls, remove.mock.calls]).toEqual([[['Remove this extension from the conversation, for everyone?']], []])
+    asked.mockReturnValue(true)
+    await press('Remove for everyone')
+    expect(remove).toHaveBeenCalledExactlyOnceWith(ROOM, 'b')
+  })
+
+  it('takes no code without a name', async () => {
+    list = []
+    mayChange = true
+    await act(async () => root.render(null))
+    await showPanel()
+    says('This one has none.')
+    await press('Add an extension')
+    await type('export default 1')
+    await press('Next')
+    expect(page.querySelector('[role=alert]')!.textContent).toContain('This has no name.')
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('says what a start without extensions is, how to get there, and back', async () => {
+    const [way] = [...page.querySelectorAll<HTMLAnchorElement>('a')].filter(({textContent}) => textContent === 'start it without any extensions')
+    expect(way.getAttribute('href')).toBe('/?safe')
+    await press('Turn on')
+    extensions.dispose()
+    extensions = createExtensions({runtime, userId: '@me:x', safe: true, load: async () => { throw new Error('none runs') }})
+    list = [...list, one('c', '$3')]
+    extensions.follow(ROOM, list)
+    expect(await showWay('banner'), 'nor of one that’s new').toBeNull()
+    await act(async () => root.render(null))
+    await showPanel()
+    says('Off for now, because achat was started without extensions.')
+    says('achat was started without extensions. Start it with them')
+    await goToOwn()
+    says('Off for now, because achat was started without extensions.')
+  })
+
+  it('asks on a device that doesn’t have theirs yet, with the code of each, and has them once they say so', async () => {
+    const source = code('Mine')
+    const theirs = {id: 'mine', carried: null, name: 'Mine', from: null, hash: await hashOf(source), at: 'x', rooms: null, removed: false, changes: 1, offs: {}}
+    account = {id: 'elsewhere', revision: 1, items: [theirs]}
+    Object.assign(chat.ownExtensions, {load: async () => source})
+    const leave = extensions.connect(chat)
+    expect(await showWay('notice')).toEqual(['This device doesn’t have your extensions yetLook at them once', '#/screen/extensions'])
+    await goToOwn()
+    says('Use your extensions on this device too?')
+    expect(page.querySelector('.asked pre')!.textContent).toBe(source)
+    expect(extensions.own.list()).toEqual([])
+    await press('Use them here too')
+    expect(extensions.own.list()).toMatchObject([{id: 'mine'}])
+    expect(page.querySelector('.asked')).toBeNull()
+    expect(await showWay('notice')).toBeNull()
+    leave()
+  })
+
+  it('has those of conversations on the person’s own page, and turns one off there, also once they’ve left', async () => {
+    await press('Turn on')
+    await goToOwn()
+    expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”'])
+    says('For everybody in a conversation you’re not in any more who turns it on')
+    const off = page.querySelector<HTMLElement>('[aria-label^="Turn off the extension of"]')!
+    passTime(SECOND_TAP_MS)
+    await act(async () => off.click())
+    await settle()
+    expect([extensions.own.ofRooms.on(), page.querySelector('h3')]).toEqual([[], null])
   })
 })
