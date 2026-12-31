@@ -2,8 +2,9 @@ import type {ChatApi} from '@/chat/api'
 import {messagePushState, subscribeToState} from '../messagePush'
 import {syncReminderPushes, type PlannedReminders} from '../reminderPush'
 
-/** Null while they can't be read. As text, to tell whether anything has changed. */
+/** Null while they can't be read, or may be outdated: that would take down notifications of reminders that this device hasn't heard of yet. As text, to tell whether anything has changed. */
 const plan = (chat: ChatApi): string | null => {
+  if (chat.reminders.isCopy()) return null
   const all = chat.reminders.list()
   const version = chat.reminders.version()
   return all && JSON.stringify(version && {
