@@ -322,6 +322,24 @@ describe('what the dialog says about places', () => {
     expect([says(), keep.mock.calls]).toEqual([false, [['!a', false]]])
   })
 
+  it.each(['cancelled', 'refused'])('isn’t changed by a late answer to a Send that was %s', async how => {
+    const {staging, open, answer, says, sent, refuse} = setUp(true)
+    await open('one')
+    void staging.send('!a')
+    await turn()
+    if (how === 'refused') {
+      refuse('no room left')
+      await answer(true)
+    }
+    staging.clear('!a')
+    await open('two') // the question from before is still open
+    await answer(false)
+    expect(says(), 'nothing is known of this one yet').toBeNull()
+    void staging.setKeepsPlaces('!a', true)
+    await answer(false)
+    expect([says(), sent().filter(([name]) => name === 'two')]).toEqual([true, []])
+  })
+
   it('is found out anew each time the dialog opens, except while files go out', async () => {
     const {staging, open, answer, says, isKept} = setUp(false)
     await open('one')

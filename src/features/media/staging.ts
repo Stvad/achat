@@ -336,7 +336,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
 
   /** No if that can't be found out: the place stays out then, and the dialog says so. */
   const isKept = (roomId: string) => attachments.location.isKept(roomId).catch(() => false)
-  /** The newest question for `keepsPlaces` of each room, while it's open. */
+  /** The newest question for `keepsPlaces` of each room, while it's open. Only its answer counts, or a late one could change what's said
+   *  about other files. */
   const asking = new Map<string, Promise<void>>()
   const ask = (roomId: string): Promise<void> => {
     const asked = isKept(roomId).then(keepsPlaces => {
@@ -345,13 +346,12 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       show(roomId, {keepsPlaces})
     })
     asking.set(roomId, asked)
-    show(roomId, {keepsPlaces: null})
     return asked
   }
   /** Waits until that's known. Another device can have said no since the dialog said yes. */
   const settlePlaces = async (roomId: string) => {
     if (of(roomId).keepsPlaces === null) await (asking.get(roomId) ?? ask(roomId))
-    if (of(roomId).keepsPlaces && !await isKept(roomId)) show(roomId, {keepsPlaces: false})
+    if (of(roomId).keepsPlaces) await ask(roomId)
   }
 
   /** Those that someone has to decide about first. `left` are the ones that nobody has taken out by then. */
@@ -423,7 +423,9 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     setCaption: (roomId, caption) => change(roomId, {caption}),
     mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
     askPlaces: roomId => {
-      if (!of(roomId).sending) void ask(roomId)
+      if (of(roomId).sending) return
+      show(roomId, {keepsPlaces: null})
+      void ask(roomId)
     },
     setKeepsPlaces: (roomId, keep) => {
       asking.delete(roomId)
