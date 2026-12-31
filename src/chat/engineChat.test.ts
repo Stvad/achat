@@ -236,10 +236,8 @@ describe('having loaded', () => {
       latest_event: {sender: ME, own: true, sender_label: null, kind: 'text', body: '', timestamp: 5000, sending: false, event_id: '$joined'}}]}]})
     await vi.waitFor(() => expect(chat.rooms()).toHaveLength(1))
     expect(chat.rooms()[0].preview).toBe('')
-    let shown = ''
-    chat.subscribe(() => { shown = chat.rooms()[0].preview }) // only when told, as the page does
     bridges.resolve({servers: ['own.bridge']})
-    await vi.waitFor(() => expect(shown).toBe('said'))
+    await vi.waitFor(() => expect(chat.rooms()[0].preview).toBe('said'))
   })
 
   it('doesn’t wait for a list that can’t be had', async () => {
