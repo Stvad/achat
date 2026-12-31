@@ -2,7 +2,12 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import {fuzz, share} from '@/fuzz.testing'
 import {exif, heic, hex, joined, jpeg, latin1, png, pngText, uint32} from './photos.testing'
-import {hasLocation, LAST, PIECE, takeOutLocation, withoutLocation, withPlaceAndDateOf} from './placeInFile'
+import {hasLocation, LAST, PIECE, placeAndDateOf, sayPlaceAndDate, takeOutLocation, withoutLocation} from './placeInFile'
+
+const withPlaceAndDateOf = async (photo: File, jpeg: File) => {
+  const said = await placeAndDateOf(photo)
+  return said ? sayPlaceAndDate(jpeg, said) : jpeg
+}
 
 // Whatever is in a file, taking out the place never fails, never changes the length, and never writes
 // outside the parts that say where it was taken. After it, nothing says that any more.

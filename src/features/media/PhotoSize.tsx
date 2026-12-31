@@ -8,10 +8,10 @@ import {outgoing, stagingOf, type Staged} from './staging'
 const SIZES: readonly SizeOption<SentPhotoSize>[] = [
   {id: 'high', label: 'High quality', about: 'Hard to tell from the original, also when you zoom in. Mostly 1 to 2 MB.'},
   {id: 'small', label: 'Smaller', about: 'Fine on a screen, with less to zoom in on. Mostly half a MB.'},
-  {id: 'original', label: 'Original', about: 'As your camera made it, mostly 2 to 8 MB.'},
+  {id: 'original', label: 'Original', about: 'As your camera made it, mostly 2 to 8 MB. Only HEIC becomes a JPEG, because few apps can show it.'},
 ]
 
-export const hasSizes = (item: Staged): item is Staged & {photo: MadePhotos} => item.photo !== null
+const hasSizes = (item: Staged): item is Staged & {photo: MadePhotos} => item.photo !== null
 /** What becomes a JPEG on the way whatever is chosen, so its own size would be wrong. */
 const isRewritten = ({file}: Staged) => /^image\/hei[cf]$/.test(file.type)
 

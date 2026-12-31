@@ -28,7 +28,7 @@ const expected = (item: Video, size: VideoSize, isChosen: boolean): number | nul
 const named = (items: readonly Staged[]) => items.map(({file}) => `“${shownName(file)}”`).join(', ')
 
 /** For what's about to be sent: how large its videos go out, and how far that is. */
-export const VideoSizes = ({roomId, items, size, disabled, besidesPhotos}: {roomId: string; items: readonly Staged[]; size: VideoSize; disabled: boolean; besidesPhotos: boolean}) => {
+export const VideoSizes = ({roomId, items, size, disabled}: {roomId: string; items: readonly Staged[]; size: VideoSize; disabled: boolean}) => {
   const staging = stagingOf(useChat())
   const videos = items.filter(hasVideo)
   if (!videos.some(item => planOf(item, '1080') || planOf(item, '720'))) return null
@@ -44,7 +44,7 @@ export const VideoSizes = ({roomId, items, size, disabled, besidesPhotos}: {room
   const isTooLarge = videos.some(({refused, video}) => refused && video.plan === null)
   return (
     <>
-      <SizeChoice title={title} before={besidesPhotos ? 'Videos: ' : ''} size={size} disabled={disabled} onChoose={size => staging.setSize(roomId, size)}
+      <SizeChoice title={title} before={items.some(({photo}) => photo) ? 'Videos: ' : ''} size={size} disabled={disabled} onChoose={size => staging.setSize(roomId, size)}
         options={SIZES.map(({id}) => ({id, words: words(id), disabled: total(id) === null}))} />
       {isTooLarge && size === 'original' && <p className="quiet">Choose 720p or 1080p, and achat makes it small enough.</p>}
       {tooLong.length > 0 && <p className="quiet">{named(tooLong)} {tooLong.length > 1 ? 'are' : 'is'} too long to be made small enough.</p>}

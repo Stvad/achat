@@ -150,8 +150,9 @@ const orNull = <Found>(find: () => Found): Found | null => {
 }
 
 /** EXIF that says nothing but where and when, as `exif` does. Null if that says neither. */
-export const onlyPlaceAndDate = (exif: Uint8Array): Uint8Array<ArrayBuffer> | null => {
-  const parts = [orNull(() => dateIn(exif)), orNull(() => placeIn(exif))].filter(part => part !== null) // in the order of their tags
+export const onlyPlaceAndDate = (exif: Uint8Array): {said: Uint8Array<ArrayBuffer>; hasPlace: boolean} | null => {
+  const place = orNull(() => placeIn(exif))
+  const parts = [orNull(() => dateIn(exif)), place].filter(part => part !== null) // in the order of their tags
   if (!parts.length) return null
   const little = exif[0] === 0x49
   const listSize = (count: number) => 2 + count * ENTRY + 4
@@ -179,5 +180,5 @@ export const onlyPlaceAndDate = (exif: Uint8Array): Uint8Array<ArrayBuffer> | nu
       end += even(value)
     })
   })
-  return made
+  return {said: made, hasPlace: place !== null}
 }

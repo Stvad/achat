@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {heic, jpeg, joined, latin1, png, pngChunk} from './photos.testing'
 import {hasLocation} from './placeInFile'
-import {smallerPhotos} from './smallerPhotos'
+import {showable, smallerPhotos} from './smallerPhotos'
 
 // Nothing here can draw, so this stands in for it. What browsers make of real photos is in scripts/browser/photo-size.scenario.mjs.
 
@@ -11,8 +11,11 @@ let photo: {width: number; height: number; grey: number; alpha: number}
 let bytesPerPixel: number
 /** The browser draws nothing on anything this large. */
 let blankFrom: number
+/** The first row of a picture that shows what's behind it. */
+let clearFrom: number
 interface Drawing {width: number; height: number; grey: number; alpha: number; drew: string; colorSpace: string | undefined}
 let canvases: Drawing[]
+let qualities: number[]
 const canvas = () => {
   const drawing = {width: 0, height: 0, grey: 0, alpha: 0, drew: '', colorSpace: undefined as string | undefined}
   canvases.push(drawing)
@@ -20,18 +23,24 @@ const canvas = () => {
     getContext: (_kind: string, options?: {colorSpace?: string}) => {
       drawing.colorSpace = options?.colorSpace
       return {
-        fillRect: () => Object.assign(drawing, {grey: 255, alpha: 255}),
+        fillRect: () => { if (!drawing.alpha) Object.assign(drawing, {grey: 255, alpha: 255}) }, // behind what's there
         drawImage: ({grey, alpha}: Drawing, _x: number, _y: number, width: number, height: number) => {
           if (width * height < blankFrom) Object.assign(drawing, {grey, alpha: Math.max(alpha, drawing.alpha), drew: `${width}×${height}`})
         },
-        getImageData: (_x: number, _y: number, width: number, height: number) => {
-          const data = new Uint8ClampedArray(width * height * 4).fill(drawing.grey)
-          for (let at = 3; at < data.length; at += 4) data[at] = drawing.alpha
+        getImageData: (_x: number, top: number, width: number, height: number) => {
+          const data = new Uint8ClampedArray(width * height * 4).fill(drawing.alpha && drawing.grey)
+          for (let at = 3; at < data.length; at += 4) {
+            const row = top + (at >> 2) / width
+            data[at] = row >= drawing.height || (drawing.height > 16 && row >= clearFrom) ? 0 : drawing.alpha
+          }
           return {data}
         },
       }
     },
-    toBlob: (done: (blob: Blob) => void, type: string, quality: number) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xdb), new Uint8Array(Math.round(drawing.width * drawing.height * bytesPerPixel * quality))], {type})),
+    toBlob: (done: (blob: Blob) => void, type: string, quality: number) => {
+      qualities.push(quality)
+      done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xdb), new Uint8Array(Math.round(drawing.width * drawing.height * bytesPerPixel * quality))], {type}))
+    },
   })
 }
 const MB = 1_000_000
@@ -39,8 +48,9 @@ const close = vi.fn()
 beforeEach(() => {
   photo = {width: 4000, height: 3000, grey: 90, alpha: 255}
   bytesPerPixel = 0.1
-  blankFrom = Infinity
+  blankFrom = clearFrom = Infinity
   canvases = []
+  qualities = []
   vi.stubGlobal('document', {createElement: canvas})
   vi.stubGlobal('createImageBitmap', async () => ({...photo, close}))
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -94,17 +104,21 @@ it('keeps a PNG unless a JPEG is less than half as large and hides nothing', asy
   Object.assign(photo, {width: 1080, height: 2400})
   const screen = padded(new Uint8Array(await png().arrayBuffer()), 2 * MB, 'screen.png', 'image/png')
   expect((await made(screen))!.high).toMatchObject({name: 'screen.jpg', type: 'image/jpeg'})
+  expect(qualities, 'better than for a photo, for the letters').toEqual([0.92])
   bytesPerPixel = 0.5
   expect(await made(screen), 'text').toBeNull()
   bytesPerPixel = 0.1
-  photo.alpha = 254
-  expect(await made(screen), 'transparent').toBeNull()
+  clearFrom = 2399
+  expect(await made(screen), 'transparent only in its last row').toBeNull()
 })
 
 it('leaves what moves, and any other kind, whatever it’s called', async () => {
   const moving = new Uint8Array(await png(pngChunk('acTL', latin1('\0\0\0\x02\0\0\0\0'))).arrayBuffer())
   for (const bytes of [moving, latin1('GIF89a'), latin1('RIFF\0\0\0\0WEBPVP8X')]) expect(await made(padded(bytes, 5 * MB))).toBeNull()
   expect(canvases).toEqual([])
+  const named = latin1('acTL') // in what comes after the beginning of the picture
+  const still = new Uint8Array(await new Blob([new Uint8Array(await png().arrayBuffer()), named]).arrayBuffer())
+  expect(await made(padded(still, 5 * MB))).not.toBeNull()
 })
 
 it('makes a JPEG of any HEIC, because few can show that', async () => {
@@ -122,36 +136,59 @@ it('keeps the colours that only newer screens have', async () => {
   expect(await spaces('sRGB')).toEqual(['srgb', 'srgb'])
 })
 
-it('never gives a photo that the browser didn’t draw, and lets go of its memory', async () => {
-  photo.grey = 10
+it('sends a HEIC that’s to go as it is as a JPEG with as many pixels and colours, or as it is if that fails', async () => {
+  Object.assign(photo, {width: 16000, height: 4000})
+  const file = padded(joined(heic, latin1('Display P3')), 0, 'IMG_1.HEIC', 'image/heic')
+  const jpeg = await showable(file)
+  expect([jpeg.name, await hasLocation(jpeg), drawn(), qualities]).toEqual(['IMG_1.jpg', true, ['7094×1774'], [0.9]])
+  expect(canvases[0].colorSpace).toBe('display-p3')
+  blankFrom = 4 * MB
+  expect(await showable(file)).toBe(file)
+  const other = new File([jpeg], 'a.jpg', {type: 'image/jpeg'})
+  expect(await showable(other)).toBe(other)
+})
+
+it.each([0, 10, 128, 255])('never gives a photo that the browser didn’t draw, and lets go of its memory (grey %d)', async grey => {
+  photo.grey = grey
   blankFrom = 4 * MB
   expect(await made(padded(jpeg, 4 * MB))).toBeNull()
+  expect(await made(padded(heic, 0, 'a.heic', 'image/heic'))).toBeNull()
   blankFrom = Infinity
   expect(await made(padded(jpeg, 4 * MB))).not.toBeNull()
   expect(canvases.map(({width, height}) => width + height)).toEqual(canvases.map(() => 0))
-  expect(close).toHaveBeenCalledTimes(2)
+  expect(close).toHaveBeenCalledTimes(3)
   vi.stubGlobal('createImageBitmap', async () => { throw new Error('The source image could not be decoded.') })
   expect(await made(padded(jpeg, 4 * MB))).toBeNull()
 })
 
 it('makes one at a time, and goes on after one that never ends or isn’t wanted any more', async () => {
   vi.useFakeTimers()
-  let decoding = 0
+  let [decoding, letGo] = [0, () => {}]
   vi.stubGlobal('createImageBitmap', () => {
     decoding++
-    return new Promise(() => {})
+    return new Promise(resolve => { letGo = () => resolve({...photo, close}) })
   })
-  const [begun, gone] = [vi.fn(), new AbortController()]
-  const first = made(padded(jpeg, 4 * MB))
-  const second = smallerPhotos(padded(jpeg, 4 * MB), gone.signal, begun)
-  const third = smallerPhotos(padded(jpeg, 4 * MB), never(), begun)
+  const [first, later, gone] = [vi.fn(), vi.fn(), new AbortController()]
+  const hanging = smallerPhotos(padded(jpeg, 4 * MB), never(), first)
+  const unwanted = smallerPhotos(padded(jpeg, 4 * MB), gone.signal, later)
+  const next = smallerPhotos(padded(jpeg, 4 * MB), never(), later)
   gone.abort(new Error('taken out'))
-  await expect(second).rejects.toThrow('taken out')
+  await expect(unwanted).rejects.toThrow('taken out')
   await vi.waitFor(() => expect(decoding).toBe(1))
-  expect(begun).not.toHaveBeenCalled()
+  expect(later).not.toHaveBeenCalled()
+  const letGoOfFirst = letGo
   vi.stubGlobal('createImageBitmap', async () => ({...photo, close}))
   await vi.advanceTimersByTimeAsync(20_000)
-  expect(await first).toBeNull()
-  expect(await third).not.toBeNull()
-  expect(begun).toHaveBeenCalledOnce()
+  expect(await hanging).toBeNull()
+  expect(await next).not.toBeNull()
+  expect(later.mock.calls).toEqual([[true], [false]])
+  expect(first.mock.calls, 'the browser is still at it').toEqual([[true]])
+  letGoOfFirst()
+  await vi.waitFor(() => expect(first.mock.calls).toEqual([[true], [false]]))
+})
+
+it('says nothing of work for what it leaves alone at first sight', async () => {
+  const onWork = vi.fn()
+  expect(await smallerPhotos(padded(jpeg, 1000), never(), onWork)).toBeNull()
+  expect(onWork).not.toHaveBeenCalled()
 })
