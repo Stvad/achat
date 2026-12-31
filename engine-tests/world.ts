@@ -37,21 +37,28 @@ export const createDevice = (bundles: Bundles) => {
     const isOver = () => ended.signal.aborted
     /** Nobody there hears of what comes later. */
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
-    const send = async (request: Request) => {
-      if (!connection) throw new TypeError('Failed to fetch')
-      const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      signal.throwIfAborted()
-      return notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
-    }
+    /** Node forgets a request that nobody holds, and with it the signal to end it. */
+    const underWay = new Set<Request>()
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
       if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
-      if (!network.between || !connection) return send(request)
-      // Whoever holds it back doesn't hear that it was given up, or that the connection went.
-      const over = AbortSignal.any([request.signal, connection.signal])
+      if (!connection) throw new TypeError('Failed to fetch')
+      const mine = input instanceof Request ? [input, request] : [request]
+      mine.forEach(one => underWay.add(one))
+      // Also for one that's held back until there's another connection.
+      const over = AbortSignal.any([request.signal, connection.signal, ended.signal])
       const broken = new Promise<never>((_, reject) => over.addEventListener('abort', () => reject(over.reason as Error)))
-      const answer = await Promise.race([network.between(request, send), broken])
-      return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
+      const send = async (asked: Request) => {
+        over.throwIfAborted()
+        return notingRequests(note, `device ${device}`, () => fetch(asked, {signal: over}))(asked.url, {method: asked.method})
+      }
+      try {
+        over.throwIfAborted()
+        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken])
+        return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
+      } finally {
+        mine.forEach(one => underWay.delete(one))
+      }
     }
     const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms = 0, ...given: unknown[]) => {
       if (isOver()) return
@@ -100,8 +107,8 @@ export const createDevice = (bundles: Bundles) => {
       world,
       hear: (event: string) => void target.dispatchEvent(new Event(event)),
       /** Whatever waits here for no longer than that comes now. */
-      skip: (ms: number) => timers.forEach((one, timer) => {
-        if (!one || one.at > Date.now() + ms) return
+      skip: (ms: number) => [...timers].forEach(([timer, one]) => { // not those that are set by this
+        if (!one || !timers.has(timer) || one.at > Date.now() + ms) return
         forget(timer)
         one.act()
       }),

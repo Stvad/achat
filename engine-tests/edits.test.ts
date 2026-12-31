@@ -91,6 +91,7 @@ it('says nothing of a refused change that a newer one has replaced', async () =>
   expect(achat.find('dinner at 9')?.isChanging).toBe(true)
   letGo()
   await bobHas('dinner at 9')
+  await soon(() => expect(achat.find('dinner at 9')?.isChanging).toBe(false)) // or the engine sends it again
   await achat.stop()
   const {sent, refused} = await open()
   await sent('dinner at 9')

@@ -31,9 +31,10 @@ export const sendingFiles = async () => {
     /** achat with a connection, and with what it has to know to send a file after its message. */
     open: async () => {
       const achat = await start()
-      // Until achat knows this, any file goes before its message.
+      // Until achat knows this, any file goes before its message, or can't go without a connection.
       await soon(() => { if (!achat.chat.room(roomId)?.encrypted) throw new Error('It isn’t known whether the room is encrypted') })
       await achat.chat.people.inRoom(roomId)
+      await soon(async () => { if (await achat.chat.attachments.limit() === null) throw new Error('It isn’t known how large a file may be') })
       return {
         ...achat,
         sendFile: (name: string, size: number) => achat.chat.attachments.send(roomId, {file: fileOf(name, size)}),

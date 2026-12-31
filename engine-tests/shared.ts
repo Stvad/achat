@@ -30,5 +30,5 @@ export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUp
   post(url: string, token: string | null, body?: object): Promise<Response>
   /** On Alice's other device. */
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
-  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
+  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
 }

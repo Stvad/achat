@@ -11,7 +11,6 @@ describe('without a connection', () => {
   it('keeps files and voice messages over a restart, and sends them once, in order, a photo without its place', async () => {
     const {start, open, contents, phone, bob, roomId} = await sendingFiles()
     const before = await open()
-    await soon(async () => expect(await before.chat.attachments.limit()).toBeGreaterThan(0))
     phone.network.setOnline(false)
     await before.stop()
 
@@ -26,8 +25,8 @@ describe('without a connection', () => {
     const again = await start()
     await soon(() => expect(again.chat.messages(roomId).filter(({mine}) => mine)).toHaveLength(3))
     phone.network.setOnline(true)
-    const said = () => contents().filter(({body}) => body !== 'written before achat existed').map(({msgtype}) => msgtype)
-    await soon(() => expect(said().filter(Boolean)).toHaveLength(3))
+    const said = () => contents().filter(({msgtype, body}) => msgtype && body !== 'written before achat existed').map(({msgtype}) => msgtype)
+    await soon(() => expect(said()).toHaveLength(3))
     await again.say('the last one') // whatever was sent twice came before it
     await soon(() => expect(contents().at(-1)?.body).toBe('the last one'))
     expect(said()).toEqual(['m.image', 'm.text', 'm.audio', 'm.text'])

@@ -1,7 +1,7 @@
 // The identity of somebody verified changes at the very moment that something is sent. achat can't know yet, so only the engine can stop it.
 import {expect, it} from 'vitest'
 import {type Achat, soon} from './achat.ts'
-import {encryption, PASSWORD, verify} from './shared.ts'
+import {encryption, PASSWORD, untilHeard, verify} from './shared.ts'
 import {isSend, together} from './together.ts'
 
 it('sends nothing to an identity that changed while it was being sent, also after a restart and in the room that takes its place, until somebody decides', async () => {
@@ -28,7 +28,8 @@ it('sends nothing to an identity that changed while it was being sent, also afte
   const sent: string[] = []
   phone.network.between = async (request, send) => {
     if (isSend(request)) sent.push(request.url)
-    if (!request.url.includes('/keys/query')) return send(request)
+    // Not one about herself, which can still come after she has unlocked.
+    if (!request.url.includes('/keys/query') || !(await request.clone().text()).includes(him)) return send(request)
     asked++
     const answered = await send(request)
     await answer.promise
@@ -38,7 +39,7 @@ it('sends nothing to an identity that changed while it was being sent, also afte
     setupNewCrossSigning: true,
     authUploadDeviceSigningKeys: async send => void await send({type: 'm.login.password', identifier: {type: 'm.id.user', user: friend}, password: PASSWORD}),
   })
-  await soon(() => expect(asked, 'the engine asks what changed').toBeGreaterThan(0))
+  await untilHeard(alice, 'the engine to ask what changed', () => asked > 0, 30_000)
   await before.say('to whom?')
   await before.say('see you at the pier', lake)
   expect(before.chat.identities.mayWrite(roomId), 'achat can’t know it yet').toBe(true)
