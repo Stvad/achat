@@ -32,11 +32,19 @@
       await self.registration.showNotification(title, {...options, ...noted})
     } finally {
       state.arrivedBy = Date.now() + ARRIVES_MS
+      const last = shown.get(tag) // one that began later may have been answered first, and this one can still take its place
+      last.arrivedBy = Math.max(last.arrivedBy, state.arrivedBy) // Infinity while that one isn't answered
     }
   }
-  const closeOnceArrived = async (tag, mine) => {
-    await pause(ARRIVES_MS)
-    for (const one of await self.registration.getNotifications({tag})) if (shown.get(tag) === mine && isLeaving(one)) one.close() // or a message has taken its place
+  const closeOnceArrived = async tag => {
+    for (;;) {
+      await pause(ARRIVES_MS + 100) // a timer can be a little early
+      const last = shown.get(tag)
+      const leaving = (await self.registration.getNotifications({tag})).filter(isLeaving)
+      if (!leaving.length) return // it's gone, or a message has taken its place
+      // Not if another one was shown while it looked: `close` would take that one down.
+      if (hasArrived(last) && shown.get(tag) === last) return leaving.forEach(one => one.close())
+    }
   }
 
   self.onScreen = {
@@ -61,10 +69,8 @@
       const state = shown.get(tag)
       if (state && isLeaving(one)) return
       // With an `arrived` of its own, as each message has: whoever wants this one gone doesn't mean the message that takes its place.
-      const showing = show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})
-      const mine = shown.get(tag)
-      await showing
-      return {gone: closeOnceArrived(tag, mine)}
+      await show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})
+      return {gone: closeOnceArrived(tag)}
     },
   }
 }
