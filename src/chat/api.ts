@@ -65,12 +65,13 @@ export interface RoomSummary {
   notify: NotifyMode
   favourite: boolean
   lowPriority: boolean
+  /** When the newest message was sent, also one that came after what `preview` shows because that's `unsent`. */
   lastActivity: number
   /** What was said last, in a line. In a group it begins with who said it. */
   preview: string
   /** As `Message.read` has it of that. Null where it isn't yours, in a group, and while it's `unsent`. */
   previewRead: boolean | null
-  /** The server's id of that message, or of the last one that has none in words. */
+  /** The server's id of that message, or of the last one that has none in words. While it's `unsent`, of the newest that was sent. */
   lastEventId: string | null
   /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
   unsent: 'waits' | 'failed' | null
