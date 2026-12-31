@@ -1,7 +1,7 @@
 // Guides through the steps, and tells the server whatever happens in here.
 import {STEPS} from '/steps.mjs'
 
-const [say, press, list] = ['say', 'press', 'list'].map(id => document.getElementById(id))
+const [say, press, list, answers] = ['say', 'press', 'list', 'answers'].map(id => document.getElementById(id))
 const page = Math.random().toString(36).slice(2, 7) // another one each time it's loaded
 const state = JSON.parse(localStorage.getItem('state') ?? '{"next":0,"runs":[]}')
 const save = () => localStorage.setItem('state', JSON.stringify(state))
@@ -24,7 +24,20 @@ const readShown = async () => {
 
 let heard = null
 const draw = () => {
-  list.replaceChildren(...state.runs.map(({step, outcome}) => Object.assign(document.createElement('li'), {textContent: `${STEPS[step].way}, ${STEPS[step].state}: ${outcome ?? '…'}`})))
+  list.replaceChildren(...state.runs.map(({step, outcome, picture}) => Object.assign(document.createElement('li'), {textContent: `${STEPS[step].way}, ${STEPS[step].state}: ${outcome ?? '…'}${picture ? `. Picture: ${picture}` : ''}`})))
+  const last = state.runs.at(-1)
+  const asks = !!last?.outcome && STEPS[last.step].hasPicture && !last.picture && last.outcome !== 'no notification came'
+  answers.replaceChildren(...(asks ? ['a white cross on blue', 'plain orange', 'I didn’t see'] : []).map(picture => Object.assign(document.createElement('button'), {textContent: picture, onclick: () => {
+    last.picture = picture
+    save()
+    void tell('picture', {step: last.step, way: STEPS[last.step].way, picture})
+    draw()
+  }})))
+  if (asks) {
+    say.textContent = 'Which picture did that notification have?'
+    press.hidden = true
+    return
+  }
   const step = STEPS[state.next]
   const waiting = state.runs.at(-1)?.outcome === null
   say.textContent = !step ? 'All done. Thank you!' : waiting ? 'Waiting for your tap on the notification.' : `Test ${state.next + 1} of ${STEPS.length}. ${step.say}`

@@ -14,14 +14,14 @@ A small app of its own for [#747](https://github.com/Stvad/achat/issues/747). It
 2. Turn Tailscale on.
 3. Open the address in Safari. Share → Add to Home Screen → Add.
 4. Open "Tap test" (the orange icon) from the home screen, and tap "Allow notifications".
-5. Do what it says, eight times: Start, leave the app, tap the notification when it comes. If none comes within a minute, open the app and tap "No notification came".
+5. Do what it says, eight times: Start, leave the app, tap the notification when it comes. Twice it asks which picture the notification had. If none comes within a minute, open the app and tap "No notification came".
 6. Afterwards: remove the app like any other.
 
 And from achat and the system, to read out: Settings → General → About → iPadOS version. In achat: Settings → "Last messages announced here", the line that begins "What shows notifications here is from…".
 
 ## Afterwards (on the Mac)
 
-`tailscale serve reset`, stop the server and `idevicesyslog`, and delete the folder. `grep outcome <folder>/log.jsonl` has the eight results.
+`tailscale serve reset`, stop the server and `idevicesyslog`, and delete the folder. `grep -E 'outcome|picture' <folder>/log.jsonl` has the eight results, and what was seen of the two pictures.
 
 ## What it would mean
 
@@ -33,6 +33,8 @@ And from achat and the system, to read out: Settings → General → About → i
 | Only `declarative` is opened | The address has to come with the push itself. Our Worker would send it, and the service worker would only put in the text. |
 | All lead nowhere in the background, but not when closed | The page can only find out by itself which notification has gone, and ask. No jump by time. |
 | `hash` works the first time and not after a tap (step 6), or only fails after sleeping (step 8) | It depends on how the app was opened or how long it slept, as some people report. Then look what the system log says at that moment. |
+
+**The pictures.** Two notifications have one of their own, a white cross on blue: one is shown by the service worker (`click`), one by the system itself (`declarative`). By WebKit's bugs 280162 and 280160, iPhones and iPads show the app's icon instead, here plain orange. If the cross could be seen, achat's pictures of chats are worth keeping there. If not, achat needn't get them on these devices.
 
 In `log.jsonl`, the lines `shown` of the worker also tell whether a push runs in a second set of processes: `locks` is 0 and `windows` empty although the app was in the background, and later in `back`, `shown` has the number and `inCache` an old one or none.
 

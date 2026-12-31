@@ -19,8 +19,8 @@ const keep = async n => {
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
 self.addEventListener('push', event => event.waitUntil((async () => {
-  const {n, title, body, way, navigate} = event.data.json()
-  await self.registration.showNotification(title, {body, tag: `n${n}`, data: {n, way}, ...(navigate && {navigate})})
+  const {n, title, body, way, navigate, icon} = event.data.json()
+  await self.registration.showNotification(title, {body, tag: `n${n}`, data: {n, way}, ...(icon && {icon}), ...(navigate && {navigate})})
   const [shown] = await self.registration.getNotifications({tag: `n${n}`})
   await Promise.all([keep(n).catch(() => {}), tell('shown', {n, way, navigate: shown?.navigate, knowsNavigate: 'navigate' in Notification.prototype})])
 })()))

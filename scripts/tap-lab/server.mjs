@@ -25,8 +25,8 @@ const note = entry => {
   console.log(line)
 }
 
-/** One colour, so that nobody takes it for achat's. */
-const icon = (() => {
+/** `colourAt` gives red, green and blue. */
+const drawing = colourAt => {
   const size = 180
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type), data])
@@ -39,20 +39,27 @@ const icon = (() => {
   head.writeUInt32BE(size, 0)
   head.writeUInt32BE(size, 4)
   head.set([8, 2, 0, 0, 0], 8)
-  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array.from({length: size}, () => Buffer.from([230, 120, 20])))])
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array.from({length: size}, () => row)))), chunk('IEND', Buffer.alloc(0))])
-})()
+  const rows = Array.from({length: size}, (_, y) => Buffer.from([0, ...Array.from({length: size}, (_, x) => colourAt(x / size, y / size)).flat()]))
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))])
+}
+const PICTURES = {
+  /** One colour, so that nobody takes it for achat's. */
+  '/icon.png': drawing(() => [230, 120, 20]),
+  /** For a notification, and nothing like the one before: a white cross on blue. */
+  '/picture.png': drawing((x, y) => (Math.abs(x - 0.5) < 0.12 || Math.abs(y - 0.5) < 0.12 ? [255, 255, 255] : [20, 60, 220])),
+}
 
 let target = null
 let count = 0
 const send = async step => {
-  const {way, waitsMs} = STEPS[step]
+  const {way, waitsMs, hasPicture} = STEPS[step]
   const n = ++count
   note({from: 'server', what: 'will send', step, n, way, inMs: waitsMs})
   await new Promise(done => setTimeout(done, waitsMs))
   const [title, body] = [`Test ${step + 1}`, 'Tap this.']
   const navigate = way === 'path' ? `${origin}/arrived?n=${n}` : `${origin}/#/arrived/${n}`
-  const payload = way === 'declarative' ? {web_push: 8030, notification: {title, body, navigate, tag: `n${n}`}} : {n, title, body, way, ...(way !== 'click' && {navigate})}
+  const icon = hasPicture ? `${origin}/picture.png` : undefined
+  const payload = way === 'declarative' ? {web_push: 8030, notification: {title, body, navigate, tag: `n${n}`, icon}} : {n, title, body, way, icon, ...(way !== 'click' && {navigate})}
   const status = await sendPush(target, JSON.stringify(payload), {vapid, subject: origin, ttlSeconds: 120, urgency: 'high'})
   note({from: 'server', what: 'sent', step, n, way, status})
 }
@@ -78,7 +85,7 @@ createServer(async (request, response) => {
       return answer('{}')
     }
     if (pathname === '/key') return answer(JSON.stringify(vapidPublicKey(vapid)))
-    if (pathname === '/icon.png') return answer(icon, 'image/png')
+    if (PICTURES[pathname]) return answer(PICTURES[pathname], 'image/png')
     if (pathname === '/manifest.json') return answer(JSON.stringify({name: 'Tap test', short_name: 'Tap test', id: '/', start_url: '/', scope: '/', display: 'standalone', icons: [{src: '/icon.png', sizes: '180x180', type: 'image/png'}]}))
     const [file, type] = PAGES[pathname] ?? ['index.html', 'text/html; charset=utf-8']
     return answer(readFileSync(new URL(file, import.meta.url)), type)
