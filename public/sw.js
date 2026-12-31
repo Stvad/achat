@@ -167,7 +167,7 @@ const page = event => {
   if (isApp) {
     visit()
     const start = ++starts
-    event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
+    event.waitUntil(whileItComes(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error))))
   }
   const kept = keptPage()
   const works = fresh.then(async response => {
@@ -185,7 +185,7 @@ const page = event => {
     const before = await kept
     return before && await canStart(await before.clone().text()) ? before : works
   })
-  return Promise.race([works, slow])
+  return answerWhileItComes(Promise.race([works, slow]))
 }
 
 /** For the page (src/app/updates.ts): `{here}` with the script of a version that's all here now, that there's no room for
@@ -230,7 +230,10 @@ const load = path => {
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const both = {visit: visits, heardAt: Date.now()}
-  const heard = () => { both.heardAt = Date.now() }
+  const heard = () => {
+    both.heardAt = Date.now()
+    pieces++
+  }
   const answer = fetch(path, {cache: 'no-cache'}).then(response => {
     heard()
     follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
@@ -254,6 +257,22 @@ const load = path => {
   kept.catch(() => {}).finally(() => coming.get(path) === both && coming.delete(path))
   return both
 }
+
+/** One more with each piece that any download brings. */
+let pieces = 0
+/** So often is looked, and after so many looks in a row without a piece nothing more is expected. Looks, not time: while the device sleeps there are none. */
+const [LOOK_MS, QUIET_LOOKS] = [10_000, 6]
+const untilQuiet = async () => {
+  for (let [quiet, before] = [0, pieces]; quiet < QUIET_LOOKS; before = pieces) {
+    await new Promise(resolve => setTimeout(resolve, LOOK_MS))
+    quiet = pieces === before ? quiet + 1 : 0
+  }
+}
+/** For whatever waits for downloads: a newer service worker takes over only once this one has nothing left to wait for, and one download that never
+ *  ends would keep it away for as long as achat stays open. Nothing is stopped by it, so what still comes is kept, and a slow one goes on. */
+const whileItComes = work => Promise.race([work, untilQuiet()])
+/** The same for an answer that a page waits for, which has to be one. */
+const answerWhileItComes = work => whileItComes(work).then(answer => answer ?? Promise.reject(new TypeError('Nothing has come for a minute')))
 
 const sizeOf = async answer => {
   let size = 0
@@ -314,12 +333,12 @@ const tellIfMissing = async ({isMissing}) => { if (isMissing) await tell('part-m
 const asset = async (event, path) => {
   const part = await keptPart(path)
   if (part) {
-    event.waitUntil(keepPart(path).catch(tellIfMissing)) // reads another copy, and loads it anew if that's broken
+    event.waitUntil(whileItComes(keepPart(path).catch(tellIfMissing))) // reads another copy, and loads it anew if that's broken
     return part
   }
   const {answer, kept} = load(path)
-  event.waitUntil(kept.catch(tellIfMissing))
-  return (await answer).clone()
+  event.waitUntil(whileItComes(kept.catch(tellIfMissing)))
+  return (await answerWhileItComes(answer)).clone()
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -922,8 +941,8 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
-  if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
-  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
+  if (event.data === 'keep-newest') event.waitUntil(whileItComes(keepNewest().catch(() => {}))) // no connection
+  if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
 })
 
 const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`
