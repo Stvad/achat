@@ -50,7 +50,7 @@ const step = fc.oneof(
   // The engine counts what notified, and notes it a moment later.
   fc.record({kind: fc.constantFrom('read', 'answered', 'answered', 'noted'), isListed: fc.constantFrom(true, true, false)}),
   // Listed at once. Otherwise, with a clock that's ahead too, a number can be too low until it is.
-  fc.record({kind: fc.constant('taken back'), isListed: fc.constant(true)}),
+  fc.record({kind: fc.constantFrom('taken back', 'deleted'), isListed: fc.constant(true)}),
 )
 fuzz('while things happen and answers come late, a number is too low, or a reaction left out, only as long as it says that it isn’t sure', 500, fc.asyncProperty(
   fc.array(step, {maxLength: 25}), fc.constantFrom('all', 'mentions'), fc.scheduler(), async (steps, notify, scheduler) => {
@@ -106,6 +106,7 @@ fuzz('while things happen and answers come late, a number is too low, or a react
         if (one.kind === 'read') read = all.length
         else if (one.kind === 'noted') note()
         else if (one.kind === 'taken back') all.filter(({kind}) => kind === 'reaction').forEach(event => { event.isGone = true })
+        else if (one.kind === 'deleted') all.filter(({kind}) => kind === 'message' || kind === 'call').forEach(event => { event.isGone = true })
         else all.push({id: `$${all.length}`, kind: one.kind, at: 10 * all.length + ('skew' in one && one.kind.includes('reaction') ? one.skew : 0), isGone: false})
         listed = Math.min(listed, toRead())
         if (one.isListed) list()
@@ -118,5 +119,6 @@ fuzz('while things happen and answers come late, a number is too low, or a react
     note()
     await scheduler.waitIdle()
     check()
+    // With a clock that's ahead it can go on being unsure, until all is read.
     if (areClocksRight()) expect(reactions.isSettled('!r:x')).toBe(true)
   }))

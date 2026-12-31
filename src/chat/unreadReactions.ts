@@ -67,8 +67,10 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     // In some rooms not all messages notify, and not only mentions do.
     const messages = items.filter(({event_id: id, thread_root: thread, ts}) => ts > readAt && thread === null && !noMessages.has(id)).length
     const count = Math.max(0, Math.min(Math.min(besides(main, room), main.notifying - messages) - calls.length, unread.length))
+    // What was deleted is still among the noted ones, but isn't counted.
+    const isExplained = main.notifying <= Math.min(messages, main.unread) + calls.filter(({event_id: id}) => notified.has(id)).length + unread.length
     return {
-      isSure: main.notifying <= messages + calls.length + unread.length || !reactions.some(event => isNew(event) && !notified.has(event.event_id)),
+      isSure: isExplained || reactions.every(event => notified.has(event.event_id) || !isNew(event)),
       count, left: count && main.notifying - count,
       about: [...new Set(unread.map(({content}) => fieldsOf(fieldsOf(content)['m.relates_to']).event_id).filter(id => typeof id === 'string'))],
     }

@@ -178,6 +178,41 @@ it('doesn’t take one that was taken back for the message that’s counted', as
   expect(isSettled()).toBe(false)
 })
 
+it.each<[string, () => Parameters<typeof start>[1] & {noted: unknown[]}]>([
+  ['a message that was deleted', () => ({noted: [{event_id: '$deleted', origin_server_ts: 11}]})],
+  ['a call that was deleted', () => {
+    const gone = {...call(11), unsigned: {redacted_because: {}}}
+    return {calls: [gone], noted: [gone]}
+  }],
+  ['a call that didn’t notify', () => ({calls: [call(11)], notify: 'mentions', noted: []})],
+])('doesn’t take %s for what’s counted while a new reaction isn’t noted', async (_, given) => {
+  const {noted, ...rest} = given()
+  const {shows, state, isSettled} = start([reaction(12)], rest)
+  state.noted = noted
+  await shows(0, 1)
+  expect(isSettled()).toBe(false)
+})
+
+it('is sure about a reaction from before what was read last, though it was never noted', async () => {
+  const {shows, isSettled} = start([], {quiet: [reaction(9)]})
+  await shows(0, 1)
+  expect(isSettled(), 'the engine counts one in a thread for good').toBe(true)
+})
+
+it('tells whoever waits only once it’s sure', async () => {
+  const reactions = [reaction(11)]
+  const {list, state, emit, changed, isSettled} = start(reactions)
+  state.noted = []
+  list(0, 1)()
+  expect(isSettled()).toBe(false)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(changed).not.toHaveBeenCalled()
+  state.noted = reactions
+  emit({type: 'inbox_changed'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(changed).toHaveBeenCalledOnce()
+})
+
 it('is sure where a reaction didn’t notify, and all that’s counted is something else', async () => {
   const {shows, state, isSettled} = start([], {quiet: [reaction(11)]})
   state.noted = [{event_id: '$message', origin_server_ts: 12}]
