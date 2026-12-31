@@ -27,6 +27,8 @@ interface Saved {
   wanted: boolean
   /** Missing means the whole message. */
   show?: Shown
+  /** Texts only if the message surely is from whom it says. */
+  onlyCertain?: boolean
   registered?: {key: string; session: string}
 }
 
@@ -54,11 +56,12 @@ const setState = (next: MessagePushState) => {
   listeners.forEach(listener => listener())
 }
 const save = (change: Saved) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, ...change} satisfies Saved))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({show: load()?.show, onlyCertain: load()?.onlyCertain, ...change} satisfies Saved))
   setState(readState())
 }
 
 export const shownInNotifications = (): Shown => load()?.show ?? 'message'
+export const showsOnlyCertain = (): boolean => load()?.onlyCertain === true
 
 /** This device's push key, once the homeserver has it from this sign-in. */
 export const registeredKey = (session: string): string | undefined => {
@@ -117,6 +120,13 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
   })
 }
 
+/** Only this device goes by it, so the homeserver needn't know. */
+export const showOnlyCertain = async (onlyCertain: boolean): Promise<void> => {
+  save({...load(), wanted: load()?.wanted ?? false, onlyCertain})
+  await rememberShown()
+  if (onlyCertain) await closeNotifications(isAboutMessages) // they may show what isn't
+}
+
 export const declineMessagePush = (): void => save({wanted: false})
 
 /** Keeps it working from app start on: registers again each time, since subscriptions vanish,
@@ -155,7 +165,7 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
 /** For the service worker (public/sw.js). Named for what it first held: under a new name, signing out
  *  would miss the old one. */
 const KEPT = 'achat-room-names-v1'
-const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications(), ...(isApple() && {opensAddress: true})}))
+const rememberShown = async (cache?: Cache) => (cache ?? await caches.open(KEPT)).put('/show', Response.json({show: shownInNotifications(), ...(showsOnlyCertain() && {onlyCertain: true}), ...(isApple() && {opensAddress: true})}))
 
 /** Of `NotificationLook`, what the service worker goes by. */
 export interface KnownLook {

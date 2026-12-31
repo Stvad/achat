@@ -90,48 +90,59 @@
     return found
   }
 
+  const signerOf = ({pickle: {signing_key: key}}) => (typeof key === 'string' ? bytes(key) : Uint8Array.from(key))
+  const isSame = (one, other) => one.length === other.length && one.every((byte, i) => byte === other[i])
+
   const open = async (session, message) => {
     if (message[0] !== 3) throw new Error('Not a Megolm message')
-    const {initial_ratchet: ratchet, signing_key: signer} = session.pickle
-    // The signature covers the MAC too, so checking that as well would show nothing more.
     const signed = message.slice(0, -SIGNATURE)
-    const key = await crypto.subtle.importKey('raw', typeof signer === 'string' ? bytes(signer) : Uint8Array.from(signer), 'Ed25519', false, ['verify'])
+    const key = await crypto.subtle.importKey('raw', signerOf(session), 'Ed25519', false, ['verify'])
     if (!await crypto.subtle.verify('Ed25519', key, message.slice(-SIGNATURE), signed)) throw named('WrongSignature', 'Wrong signature')
 
     const {index, ciphertext} = readFields(signed.slice(1, -MAC))
-    const secret = await crypto.subtle.importKey('raw', await turnTo(ratchet, index), 'HKDF', false, ['deriveBits'])
+    const secret = await crypto.subtle.importKey('raw', await turnTo(session.pickle.initial_ratchet, index), 'HKDF', false, ['deriveBits'])
     const keys = new Uint8Array(await crypto.subtle.deriveBits(
       {name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('MEGOLM_KEYS')}, secret, 80 * 8)) // for AES, for the MAC, and an IV
+    // The signature covers this as well, but it alone says that the ratchet belongs to the message.
+    if (!isSame((await hmac(keys.slice(32, 64), signed.slice(0, -MAC))).slice(0, MAC), signed.slice(-MAC))) throw named('WrongKey', 'Wrong key')
     const aes = await crypto.subtle.importKey('raw', keys.slice(0, 32), 'AES-CBC', false, ['decrypt'])
     return asJson(await crypto.subtle.decrypt({name: 'AES-CBC', iv: keys.slice(64)}, aes, ciphertext))
   }
 
-  /** Whether achat would show this message without a warning, which a notification has no place for. The
+  /** Why it isn't certain that the key is the sender's. Undefined if it is: then achat would show this message without a warning. The
    *  engine knows whose a key is only if it came straight from that person's device, not from the backup. */
-  const isSure = ({room_id, sender_data}, roomId, sender) => {
-    const {user_id} = sender_data?.SenderVerified ?? sender_data?.SenderUnverified ?? {}
-    return room_id === roomId && user_id !== undefined && user_id === sender
+  const doubtAbout = ({sender_data}, sender) => {
+    if (sender_data?.VerificationViolation) return 'changed'
+    if (sender_data?.DeviceInfo) return 'not signed'
+    const {user_id: owner} = sender_data?.SenderVerified ?? sender_data?.SenderUnverified ?? {}
+    if (owner === undefined) return 'nobody knows'
+    if (owner !== sender) return 'not theirs'
   }
 
-  /** Undefined if its key isn't here, and null if it's here but the text can't be shown. Rejects if anything is wrong with it. `say` hears
+  /** Undefined if its key isn't here, and null if it's here but the text can't be shown: with `onlyCertain`, which a person can choose, also if
+   *  the key may be somebody else's, such as that of a bridge, whose bot encrypts for others. Who wrote a message, only the homeserver says then
+   *  (docs/decisions/0025-fetching-keys-while-closed.md). Rejects if anything is wrong with it. `say` hears
    *  why there's none, for public/sw/texts.js: never anything from the message itself. */
-  self.decryptMessage = async ({roomId, sender, content: {algorithm, session_id: sessionId, ciphertext}}, say = () => {}) => {
+  self.decryptMessage = async ({roomId, sender, onlyCertain = false, content: {algorithm, session_id: sessionId, ciphertext}}, say = () => {}) => {
     const refuse = (...why) => {
       say(...why)
       return null
     }
     if (algorithm !== 'm.megolm.v1.aes-sha2') return refuse('error', 'AnotherEncryption')
     const session = await findSession(roomId, sessionId)
-    if (!session) return void say('no key')
-    if (!isSure(session, roomId, sender)) return refuse('not sure')
+    // A session's id is the key that signs it. Compared here, because everything depends on it.
+    if (!session || !isSame(signerOf(session), bytes(sessionId))) return void say('no key')
+    if (session.room_id !== roomId) return refuse('error', 'AnotherRoom')
+    const doubt = onlyCertain && doubtAbout(session, sender)
+    if (doubt) return refuse('not sure', undefined, doubt)
     return await self.openMessage(session, {roomId, ciphertext}) ?? refuse('error', 'AnotherRoom')
   }
-  /** With a session that's surely the sender's. Undefined if it was written for another room. */
+  /** With a session for this room. Undefined if it was written for another room. */
   self.openMessage = async (session, {roomId, ciphertext}) => {
     const {type, content, room_id} = await open(session, bytes(ciphertext))
     return room_id === roomId ? {type, content} : undefined
   }
-  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
+  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. By what the engine
    *  found out about its key: anything else, also what's new there, isn't sure. */
   const sentIn = row => {
     const {Decrypted, PlainText} = asJson(bytes(row.content)).content.kind

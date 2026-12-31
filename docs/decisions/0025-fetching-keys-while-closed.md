@@ -8,11 +8,31 @@ A message can come with a key that this device doesn't have yet. While achat is 
 
 - Keys come in messages from device to device, which wait on the homeserver. It deletes them only up to the position that it's asked from. So the service worker asks **from the position that the engine has stored**, gets what the engine will get later, and decrypts it in memory. It writes nothing to the engine's databases, and holds none of them open while it waits for the server.
 - That position has to be of the same login that it asks with: the store is the one that the login names, and the account in it must be the same. Otherwise it doesn't ask at all.
-- The text shows only where achat would show it without a warning, by the engine's own rule for a new key: the sender's identity has signed the device that it came from, and if the person here verified the sender, that still holds. That goes by what this device last knew. Whatever changed since achat was closed, it doesn't know yet.
+- The text shows if there's a key for this message and this room that opens it, whoever that is from ([below](#whose-key-it-is)). Somebody can choose to see only what's certain. Then it shows only where achat would show it without a warning, by the engine's own rule for a new key: the sender's identity has signed the device that it came from, and if the person here verified the sender, that still holds. That goes by what this device last knew. Whatever changed since achat was closed, it doesn't know yet.
 - What the server answered is kept in memory for the messages that follow, which mostly have the same key. That ends once the engine has stored another position, or its store is gone, as after signing out.
 - One sender can't hold up the others for long: there's a limit to the time and to the steps of one search.
 - **Rejected: the engine in the service worker.** Two of them would damage the key store, and nothing ends one for certain when achat opens. On a slowed-down processor it took 3 s and 160 MB, against 0.9 s and next to nothing.
 - **Rejected: the key backup.** Whoever runs the homeserver could put keys there, so the text wouldn't surely be the sender's.
+
+## Whose key it is
+
+2026-12-30. Decided by the owner ([#846](https://github.com/Stvad/achat/issues/846)): show what can be shown, as Element does, and have a setting for who wants it stricter. Before, a text showed only if its key surely was the sender's own.
+
+That left out all chats from a bridge. Its bot encrypts with its own device what people write elsewhere, and their accounts have no keys. It also left out messages whose key came from the backup, and those from a device that its owner hasn't confirmed.
+
+- **By default** any key counts that was made for this room and opens the message.
+- **With “Show the text only if it's certain who wrote it”** in Settings, for each device, it's as before. Chats from a bridge then say only “New message”. Chats that aren't encrypted show their text either way: who wrote it, only the homeserver ever says there.
+- **Either way:** a key made for another room never counts, nor does a text for another room. What came without encryption into an encrypted room stays without its text. The choice of what notifications show, and an extension that wants less, go first.
+
+**What the default gives up.** Who wrote a message, only the homeserver says then. It could make up a message from anybody, with a key of its own, and a notification would show it.
+
+**What it doesn't.** Only those can do that who tell this device of the message: the homeserver, the sender's own if that's another one, and our Worker, which passes the push on. Others can send this device keys, but not put a message into a room that they aren't in, and what somebody in the room sends comes with their own name. Nor can they give out a false key in the place of a real one: a key's id is what signs it, and both readers compare that. Reasoned from the source, and tried only in parts.
+
+Since anybody's keys count, anybody could send some that take long to look through. So the sender's own come first, and each device can use up only its own share of the time.
+
+The choice is a new field in what achat leaves for the service worker. An achat from before it, open at the same time or after going back a version, leaves it out, and then the default counts again until somebody chooses anew.
+
+**Rejected: a rule for one's own bridge**, whose bot a person confirms once. It was built, and showed no more than this does. Verifying the bot, or [MSC4350](https://github.com/matrix-org/matrix-spec-proposals/pull/4350) once bridges have it, could make bridged chats certain later.
 
 ## The login: one keeper (`public/sw/login.js`)
 

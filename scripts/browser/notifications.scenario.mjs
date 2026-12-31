@@ -47,14 +47,16 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   // Who made a key can take the engine a moment longer than the key itself.
   await until('the message to be readable', async () => await text(open) === 'read while achat is open')
   step('a message can be read with the engine’s keys while achat is open')
-  assert.equal(await read(await pushed(old.getId())), null, 'its key came from the backup, so nobody can say who made it')
+  const restored = await pushed(old.getId())
+  assert.equal(await text(restored), 'written before achat existed')
+  assert.equal(await read({...restored, onlyCertain: true}), null, 'its key came from the backup, so nobody can say who made it')
 
   await page.goto('about:blank')
   const later = await said('read while achat is closed')
   const before = await beside.evaluate(keyStore)
   assert.equal(await text(later), 'read while achat is closed')
   assert.deepEqual(await Promise.all(Array.from({length: 5}, () => text(later))), Array(5).fill('read while achat is closed'))
-  assert.equal(await read({...later, sender: alice.getUserId()}), null)
+  assert.equal(await read({...later, sender: alice.getUserId(), onlyCertain: true}), null)
   assert.equal(await beside.evaluate(keyStore), before)
   step('and while it’s closed, several at once, without changing anything in the key store')
 
