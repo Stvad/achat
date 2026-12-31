@@ -141,8 +141,9 @@
     const renew = async (signal, {account, userId, deviceId, had, endpoint, needsBefore}) => {
       /** Null if there's none any more. The engine counts its accounts from one again, so after signing out and in it can be somebody else's. */
       const look = async () => {
-        const {tokens, ...rest} = await load(signal, account) ?? {}
-        return tokens?.access_token && tokens.user_id === userId && tokens.device_id === deviceId ? {tokens, ...rest} : null
+        const found = await load(signal, account)
+        const tokens = found?.tokens
+        return tokens?.access_token && tokens.user_id === userId && tokens.device_id === deviceId ? found : null
       }
       let login = await look()
       if (!login) return GONE
