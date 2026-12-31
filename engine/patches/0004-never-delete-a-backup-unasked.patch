@@ -1,5 +1,5 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index dee51c8..582a134 100644
+index aa3d5f25699307b79f4fda69365ceba45e15b665..74220cdfa4452c8cf1fd320d68257699b77b9f01 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
 @@ -1,5 +1,7 @@
@@ -10,8 +10,8 @@ index dee51c8..582a134 100644
  use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
  use matrix_sdk::ruma::events::SyncStateEvent;
  use matrix_sdk::ruma::events::room::member::MembershipState;
-@@ -137,6 +139,10 @@ impl SessionHandler for UserSecurityParams {
- #[cfg_attr(feature = "typegen", derive(specta::Type), specta(inline))]
+@@ -129,6 +131,10 @@
+ #[sable_macros::wire(params)]
  pub struct RecoverIdentityParams {
      pub recovery_key: String,
 +    /// Turns a paused backup back on, and makes a new one if the key doesn't open the one there is.
@@ -21,7 +21,7 @@ index dee51c8..582a134 100644
  }
  
  impl SessionHandler for RecoverIdentityParams {
-@@ -144,18 +150,44 @@ impl SessionHandler for RecoverIdentityParams {
+@@ -136,18 +142,44 @@
  
      async fn run(self, session: &SignedIn) -> Result<(), RpcError> {
          let client = session.client();
@@ -72,10 +72,10 @@ index dee51c8..582a134 100644
  /// never verify a second. The returned key is unrecoverable, so a UI must
  /// make the user store it.
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
-index 1bb523f..151c917 100644
+index 69fa3e53b20f0bd8f8455ea2b9fd84f23b259795..a0ae99089d22e6b5ea332172542f49c0b5b177e8 100644
 --- a/crates/sable-core/src/errors.rs
 +++ b/crates/sable-core/src/errors.rs
-@@ -4,7 +4,7 @@ use error_stack::Report;
+@@ -4,7 +4,7 @@
  use matrix_sdk::authentication::oauth::error::{
      OAuthClientRegistrationError, OAuthDiscoveryError, OAuthError, RequestTokenError,
  };
@@ -84,7 +84,7 @@ index 1bb523f..151c917 100644
  use matrix_sdk::ruma::api::error::{ErrorBody, ErrorKind, RetryAfter};
  use matrix_sdk::send_queue::{RoomSendQueueError, RoomSendQueueStorageError};
  use matrix_sdk::{SendOutsideWasm, SyncOutsideWasm};
-@@ -721,6 +721,7 @@ impl Core {
+@@ -717,6 +717,7 @@
          }
          let outer = error;
          if let RecoveryError::SecretStorage(SecretStorageError::ImportError { name, error }) = error
@@ -93,7 +93,7 @@ index 1bb523f..151c917 100644
              tracing::warn!(
                  context = "recover_identity",
 diff --git a/crates/sable-core/src/key_backup.rs b/crates/sable-core/src/key_backup.rs
-index 102de92..52ddc83 100644
+index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df136c320b7 100644
 --- a/crates/sable-core/src/key_backup.rs
 +++ b/crates/sable-core/src/key_backup.rs
 @@ -1,11 +1,15 @@
@@ -116,7 +116,7 @@ index 102de92..52ddc83 100644
      },
  };
  use matrix_sdk_base::crypto::{
-@@ -25,6 +29,7 @@ impl SignedIn {
+@@ -25,6 +29,7 @@
      }
  
      pub(crate) async fn key_backup_status(&self) -> Result<KeyBackupStatusView, RpcError> {
@@ -124,7 +124,7 @@ index 102de92..52ddc83 100644
          let client = self.client();
          let base = self.base_client().await?;
          let status = self
-@@ -306,6 +311,134 @@ impl SignedIn {
+@@ -306,6 +311,129 @@
          resumed.await.or_report(self.core(), "resume_backup")
      }
  
@@ -185,17 +185,12 @@ index 102de92..52ddc83 100644
 +
 +    /// The SDK would wait for its next sync, up to half a minute.
 +    fn upload_keys_now(&self) {
-+        use crate::tasks::JoinHandleExt;
-+
 +        let client = self.client().clone();
-+        self.track_session_task(
-+            matrix_sdk::executor::spawn(async move {
-+                if let Err(error) = client.encryption().backups().wait_for_steady_state().await {
-+                    tracing::warn!("the new key backup is not complete yet: {error}");
-+                }
-+            })
-+            .abort_on_drop(),
-+        );
++        self.track_session_task(async move {
++            if let Err(error) = client.encryption().backups().wait_for_steady_state().await {
++                tracing::warn!("the new key backup is not complete yet: {error}");
++            }
++        });
 +    }
 +
 +    /// Before the backup is opened, or `honor_backup_preference` would turn it off right then.
@@ -259,19 +254,18 @@ index 102de92..52ddc83 100644
      pub(crate) async fn honor_backup_preference(&self) {
          let client = self.client();
          match backups_marked_disabled(client).await {
-@@ -344,9 +477,11 @@ impl SignedIn {
-         self.track_session_task(
-             matrix_sdk::executor::spawn(async move {
-                 core.honor_backup_preference().await;
-+                core.let_go_of_lost_backup().await;
-                 while let Some(state) = states.next().await {
-                     if matches!(state, Ok(BackupState::Enabled)) {
-                         core.honor_backup_preference().await;
-+                        core.let_go_of_lost_backup().await;
-                     }
+@@ -342,15 +470,27 @@
+         let mut states = client.encryption().backups().state_stream();
+         self.track_session_task(async move {
+             core.honor_backup_preference().await;
++            core.let_go_of_lost_backup().await;
+             while let Some(state) = states.next().await {
+                 if matches!(state, Ok(BackupState::Enabled)) {
+                     core.honor_backup_preference().await;
++                    core.let_go_of_lost_backup().await;
                  }
-             })
-@@ -355,6 +490,16 @@ impl SignedIn {
+             }
+         });
      }
  }
  
@@ -289,10 +283,10 @@ index 102de92..52ddc83 100644
  async fn mark_backups_enabled(client: &Client) -> Result<(), matrix_sdk::Error> {
      use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 0d1db1d..699b174 100644
+index 9834cbf45fa8227fe0d334a7d10bc7220fe58c78..0dbfa4b9d10c9174f8dbad320acac198207ca1b9 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -2946,6 +2946,11 @@ export type Rpc = {
+@@ -2958,6 +2958,11 @@
  }) => Promise<UserSecurityView>;
      recoverIdentity: (params: {
  	recovery_key: string,

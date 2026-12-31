@@ -347,10 +347,10 @@ const run = async () => {
     return send(owner, {...content, body: `* ${body}`, 'm.new_content': {...content, body}, 'm.relates_to': {rel_type: 'm.replace', event_id: voice}})
   }
   const spoken = await speak()
-  await transcribe(spoken, '@Claude, make it blue.')
+  await transcribe(spoken, 'Hey Claude, make it blue.')
   await hears('https://claude.ai/code/session_1', spoken)
-  assert.equal(fires[4].brief.request, '(transcript) @Claude, make it blue.')
-  step('the transcript of a voice message starts a session, which answers in the thread of that message')
+  assert.equal(fires[4].brief.request, '(transcript) Hey Claude, make it blue.')
+  step('the transcript of a voice message that calls Claude, without an @, starts a session, which answers in the thread of that message')
 
   await matrix(token, 'DELETE', 'pushrules/global/override/dev.achat.transcript') // as with a setup from before there was that rule
   await webhook('workflow_run', {action: 'completed', workflow_run: {path: '.github/workflows/deploy.yml', pull_requests: []}})

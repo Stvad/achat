@@ -189,6 +189,17 @@ it('never sends a file that may say where it was taken without a word, unless th
   expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
 })
 
+it('takes the place out also where the room keeps places, if that’s what somebody was told', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {attachments, engine} = setUp({setting: {keep: true}})
+  await attachments.send('!r:x', {file: new File([jpeg], 'a.jpg', {type: 'image/jpeg'}), withoutPlace: true})
+  expect(await hasLocation((engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1])).toBe(false)
+  const drawing = new File(['8BPS'], 'poster.psd')
+  await expect(attachments.send('!r:x', {file: drawing, withoutPlace: true})).rejects.toThrow('poster.psd may say where it was taken')
+  await attachments.send('!r:x', {file: drawing, withoutPlace: true, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(2)
+})
+
 it('sends a HEIC photo as a JPEG where that works, whatever it says about its place', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const sent = async (bytes: Uint8Array<ArrayBuffer>, setting?: unknown) => {

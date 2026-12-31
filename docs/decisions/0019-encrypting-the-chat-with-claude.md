@@ -49,7 +49,7 @@ The owner's invitation lets a friend ask ([decision 14](0014-workshop-invitation
 ## What would change with A
 
 - **Pictures** become encrypted files. The Worker passes them on with their key, and the session or the Mac decrypts. Claude encrypts its own.
-- **Voice messages** are still transcribed on your device, but achat turns "Hey Claude" into `@Claude` only in unencrypted rooms, so that needs a new rule.
+- **Voice messages** work as before: they're transcribed on your device, and the Worker decides from the words whether they call Claude, once it has decrypted them.
 - **Threads** work as before: the server still sees which one a message is in.
 - **`pnpm chat:read`** stays the same. The Worker decrypts for it, so its key still opens everything that Claude can read.
 - **Friends who join later** see earlier messages if the app that invites them passes on the keys. achat does. Which Element versions do, I haven't looked up.

@@ -5,6 +5,7 @@ import {panelHref} from '@/app/route'
 import {useSettled} from '@/app/settled'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {readClaims} from '../../../shared/extension'
+import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
 import {Changes, ChangesOrAll} from './Changes'
 import {inTime, SOON_MS} from './inTime'
@@ -126,7 +127,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         </div>
       </>}
       {/* Not what the server has changed since: nobody could tell who that's from. */}
-      {name && shown && !hasNewer && !shown.swapped && <div className="choices"><button className="chip" onClick={makeOwn}>Make it yours</button></div>}
+      {name && shown && !hasNewer && !shown.swapped && <div className="choices">
+        <button className="chip" onClick={() => pointing.set({roomId, id: extension.id, name, source: source!})}>Suggest a change</button>
+        <button className="chip" onClick={makeOwn}>Make it yours</button>
+      </div>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={onReplace}>New version</button>
         <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
