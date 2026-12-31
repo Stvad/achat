@@ -314,7 +314,7 @@ const renewedOnce = server => {
   const first = server.issue()
   const tokens = server.renew(first.refresh_token)
   server.use(tokens.access_token)
-  return {tokens, before: {of: tokens.refresh_token, ...first}}
+  return {tokens, before: {of: tokens.refresh_token, refresh_token: first.refresh_token, at: Date.now(), lasts: 300_000}}
 }
 /** A renewal that came late has ended the newest login, and the one before works again. */
 const endedLate = () => {
@@ -322,8 +322,27 @@ const endedLate = () => {
   const first = server.issue()
   const tokens = server.renew(first.refresh_token)
   server.renew(first.refresh_token)
-  return {server, tokens, before: {of: tokens.refresh_token, ...first}}
+  return {server, tokens, before: {of: tokens.refresh_token, refresh_token: first.refresh_token, at: Date.now(), lasts: 300_000}}
 }
+
+it('has the service worker leave alone what an older achat has renewed: that can be open where nobody sees its locks', async () => {
+  const server = loginServer()
+  const {tokens, before: {of, refresh_token}} = renewedOnce(server)
+  const {wakeWorker, openAchat, renewals, onDisk} = await device({tokens, before: {of, refresh_token}, server})
+  server.expireAll()
+  const worker = wakeWorker()
+  await pass(20_000)
+  expect([worker.hasRead, worker.why, renewals, await onDisk()]).toEqual([false, 'achat first', [], tokens.refresh_token])
+  // Once this achat has renewed it, the service worker may, too.
+  const achat = openAchat()
+  await pass(5000)
+  expect(achat.state).toBe('works')
+  achat.end()
+  server.expireAll()
+  const next = wakeWorker()
+  await pass(20_000)
+  expect([next.hasRead, next.hasRenewed]).toEqual([true, true])
+})
 
 it('works after achat was closed at any moment of getting on with the one before', async () => {
   for (let ms = 0; ms < 60; ms += 2) {
