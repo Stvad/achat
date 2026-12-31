@@ -1,6 +1,6 @@
 // Pages about a conversation, which are beside it where there's space.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, plainText, until} from './fixture.mjs'
+import {inConversation, openRoom, plainText, pressThreads, until} from './fixture.mjs'
 
 const TYPING_IN = 'dev.achat.typing_in'
 
@@ -109,12 +109,7 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   step('keys reach both, and Escape closes the page only from there')
 
   const icon = conversation.getByRole('button', {name: /^(Close threads|Threads)/})
-  let clickedAt = 0
-  const clickIcon = async (how = 'click') => {
-    await until('the next click not to count as the second of a double click', () => Date.now() - clickedAt > 500)
-    await icon[how]()
-    clickedAt = Date.now()
-  }
+  const clickIcon = () => pressThreads(page, /^(Close threads|Threads)/)
   const isShown = async where => {
     for (const one of [threads, thread, about]) await one.waitFor({state: one === where ? 'visible' : 'detached'})
     assert.equal((await icon.getAttribute('aria-label')).startsWith('Close threads'), [threads, thread].includes(where))
@@ -126,7 +121,7 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await isShown(null)
   assert.equal(await page.evaluate(() => location.hash), `#/room/${encodeURIComponent(id)}`)
   assert.ok(await box.evaluate(element => element !== document.activeElement), 'on a tablet, that would bring up its keyboard')
-  await clickIcon('dblclick')
+  await clickIcon()
   await isShown(threads)
   await threads.getByRole('link', {name: /Who brings the boat/}).click()
   await isShown(thread)
