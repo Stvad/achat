@@ -13,7 +13,7 @@ permissions:
 concurrency: browser-round
 
 jobs:
-  # Nothing new since the last good round means nothing to do. A round that found something is run again until it's settled.
+  # Nothing new since the last good round means nothing to do. After one that found something, the same commit is tried again, with answers held back in another way.
   new:
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -35,7 +35,7 @@ jobs:
     name: ${{ matrix.browser }} ${{ matrix.part }} ${{ matrix.how }}
     strategy:
       fail-fast: false
-      max-parallel: 5 # GitHub gives twenty machines, and changes go first
+      max-parallel: 2 # GitHub gives twenty machines, and changes go first
       matrix:
         browser: [chromium, webkit]
         part: [1/3, 2/3, 3/3]
@@ -56,11 +56,13 @@ jobs:
           browser: ${{ matrix.browser }}
       - run: pnpm build
       - id: first
+        timeout-minutes: 22
         run: pnpm test:browser "$BROWSER" --part "$PART"
         env:
           BROWSER_REPORT: ${{ runner.temp }}/part-${{ strategy.job-index }}.json
           LATE: ${{ matrix.how == 'held back' && github.run_number || '' }}
       - if: failure() && steps.first.conclusion == 'failure'
+        timeout-minutes: 10 # what the first run found is kept in any case
         run: pnpm test:browser "$BROWSER" --again "$RUNNER_TEMP/$REPORT.json"
         env:
           BROWSER_REPORT: ${{ runner.temp }}/part-${{ strategy.job-index }}-again.json
@@ -90,5 +92,7 @@ jobs:
           pattern: part *
           path: parts
           merge-multiple: true
-      - run: node scripts/browser-round.mjs parts 12 | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node scripts/browser-round.mjs parts 12 "$ENDED" | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash # with pipefail
+        env:
+          ENDED: ${{ needs.browser.result }}
