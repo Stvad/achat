@@ -96,6 +96,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   await bob.invite(club, aliceId)
   await row('Chess club').getByText('You’re invited').waitFor()
   await mine('POST', `join/${encodeURIComponent(club)}`, {})
+  await row('Chess club').getByText('You’re invited').waitFor({state: 'detached'}) // an invitation is at the top, too
   await row('Uma').getByText('from last month').waitFor()
   // Not innerText: a row that hasn't been drawn yet has none (`content-visibility`).
   const place = async name => (await page.locator('.room-name').allTextContents()).findIndex(text => text.includes(name))

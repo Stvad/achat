@@ -40,7 +40,7 @@ const world = (inRoom: Record<string, TimelineItemView[]>, servers: string[] | n
     }
     return {show, late, changed}
   }
-  return {begin, list, own, paginate, unsubscribe, subscribe, emit, views, summary}
+  return {engine, begin, list, own, paginate, unsubscribe, subscribe, emit, views, summary}
 }
 const settle = () => vi.advanceTimersByTimeAsync(3000)
 
@@ -90,6 +90,16 @@ it.each<[string, TimelineItemView[], string[]]>([
   expect(subscribe.mock.calls.length).toBe(servers.length ? 1 : 0)
   expect(localStorage).toHaveLength(0)
 })
+it('keeps nothing about a chat that isn’t from one’s own bridge, not even until the list is drawn again', async () => {
+  const {engine, views, summary} = world({'!r:x': [said('hello', '@bea:else.where'), joining]})
+  const changed = vi.fn()
+  const late = createJoinedLate({engine, userId: ME, onDispose: () => {}} as unknown as ChatCore, {ownBridges: () => [OWN], changed})
+  late.addTo(views.get('!r:x')!, summary(views.get('!r:x')!))
+  await settle()
+  expect(changed, 'it has looked').toHaveBeenCalled()
+  expect(localStorage).toHaveLength(0)
+})
+
 it('has the right place at once after the next start, also before it’s known which bridges are one’s own', async () => {
   const {begin, own, subscribe} = world({'!r:x': [said('hello'), joining]})
   const first = begin()
