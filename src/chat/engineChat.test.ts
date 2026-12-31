@@ -80,7 +80,10 @@ it('keeps an answer in its thread when the message it answers was kept from an e
 
 it('sends a text without its formatted version if it’s asked to', async () => {
   const send = vi.fn(async () => null)
-  const {engine} = fakeEngine({messages: {send}})
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null}, messages: {send},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: []}), unsubscribe: async () => null},
+  })
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   await chat.sendText('!r:x', {body: '**a**'})
   await chat.sendText('!r:x', {body: '**a**', plain: true})

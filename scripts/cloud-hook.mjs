@@ -311,13 +311,12 @@ const persist = async (act, tries) => {
 }
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
-  const words = message?.slice(0, MAX_WORDS + 1) // one more, so that our Worker sees that something is missing, and says so
+  const words = message?.length > MAX_WORDS ? `${message.slice(0, MAX_WORDS - 1)}…` : message
   // Once, so that it can't go on for ever. Cut off, an extension would have no button, and nobody would know why.
+  const wasAsked = existsSync(file('was-too-long'))
+  rmSync(file('was-too-long'), {force: true}) // here, because not every end of a turn posts words
   const askForLess = () => {
-    if (existsSync(file('was-too-long')) || !tooLong(message)) {
-      rmSync(file('was-too-long'), {force: true})
-      return false
-    }
+    if (wasAsked || !tooLong(message)) return false
     writeFileSync(file('was-too-long'), '')
     print({decision: 'block', reason: `Your last words weren’t posted in the chat: ${tooLong(message)} They come in place of these, so say all that matters again. If there’s an extension in them, its code has to be whole, up to “// End”.`})
     return true

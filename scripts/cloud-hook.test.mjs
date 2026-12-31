@@ -582,7 +582,7 @@ describe('when Claude is done', () => {
       expect(reports).toEqual([])
       answers = [{follow_ups: [], stop: true}]
       await stop({last_assistant_message, stop_hook_active: true})
-      expect(reports[0].said.text).toHaveLength(MOST_SAID + 1) // so that our Worker marks it as cut off
+      expect(reports[0].said.text).toBe(`${'x'.repeat(MOST_SAID - 1)}…`)
     }
   })
 
@@ -594,6 +594,14 @@ describe('when Claude is done', () => {
     answers = [{follow_ups: [], stop: true}]
     await stop({last_assistant_message: 'short', stop_hook_active: true})
     expect(reports[0].said.text).toBe('short')
+  })
+
+  it('asks for fewer words again after a turn whose words weren’t posted', async () => {
+    await begin()
+    const last_assistant_message = 'x'.repeat(50_000)
+    await stop({last_assistant_message})
+    await stop({last_assistant_message: 'waiting', background_tasks: [{id: 'x', type: 'shell'}], stop_hook_active: true})
+    expect((await stop({last_assistant_message})).answer.reason).toContain('50000 characters')
   })
 
   it.each([['another alphabet', 'あ'.repeat(17_000)], ['many short lines', 'a\n'.repeat(9000)]])('counts what takes more room, such as %s', async (_, words) => {
