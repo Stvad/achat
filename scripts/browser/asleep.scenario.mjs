@@ -105,6 +105,8 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     step(`${name}: what comes while somebody looks still scrolls in`)
 
     const reading = here.text('asleep 30.')
+    // After a gap achat has only the newest there, and loads the others when somebody scrolls up. The first of those has the name of who sent it, until there's one above.
+    await until('some messages further up', async () => await here.text('asleep 20.').count() || here.timeline.evaluate(element => { element.scrollTop = 0 }))
     await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
     await here.newer.waitFor()
     const {y} = await reading.boundingBox()
@@ -113,7 +115,8 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await here.text('later 9.').waitFor({state: 'attached'})
     await look('visible')
     await longEnough()
-    assert.ok(Math.abs((await reading.boundingBox()).y - y) < 3, 'somebody who had scrolled up stays there')
+    const {y: now} = await reading.boundingBox()
+    assert.ok(Math.abs(now - y) < 3, `somebody who had scrolled up stays there, and not ${now - y}px away`)
     assert.equal(await here.newer.getAttribute('aria-label'), 'Go to the newest message, 10 new')
     assert.ok(!await here.isRead())
     await here.readAll()
