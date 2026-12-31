@@ -47,6 +47,7 @@ const isOpen = ({threadId, panel}: Route) => (panel === null ? threadId !== null
 /** Leads to the thread if only one has something new, because the message it's about can be far back. */
 const toggle = ({roomId, chat: {threads}, open}: Place<'openRoom'>) => {
   const route = routeNow()
+  console.warn('TRACE', Math.round(performance.now()), 'toggle', isOpen(route), location.hash.slice(-30), threads.news(roomId).length)
   if (route.roomId === roomId && isOpen(route)) return leaveSide() // an extension can run it late
   const [first, ...others] = threads.news(roomId)
   const isOne = first && !others.length && !threads.failed(roomId)
@@ -71,6 +72,7 @@ const Threads = ({roomId}: {roomId: string}) => {
   const label = [isShown ? 'Close threads' : 'Threads', said].filter(Boolean).join(', ')
   return (
     <button className="icon-button threads-button" aria-label={label} title={label} data-open={isShown || undefined} onClick={event => {
+      console.warn('TRACE', Math.round(performance.now()), 'click', Math.round(event.timeStamp), event.clientX, event.clientY)
       dropSecondTap(event) // or it would undo what the first one did
       void run().catch(sheets.failed)
     }}>

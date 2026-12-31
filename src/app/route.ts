@@ -107,6 +107,7 @@ let current = location.hash
 if (history.state === null) history.replaceState({} satisfies Place, '')
 /** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
 const noteWhereFrom = () => {
+  console.warn('TRACE', Math.round(performance.now()), 'hashchange', location.hash.slice(-30), JSON.stringify(history.state)?.slice(-40))
   if (history.state === null) history.replaceState({before: current} satisfies Place, '', keepAround(current, location.hash))
   current = location.hash
 }

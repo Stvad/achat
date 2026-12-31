@@ -9,6 +9,7 @@ for (const type of ['popstate', 'hashchange']) addEventListener(type, () => { is
 /** Answers with where that leads. */
 const leaveTo = (to: string, isBefore: boolean): Route => {
   const before = routeBefore()
+  console.warn('TRACE', Math.round(performance.now()), 'leaveTo', isBefore, isGoingBack, to.slice(-30))
   if (!isBefore) goExactly(to)
   else if (!isGoingBack) {
     isGoingBack = true

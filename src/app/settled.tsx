@@ -53,6 +53,7 @@ export const dropSecondTap = ({timeStamp, clientX, clientY}: Pick<MouseEvent, 't
   const drop = (event: PointerEvent | globalThis.MouseEvent) => {
     const since = event.timeStamp - timeStamp
     const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
+    if (event.type === 'click' || event.type === 'pointerdown') console.warn('TRACE', Math.round(performance.now()), 'dropper', event.type, isNear, Math.round(since))
     if (!isNear || since <= 0 || since >= SECOND_TAP_MS) return
     event.stopImmediatePropagation()
     if (event.type === 'click' || event.type === 'mousedown') event.preventDefault() // or a link would still lead away, and the text box lose the focus
