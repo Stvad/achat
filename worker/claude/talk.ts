@@ -39,7 +39,7 @@ export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && 
 const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude(?:(?!\W*stop\b)\S)*/i
 
 export const isStop = (text: string, addressed: boolean): boolean =>
-  (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!]+/g, '').toLowerCase() === 'stop'
+  (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!`]+/g, '').toLowerCase() === 'stop'
 
 /** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
 export const isPending = (run: Run): boolean => run.state === 'working'
