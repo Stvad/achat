@@ -2,6 +2,7 @@ name: Shots
 on:
   push:
     branches: [claude/picture-captions-shots]
+concurrency: {group: captions-shots, cancel-in-progress: true}
 permissions:
   contents: write
 jobs:
