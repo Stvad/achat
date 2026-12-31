@@ -40,7 +40,7 @@ it('gives the small machines only what they can finish: GitHub ends their jobs a
   expect(small.filter(([, minutes]) => minutes > 15)).toEqual([])
 })
 
-it('leaves browser tests to the hourly round only by what changed since a commit that it names, and says which one', () => {
+it('leaves browser tests to the rounds on main only by what changed since a commit that it names, and says which one', () => {
   const commit = 'a'.repeat(40)
   const evaluate = (expression, github, inputs) => new Function('github', 'inputs', 'format', `return ${expression}`)(github, inputs, (text, value) => text.replace('{0}', value))
   const [, title] = /^run-name: (.*)$/m.exec(workflow)
@@ -55,7 +55,7 @@ it('leaves browser tests to the hourly round only by what changed since a commit
   expect(readFileSync('.github/workflows/deploy.yml', 'utf8')).toMatch(/uses: \.\/\.github\/workflows\/check\.yml\n {4}with:\n {6}since: \$\{\{ needs\.same\.outputs\.live \}\}\n/)
 })
 
-it('has the hourly round run all browser tests, those that a change left out as well', () => {
+it('has the rounds on main run all browser tests, those that a change left out as well', () => {
   const round = readFileSync('.github/workflows/browser-round.yml', 'utf8')
   expect(round).toContain('pnpm test:browser "$BROWSER" --part "$PART"\n')
   expect(round).not.toContain('--since')

@@ -1,5 +1,5 @@
 # Records which code of achat each browser test runs, started by hand. From that, scripts/browser-touched.mjs writes which files the tests that
-# are left to the hourly round are about, so that a change to one of those has them run (docs/browser-rounds.md).
+# are left to the rounds on main are about, so that a change to one of those has them run (docs/browser-rounds.md).
 name: Browser touched
 
 on: workflow_dispatch

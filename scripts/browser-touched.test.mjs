@@ -54,6 +54,6 @@ it('finds every scenario that says so', () => {
   expect(rare.map(([name]) => name)).toEqual(scenarios.filter(([, text]) => text.includes('everyFewHours')).map(([name]) => name))
 })
 
-it.each(rare)('%s names only tests that there are for why it may wait for the hourly round', (_, reason) => {
-  for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(['src/app', 'src/app/shortcuts', 'src/chat', 'scripts'].some(folder => existsSync(`${folder}/${name}`)), name).toBe(true)
+it.each(rare)('%s names only tests that there are for why it may wait for the next round', (_, reason) => {
+  for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(['src/app', 'src/app/shortcuts', 'src/chat', 'src/features', 'src/features/text', 'scripts'].some(folder => existsSync(`${folder}/${name}`)), name).toBe(true)
 })

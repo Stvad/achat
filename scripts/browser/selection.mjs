@@ -1,8 +1,8 @@
-// Which scenarios a change needs. One that says `everyFewHours` runs each hour on `main` anyway (docs/browser-rounds.md), and for a change
+// Which scenarios a change needs. One that says `everyFewHours` runs in each round on `main` anyway (docs/browser-rounds.md), and for a change
 // only if that may touch what it's about. In any doubt it runs. Each machine works this out for itself, so all have to get the same result.
 import {dirname, join} from 'node:path'
 
-/** Why it's enough that this scenario runs each hour, or undefined: then it runs for every change. */
+/** Why it's enough that this scenario runs in each round, or undefined: then it runs for every change. */
 export const whyRare = text => /^export const everyFewHours = '(.+)'$/m.exec(text)?.[1]
 
 /** What was recorded says nothing for sure about achat as it is much later. */

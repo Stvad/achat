@@ -6,7 +6,7 @@
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
 // Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
-// LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs each hour on `main`: with
+// LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs in each round on `main`: with
 // `--since`, a commit that was checked, it's left out unless what changed since then may touch what it's about (scripts/browser/selection.mjs).
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 // With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
@@ -55,7 +55,7 @@ const neededSince = (commit, names) => {
   })
   for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
   const left = rare.filter(name => !why.has(name))
-  if (left.length) console.log(`browser-test: left to the hourly round, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
+  if (left.length) console.log(`browser-test: left to the next round on main, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
   return names.filter(name => !left.includes(name))
 }
 const usualNames = all.filter(name => !APART.includes(name))
