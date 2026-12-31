@@ -59,6 +59,12 @@ it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: s
   expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(may)
 })
 
+it.each([[true, true], [undefined, false]])('says whether it’s hidden, if that’s asked for (%s)', async (spoiler, is) => {
+  const {engine, attachments} = setUp()
+  await attachments.send('!r', {file: file(10), spoiler})
+  expect((engine.sendAttachment.mock.calls as unknown as {spoiler: boolean}[][])[0][0].spoiler).toBe(is)
+})
+
 it('waits only a moment to learn who’s there', async () => {
   vi.useFakeTimers()
   const {engine, attachments} = setUp({members: () => new Promise(() => {})})
