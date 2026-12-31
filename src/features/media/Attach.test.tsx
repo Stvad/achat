@@ -30,12 +30,12 @@ let clicks = 0
 /** Each somewhere else, or it could be taken for the second half of a double tap. */
 const click = (what: Element) => what.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 100 * ++clicks}))
 const status = () => page.querySelector('dialog [role=status]')?.textContent
-const open = async ({refused = null, keeps = false, more = []}: {refused?: string | null; keeps?: boolean; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
+const open = async ({refused = null, keeps = false, isKept = async () => keeps, more = []}: {refused?: string | null; keeps?: boolean; isKept?: () => Promise<boolean>; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
   const send = vi.fn(() => new Promise<void>(() => {}))
   let found: (place: PlaceIn) => void = () => {}
   const look = () => new Promise<PlaceIn>(resolve => { found = resolve })
   const chat = standIn({
-    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, smallerPhotos: async () => null, send, location: {look, isKept: async () => keeps}},
+    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, smallerPhotos: async () => null, send, location: {look, isKept, keep: async () => {}}},
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(more)}><Attach roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'a.mp4')]))
@@ -115,6 +115,61 @@ it.each(['the button', 'Escape'])('can be cancelled while it’s checking, also 
   await found('none')
   expect(send).not.toHaveBeenCalled()
   expect(stagingOf(chat).of('!r').items).toEqual([])
+})
+
+const place = () => [...page.querySelectorAll<HTMLInputElement>('dialog input[type=checkbox]')].map(box => [box.closest('label')!.textContent.slice(0, 11), box.checked, box.disabled])
+
+it.each<[PlaceIn, boolean, unknown[]]>([
+  ['known', true, [['Include loc', true, false]]], ['known', false, [['Include loc', false, false]]],
+  ['unclear', true, [['Include loc', true, false]]], ['unclear', false, [['Send anyway', false, false]]],
+])('says nothing about places until it’s known whether the chat keeps them (%s, %s)', async (found, keeps, said) => {
+  let answer: (keeps: boolean) => void = () => {}
+  const opened = await open({isKept: () => new Promise(resolve => { answer = resolve })})
+  await opened.found(found)
+  expect([place(), status()]).toEqual([[], undefined])
+  await pass(600)
+  expect([place(), status()]).toEqual([[], 'Checking…'])
+  await act(async () => answer(keeps))
+  expect([place(), status()]).toEqual([said, undefined])
+})
+
+it('sends a file as its box said when Send was pressed, whatever the chat is set to by then', async () => {
+  let keeps = false
+  const {send, found} = await open({isKept: async () => keeps})
+  await found('known')
+  expect(place()).toEqual([['Include loc', false, false]])
+  keeps = true
+  await act(async () => click(button('Send')))
+  expect(place()).toEqual([['Include loc', false, true]])
+  expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({withoutPlace: true}))
+})
+
+it('keeps the box of a chat that kept places in view after it’s unticked, to change it back', async () => {
+  const {found} = await open({keeps: true})
+  await found('unclear')
+  const [box] = page.querySelectorAll<HTMLElement>('dialog input[type=checkbox]')
+  await act(async () => click(box))
+  expect(place()).toEqual([['Include loc', false, false], ['Send anyway', false, false]])
+  await act(async () => click(box))
+  expect(place()).toEqual([['Include loc', true, false]])
+})
+
+it('keeps the box in view also after the file that brought it was taken out', async () => {
+  const {chat, found} = await open()
+  await found('known')
+  await act(async () => click(page.querySelector('dialog input[type=checkbox]')!))
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.psd')]))
+  await found('unclear')
+  await act(async () => stagingOf(chat).remove('!r', stagingOf(chat).of('!r').items[0].id))
+  expect(place()).toEqual([['Include loc', true, false]])
+})
+
+it('gives the next files as long as the first before it says that it’s checking', async () => {
+  const {chat} = await open()
+  await act(async () => stagingOf(chat).clear('!r'))
+  await pass(600)
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')]))
+  expect(status()).toBeUndefined()
 })
 
 it('says nothing about checking, and can’t be cancelled, once the file goes out', async () => {
