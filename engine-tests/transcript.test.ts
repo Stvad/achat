@@ -6,6 +6,7 @@ import {expect, it} from 'vitest'
 import * as fixture from '../scripts/browser/fixture.mjs'
 import {createCaption} from '../src/features/transcription/spokenName.ts'
 import {people, soon} from './achat.ts'
+import {untilHeard} from './shared.ts'
 
 const {sendVoice} = fixture as {sendVoice(client: MatrixClient, roomId: string): Promise<{event_id: string}>}
 
@@ -15,7 +16,9 @@ it('becomes a mention in an open room, in a message that’s still a voice messa
   const {room_id: workshop} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
   await bob.joinRoom(workshop)
   const {id: locked} = await newRoom('Private')
-  const {chat, untilItHas} = await open()
+  const {chat, me: {session}, untilItHas} = await open()
+  // Or her voice message isn't encrypted for this device.
+  await untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await alice.getCrypto()!.getUserDeviceInfo([session.user_id])).get(session.user_id)?.has(session.device_id))
 
   /** Puts these words on a voice message of hers, and gives what Bob gets, and what achat then shows. */
   const transcribe = async (room: string, heard: string) => {
