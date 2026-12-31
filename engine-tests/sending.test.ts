@@ -40,7 +40,8 @@ it('drops only the refused one that somebody gives up, and for good', async () =
   const {say, sent, find} = await start()
   await say('what comes after')
   await sent('what comes after')
-  expect([find('better not'), find('nor this')?.status, got('better not')]).toEqual([undefined, 'failed', 0])
+  await soon(() => expect(find('nor this')?.status).toBe('failed'))
+  expect([find('better not'), got('better not')]).toEqual([undefined, 0])
 })
 
 it('sends at the next start what was on its way when the system ended achat: a message, a change, a reaction and a file, each once', async () => {
