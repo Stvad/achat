@@ -49,6 +49,7 @@ it('knows which of her devices are to be woken: not those of other apps, nor one
   const [{chat}, phone] = await Promise.all([open(), another().open()])
   await alice.setPusher({kind: 'http', app_id: 'im.vector.app', pushkey: 'element-key', app_display_name: 'x', device_display_name: 'x', lang: 'en', append: false, data: {url: 'https://push.example/_matrix/push/v1/notify'}})
   await phone.chat.notifications.register({endpoint: 'https://push.example/phone', key: 'phone-key', auth: 'x', contents: false})
+  expect((await alice.getPushers()).pushers.map(({pushkey}) => pushkey).toSorted()).toEqual(['element-key', 'phone-key'])
   expect(await chat.notifications.registeredKeys()).toEqual(['phone-key'])
   await alice.deleteDevice(phone.me.session.device_id, {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD})
   expect(await chat.notifications.registeredKeys()).toEqual([])

@@ -289,6 +289,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.emulateMedia({colorScheme: null})
   step('with a theme that has hardly any contrast, small signs can be read on what’s behind them, wherever they stand')
 
+  await page.setViewportSize({width: 390, height: 844})
   await page.clock.install()
   await page.goto(`${app}/#/room/${encodeURIComponent(evening)}`)
   await page.reload()
@@ -299,6 +300,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const due = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
   await due.waitFor()
   await page.locator('.room-banners[data-settling]').waitFor({state: 'detached'})
+  await shot('reminder')
   assert.ok(await lies(due.getByRole('button').first()))
   assert.deepEqual(await due.evaluate(banner => {
     banner.parentElement.setAttribute('data-settling', '')

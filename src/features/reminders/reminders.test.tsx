@@ -2,7 +2,7 @@ import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {messageExtrasFacet, noticesFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageExtrasFacet, noticesFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message, Reminder} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -118,7 +118,7 @@ it('shows in a chat only what’s due there, and doesn’t say where that is', a
   expect(page.textContent, 'one of another chat is due').toBe('')
 })
 
-it('leads to the message and to all of them, can be moved where it’s due, and removed in the list', async () => {
+it('leads to the message and to all of them, and can be moved and removed there and in the list', async () => {
   reminders = [remind('a', HOUR), remind('b', 0)]
   const runtime = resolveFacetRuntimeSync(remindersFeature)
   const [[Settings], [Screen]] = [runtime.read(settingsFacet), runtime.read(screensFacet)].map(all => all.map(({Component}) => Component as ComponentType<{argument: null}>))
@@ -136,6 +136,10 @@ it('leads to the message and to all of them, can be moved where it’s due, and 
   await visit(Screen)
   expect([...page.querySelectorAll('.reminded')].map(({textContent}) => textContent)).toEqual(['Bea in Dinnerabout a', 'Bea in Dinnerabout b'])
   await pass(SECOND_TAP_MS)
+  await act(async () => button('Change time').click())
+  expect(page.querySelector('dialog')).not.toBeNull()
+  await act(async () => button('In 3 hours').click())
+  expect([page.querySelector('dialog'), reminders.find(({id}) => id === 'a')!.at > 3 * HOUR]).toEqual([null, true])
   await act(async () => button('Remove').click())
   await act(async () => { await chat.reminders.remove('b') })
   expect(page.textContent).toContain('No reminders.')
@@ -264,6 +268,10 @@ describe('keeping the server informed, with nothing on the screen', () => {
   afterEach(() => {
     end()
     end = () => {}
+  })
+
+  it('goes on for as long as somebody is signed in', () => {
+    expect(resolveFacetRuntimeSync(remindersFeature).read(backgroundFacet)).toEqual([expect.objectContaining({start: keepServerInformed})])
   })
 
   it('has a list made before the first reminder, but only by a device that wants to ring', () => {
