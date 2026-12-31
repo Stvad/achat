@@ -195,12 +195,23 @@ describe('several messages that are more than a phone shows', () => {
     await group.push({sender: ANN, ...text('a'.repeat(280))})
     await group.push({sender: LONG, ...text('hi')})
     const [before, newest] = group.now(GROUP)[1].split('\n')
-    expect(newest).toBe(`${'N'.repeat(80)}…: hi`)
+    expect(newest).toBe(`${'N'.repeat(79)}…: hi`)
     expect(before, 'five rows are left').toMatch(/^Ann: a{180,200}…$/)
     chat.kept['/rooms'][CHAT].name = LONG.name
     chat.kept['/rooms'][CHAT].encrypted = false
     await chat.push({roomId: CHAT, sender: LONG, ...text('hi')})
     expect(chat.now(CHAT)[1], 'the title says who').toBe('hi')
+  })
+
+  it('cuts a long name also in one that the version before has left', async () => {
+    const LONG = 'NAME '.repeat(50).trim()
+    const data = {roomId: GROUP, threadId: null, arrived: '$old', ids: ['$old'], lines: [{who: LONG, text: 'the first'}], show: 'message', heading: 'Dinner', titled: null, had: 1, count: 1}
+    const phone = device({platform: 'Android'})
+    phone.shown.set(`${GROUP} room`, {tag: `${GROUP} room`, data, close() {}})
+    await phone.push({sender: {id: '@bob:x', name: LONG}, ...text('the second')})
+    const said = phone.now(GROUP)[1].split('\n')
+    expect(said).toEqual([expect.stringMatching(/^NAME [A-Z ]{40,75}…: the first$/), expect.stringMatching(/the second$/)])
+    expect(said[1], 'and both are from one person').not.toContain('NAME')
   })
 
   it('leaves room for the newest, whatever capitals the one before is written in, or how long its sender’s name is', async () => {
@@ -211,7 +222,7 @@ describe('several messages that are more than a phone shows', () => {
     const said = [LOUD, LONG].map(({now}) => now(GROUP)[1])
     for (const one of said) expect(one).toMatch(/\nBob: I am locked out$/)
     expect(said[0].split('\n')[0], 'about 14 rows').toMatch(/^Ann: .{100,220}…$/)
-    expect(said[1].split(': ')[0]).toBe(`@${'m'.repeat(79)}…`)
+    expect(said[1].split(': ')[0]).toBe(`@${'m'.repeat(78)}…`)
   })
 
   it('takes the empty lines out before anything else', async () => {

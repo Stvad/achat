@@ -37,8 +37,11 @@
     return chars.length > most ? `${beginning(chars, most)}…` : text
   }
   const oneLine = (text, most = LONGEST) => (typeof text === 'string' ? cut(tidy(text), most) : '')
-  /** For a name. It could be so long that it leaves no room. */
-  const nameOf = text => oneLine(text, 2 * PER_ROW)
+  /** For a name. It could be so long that it leaves no room. One that's cut already stays as it is. */
+  const nameOf = text => {
+    const name = oneLine(text)
+    return [...name].length > 2 * PER_ROW ? cut(name, 2 * PER_ROW - 1) : name
+  }
   /** For what stands between quotation marks. */
   const withoutQuotationMarks = text => text.replace(/[“„«]/g, '‘').replace(/[”‟»]/g, '’')
 
@@ -200,7 +203,8 @@
   /** What there's room for under what's `above`: the newest whole, if it can be, and as much as possible of those before it. Empty lines go once
    *  it doesn't all fit. While they're there, messages are set apart, too, or one would seem to end in the middle. `shown` is how many messages
    *  that says something of. */
-  const toBody = (messages, named, above = []) => {
+  const toBody = (all, named, above = []) => {
+    const messages = all.map(one => ({...one, who: nameOf(one.who)})) // the version before this didn't cut them
     const choose = (all, areApart) => {
       const chosen = []
       let left = ROWS - above.length
