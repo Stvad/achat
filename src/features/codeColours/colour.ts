@@ -14,7 +14,7 @@ const COLOURS: Partial<Record<string, CodeColour | 'plain'>> = {
 }
 const colourOf = (names: string, around: CodeColour | 'plain'): CodeColour | 'plain' => {
   if (names.startsWith('language-')) return 'plain' // another language inside of this one
-  if (names === 'hljs-title class_' || names.startsWith('hljs-title class_ ')) return 'type'
+  if (names.startsWith('hljs-title class_')) return 'type'
   return COLOURS[names.split(' ')[0].replace('hljs-', '')] ?? around
 }
 

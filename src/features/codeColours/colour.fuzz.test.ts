@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import hljs from 'highlight.js/lib/common'
 import {expect} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {usable} from './Coloured'
+import {usable} from '../text/Coloured'
 import {colour} from './colour'
 
 const language = fc.constantFrom('js', 'tsx', 'python', 'html', 'css', 'json', 'bash', 'diff', 'markdown', 'sql', 'php', 'cpp', 'yaml')

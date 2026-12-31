@@ -3,7 +3,7 @@ import {useChat} from '@/app/context'
 import {personHref, useRoute} from '@/app/route'
 import type {Mention} from '@/chat/api'
 import {mentionedUser, parseFormatted} from '@/chat/words'
-import {Coloured} from '../codeColours/Coloured'
+import {Coloured} from './Coloured'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */

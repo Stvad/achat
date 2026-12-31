@@ -5,7 +5,7 @@ import {AppProvider} from '@/app/context'
 import {codeColoursFacet, type CodeColours, type CodePart} from '@/app/extensionPoints'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {Formatted} from '../text/Formatted'
+import {Formatted} from './Formatted'
 
 let page: HTMLElement
 let root: Root
