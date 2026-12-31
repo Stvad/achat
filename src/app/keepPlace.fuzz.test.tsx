@@ -1,4 +1,4 @@
-import {act, useRef, useState} from 'react'
+import {act, useLayoutEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
@@ -24,6 +24,7 @@ const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS - 500, PATIENCE_MS)}),
   fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
   fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
+  fc.record({act: fc.constant('goElsewhere' as const), and: fc.constantFrom('draw', 'find', 'refuse')}),
   fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land')}),
 )
 
@@ -50,9 +51,13 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   /** Nothing is drawn before that. */
   let heldUntil = 0
   let [places, drawn, jumping, gaveUp, shouldGiveUp] = [0, true, false, 0, 0]
+  /** How often the view has gone to what was missed, just before this hears of the same drawing. */
+  let elsewhere = 0
   let went: unknown[] = []
   let drawnBackTo: string[] = []
   let lost: Place | null = null
+  /** True at once, while `lost` takes until the next drawing. */
+  let isLost = false
   let setLost!: (place: Place | null) => void
   let stay!: () => void
   const goTo = (row: HTMLElement, top: unknown) => {
@@ -66,16 +71,24 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   }
   const drawBackTo = (id: string) => void drawnBackTo.push(id)
   const doubt = () => { gaveUp++ }
-  const Room = ({places, drawn, jumping}: {places: number; drawn: boolean; jumping: boolean}) => {
+  const Room = ({places, drawn, jumping, elsewhere}: {places: number; drawn: boolean; jumping: boolean; elsewhere: number}) => {
     const scroller = useRef<HTMLDivElement>(null)
     const [place, setPlace] = useState<Place | null>(null)
     lost = place
-    setLost = setPlace
-    stay = useKeepPlace('!r', scroller, [], {lost: place, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+    setLost = place => {
+      isLost = place !== null
+      setPlace(place)
+    }
+    useLayoutEffect(() => {
+      if (!elsewhere) return
+      atBottom.current = false
+      setLost(null)
+    }, [elsewhere])
+    stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
     return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  const show = () => root.render(<Room places={places} drawn={drawn} jumping={jumping} />)
+  const show = () => root.render(<Room places={places} drawn={drawn} jumping={jumping} elsewhere={elsewhere} />)
   /** What follows by itself from what has happened. */
   const follow = (wasAtBottom: boolean): unknown[] => {
     if (!owed) return []
@@ -98,7 +111,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     await act(async () => show())
     for (const now of steps) {
       if (now.act === 'move') atBottom.current = false
-      const wasAtBottom = atBottom.current
+      const wasAtBottom = atBottom.current && now.act !== 'goElsewhere'
       if (now.act === 'wait') await act(() => vi.advanceTimersByTimeAsync(now.ms))
       else if (now.act === 'find' || now.act === 'miss') {
         const search = searches.at(-1 - now.ago)
@@ -143,6 +156,17 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
           setLost(null)
           show()
         })
+      } else if (now.act === 'goElsewhere') {
+        elsewhere++
+        if (now.and === 'draw') drawn = true
+        if (now.and === 'refuse') isHeldUp = true
+        if (now.and === 'find' && owed?.answer === 'none') [owed.answer, owed.foundAt] = ['found', Date.now()]
+        if (owed?.isWaiting) owed = null
+        await act(async () => {
+          if (now.and === 'find') searches.at(-1)?.answer.resolve(searches.at(-1)!.id)
+          show()
+        })
+        drawnBackTo = []
       } else {
         if (now.act === 'jump') jumping = true
         else if (now.act === 'refuse' || now.act === 'letIn') isHeldUp = now.act === 'refuse'
