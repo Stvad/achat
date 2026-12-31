@@ -166,6 +166,29 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   assert.equal(received().length, 4)
   step('leaving the room keeps the recording, unsent')
 
+  // As when the phone's speaker doesn't start, which the clock of an AudioContext waits for.
+  await page.evaluate(() => { AnalyserNode.prototype.getFloatTimeDomainData = samples => void samples.fill(0) })
+  if (await page.evaluate(() => 'MediaStreamTrackProcessor' in window)) {
+    await microphone.click()
+    await recordedFor(1)
+    await until('the wave to move', () => page.evaluate(() => document.querySelector('.live-levels path').getBBox().height > 5))
+    await shot('wave-without-speaker')
+    await page.getByRole('button', {name: 'Delete recording'}).click()
+    await microphone.waitFor()
+    await page.evaluate(() => { delete window.MediaStreamTrackProcessor })
+  }
+  await microphone.click()
+  await recordedFor(2)
+  assert.ok(await page.evaluate(() => document.querySelector('.live-levels path').getBBox().height < 1), 'this one must be flat while recording')
+  await page.getByRole('button', {name: 'Stop and listen'}).click()
+  await bar.getByRole('button', {name: 'Play'}).waitFor()
+  await shot('wave-from-the-sound')
+  await send.click()
+  await until('Bob to get the fifth', () => received().length === 5)
+  const measured = received().at(-1)['org.matrix.msc1767.audio'].waveform
+  assert.ok(Math.max(...measured) > 900 && Math.min(...measured) < 700, `waveform ${measured}`)
+  step('the wave is there although the speaker doesn’t start')
+
   await page.evaluate(() => { window.testRefuse = true })
   await microphone.click()
   await page.getByText('achat may not use the microphone').waitFor()
