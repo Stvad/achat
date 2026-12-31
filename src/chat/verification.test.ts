@@ -56,6 +56,14 @@ it('compares with exactly the device that was picked, and confirms only when tol
   expect(calls).toHaveLength(3)
 })
 
+it('begins a comparison once, though the engine can say twice that it may', async () => {
+  const {verification, calls, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual(['request PHONE', 'emoji mine1'])
+})
+
 it('never accepts a request on a device with the keys, and takes it back to ask for a comparison itself', async () => {
   const {verification, calls, hearRequest} = await device(HOLDS)
   await hearRequest('theirs')

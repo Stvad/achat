@@ -67,6 +67,14 @@ it('compares with the one who was picked, and says verified only once the engine
   expect(verify.current()!.now.step).toBe('done')
 })
 
+it('begins a comparison once, though the engine can say twice that it may', async () => {
+  const {verify, calls, hear} = await device()
+  await verify.start(BEA)
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  expect(calls).toEqual(['request bea', 'emoji bea mine1'])
+})
+
 it('says that it failed when the engine never counts them as verified', async () => {
   const {verify, hear} = await device()
   await verify.start(BEA)

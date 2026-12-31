@@ -102,8 +102,7 @@ export const createVerifyPerson = (
     switch (state.phase) {
       case 'choose':
         if (!state.can_compare) return failed(mine)(new Error('The other side can’t compare emoji'))
-        if (mine.begins) encryption.startSasVerification({user_id: mine.userId, flow_id: mine.id!}).catch(failed(mine))
-        return
+        return flows.compare(mine)
       case 'compare': return mine.now.step === 'waiting' ? show(mine, toCompare(state)) : undefined
       case 'done': return void finish(mine)
       case 'accepted_elsewhere':

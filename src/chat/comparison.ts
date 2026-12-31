@@ -34,6 +34,7 @@ export interface Flow {
   sending?: Promise<string>
   /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
   begins: boolean
+  hasBegun?: boolean
   /** The person here said that the emoji are the same. */
   isMatched?: boolean
   /** The engine has said that it's done, and that is being looked into. */
@@ -80,6 +81,13 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       console.warn('A comparison failed', error)
       if (of === flows.current && !isOver(of.now) && of.id) void flows.callOff(of.userId, of.id)
       flows.show(of, {step: 'ended', why: 'failed'})
+    },
+    /** Only once: the engine follows a request that it hears back from the server a second time, and says each thing twice then. Two
+     *  comparisons that begin at the same moment it calls off. */
+    compare: (of: F) => {
+      if (!of.begins || of.hasBegun) return
+      of.hasBegun = true
+      encryption.startSasVerification({user_id: of.userId, flow_id: of.id!}).catch(flows.failed(of))
     },
     whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {
       if (of === flows.current && of.now.step === step && !of.isEnding) act()
