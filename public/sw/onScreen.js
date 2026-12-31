@@ -39,9 +39,11 @@
   const closeOnceArrived = async tag => {
     for (;;) {
       await pause(ARRIVES_MS + 100) // a timer can be a little early
+      const last = shown.get(tag)
       const leaving = (await self.registration.getNotifications({tag})).filter(isLeaving)
       if (!leaving.length) return // it's gone, or a message has taken its place
-      if (hasArrived(shown.get(tag))) return leaving.forEach(one => one.close())
+      // Not if another one was shown while it looked: `close` would take that one down.
+      if (hasArrived(last) && shown.get(tag) === last) return leaving.forEach(one => one.close())
     }
   }
 

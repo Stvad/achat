@@ -127,6 +127,21 @@ describe('when the browser takes long', () => {
     expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
   })
 
+  it('leaves a message alone that has arrived before the browser says what was there', async () => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    const read = phone.read([room(0)])
+    await wait(2900)
+    await read
+    looking = [5000] // of what takes the empty one down, after 3 seconds
+    await wait(500)
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(20_000)
+    await second
+    expect(onScreen(phone)).toEqual([['Dinner', 'Bob: two']])
+    expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+  })
+
   it('takes down none that came while it was looking', async () => {
     const phone = slowPhone()
     await phone.push({eventId: '$one', ...text('one')}, 10)
