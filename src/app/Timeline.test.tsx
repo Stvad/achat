@@ -185,6 +185,78 @@ it.each<[string, object, boolean, string[]]>([
   expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(read)
 })
 
+it.each([['an extension’s answer', {kind: 'm.notice'}, []], ['what they write', {}, ['all']]])('%s leads to the end, and says that they’re done with the rest only if it’s theirs', async (_, how, read) => {
+  vi.useFakeTimers()
+  layOut()
+  await open()
+  markRead.mockClear()
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null, ...how} as Message])
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect([...new Set(markRead.mock.calls.map(([, upTo]) => upTo?.eventId ?? 'all'))]).toEqual(read)
+})
+
+it('what goes out while the page is hidden doesn’t say that they’re done with what came meanwhile', async () => {
+  vi.useFakeTimers()
+  layOut()
+  let state: DocumentVisibilityState = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+  const turn = (now: typeof state) => act(async () => {
+    state = now
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  firstUnreadId = null
+  await open()
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  await turn('hidden')
+  firstUnreadId = '$500'
+  await load(lines(0, 540))
+  await load([...lines(0, 540), {...line(540), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  await turn('visible')
+  await act(async () => missed!.resolve(true))
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead).not.toHaveBeenCalled()
+})
+
+const own = (): Message => ({...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null}) as Message
+it.each<[string, () => Promise<void>, () => Promise<void>]>([
+  ['it isn’t known yet where the unread ones begin', async () => {
+    const known = Promise.withResolvers<void>()
+    vi.spyOn(chat.reading, 'firstUnread').mockImplementationOnce(() => known.promise.then(() => firstUnreadId))
+    await open()
+    settleIt = known.resolve
+  }, async () => settleIt()],
+  ['there’s no connection', async () => {
+    await open()
+    isLive = false
+    await load(messages)
+  }, async () => {}],
+  ['it isn’t known yet what they missed without one', async () => {
+    await open()
+    missed = Promise.withResolvers()
+    isLive = false
+    await load(messages)
+    isLive = true
+    await load(messages)
+  }, async () => missed!.resolve(false)],
+])('what somebody sends while %s doesn’t say that they’re done with what they jumped over', async (_, before, after) => {
+  vi.useFakeTimers()
+  layOut()
+  await before()
+  markRead.mockClear()
+  await load([...messages, own()])
+  await act(after)
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead.mock.calls.filter(([, upTo]) => !upTo)).toEqual([])
+})
+let settleIt = () => {}
+
 it('goes to what they sent before the conversation had loaded', async () => {
   const {rows, topOf, view, height} = layOut()
   const before = messages
@@ -192,6 +264,7 @@ it('goes to what they sent before the conversation had loaded', async () => {
   await open()
   await load([...before, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
   expect(topOf(rows().at(-1)!)).toBe(view - height)
+  expect(markRead, 'nobody has seen the others yet').not.toHaveBeenCalled()
 })
 
 it('doesn’t take one from before for that, though it comes with the rest only then', async () => {
