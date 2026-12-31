@@ -139,11 +139,15 @@
       return {isRefused: response.status === 400 && error === 'invalid_grant'}
     }
     const renew = async (signal, {account, userId, deviceId, had, endpoint, needsBefore}) => {
-      let login = await load(signal, account)
-      // The engine counts its accounts from one again, so after signing out and in it can be somebody else's.
-      if (login?.tokens && (login.tokens.user_id !== userId || login.tokens.device_id !== deviceId)) return GONE
-      const isNewer = () => login?.tokens?.refresh_token !== had
-      if (!login?.tokens?.access_token) return GONE
+      /** Null if there's none any more. The engine counts its accounts from one again, so after signing out and in it can be somebody else's. */
+      const look = async () => {
+        const found = await load(signal, account)
+        const tokens = found?.tokens
+        return tokens?.access_token && tokens.user_id === userId && tokens.device_id === deviceId ? found : null
+      }
+      let login = await look()
+      if (!login) return GONE
+      const isNewer = () => login.tokens.refresh_token !== had
       if (isNewer()) {
         if (isGood(login)) return known(login)
         had = login.tokens.refresh_token // The engine would take one that has run out for a failure, and wait before it asks again.
@@ -158,14 +162,15 @@
         const {fresh, isRefused} = await ask(signal, login, refresh, endpoint)
         if (fresh) {
           await replace(signal, account, had, fresh, refresh)
-          login = await load(signal, account) // or another one was quicker
-          if (!login?.tokens?.access_token) return GONE
+          login = await look() // or another one was quicker
+          if (!login) return GONE
           return await isOlderThere() ? OPEN : {...known(login), isRenewed: true}
         }
         if (!isRefused) return NOT
       }
-      login = await load(signal, account)
-      return isNewer() && login?.tokens?.access_token ? known(login) : isUnsure ? NOT : OVER
+      login = await look()
+      if (!login) return GONE
+      return isNewer() ? known(login) : isUnsure ? NOT : OVER
     }
     return {
       /** The login that's on the device, or `{why}` there's none. */

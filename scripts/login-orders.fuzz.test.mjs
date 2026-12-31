@@ -859,3 +859,49 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
     },
   ))
 })
+
+const NEXT = {'somebody else signs in': {user_id: 'you', device_id: 'yours'}, 'somebody else has the same device’s name': {user_id: 'you', device_id: 'mine'}, 'the same person signs in again': {user_id: 'me', device_id: 'another'},
+  'the engine has signed out': {user_id: 'me', device_id: 'mine', access_token: '', refresh_token: undefined}}
+it.each(Object.keys(NEXT).flatMap(next => [['takes', next], ['refuses', next]]))('gives no other login if the server %s the old one and %s during the renewal', async (answer, next) => {
+  const server = loginServer()
+  const login = renewedOnce(server)
+  const mine = {...login.tokens, user_id: 'me', device_id: 'mine'}
+  const {renewNow, putOnDisk} = await device({tokens: mine, before: login.before, thereMs: () => 2000, server: {...server, renew: token => (answer === 'refuses' ? null : server.renew(token))}})
+  const asked = renewNow({account: 'x', userId: 'me', deviceId: 'mine', refresh: mine.refresh_token})
+  setTimeout(() => void putOnDisk({...server.issue(), ...NEXT[next]}), 1000) // the engine counts its accounts from one again
+  expect(await asked).toEqual({why: 'signed out'})
+})
+
+it('works after renewals that came late have ended the login twice in a row', async () => {
+  const {server, ...login} = endedLate()
+  let closed
+  const {openAchat} = await device({...login, server: {...server, use: token => {
+    if (!closed || token === login.tokens.access_token) return server.use(token)
+    closed.end() // it has saved its new login, and never uses it
+    closed = undefined
+    return false
+  }}})
+  closed = openAchat()
+  await pass(1000)
+  expect(closed).toBeUndefined()
+  expect(server.renew(login.before.refresh_token)).toBeTruthy()
+  const achat = openAchat()
+  await pass(5000)
+  expect(achat.state).toBe('works')
+})
+
+it('works where nobody sees the other’s lock, and a request is refused only because the other was quicker', async () => {
+  const server = loginServer()
+  let isFirst = true
+  const {openAchat, wakeWorker, renewals} = await device({...renewedOnce(server), server, isApart: true, thereMs: who => {
+    if (who !== 'achat' || !isFirst) return 0
+    isFirst = false
+    return 5000
+  }})
+  server.expireAll()
+  const achat = openAchat()
+  await pass(200)
+  const worker = wakeWorker()
+  await pass(20_000)
+  expect([worker.hasRead, achat.state, renewals.length]).toEqual([true, 'works', 3])
+})
