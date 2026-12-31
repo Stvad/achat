@@ -2,11 +2,13 @@
 // ends inside the window, its buttons are always in sight, and the rest scrolls. That goes by where things are, because Playwright scrolls to what
 // it's told to press.
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {addExtension, encryption, openRoom, until} from './fixture.mjs'
 
+const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
 const CODE = `/** @name Quiet colours */
-export default ({beforeSendingFacet}) => beforeSendingFacet.of({id: 'quiet/arrows', words: typed => typed.replaceAll('->', '→').replaceAll('...', '…')})
+export default ({themesFacet}) => themesFacet.of({id: 'quiet/colours', colours: {bg: {light: '${BACKGROUND}', dark: '#1a1512'}}})
 ${Array.from({length: 100}, (_, i) => `// ${i + 1}: something to read`).join('\n')}
 ${LAST_LINE}`
 const SIZES = [[1700, 1400], [1200, 760], [1000, 420], [701, 500], [390, 844], [390, 500]]
@@ -31,34 +33,8 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await signIn()
   await unlock()
   await addExtension(page, app, CODE)
-
-  await openRoom(page, /Secret plans/)
-  const message = page.getByLabel('Message', {exact: true})
-  const instead = page.locator('.instead q')
-  // As somebody types at the end of a long text.
-  await message.fill(Array.from({length: 12}, (_, i) => `line ${i}${i === 1 ? ' ->' : ''}`).join('\n'))
-  await message.press('End')
-  await page.keyboard.type(' and then..')
-  const isInSight = text => instead.locator('mark', {hasText: text}).evaluate(mark => {
-    const [words, own] = [mark.closest('q'), mark].map(each => each.getBoundingClientRect())
-    return own.top >= words.top && own.bottom <= words.bottom
-  })
-  await instead.locator('mark', {hasText: '→'}).waitFor()
-  await page.keyboard.type('.')
-  await instead.locator('mark', {hasText: 'then…'}).waitFor()
-  await page.getByText('with 2 changes').waitFor()
-  assert.deepEqual([await isInSight('then…'), await isInSight('→')], [true, false])
-  await shot('many-lines')
-  for (let i = 0; i < 10; i++) await message.press('ArrowUp')
-  await until('the one where the cursor is', () => isInSight('→'))
-  step('of a long text that will be sent changed, it shows the change that’s being made')
-
-  await message.fill('-> '.repeat(400))
-  await instead.filter({hasText: '→ →'}).waitFor()
-  await shot('long')
-  assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
-  step('and even that leaves room for the conversation')
-  await message.fill('')
+  await until('all of achat to have its colour', () => page.evaluate(colour => document.documentElement.style.getPropertyValue('--bg').includes(colour), BACKGROUND))
+  step('the colours of one’s own extension are those of all of achat')
 
   const sheet = page.getByRole('dialog', {name: 'Offer it to a conversation'})
   const offerButton = sheet.getByRole('button', {name: 'Offer it'})
@@ -121,6 +97,7 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await until('the extension’s page of that conversation', async () => /\/extensions$/.test(page.url()))
   const there = page.getByRole('region', {name: 'Extensions', exact: true})
   await there.getByRole('heading', {name: 'Quiet colours'}).waitFor()
+  await there.getByRole('status').getByText('On.', {exact: true}).waitFor()
   step('and a click where the button is offers it')
 
   await page.setViewportSize({width: 390, height: 844})
@@ -147,4 +124,38 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await shot('nobody')
   assert.ok((await boxOf(answer)).top - (await boxOf(box)).bottom < 60, 'it isn’t at the end of the free room')
   step('in a new group, what’s said about an address stands right below it')
+
+  await page.goto(`${app}/#/screen/extensions`)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
+  await mine.getByRole('button', {name: 'Add an extension'}).click()
+  await mine.getByLabel('Its code').fill(readFileSync('extensions/arrows.js', 'utf8'))
+  await mine.getByRole('button', {name: 'Next'}).click()
+  await mine.getByRole('button', {name: 'Turn on'}).click() // that it's on shows in the conversation: here the one from above can say so as well
+  await mine.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Secret plans/)
+  const message = page.getByLabel('Message', {exact: true})
+  const instead = page.locator('.instead q')
+  // As somebody types at the end of a long text.
+  await message.fill(Array.from({length: 12}, (_, i) => `line ${i}${i === 1 ? ' ->' : ''}`).join('\n'))
+  await message.press('End')
+  await page.keyboard.type(' and then..')
+  const isInSight = text => instead.locator('mark', {hasText: text}).evaluate(mark => {
+    const [words, own] = [mark.closest('q'), mark].map(each => each.getBoundingClientRect())
+    return own.top >= words.top && own.bottom <= words.bottom
+  })
+  await instead.locator('mark', {hasText: '→'}).waitFor()
+  await page.keyboard.type('.')
+  await instead.locator('mark', {hasText: 'then…'}).waitFor()
+  await page.getByText('with 2 changes').waitFor()
+  assert.deepEqual([await isInSight('then…'), await isInSight('→')], [true, false])
+  await shot('many-lines')
+  for (let i = 0; i < 10; i++) await message.press('ArrowUp')
+  await until('the one where the cursor is', () => isInSight('→'))
+  step('of a long text that will be sent changed, it shows the change that’s being made')
+
+  await message.fill('-> '.repeat(400))
+  await instead.filter({hasText: '→ →'}).waitFor()
+  await shot('long')
+  assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
+  step('and even that leaves room for the conversation')
 }
