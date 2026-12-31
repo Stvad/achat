@@ -73,7 +73,7 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   const choose = async name => {
     await size.click()
     await page.getByRole('dialog', {name: 'Size of the photo'}).getByRole('button', {name}).click()
-    await staging.getByRole('button', {name}).waitFor()
+    await until('the choice', async () => name.test(await size.innerText()))
   }
 
   await pick()
