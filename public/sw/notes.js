@@ -8,6 +8,7 @@
   const pause = (ms, value) => new Promise(resolve => setTimeout(resolve, ms, value))
   const within = (ms, promise, otherwise) => Promise.race([promise.catch(() => otherwise), pause(ms, otherwise)])
 
+  const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
   /** Only achat itself: other pages have this address too, and pages inside of achat's. */
   const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
     .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
@@ -31,18 +32,25 @@
   /** The last ones with this one, which can take the place of what was noted of the same thing before. */
   const withNote = (before, note) => [...before.filter(({at}) => at !== note.at), note].sort((one, other) => one.at - other.at).slice(-MOST)
 
-  /** Answers Settings (src/features/notesKeeper.ts): since when this service worker is the one here, and whether it can note anything now.
-   *  `change` says nothing of that, because a notification comes first. */
-  const sayHowNotesGo = async (port, cache, since) => {
+  /** Whether something can be noted now, or why not, and how long that took. `change` says nothing of that, because a notification comes first. */
+  const tryToNote = async cache => {
     const from = Date.now()
-    const failure = await within(10 * KEEP_MS, cache.then(async kept => {
+    const keep = async () => {
       if (!(await self.keptForNotifications.known()).length) return 'nothing is noted without a choice of what to show' // as in `change`
+      const kept = await cache
       await kept.put('/tried', Response.json({at: from}))
-      const {at} = await read(kept, '/tried') ?? {}
-      if (!(at >= from)) return 'not kept' // later if another list has asked, too
-    }).catch(({name, message}) => (name === 'Error' ? message : name)), 'no answer')
-    port.postMessage({since: await since, ms: Date.now() - from, ...(failure && {failure})})
+      return (await read(kept, '/tried'))?.at === from ? undefined : 'not kept'
+    }
+    const failure = await keep().catch(({name, message}) => (name === 'Error' ? message : name))
+    return {ms: Date.now() - from, ...(failure && {failure})}
+  }
+  let tried = Promise.resolve()
+  /** Answers Settings (src/features/notesKeeper.ts), also since when this service worker is the one here. Several lists can ask at once, and one
+   *  would find what another has written. */
+  const sayHowNotesGo = async (port, cache, since) => {
+    const mine = tried = tried.then(() => tryToNote(cache))
+    port.postMessage({...await mine, since: await since})
   }
 
-  self.notes = {pause, within, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
+  self.notes = {pause, within, openWindows, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
 }

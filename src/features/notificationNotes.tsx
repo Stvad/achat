@@ -29,23 +29,37 @@ export const NotificationNotes = <N extends Note>({title, about, none = 'None ye
   outcomeOf: (note: N) => string; detailsOf: (note: N) => string
 }) => {
   const [kept, setKept] = useState<Kept<N>>()
-  const [keeper, setKeeper] = useState<string>()
+  /** Null while it's being asked. */
+  const [keeper, setKeeper] = useState<string | null>()
   const [copied, setCopied] = useState(false)
   const {error, attempt} = useAttempt()
+  const copying = useAttempt()
   /** Each time it's opened. An answer for an earlier one can come after that of a later one. */
   const opened = useRef(0)
   const look = async () => {
     const mine = ++opened.current
-    setCopied(false)
-    setKeeper(undefined)
+    /** What was copied before lacks it. */
+    const tell = (set: () => void) => {
+      if (mine !== opened.current) return
+      set()
+      setCopied(false)
+    }
+    setKeeper(aboutKeeper && null)
     // Each by itself: if the notes can't be read, whoever keeps them may say why.
-    void aboutKeeper?.().then(text => { if (mine === opened.current) setKeeper(text) }, error => console.warn('Nobody says who keeps these notes', error))
-    const found = await read()
-    if (mine === opened.current) setKept(found)
+    void aboutKeeper?.().then(text => tell(() => setKeeper(text)), error => {
+      console.warn('Nobody says who keeps these notes', error)
+      tell(() => setKeeper(undefined))
+    })
+    try {
+      const found = await read()
+      tell(() => setKept(found))
+    } catch (failure) {
+      if (mine === opened.current) throw failure
+    }
   }
   const notes = kept?.notes.toReversed()
   /** For pasting somewhere. */
-  const report = () => [kept?.summary, keeper, ...(notes ?? []).map(note => `${timeOf(note)}: ${outcomeOf(note)}. ${detailsOf(note)}. ${note.agent}`)].filter(Boolean).join('\n')
+  const report = () => [title, kept?.summary, keeper, error || (notes?.length === 0 && none), ...(notes ?? []).map(note => `${timeOf(note)}: ${outcomeOf(note)}. ${detailsOf(note)}. ${note.agent}`)].filter(Boolean).join('\n')
   return (
     <details className="notification-notes" onToggle={({currentTarget: {open}}) => { if (open) void attempt(look) }}>
       <summary>{title}</summary>
@@ -53,9 +67,9 @@ export const NotificationNotes = <N extends Note>({title, about, none = 'None ye
       {kept?.summary && <p>{kept.summary}</p>}
       {notes?.length === 0 && <p>{none}</p>}
       {!!notes?.length && <ul>{notes.map(note => <li key={note.at}>{timeOf(note)}: {outcomeOf(note)}<span className="quiet">{detailsOf(note)}</span></li>)}</ul>}
-      {(!!notes?.length || keeper) && <button className="secondary" onClick={() => void attempt(async () => { await navigator.clipboard.writeText(report()); setCopied(true) })}>{copied ? 'Copied' : 'Copy'}</button>}
-      {keeper && <p className="quiet">{keeper}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {(!!notes?.length || keeper) && <button className="secondary" onClick={() => void copying.attempt(async () => { await navigator.clipboard.writeText(report()); setCopied(true) })}>{copied ? 'Copied' : 'Copy'}</button>}
+      {aboutKeeper && <p className="quiet" role="status">{keeper === null ? 'Asking what shows notifications here…' : keeper}</p>}
+      {[error, copying.error].map((text, at) => text && <p key={at} className="error" role="alert">{text}</p>)}
     </details>
   )
 }

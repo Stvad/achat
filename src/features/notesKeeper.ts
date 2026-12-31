@@ -5,6 +5,7 @@ import {timeOf} from './notificationNotes'
 interface Answer { since?: number; ms: number; failure?: string }
 
 const ANSWERS_WITHIN_MS = 12_000
+const WHO = 'What shows notifications here'
 
 const ask = (worker: ServiceWorker): Promise<Answer | null> => new Promise(resolve => {
   const {port1, port2} = new MessageChannel()
@@ -25,11 +26,11 @@ export const aboutNotesKeeper = async (): Promise<string | undefined> => {
   const answer = await ask(registration.active)
   // However new the page is: the browser lets the one before finish first, and hands it every push until then.
   const waits = registration.waiting && 'A newer one is here, and waits until this one is done.'
-  if (!answer) return [waits, 'What shows notifications here didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.'].filter(Boolean).join(' ')
+  if (!answer) return [`${WHO} didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.`, waits].filter(Boolean).join(' ')
   const {since, ms, failure} = answer
   return [
-    since !== undefined && `What shows notifications here is from ${timeOf({at: since})}. An earlier one may have noted less.`,
-    failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now (${ms} ms): ${failure.replace(/\.$/, '')}.`,
+    since !== undefined && `${WHO} is from ${timeOf({at: since})}. An earlier one may have noted less.`,
+    `${since === undefined ? WHO : 'It'} ${failure === undefined ? `can keep notes (${ms} ms).` : `can’t keep notes now (${ms} ms): ${failure.replace(/\.$/, '')}.`}`,
     waits,
   ].filter(Boolean).join(' ')
 }

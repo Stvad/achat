@@ -9,6 +9,16 @@ import {fuzz, mostly} from '../src/fuzz.testing'
 
 const turns = async count => { for (let i = 0; i < count; i++) await new Promise(resolve => setImmediate(resolve)) }
 const never = () => new Promise(() => {})
+/** The service worker's clock goes on by itself: half a second each turn, so that its looks at whether anything still comes are ten seconds apart. */
+let turned = 0
+const goOn = () => {
+  turned++
+  setImmediate(goOn).unref()
+}
+goOn()
+const [TURN_MS, TURNS_PER_LOOK] = [500, 20]
+/** Longer than it waits for downloads that bring nothing. */
+const QUIET_TURNS = 8 * TURNS_PER_LOOK
 const DAY = 24 * 60 * 60_000
 /** What comes of a file before its download stalls or ends. */
 const SHORT = 5
@@ -20,6 +30,7 @@ const setUp = () => {
   const stored = new Map()
   const engineOf = new Map()
   /** `fate` says what happens to each request, one after the other. After that, they work. */
+  const began = turned
   const world = {version: 1, engine: 1, now: Date.parse('2027-01-01'), urgent: 0, isOnline: true, hasTrouble: false, isStorageBroken: false, fate: [], noticesAfter: 0}
   const pathOf = request => new URL(request.url ?? request, 'https://achat.example').pathname
   const partsOf = (version, engine) => [`/assets/index-${version}.js`, `/assets/worker-${version}.js`, `/assets/sable_wasm_bg-${engine}.wasm`]
@@ -126,8 +137,8 @@ const setUp = () => {
       told.push(news)
       world.hear?.(news)
     }}]}}
-    // Long enough for all that isn't slow.
-    const wait = act => void turns(8).then(act)
+    // Long enough for all that isn't slow. A look at whether anything still comes is longer than what's very slow.
+    const wait = (act, ms) => void turns(ms < 10_000 ? 8 : TURNS_PER_LOOK).then(act)
     /** The browser can stop it at any time: then nothing that it asked for comes any more. After `world.stopsAfter` more questions. */
     let isStopped = false
     const alive = act => (...given) => {
@@ -135,7 +146,7 @@ const setUp = () => {
       return isStopped ? never() : act(...given)
     }
     const itsCache = Object.fromEntries(Object.entries(cache).map(([name, act]) => [name, alive(act)]))
-    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now, parse: Date.parse})
+    new Function('self', 'caches', 'fetch', 'importScripts', 'setTimeout', 'Date', readFileSync('public/sw.js', 'utf8'))(self, {open: async () => works(itsCache)}, alive(network), () => {}, wait, {now: () => world.now + (turned - began) * TURN_MS, parse: Date.parse})
     return listeners
   }
   /** What its pages have heard. */
@@ -1628,3 +1639,48 @@ it('offers nothing on the newest version when its page can’t be noted', async 
   expect(told).toEqual([])
   vi.restoreAllMocks()
 })
+
+it('opens no older engine without a connection when the browser stops the worker while that asks the server which version runs', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, open, ask, sayStarted, sayTo, end} = setUp()
+  await open()
+  await turns(60)
+  Object.assign(world, {version: 2, engine: 2, urgent: 2, fate: ['works', 'hangs', 'hangs', 'hangs']})
+  await ask('/', 'navigate')
+  // Another tab notes a third version before the second has said that it runs.
+  Object.assign(world, {version: 3, fate: ['works', 'hangs', 'hangs', 'hangs']})
+  void sayTo('keep-newest')
+  await turns(20)
+  world.fate = ['hangs']
+  void sayStarted(2, 2)
+  await turns(QUIET_TURNS)
+  end()
+  world.isOnline = false
+  expect(await open()).toBeNull()
+})
+
+fuzz('brings a file that’s asked for again in the same visit, whatever became of the downloads before', 150, fc.asyncProperty(fc.array(fc.record({
+  act: fc.constantFrom('a file', 'a file', 'a file', 'the page', 'started', 'keep the newest'), which: fc.nat(2), pause: fc.oneof(fc.nat(20), fc.integer({min: 100, max: 180})),
+  fate: fc.array(fc.constantFrom('works', 'works', 'hangs', 'hangs', 'stalls', 'takes very long', 'breaks off'), {maxLength: 4}),
+}), {maxLength: 8, size: 'max'}), fc.boolean(), async (steps, isWritingSlow) => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {world, answerTo, sayStarted, sayTo, lacks, writtenOver, cutShort} = setUp()
+  world.isWritingSlow = isWritingSlow
+  const parts = ['/assets/index-1.js', '/assets/worker-1.js', '/assets/sable_wasm_bg-1.wasm']
+  const read = (path, mode) => answerTo(path, mode).then(answer => answer.text())
+  for (const {act, which, pause, fate} of steps) {
+    world.fate = [...fate]
+    if (act === 'a file') void read(parts[which]).catch(() => {})
+    else if (act === 'the page') void read('/', 'navigate').catch(() => {})
+    else void (act === 'started' ? sayStarted(1, 1) : sayTo('keep-newest')).catch(() => {})
+    await turns(pause)
+    expect(await lacks()).toEqual([])
+  }
+  world.fate = []
+  await turns(100) // the last piece of whatever still comes
+  await turns(QUIET_TURNS)
+  for (const part of parts) expect(await read(part)).toContain(part)
+  await turns(60)
+  expect([await lacks(), await cutShort(), writtenOver]).toEqual([[], [], []])
+  vi.restoreAllMocks()
+}))

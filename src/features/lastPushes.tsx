@@ -10,12 +10,12 @@ interface Push extends Note {
   /** After how long the notification was there. Missing if it never was, or the service worker was ended before. */
   shown?: number
   /** achat was on the screen, and the browser needs no notification then. */
-  isOpen?: boolean
+  wasOpen?: boolean
 }
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}\u00A0s`
 const readPushes = async () => ({notes: await (await openKept()).match('/pushes').then(all => all?.json() as Promise<Push[]> | undefined) ?? []})
-const outcomeOf = ({late, shown, isOpen}: Push) =>
-  `${late === undefined ? 'came' : `came ${seconds(late)} after it was sent`}, ${isOpen ? 'and wasn’t shown because achat was open' : shown === undefined ? 'and wasn’t shown' : `shown after ${seconds(shown)}`}`
+const outcomeOf = ({late, shown, wasOpen}: Push) =>
+  `${late === undefined ? 'came' : `came ${seconds(late)} after it was sent`}, ${wasOpen ? 'and wasn’t shown because achat was open' : shown === undefined ? 'and wasn’t shown' : `shown after ${seconds(shown)}`}`
 
 export const LastPushes = () => (
   <NotificationNotes title="Last messages announced here" about="If a notification comes late or lacks a message, this says whether this device heard of it." read={readPushes} aboutKeeper={aboutNotesKeeper} outcomeOf={outcomeOf} detailsOf={() => ''} />
