@@ -1,42 +1,5 @@
-(node:5111) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:5673) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [webkit] picture-captions: a caption is as wide as its picture, and a tiny one leaves it some room
-browser-test: webkit picture-captions passed (22.1s)
-[webkit] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
-[webkit] message-first: the message is out at once, with its picture, and the file comes after it
-[webkit] covered: what its sender hid is covered in the chat, among all photos, and when one swipes to it
-[webkit] covered: a search finds it by its name, without giving that away
-[webkit] media: someone can be tagged in a caption
-[webkit] covered: a tap shows it everywhere, without opening or playing it
-[webkit] media: a picture has its space before it’s there
-[webkit] covered: one that’s forwarded stays hidden for whoever gets it
-[webkit] message-first: one that achat was closed over is delivered the next time
-[webkit] covered: nor is it named when it can’t be sent
-[webkit] covered: leaving the chat covers it again
-browser-test: webkit covered passed (27.0s)
-[webkit] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
-[webkit] media: pictures can be pasted and dropped, and nothing goes out without asking
-[webkit] message-first: one that the server refuses is named, also after a restart, and can be sent again
-[webkit] media: on a computer, what’s typed after pasting a picture is its caption
-[webkit] message-first: deleting the message ends the delivery
-[webkit] message-first: a friend’s video that’s still on its way says so, and opens by itself once it’s there
-[webkit] extension-points: one adds an action and a line, wraps the messages, and takes an action away
-[webkit] media: a photo goes without the place it was taken, unless this chat keeps it
-[webkit] media: a PNG goes without a place that is compressed
-[webkit] message-first: they come in the order they were written, whether the server gave an address or not
-[webkit] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
-[webkit] extension-points: one sends when it’s told to, also after a wait, and never by itself
-[webkit] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
-[webkit] message-first: with somebody on another server there, the file goes first, as ever
-[webkit] media: a picture stays open while it’s sent
-[webkit] media: an upload shows how far it is, and can be cancelled
-[webkit] media: a video shows its first frame, and plays
-[webkit] extension-points: one that uses an old name says what to write instead, and all else goes on, also after a restart
-[webkit] extension-points: one that can’t draw is taken out, and the messages and the other extension stay
-[webkit] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
-browser-test: webkit media passed (52.5s)
-[webkit] extension-points: one gives the room other colours, for light and dark, and leaves the rest as it was
-browser-test: webkit extension-points passed (25.2s)
-[webkit] message-first: one that achat is closed over is delivered nevertheless
-browser-test: webkit message-first passed (57.0s)
+browser-test: webkit picture-captions passed (9.4s)
 browser-test: PASS
