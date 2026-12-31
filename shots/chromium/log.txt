@@ -1,4 +1,4 @@
-(node:2885) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2633) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] reactions: a quick reaction is two touches away
 [chromium] reactions: any emoji can be found by searching, also when a deploy took the list off the server
@@ -9,35 +9,35 @@
 [chromium] double-tap: another emoji can be chosen, and stays
 [chromium] message-actions: the menu says which message it’s for, with its warning
 [chromium] swiping: the icon of a swiped message is level with it, and nothing around it moves
-browser-test: chromium swiping passed (16.0s)
+browser-test: chromium swiping passed (14.3s)
 [chromium] reactions: the quick reactions are those used last, and the others keep their places
 [chromium] double-tap: also in a thread
-[chromium] double-tap: with a keyboard it’s ⇧R, and a mouse has two clicks for selecting words
-[chromium] double-tap: it can be turned off
-browser-test: chromium double-tap passed (18.7s)
 [chromium] reactions: a quick reaction takes back the same emoji in another form
-[chromium] keyboard: ⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write
+[chromium] double-tap: more quick taps change nothing, though the reaction comes under the finger, and nor do two clicks
+[chromium] double-tap: it can be turned off
+browser-test: chromium double-tap passed (19.6s)
 [chromium] message-actions: a message keeps trying while the server asks to slow down
 [chromium] message-actions: a panel opens over the room, and the back button closes it
 [chromium] message-actions: what achat can’t show leaves a trace
 [chromium] message-actions: replies in a thread aren’t lost
+[chromium] keyboard: ⌘ or Ctrl with a number, and ⌥ or Alt with an arrow, go to a conversation, ready to write
 [chromium] message-actions: two people with the same name are told apart
 [chromium] message-actions: an invitation can be opened and accepted
-browser-test: chromium message-actions passed (24.1s)
+browser-test: chromium message-actions passed (23.2s)
 [chromium] reactions: a skin tone chosen once is used for every emoji that has one
 [chromium] reactions: a pointer over a reaction shows who it’s from
-[chromium] keyboard: ⌘K finds a conversation or a message, and without a word leads back to the one before
 [chromium] reactions: holding a reaction shows who reacted
+[chromium] keyboard: ⌘K finds a conversation or a message, and without a word leads back to the one before
 [chromium] keyboard: holding Enter goes to a person, and doesn’t start a chat with them
 [chromium] keyboard: an address that nobody has can be corrected at once
 [chromium] keyboard: ⌥⇧ with an arrow goes to what’s unread
 [chromium] keyboard: the arrow up selects the last message, E or ⌘ with the arrow edits it, and Escape leaves it
 [chromium] keyboard: ⌘K also finds what can be done, with the conversation or with the message that had the focus
+[chromium] reactions: a tap counts also when a message comes during it
+browser-test: chromium reactions passed (30.2s)
 [chromium] keyboard: keys make words bold, and undo takes that back
 [chromium] keyboard: a message is reached by keys, and letters react to it, open its menu and its thread
 [chromium] keyboard: and answer or delete it, but not after a click
-[chromium] reactions: a tap counts also when a message comes during it
-browser-test: chromium reactions passed (30.5s)
 [chromium] keyboard: the keys that a message’s menu shows work in there, too, also if a mouse opened it
 [chromium] keyboard: Escape goes back from the search and the settings, and there’s a list of all shortcuts
 [chromium] keyboard: an extension of a room adds shortcuts, there and nowhere else
@@ -46,5 +46,5 @@ browser-test: chromium reactions passed (30.5s)
 [chromium] keyboard: with keys of one’s own, ⌘ or Ctrl with the arrow up selects a message, and one sees which
 [chromium] keyboard: what someone picked in ⌘K can open something a moment later, but not over what they write by then
 [chromium] keyboard: after an action that goes somewhere and shows something there, one writes on in that conversation
-browser-test: chromium keyboard passed (23.8s)
+browser-test: chromium keyboard passed (27.2s)
 browser-test: PASS
