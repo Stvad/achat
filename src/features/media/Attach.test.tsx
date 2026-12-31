@@ -73,8 +73,10 @@ it('plays a chosen video only until it has a picture, jumps a little where it ma
 
 it('shows the name and size of a chosen video once it’s clear that there’s nothing to see in it', async () => {
   const {chosen: [film, talk]} = await openWithVideos('lake.mp4', 'talk.mp4')
-  Object.defineProperty(film, 'videoWidth', {value: 320})
-  await act(async () => [film, talk].forEach(video => video.dispatchEvent(new Event('loadedmetadata'))))
+  const both = (event: string) => act(async () => [film, talk].forEach(video => video.dispatchEvent(new Event(event))))
+  await both('loadedmetadata')
+  Object.defineProperty(film, 'videoWidth', {value: 320}) // Safari can know it only by now
+  await both('loadeddata')
   expect([videos(), lastWithoutPicture()]).toEqual([[film], 'talk.mp41 B'])
 })
 
