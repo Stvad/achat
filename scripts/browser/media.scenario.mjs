@@ -280,7 +280,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   truncateSync(film, 3e9) // it takes no space
   await chooseFiles(page, film)
   await staging.getByRole('alert').getByText(/film.mp4 is too large. This server takes up to \d+ MB/).waitFor()
-  assert.equal(await staging.getByText('Checking…').count(), 0)
+  await staging.getByText('Checking…').waitFor({state: 'detached'})
   await shot('too-large')
   await staging.getByRole('button', {name: 'Cancel'}).click()
   await staging.waitFor({state: 'hidden'})

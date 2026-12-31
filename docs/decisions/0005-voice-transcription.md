@@ -7,7 +7,7 @@
 - Under a voice message without text there's a button. On someone else's it's **Transcribe**, and the text stays on your device. On your own it's **Add transcript**, and the text is added to the message for everyone.
 - It can also happen by itself, for each device: other people's as they come near the screen, and your own if you send them while achat is open there with this on. Your older messages always wait for a tap, because adding text changes them for everyone. achat offers this under the first voice message you send on a device, and doesn't ask again after an answer. Turning it on covers that message too.
 - Text you wrote yourself is never replaced: a transcript is added only if the message still has none (`addCaption`).
-- If you call Claude at the start of your own, and it's in the room, its name becomes a mention, which can start a session ([asking Claude](../asking-claude.md#voice-messages)). Only the mention changes: the rest stays as it was heard.
+- The text is added word for word, as it was heard. If you call Claude at the start of it in the group chat, that can start a session ([asking Claude](../asking-claude.md#voice-messages)). The Worker decides that, and not the app, as the owner chose on 2026-12-31: whoever reads the messages for Claude should be the one to tell when it's called. Until then achat wrote a mention in place of the name.
 - With this on, the model is loaded as soon as you start recording, because loading takes longer than transcribing a short message (see the measurements below). That holds the memory during recordings too, also of those never sent. If a phone ends the app for it, the recording is still on the device, up to its last second, unless there was no space to keep it.
 - The first time asks before downloading the model, 405 MB. It can be removed again.
 
@@ -48,14 +48,44 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 
 ## Hearing a name
 
-When does “Claude …” call Claude, and when is it about Claude? `spokenName.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
+When does “Claude …” call Claude, and when is it about Claude? `worker/claude/called.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
 
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
-- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”. Without a greeting a pause isn't enough (“Claude, by the way, has finished”): it also takes words that begin a request.
+- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”.
 - “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
-- The others made clot, clod, cloud and more of the name. Those count only after a greeting, and with words that begin a request.
+- The others made clot, clod, cloud and more of the name.
 
-In doubt it does nothing, because answering with `@Claude` still works. It can still be wrong: “Hey Claude, thanks” would start a session, which `stop` ends. No person's voice was tried.
+On 2026-12-31, six English voices said 57 sentences without a greeting, each call once with a pause after the name and once without:
+
+- Without a pause, the model writes no comma in 9 of 10 cases: “Claude make the dates bold”.
+- What's said about Claude comes out nearly word for word: “makes”, “fixed”, “has”.
+- “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four.
+
+**Whatever begins with the name is a call, unless it's surely something else** (since 2026-12-31). Before that, it had to be surely a call. That fitted while people said “hey” first. But the owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. A request that isn't heard annoys each time, and `stop` ends a session that nobody wanted. So these are no calls:
+
+- What says something about Claude: a verb in the third person or the past, directly or after a few words between commas (“Claude said …”, “Claude, by the way, has …”), or “Claude and Ann …”. Right after a pause, such a verb doesn't count: nobody says “Claude”, waits, and goes on with “fixed the search”. So “Claude, does it work offline?” is heard.
+- Only thanks or praise.
+- Other things of that name, such as Claude Code. And “Cloud”, unless a request follows.
+
+Two are open. “Claude put the button back” and “Claude let …” can be either, and count as calls. “Claude fixed the scrolling” can be a “fix” that was misheard, and doesn't count, because that's what friends say about it most.
+
+Tried on 460 ordinary sentences by a model that hadn't seen the rule, read as text with the comma and without it. These are the numbers from the first try. The rule in between, with some twenty lists of words for what a call looks like, is in the history of pull request 956.
+
+| Taken for a call | Before | In between | Now |
+|---|---|---|---|
+| Said to Claude, with a pause (of 200) | 127 | 175 | 197 |
+| Said to Claude, without a pause (of 200) | 5 | 115 | 197 |
+| About Claude (of 200) | 3 | 2 | 18 |
+| Remarks that ask for nothing, with a pause (of 60) | 18 | 23 | 35 |
+| The same without a pause (of 60) | 0 | 10 | 35 |
+
+A review then made it a little more open. On the same sentences, which it has seen by now, that's 200, 200, 17, 36 and 34.
+
+**The known cost** is a session now and then that nobody wanted, mostly after a friendly remark (“Claude, I owe you a beer”). It also uses up one of that person's requests for the day. We took that on purpose, to see first whether it annoys anybody: such remarks are rare, and `stop` ends the session. No person's voice was tried.
+
+If it does annoy, begin with the threads of changes that are done, because that's where people say such things. There, a voice message could need more than the name to start a session: “please”, “can you” or a verb like “make”, as the rule in between asked for everywhere (`called.ts` in the history of pull request 956). Without that, Claude would only say quietly that its session there has ended, as it does for a text without `@Claude`. In the room, and while a session is at work in the thread, nothing would change. The place for it is `ask` in `worker/claude/asking.ts`, which knows whether anybody is at work there.
+
+**To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good.
 
 ## Later
 

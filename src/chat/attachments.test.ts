@@ -42,7 +42,8 @@ const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: 
   }
   const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, rooms: () => [{room_id: '!r', encrypted: over.encrypted ?? true}]} as unknown as ChatCore
   const takeBack = vi.fn()
-  return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
+  const loaded = {note: vi.fn(), forReminder: async () => null}
+  return {engine, takeBack, loaded, attachments: createAttachments(core, () => takeBack, loaded)}
 }
 
 it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: string}[]>, boolean, boolean?]>([
@@ -189,6 +190,17 @@ it('never sends a file that may say where it was taken without a word, unless th
   expect(keeping.engine.sendAttachment).toHaveBeenCalledTimes(1)
 })
 
+it('takes the place out also where the room keeps places, if that’s what somebody was told', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {attachments, engine} = setUp({setting: {keep: true}})
+  await attachments.send('!r:x', {file: new File([jpeg], 'a.jpg', {type: 'image/jpeg'}), withoutPlace: true})
+  expect(await hasLocation((engine.sendAttachment.mock.calls as unknown as [object, File][])[0][1])).toBe(false)
+  const drawing = new File(['8BPS'], 'poster.psd')
+  await expect(attachments.send('!r:x', {file: drawing, withoutPlace: true})).rejects.toThrow('poster.psd may say where it was taken')
+  await attachments.send('!r:x', {file: drawing, withoutPlace: true, evenWithPlace: true})
+  expect(engine.sendAttachment).toHaveBeenCalledTimes(2)
+})
+
 it('sends a HEIC photo as a JPEG where that works, whatever it says about its place', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const sent = async (bytes: Uint8Array<ArrayBuffer>, setting?: unknown) => {
@@ -255,6 +267,14 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
+})
+
+it('notes what it has loaded for a message, for a reminder about it', async () => {
+  const {attachments, loaded} = setUp()
+  const photo = {kind: 'm.image', content: {source: 'mxc://x/full'}, attachment: null} as unknown as Message
+  const shown = [await attachments.preview(photo), await attachments.tiny(photo)]
+  expect(shown.every(Boolean)).toBe(true)
+  expect(loaded.note.mock.calls).toEqual(shown.map(picture => [photo, picture]))
 })
 
 it('fetches something small for a tiny picture, or nothing', async () => {

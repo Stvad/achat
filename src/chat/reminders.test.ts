@@ -1,17 +1,20 @@
-import {afterEach, expect, it, vi} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {Message} from './api'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
+import type {LoadedPictures} from './reminderPictures'
+import {jpeg} from './reminderPictures.testing'
 import {createReminders} from './reminders'
+import {sentSize} from './sentSize'
 
 const LIST = 'list'
-const about = {roomId: '!r:x', eventId: '$a', senderName: 'Bea', trustIssue: null}
+const about = {roomId: '!r:x', eventId: '$a', senderId: '@bea:x', senderName: 'Bea', trustIssue: null}
 const message = (over: object = {}) => ({...about, kind: 'm.text', caption: null, body: 'coming?', status: 'sent', attachment: null, content: {}, ...over}) as unknown as Message
-const reminder = (over: object = {}) => ({id: 'one', ...about, text: 'coming?', at: 1000, ...over})
+const reminder = (over: object = {}) => ({id: 'one', ...about, text: 'coming?', picture: null, at: 1000, ...over})
 const saved = (revision: number, ...reminders: object[]) => ({id: LIST, revision, reminders})
 
-const setUp = ({content = null as unknown, state = 'plain', can_seal = true, sync = 'live'} = {}) => {
-  const server = {content, state, can_seal, sync}
+const setUp = ({content = null as unknown, state = 'plain', can_seal = true, sync = 'live', ignored = [] as string[], ignoredUsers = undefined as (() => Promise<string[]>) | undefined} = {}) => {
+  const server = {content, state, can_seal, sync, ignored}
   const setSealedData = vi.fn(async ({content}: {content: unknown}) => {
     Object.assign(server, {content, state: 'sealed'})
     return null
@@ -21,12 +24,15 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
     return null
   })
   const {engine, emit} = fakeEngine({
-    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData, setData},
+    account: {sealedData: async () => ({content: server.content, state: server.state, can_seal: server.can_seal}), setSealedData, setData, ignoredUsers: ignoredUsers ?? (async () => server.ignored)},
     session: {syncStatus: async () => ({state: server.sync})},
   })
   const changed = vi.fn(async () => {})
-  const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore)
-  return {reminders, server, setSealedData, setData, emit, changed, engine}
+  /** What there's of a photo that was loaded. */
+  const forReminder = vi.fn(async (): ReturnType<LoadedPictures['forReminder']> => null)
+  const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore, {note: () => {}, forReminder})
+  reminders.list() // as achat does at its start
+  return {reminders, forReminder, server, setSealedData, setData, emit, changed, engine}
 }
 const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(() => {
   const list = reminders.list()
@@ -235,4 +241,118 @@ it('leaves out what another version of achat may have written differently', asyn
     expect(await read(reminders)).toEqual([])
     expect(reminders.version()).toBeNull()
   }
+})
+
+it('keeps the little picture of a photo, but not beside a warning', async () => {
+  const {reminders, forReminder} = setUp()
+  const picture = {kind: 'm.image' as const, jpeg: jpeg()}
+  forReminder.mockResolvedValue(picture)
+  await read(reminders)
+  await reminders.set(message({kind: 'm.image'}), 1)
+  expect(reminders.list()![0].picture).toEqual(picture)
+  await reminders.set(message({kind: 'm.image', trustIssue: {text: 'Not encrypted', level: 'warning'}}), 1)
+  expect(reminders.list()![0].picture).toBeNull()
+})
+
+it('lets go of pictures where a list gets too long, the latest first, and never of a reminder or its words', async () => {
+  const {reminders, server, forReminder} = setUp()
+  const words = '👍'.repeat(140)
+  await read(reminders)
+  forReminder.mockResolvedValue({kind: 'm.image', jpeg: jpeg(64, 2700)})
+  for (let i = 0; i < 20; i++) await reminders.set(message({eventId: `$photo${i}`, body: words}), 100 + i)
+  const withPicture = () => reminders.list()!.filter(({picture}) => picture).map(({eventId}) => eventId)
+  const before = withPicture()
+  expect(before.length).toBeGreaterThan(5)
+  expect(before).toEqual(Array.from({length: before.length}, (_, i) => `$photo${i}`))
+  forReminder.mockResolvedValue(null)
+  for (let i = 0; i < 20; i++) await reminders.set(message({eventId: `$words${i}`, body: words}), 1000 + i)
+  expect(withPicture().length).toBeLessThan(before.length)
+  expect(reminders.list()!.map(({text}) => text)).toEqual(Array(40).fill(words))
+  expect(sentSize(server.content)).toBeLessThanOrEqual(60_000)
+})
+
+it('reads what an earlier version has set, or has written anew without what it didn’t know', async () => {
+  const before = {id: 'one', roomId: '!r:x', eventId: '$a', at: 1000, senderName: 'Bea', text: 'coming?', trustIssue: null}
+  const {reminders} = setUp({state: 'sealed', content: saved(1, before)})
+  expect(await read(reminders)).toEqual([{...before, senderId: null, picture: null}])
+})
+
+it('keeps the picture that a reminder has when it’s set anew where the photo isn’t loaded, unless it’s hidden by now', async () => {
+  const {reminders, forReminder} = setUp()
+  const picture = {kind: 'm.image' as const, jpeg: jpeg()}
+  forReminder.mockResolvedValueOnce(picture)
+  await read(reminders)
+  const photo = (over: object = {}) => message({kind: 'm.image', attachment: {spoiler: null}, ...over})
+  await reminders.set(photo(), 1)
+  await reminders.set(photo(), 2)
+  expect(reminders.list()).toMatchObject([{at: 2, picture}])
+  await reminders.set(photo({attachment: {spoiler: ''}}), 3)
+  expect(reminders.list()).toMatchObject([{at: 3, picture: null}])
+})
+
+it('keeps every reminder of a list that’s too long even without pictures', async () => {
+  const many = Array.from({length: 150}, (_, i) => reminder({id: `${i}`, eventId: `$${i}`, at: i, text: '👍'.repeat(140)}))
+  const {reminders} = setUp({state: 'sealed', content: saved(1, ...many)})
+  await read(reminders)
+  await reminders.move('0', 1000)
+  expect(reminders.list()).toHaveLength(150)
+})
+
+describe('of someone who’s ignored', () => {
+  const photo = reminder({picture: {kind: 'm.image', jpeg: jpeg()}})
+  const list = {state: 'sealed', content: saved(1, photo, reminder({id: 'two', eventId: '$b', senderId: null}))}
+  const [HIDDEN, SHOWN] = [[['', false], ['coming?', false]], [['coming?', true], ['coming?', false]]]
+  const shownIn = (reminders: ReturnType<typeof setUp>['reminders']) => reminders.list()?.map(({text, picture}) => [text, !!picture]) ?? null
+  const live = {type: 'sync_status', state: 'live'} as const
+
+  it('says nothing of the message, and keeps it for when that changes', async () => {
+    const {reminders, server, emit} = setUp({...list, ignored: ['@bea:x']})
+    await read(reminders)
+    expect(shownIn(reminders)).toEqual(HIDDEN)
+    await reminders.move('one', 1)
+    expect(server.content).toMatchObject({reminders: [{...photo, at: 1}, {}]})
+    server.ignored = []
+    emit({type: 'account_data_changed', event_type: 'm.ignored_user_list'})
+    await vi.waitFor(() => expect(shownIn(reminders)).toEqual(SHOWN))
+  })
+
+  it('takes everybody for ignored while the server doesn’t say, and asks again once there’s a connection', async () => {
+    const ignoredUsers = vi.fn(async () => [] as string[]).mockRejectedValueOnce(new Error('offline'))
+    const {reminders, emit, changed} = setUp({...list, ignoredUsers})
+    await read(reminders)
+    expect(shownIn(reminders)).toEqual(HIDDEN)
+    changed.mockClear()
+    emit(live)
+    await vi.waitFor(() => expect(shownIn(reminders)).toEqual(SHOWN))
+    expect(changed).toHaveBeenCalled()
+    emit(live)
+    expect(ignoredUsers).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows reminders without waiting for ever, and takes an answer that comes late', async () => {
+    vi.useFakeTimers()
+    const {promise, resolve} = Promise.withResolvers<string[]>()
+    const {reminders} = setUp({...list, ignoredUsers: () => promise})
+    reminders.list()
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(shownIn(reminders)).toBeNull()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(shownIn(reminders)).toEqual(HIDDEN)
+    resolve([])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(shownIn(reminders)).toEqual(SHOWN)
+  })
+
+  it('goes by the newest answer, whichever comes last', async () => {
+    const [first, second] = [Promise.withResolvers<string[]>(), Promise.withResolvers<string[]>()]
+    const ignoredUsers = vi.fn(() => second.promise).mockReturnValueOnce(first.promise)
+    const {reminders, emit} = setUp({...list, ignoredUsers})
+    reminders.list()
+    emit({type: 'account_data_changed', event_type: 'm.ignored_user_list'})
+    second.resolve(['@bea:x'])
+    await read(reminders)
+    first.resolve([])
+    await Promise.resolve()
+    expect(shownIn(reminders)).toEqual(HIDDEN)
+  })
 })

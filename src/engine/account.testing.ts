@@ -78,8 +78,8 @@ export class Account {
     })))
   }
 
-  /** It hears nothing of what others do, except by asking. */
-  device(turn: Turn = async () => {}) {
+  /** It hears nothing of what others do, except by asking. The server drops the signature of a device whose own keys it doesn't have yet. */
+  device(turn: Turn = async () => {}, isKnown = () => true) {
     const calls: string[] = []
     /** The server does it, or not, and the answer arrives, or not. */
     const ask = async <T>(call: string, act: () => T): Promise<T> => {
@@ -150,7 +150,8 @@ export class Account {
       },
       recoverIdentity: async ({recovery_key: key, turn_on_backup: isWanted}: {recovery_key: string; turn_on_backup: boolean}) => {
         if (!this.opensIdentity(key)) throw new EngineError('recover', '{"code":"denied"}')
-        here.identity = known.signedBy = this.identity
+        here.identity = this.identity
+        if (isKnown()) known.signedBy = this.identity
         const id = this.ids[key]
         const stored = await ask('see the backup key', () => this.secrets.backup[id])
         if (stored && stored === this.backup) {

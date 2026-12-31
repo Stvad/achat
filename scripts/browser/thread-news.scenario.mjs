@@ -7,9 +7,9 @@ export const prepare = async (context, about) => {
   await pretendPush(context, about)
   await context.addInitScript(() => {
     if (!localStorage.getItem('achat.notifications')) localStorage.setItem('achat.notifications', '{"wanted":true}')
-    const tags = () => JSON.parse(localStorage.getItem('test.shown') ?? '[]')
-    const close = tag => localStorage.setItem('test.shown', JSON.stringify(tags().filter(other => other !== tag)))
-    ServiceWorkerRegistration.prototype.getNotifications = async () => tags().map(tag => ({tag, close: () => close(tag)}))
+    const shown = () => JSON.parse(localStorage.getItem('test.shown') ?? '[]')
+    const close = tag => localStorage.setItem('test.shown', JSON.stringify(shown().filter(other => other.tag !== tag)))
+    ServiceWorkerRegistration.prototype.getNotifications = async () => shown().map(one => ({...one, close: () => close(one.tag)}))
     // The service worker, which takes them down, knows only real ones.
     const postMessage = ServiceWorker.prototype.postMessage
     ServiceWorker.prototype.postMessage = function (data, ports) {
@@ -46,10 +46,12 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const toList = () => page.getByRole('link', {name: 'Back to rooms'}).click()
   const badge = name => page.getByRole('link', {name}).locator('.badge')
   const goTo = (...parts) => page.evaluate(address => { location.hash = address }, `#/room/${parts.map(encodeURIComponent).join('/')}`)
-  const showing = tags => page.evaluate(given => localStorage.setItem('test.shown', JSON.stringify(given)), tags)
+  /** Each with the messages that it's about, as the service worker notes them (`compose` in public/sw.js). `threadId` is missing where it couldn't say. */
+  const showing = all => page.evaluate(given => localStorage.setItem('test.shown', JSON.stringify(given)),
+    all.map(({tag, threadId, ids}) => ({tag, data: {threadId, ids, arrived: ids.at(-1)}})))
   const shows = async (what, ...tags) => {
     if (browserName !== 'chromium') return // the others offer no push here
-    await until(what, () => page.evaluate(expected => localStorage.getItem('test.shown') === expected, JSON.stringify(tags)))
+    await until(what, () => page.evaluate(expected => JSON.stringify(JSON.parse(localStorage.getItem('test.shown') ?? '[]').map(({tag}) => tag)) === expected, JSON.stringify(tags)))
   }
   const said = body => until(`Bob to get “${body}”`, () => eventsIn(bob, roomId).find(event => event.getContent().body === body))
   const threadOf = event => (event.getWireContent()['m.relates_to']?.rel_type === 'm.thread' ? event.getWireContent()['m.relates_to'].event_id : null)
@@ -176,7 +178,10 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
   await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
   const [anywhere, inItself, inItsThread] = [roomId, `${roomId} room`, `${roomId} ${rootId}`] // `tagOf` in public/sw.js
-  await showing([anywhere, inItself, inItsThread, `${roomId} $read`])
+  await showing([
+    {tag: anywhere, ids: [knivesId, besidesId]}, {tag: inItself, threadId: null, ids: [besidesId]}, {tag: inItsThread, threadId: rootId, ids: [knivesId]},
+    {tag: `${roomId} $read`, threadId: rootId, ids: [foundId]}, // read long ago
+  ])
   await openRoom(page, /Secret plans/)
   await rowIn(room, 'who else is coming?').waitFor()
   await until('it to count as read in the room', async () => (await receiptsIn(alice, roomId))[besidesId]?.['m.read']?.[alice.getUserId()])
@@ -219,12 +224,12 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   }
   // The room itself has unread messages. Their badge would be taken for that of the reply, and what comes after a press stays new.
   await markAsRead()
-  await sendInThread(bob, longRoom, farId, 'and another')
+  const {event_id: anotherId} = await sendInThread(bob, longRoom, farId, 'and another')
   await badge(/Long read/).waitFor()
   await markAsRead()
   const {event_id: elsewhereId} = await sendInThread(bob, longRoom, farId, 'read on the other device')
   await badge(/Long read/).waitFor()
-  await showing([`${longRoom} ${farId}`])
+  await showing([{tag: `${longRoom} ${farId}`, threadId: farId, ids: [anotherId, elsewhereId]}])
   const answer = await post(`${homeserver}/_matrix/client/v3/rooms/${longRoom}/receipt/m.read/${elsewhereId}`, alice.getAccessToken(), {thread_id: farId})
   assert.equal(answer.status, 200)
   await until('what was read elsewhere to be read here', async () => !(await badge(/Long read/).count()))

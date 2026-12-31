@@ -49,18 +49,27 @@ const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu',
 /** Nobody hits the same point twice. Farther off it's a tap on something else, however soon. */
 const NEAR_PX = 40
 type Where = Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>
+type Press = globalThis.MouseEvent
+const dropping = new Set<(event: Press) => boolean>()
+/** Whether the press that's going on is dropped here. For what listens on the window from the start, and so hears of it before that. */
+export const isDropped = (event: Press) => [...dropping].some(drops => drops(event))
 const dropTaps = ({timeStamp, clientX, clientY}: Where, goOn: boolean) => {
   let until = timeStamp + SECOND_TAP_MS
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Whether that place was touched again. Until then, what has the same time still belongs to the first tap. */
   let isNext = false
-  const drop = (event: PointerEvent | globalThis.MouseEvent) => {
-    const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
-    if (isNear && event.type === 'pointerdown') isNext = true
+  const isNear = (event: Press) => Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
+  const drops = (event: Press) => {
+    if (isNear(event) && event.type === 'pointerdown') isNext = true
     const isLater = event.timeStamp > timeStamp || (isNext && event.timeStamp === timeStamp)
-    if (!isNear || !isLater || event.timeStamp >= until) return
+    return isNear(event) && isLater && event.timeStamp < until
+  }
+  const drop = (event: Press) => {
+    // Who pressed elsewhere in between means the next one here.
+    if (!goOn && event.type === 'pointerdown' && !isNear(event)) until = -Infinity
+    if (!drops(event)) return
     event.stopImmediatePropagation()
-    if (event.type === 'click' || event.type === 'mousedown') event.preventDefault() // or a link would still lead away, and the text box lose the focus
+    if (['click', 'mousedown', 'contextmenu'].includes(event.type)) event.preventDefault() // or a link would still lead away, the text box lose the focus, and the browser's own menu open
     if (!goOn) return
     until = event.timeStamp + (event.type === 'pointerdown' ? 2 : 1) * SECOND_TAP_MS // the finger can take its time to lift
     stopLater()
@@ -68,8 +77,12 @@ const dropTaps = ({timeStamp, clientX, clientY}: Where, goOn: boolean) => {
   // Later than it has to be: a slow device gets to a tap late.
   const stopLater = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => TAPS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
+    timer = setTimeout(() => {
+      dropping.delete(drops)
+      TAPS.forEach(name => removeEventListener(name, drop, true))
+    }, 5 * SECOND_TAP_MS)
   }
+  dropping.add(drops)
   TAPS.forEach(name => addEventListener(name, drop, true))
   stopLater()
 }

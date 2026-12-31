@@ -13,6 +13,7 @@ import {safeMimeType} from './mimeType'
 import {takeOutLocation} from './placeInFile'
 import {inTime} from './people'
 import {answerTo} from './replies'
+import {createLoadedPictures} from './reminderPictures'
 import {isHeic, showable, smallerPhotos, type SmallerPhotos} from './smallerPhotos'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
@@ -39,6 +40,8 @@ export interface OutgoingAttachment {
   caption?: string
   /** Sends it although it may say where it was taken in a way that can't be taken out. Only after asking. */
   evenWithPlace?: boolean
+  /** Whoever sends it was told that its place stays out. So it does, also if the room keeps places by now. */
+  withoutPlace?: boolean
   /** Others see it only after a tap, if their app knows of that. */
   spoiler?: boolean
   /** As for a text, for the caption. */
@@ -60,7 +63,7 @@ export interface Attachments {
   /** src/chat/smallerPhotos.ts */
   smallerPhotos: SmallerPhotos
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
-   *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
+   *  a file whose place is `unclear`, unless it goes with its place or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: FileOf): Promise<Blob | null>
@@ -143,8 +146,14 @@ export const sourceOfTiny = (file: FileOf): string | null => {
   return kind === 'm.sticker' || isLight(file) || !isEncryptedSource(source) ? source : null
 }
 
-export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {
+export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}, loaded = createLoadedPictures()): Attachments => {
   const {engine} = core
+  /** Also for reminders, which have to make do with what's here. */
+  const noting = (load: (file: FileOf) => Promise<Blob | null>) => async (file: FileOf) => {
+    const picture = await load(file)
+    loaded.note(file, picture)
+    return picture
+  }
   let limit: Promise<number | null> | undefined
   // Asked again while it isn't known. The server refuses files that are too large anyway.
   const uploadLimit = () => (limit ??= engine.rpc.messages.mediaConfig().then(({upload_size}) => upload_size, () => null).then(max => {
@@ -167,7 +176,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     limit: uploadLimit,
     smallerPhotos,
-    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
+    send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, withoutPlace, spoiler, voice, replyTo, threadId}) => {
       const began = performance.now()
       const redrawn = await showable(chosen)
       // Once for both checks: on a bad connection each time can take long, and by now it can't be cancelled.
@@ -177,7 +186,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
         if (why) throw new Error(why)
       }
       refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
-      const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
+      const keepsPlace = !withoutPlace && await location.isKept(roomId) // asked last: drawing takes a while
       const {file, unclear} = keepsPlace ? {file: redrawn, unclear: false} : await takeOutLocation(redrawn)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
       refuseTooLarge(file) // a PNG can have grown
@@ -193,7 +202,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
         throw error
       })
     },
-    preview: async message => {
+    preview: noting(async message => {
       const {thumbnail} = message.content
       const animated = message.attachment?.animated
       // A thumbnail of a moving picture stands still.
@@ -201,14 +210,14 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
       return waitForFile(engine, message, undefined, animated || isLight(message) ? 0 : THUMBNAIL_PX)
-    },
-    tiny: async file => {
+    }),
+    tiny: noting(async file => {
       const source = sourceOfTiny(file)
       if (source === null) return null
       // Asked for as `preview` does it, so that the engine has it already where the message itself was shown.
       if (source === file.content.thumbnail) return new Blob([await engine.media(source)], {type: 'image/jpeg'})
       return waitForFile(engine, file, undefined, isEncryptedSource(source) || isLight(file) ? 0 : TINY_PX)
-    },
+    }),
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null
       return new ImageData(new Uint8ClampedArray(decode(attachment.blurhash, BLUR_PX, BLUR_PX)), BLUR_PX, BLUR_PX)

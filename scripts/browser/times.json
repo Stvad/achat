@@ -1,7 +1,6 @@
 {
  "chromium": {
   "asleep": 95,
-  "before-sending": 14,
   "beside": 16,
   "bridged-chats": 59,
   "calls": 12,
@@ -21,7 +20,6 @@
   "extension-from-message": 20,
   "extension-hangs": 47,
   "extension-points": 23,
-  "extension-update": 12,
   "extension-update-room": 27,
   "extensions": 31,
   "extensions-for-everyone": 8,
@@ -31,7 +29,6 @@
   "forward": 17,
   "full-device": 14,
   "half-deployed": 10,
-  "happenings": 11,
   "header": 13,
   "joined-later": 9,
   "key-fetching": 20,
@@ -126,7 +123,6 @@
  },
  "webkit": {
   "asleep": 88,
-  "before-sending": 16,
   "beside": 21,
   "bridged-chats": 63,
   "calls": 13,
@@ -146,7 +142,6 @@
   "extension-from-message": 21,
   "extension-hangs": 100,
   "extension-points": 23,
-  "extension-update": 13,
   "extension-update-room": 28,
   "extensions": 31,
   "extensions-for-everyone": 9,
@@ -156,7 +151,6 @@
   "forward": 36,
   "full-device": 1,
   "half-deployed": 15,
-  "happenings": 33,
   "header": 13,
   "joined-later": 24,
   "key-fetching": 13,
