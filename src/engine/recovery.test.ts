@@ -194,6 +194,20 @@ describe('a new recovery key for a new account', () => {
       expect(await unlockOn(Infinity)).toEqual([0])
     })
 
+    it('stays unlocked if signing this device again fails, as after somebody made another recovery key meanwhile', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const account = newAccount()
+      const key = await createRecoveryKey(account.device().me)
+      const {me} = newDevice(account, 3)
+      const unlocked = unlockWithRecoveryKey(me, key)
+      await vi.advanceTimersByTimeAsync(0)
+      await account.replaceKeyElsewhere()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await unlocked).toBe('opened')
+      expect(warned).toHaveBeenCalledOnce()
+      warned.mockRestore()
+    })
+
     it('makes nothing if they never come', async () => {
       const {me, calls} = newDevice(newAccount(), Infinity)
       const refused = expect(createRecoveryKey(me)).rejects.toThrow('didn’t say what your account has')

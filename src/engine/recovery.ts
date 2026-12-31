@@ -106,7 +106,7 @@ export const unlockWithRecoveryKey = async (me: Me, key: string): Promise<Backup
   // With the key, the account has signed this device. The server drops the signature of one that it doesn't know yet, and nothing sends that again.
   // Whatever goes wrong here, the messages are open already.
   const identity = await onceKnown(() => askForIdentity(me).catch(() => null)).catch(() => null)
-  if (identity?.exists && !identity.signedThisDevice) await recover(me.engine, key, false).catch(error => console.warn('This device couldn’t be signed again', error))
+  if (identity && !identity.signedThisDevice) await recover(me.engine, key, false).catch(error => console.warn('This device couldn’t be signed again', error))
   return backup
 }
 
