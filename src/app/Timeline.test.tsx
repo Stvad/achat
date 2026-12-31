@@ -225,6 +225,7 @@ it('goes to what they sent before the conversation had loaded', async () => {
   await open()
   await load([...before, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
   expect(topOf(rows().at(-1)!)).toBe(view - height)
+  expect(markRead, 'nobody has seen the others yet').not.toHaveBeenCalled()
 })
 
 it('doesn’t take one from before for that, though it comes with the rest only then', async () => {

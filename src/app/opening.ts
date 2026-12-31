@@ -273,11 +273,11 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       setOpening(now => ({...now, ...(now.absence && wasAtEnd ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
     }, [isStopped]),
     vouch,
-    /** `isTheirDoing`: whether the person has just done it themselves. */
+    /** `isTheirDoing`: whether the person has just done it themselves. Says whether they’re done with all that’s there. */
     clear: useCallback((isTheirDoing: boolean) => {
       // One that waited can go out by itself, above all that they missed.
-      const {isAway, wasAway} = latest.current
-      const isDone = isTheirDoing && !isAway && !wasAway && !wasHidden.current
+      const {isAway, wasAway, showing: hasShown} = latest.current
+      const isDone = isTheirDoing && hasShown && !isAway && !wasAway && !wasHidden.current
       if (isDone) vouch()
       setOpening(now => ({...now, ...DONE, absence: now.absence}))
       return isDone
