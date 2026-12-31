@@ -5,13 +5,26 @@ import {expect, it} from 'vitest'
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
 const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=\w+:$)/m)
 const jobCalled = name => jobs.find(job => job.startsWith(`${name}:`))
-const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)[1].split(', ')
+const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)?.[1].split(', ') ?? []
+const draftJobs = readFileSync('.github/workflows/draft.yml', 'utf8').split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(Boolean)
+/** What each of a job's machines is told to do. */
+const machinesOf = job => {
+  const [browsers, parts] = [listIn(job, 'browser'), listIn(job, 'part')]
+  return (parts.length ? parts : [null]).flatMap(part => (browsers.length ? browsers : [null]).map(browser => ({browser, part})))
+}
 
 it('leaves nothing out on GitHub', () => {
-  expect(jobCalled('rest')).toContain('- run: pnpm check --without test:browser\n')
+  expect(jobCalled('rest')).toContain('- run: pnpm check --without test --without test:browser\n')
+  expect(jobCalled('unit')).toContain('- run: pnpm test --shard ${{ matrix.part }}\n')
   const browser = jobCalled('browser')
   expect(browser).toContain('- run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}\n')
-  expect(browser).toContain('      matrix:\n        browser: [chromium, webkit]\n        part: [1/3, 2/3, 3/3]\n    runs-on:')
+  expect(browser).toContain('        browser: [chromium, webkit]\n')
+  for (const job of [jobCalled('unit'), browser]) {
+    const parts = listIn(job, 'part')
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`))
+    expect(job).not.toMatch(/\b(exclude|include):/)
+  }
   // What is skipped counts as passed. For a draft it's every job, and then the run says that it was skipped.
   for (const job of jobs) expect(job).toMatch(/^ {4}if: \$\{\{ (!cancelled\(\) && )?!github\.event\.pull_request\.draft \}\}$/m)
   expect(workflow.match(/\bif: /g)).toHaveLength(jobs.length)
@@ -24,29 +37,25 @@ it('never has a run that leaves everything out cancel one that doesn’t', () =>
   expect([groupOf('pull_request', false), groupOf('pull_request', true), groupOf('push'), groupOf('workflow_dispatch')]).toEqual(['the pull request', 'this run', 'this run', 'this run'])
 })
 
-it('gives pull requests and drafts fourteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
-  const draft = readFileSync('.github/workflows/draft.yml', 'utf8').split('\n  draft:\n')[1]
-  const all = [jobCalled('rest'), jobCalled('browser'), draft]
-  const groupsIn = (event_name, runs, jobs = all) => new Set(jobs.flatMap(job => {
+it('gives pull requests and drafts thirteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
+  const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
-    const parts = job.includes('matrix:') ? ['chromium', 'webkit'].flatMap(browser => ['1/3', '2/3', '3/3'].map(part => ({browser, part}))) : [{}]
-    // Every pull request here has an odd number: which one it is must not matter.
-    return runs.flatMap(run => parts.map(matrix => new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run * 1000, run_number: run, event: {number: 201}}, matrix, (text, end) => String(text).endsWith(end))))
-  }))
-  const runs = Array.from({length: 40}, (_, i) => 200 + i)
-  expect(groupsIn('pull_request', runs).size).toBe(14)
-  for (const job of all) for (const run of runs) {
-    const [one, next] = [run, run + 1].map(each => groupsIn('pull_request', [each], [job]))
-    expect([...one].filter(group => next.has(group)), `runs ${run} and ${run + 1}`).toEqual([])
-  }
-  for (const event of ['push', 'workflow_dispatch']) expect(groupsIn(event, runs).size).toBe(7 * runs.length)
+    return runs.flatMap(run => machinesOf(job).map(matrix =>
+      new Function('github', 'matrix', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run}, matrix)))
+  })
+  const [runs, checking] = [[201, 202, 203], jobs.filter(job => !job.startsWith('check:'))]
+  const ofOne = new Set(groupsIn('pull_request', [201], checking))
+  expect(ofOne.size).toBe(13)
+  expect(groupsIn('pull_request', [201], checking)).toHaveLength(13) // its own don't wait for each other
+  expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs]))).toEqual(ofOne)
+  for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(13 * runs.length)
 })
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
-  const steps = job => job.slice(job.indexOf('    steps:\n')).trim()
-  const [, draft] = readFileSync('.github/workflows/draft.yml', 'utf8').split('\n  draft:\n')
-  expect(steps(draft)).toBe(steps(jobCalled('rest')))
-  expect(draft).toContain('    if: github.event.pull_request.draft\n')
+  const without = (job, what) => job.split('\n').filter(line => !what.test(line)).join('\n').trim()
+  expect(draftJobs.map(job => without(job, /^ {4}if: /))).toEqual([jobCalled('rest'), jobCalled('unit')].map(job => without(job, /^ {4}if: /)))
+  for (const job of draftJobs) expect(job).toContain('    if: github.event.pull_request.draft\n')
+  expect(draftJobs.some(job => job.startsWith('check:'))).toBe(false)
 })
 
 it('passes on GitHub only if every job did', () => {
