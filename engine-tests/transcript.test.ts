@@ -17,9 +17,9 @@ it('is on the message as it was heard, in open rooms and encrypted ones, and tha
   const {room_id: workshop} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
   await bob.joinRoom(workshop)
   const {id: locked} = await newRoom('Private')
-  const {chat, me: {session}, untilItHas} = await open()
-  // Or her voice message isn't encrypted for this device.
-  await untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await alice.getCrypto()!.getUserDeviceInfo([session.user_id])).get(session.user_id)?.has(session.device_id))
+  const {chat, me: {session}, untilBobKnowsIt, untilItHas} = await open()
+  // Or her voice message isn't encrypted for this device. Bob isn't needed here, but what he waits for on the server is.
+  await Promise.all([untilBobKnowsIt(), untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await alice.getCrypto()!.getUserDeviceInfo([session.user_id])).get(session.user_id)?.has(session.device_id))])
 
   /** Puts these words on a voice message of hers, and gives what Bob gets, and what achat then shows. */
   const transcribe = async (room: string, heard: string) => {
