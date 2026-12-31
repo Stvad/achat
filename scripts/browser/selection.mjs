@@ -37,9 +37,10 @@ export const usedBy = (file, read) => {
 /**
  * Why each of `rare` runs, by scenario. Those that are missing needn't.
  * `changed` is what differs from code that was checked: `{path, isNew}`.
+ * `now` is when the code is from: the same on every machine, whenever it starts.
  * `everywhere` and `uses` are what the tests as a whole and each scenario are made of, and `touched` is touched.json.
  */
-export const whyRun = ({rare, changed, everywhere, uses, touched, now = Date.now()}) => {
+export const whyRun = ({rare, changed, everywhere, uses, touched, now}) => {
   const why = new Map()
   const run = (scenarios, reason) => scenarios.forEach(scenario => why.has(scenario) || why.set(scenario, reason))
   if (now - Date.parse(touched.at) > GOOD_FOR_DAYS * 24 * 3_600_000) run(rare, 'touched.json is too old')

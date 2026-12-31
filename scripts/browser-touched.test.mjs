@@ -27,10 +27,16 @@ it('says nothing of a stand-in for another version', () => {
 
 it('knows only files of which it’s sure', () => {
   const files = filesOf({
-    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'public/sw/tap.js', 'public/sw/other.js'],
-    links: {'src/one.ts': new Set(['place', 'media'])}, seen: new Set(['src/one.ts', 'public/sw/tap.js']), elsewhere: new Set(['src/worker.ts']),
+    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'src/constants.ts', 'public/sw/tap.js', 'public/sw/unknown.js'],
+    links: {'src/one.ts': new Set(['place', 'media'])}, seen: new Set(['src/one.ts', 'public/sw/tap.js']), built: new Set(['src/one.ts', 'src/worker.ts', 'src/constants.ts']), elsewhere: new Set(['src/worker.ts']),
   })
   expect(files).toEqual({'src/one.ts': ['media', 'place'], 'src/types.ts': [], 'public/sw/tap.js': []})
+})
+
+it('has a folder’s index be about what the whole folder is about', () => {
+  const ours = ['src/a/index.ts', 'src/a/One.tsx', 'src/b/index.ts', 'src/c.ts']
+  expect(filesOf({ours, links: {'src/a/One.tsx': new Set(['place']), 'src/c.ts': new Set(['media'])}, seen: new Set(ours), built: new Set(ours), elsewhere: new Set()}))
+    .toEqual({'src/a/index.ts': ['place'], 'src/a/One.tsx': ['place'], 'src/b/index.ts': [], 'src/c.ts': ['media']})
 })
 
 it('takes the machines’ records together only if they had the same build', () => {

@@ -167,7 +167,7 @@ export const merge = async ({number, dryRun = false, approved = null}, tools) =>
       git(...PUSH, 'origin', `${commit}:refs/heads/${branch}`)
       await ask(async () => {
         // What's live was checked. What's only on main may not have passed yet.
-        const live = await readLive()
+        const live = await readLive().catch(() => '')
         await startCheck(branch, /^[0-9a-f]{40}$/.test(live) ? live : '')
         return true
       })

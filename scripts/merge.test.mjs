@@ -122,10 +122,10 @@ describe('merging a pull request', () => {
 
   it('has them compared with what’s live, not with main, where something may have failed', async () => {
     const commit = 'c'.repeat(40)
-    for (const [version, since] of [[commit, commit], ['dev', '']]) {
+    for (const [i, [version, since]] of [[commit, commit], ['dev', ''], ['no answer', '']].entries()) {
       moveMain(`other for ${version}`)
-      await run({}, {readLive: () => version, isStopped: () => started.length === (since ? 1 : 2)})
-      expect(started.at(-1).since).toBe(since)
+      await run({}, {readLive: () => { if (version === 'no answer') throw new Error(version); return version }, isStopped: () => started.length > i})
+      expect(started.map(one => one.since)[i]).toBe(since)
     }
   })
 

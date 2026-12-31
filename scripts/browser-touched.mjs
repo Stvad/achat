@@ -30,11 +30,12 @@ export const linksOf = (recorded, rare, originOf) => {
   for (const [key, all] of runs) {
     const [file, span] = key.split(' ')
     const [start, end] = span.split('-').map(Number)
-    const origin = originOf(file, start)
-    if (!origin) continue
-    seen.add(origin)
     const cuts = [...new Set([start, ...all.flatMap(({without}) => without.flat())])].filter(at => at < end)
     for (const at of cuts) {
+      // Of each piece, because the outermost function is a whole file of the build, of many of ours.
+      const origin = originOf(file, at)
+      if (!origin) continue
+      seen.add(origin)
       const who = all.filter(({without}) => !without.some(([from, to]) => at >= from && at < to)).map(({scenario}) => scenario)
       if (who.filter(scenario => !rare.includes(scenario)).length <= FEW) who.filter(scenario => rare.includes(scenario)).forEach(scenario => (links[origin] ??= new Set()).add(scenario))
     }
@@ -42,10 +43,16 @@ export const linksOf = (recorded, rare, originOf) => {
   return {links, seen}
 }
 
-/** All of `ours`, the code of the app. Those that run outside of a page, or that nobody recorded, are left out, and then count for all. */
-export const filesOf = ({ours, links, seen, elsewhere}) => Object.fromEntries(ours
-  .filter(file => !elsewhere.has(file) && (seen.has(file) || !file.startsWith('public/')))
-  .map(file => [file, [...links[file] ?? []].sort()])) // none for types, which are nowhere in the build
+/** All of `ours`, the code of the app. `built` are those that are in the build, `elsewhere` those that run outside of a page. If it isn't known
+ *  what runs one, it's left out, and then counts for all. A folder's index says which parts there are, and every scenario runs that. So it's
+ *  about what the whole folder is about. */
+export const filesOf = ({ours, links, seen, built, elsewhere}) => Object.fromEntries(ours
+  .filter(file => !elsewhere.has(file) && (seen.has(file) || !(built.has(file) || file.startsWith('public/')))) // none runs types
+  .map(file => {
+    const folder = /^(.+\/)index\.tsx?$/.exec(file)?.[1]
+    const about = folder ? ours.filter(other => other.startsWith(folder)) : [file]
+    return [file, [...new Set(about.flatMap(other => [...links[other] ?? []]))].sort()]
+  }))
 
 /** By the names of each part's files, which have a hash of what's in them. With files of two builds, half of what ran would count as nothing. */
 export const areOneBuild = parts => new Set(parts.map(names => [...names].sort().join())).size === 1
@@ -85,7 +92,7 @@ export const write = (folder, commit) => {
   const {links, seen} = linksOf(recorded, rare, build.originOf)
   const usedInPages = new Set(Object.values(recorded).flatMap(files => Object.keys(files)))
   const ours = execFileSync('git', ['ls-tree', '-r', '--name-only', commit, 'src', 'shared', 'public/sw', 'public/sw.js'], {encoding: 'utf8'}).trim().split('\n').filter(file => /\.(tsx?|js)$/.test(file) && !/\.(test|testing)\.tsx?$/.test(file))
-  const files = filesOf({ours, links, seen, elsewhere: new Set(build.paths.filter(path => !usedInPages.has(path)).flatMap(build.sourcesOf))})
+  const files = filesOf({ours, links, seen, built: new Set(build.paths.flatMap(build.sourcesOf)), elsewhere: new Set(build.paths.filter(path => !usedInPages.has(path)).flatMap(build.sourcesOf))})
   // Hardly any runs nothing of its own, so something may have gone wrong. Then it always runs.
   const linked = new Set(Object.values(files).flat())
   const known = rare.filter(name => recorded[name] && linked.has(name))
