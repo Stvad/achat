@@ -21,7 +21,8 @@ const ROUND_MS = 60_000
 /**
  * A test that `property` holds. The gate tries `cases` cases, the same ones each time. With
  * `FUZZ_TIME_MS` it goes on with new ones for that long, in rounds of `cases`. The property gets one
- * case at a time and is always waited for, so it may replace globals.
+ * case at a time, so it may replace globals. But the case in which a round is cut off, after `ROUND_MS`,
+ * goes on beside the next test.
  */
 export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> | fc.IAsyncProperty<T>): void => {
   const [budget, seed, path] = [number('FUZZ_TIME_MS'), number('FUZZ_SEED'), process.env.FUZZ_PATH || undefined]
