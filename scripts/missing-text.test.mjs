@@ -211,6 +211,15 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.history.some(({body}) => body.includes('Dinner'))).toBe(false)
   })
 
+  it('leaves the text there if it can’t be read afterwards whether it still may be', async () => {
+    let shown = 0
+    const phone = closed({before: async () => { if (++shown === 2) phone.breakAt('/show') }})
+    await phone.push(encrypted)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(phone.shown.size).toBe(1)
+    expect(phone.history.at(-1).body).toContain('Dinner')
+  })
+
   it('fills in the right one of several, whatever came meanwhile', async () => {
     let calls = 0
     const phone = closed({fetchKey: vi.fn(() => {

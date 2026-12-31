@@ -362,6 +362,46 @@ it('says no more than the person chose', async () => {
   expect(nothing.now(GROUP)).toEqual(['achat', '2 new messages'])
 })
 
+it('shows the least while it can’t be read what was chosen, or what an extension wants of the room', async () => {
+  for (const path of ['/show', '/rooms']) {
+    const {push, now, breakAt} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {show: 'nothing'}}}})
+    breakAt(path)
+    await push(text('Are you coming?'))
+    expect(now(GROUP), path).toEqual(['achat', 'New message'])
+  }
+})
+
+it('leaves a notification there if it can’t be read afterwards whether it still may be', async () => {
+  let made
+  made = device({before: async () => made.breakAt('/show')})
+  await made.push(text('Are you coming?'))
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: Are you coming?'])
+  expect(made.history).toHaveLength(1)
+
+  let isBroken = false
+  made = device({before: async () => { if (isBroken) made.breakAt('/show') }})
+  await made.push({eventId: '$1', ...text('one')})
+  await made.push({eventId: '$2', ...text('two')})
+  isBroken = true
+  await made.tell(GROUP, ['$1', '$2'], 1)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+})
+
+it('goes by the lesser of what this version and one before it have kept', async () => {
+  const [all, some] = [{chosen: {show: 'message'}, rooms: ROOMS}, {chosen: {show: 'name'}, rooms: {}}]
+  const hidden = {chosen: {show: 'message'}, rooms: {[GROUP]: {name: 'Dinner', look: {show: 'nothing'}}}}
+  for (const [known, expected] of [[[all, some], 'New message from Bob'], [[some, all], 'New message from Bob'], [[all, hidden], 'New message'], [[hidden, all], 'New message'], [[all, all], 'Bob: Hi']]) {
+    const {self, push, now} = device()
+    self.keptForNotifications.known = async () => known
+    await push(text('Hi'))
+    expect(now(GROUP)).toEqual([expected === 'New message' ? 'achat' : 'Dinner', expected])
+  }
+  const {self, push, now} = device({decryptMessage: async ({onlyCertain}) => (onlyCertain ? undefined : {type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}})})
+  self.keptForNotifications.known = async () => [all, {...all, chosen: {show: 'message', onlyCertain: true}}]
+  await push({roomId: SECRET, ...encrypted()}, 1000)
+  expect(now(SECRET)).toEqual(['Plans', 'New message from Bob'])
+})
+
 it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New message']]])('goes by a choice of “%s” made while a message is being read', async (show, expected) => {
   const decryptMessage = () => new Promise(resolve => setTimeout(resolve, 500, {type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}}))
   const {push, now, choose} = device({decryptMessage})

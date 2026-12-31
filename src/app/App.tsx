@@ -22,7 +22,7 @@ import {forgetUploadSpeed} from '@/chat/uploadSpeed'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {wayToInstall} from '@/features/installOffer'
-import {forgetNotifications, lookAtKept} from '@/features/messagePush'
+import {forgetKept, forgetNotifications, lookAtKept} from '@/features/messagePush'
 import {forgetWorkshop} from '@/features/changeThis/workshop'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
@@ -269,6 +269,8 @@ const findSession = async (engine: Engine, error?: string): Promise<Phase> => {
   }
   // After a forced sign-out the engine keeps the account's messages and keys.
   const ended = (await engine.rpc.session.listAccounts()).findLast(account => account.needs_reauth)
+  // A version of achat that kept this elsewhere leaves it behind on signing out. Waited for, so that it can't meet the next login.
+  if (!ended) await forgetKept().catch(e => console.warn('What notifications knew is still here', e))
   if (!ended || error || signIn) return {kind: 'signed-out', engine, error, hasKeys: !!ended}
   // Our own server doesn't know about it, and would go on. Signing in again brings them back.
   void forgetReminderPushes(() => true).catch(e => console.warn('Reminders may still arrive', e))

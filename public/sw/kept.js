@@ -7,21 +7,19 @@
 {
   /** Not named like the engine's (PREFIX in src/engine/device.ts): signing out has to wait for those. */
   const [DATABASE, STORE] = ['kept-for-notifications', 'kept']
-  /** Where it was before. Read if there's nothing new yet, because a page from before this goes on writing there. */
+  /** Beside the paths, another one after each signing out. Whoever still has a place from before that neither reads nor writes in the next one. */
+  const MADE = 'made'
+  /** Where it was in versions before this. One of those can be open in another tab, or be back, and then goes on writing there. */
   const OLD = 'achat-room-names-v1'
   /** Safari's storage now and then never answers, and a notification has to be shown all the same. A page has time. */
   const ANSWER_MS = 'document' in globalThis ? 10_000 : 1500
+  /** Signing out waits 10 seconds for all of this (src/engine/device.ts), which takes two steps. */
+  const FORGET_MS = 3000
 
-  const within = async (work, otherwise) => {
+  const inTime = async (work, ms = ANSWER_MS) => {
     let timer
-    const late = new Promise(resolve => { timer = setTimeout(resolve, ANSWER_MS, otherwise) })
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The browser’s storage doesn’t answer.')), ms) })
     return Promise.race([work, late]).finally(() => clearTimeout(timer))
-  }
-  const LATE = Symbol('late')
-  const inTime = async work => {
-    const done = await within(work, LATE)
-    if (done === LATE) throw new Error('The browser’s storage doesn’t answer.')
-    return done
   }
 
   /** Null if there's none, and it mustn't be made. */
@@ -34,98 +32,144 @@
       else opening.transaction.abort()
     }
     opening.onerror = () => (isMissing ? resolve(null) : reject(opening.error))
-    opening.onsuccess = () => {
-      const database = opening.result
-      // Signing out deletes it. Whoever still has this one writes nothing any more, so nothing comes back.
-      database.onversionchange = () => database.close()
-      resolve(database)
+    opening.onsuccess = () => resolve(opening.result)
+  })
+  /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
+   *  disk. Null if there's no database. Whatever takes too long isn't done later either. */
+  const act = (mode, work, {mayCreate = false, ms} = {}) => {
+    let [isLate, transaction] = [false, null]
+    const run = async () => {
+      const database = await connect(mayCreate)
+      if (!database) return null
+      try {
+        if (isLate) return null
+        return await new Promise((resolve, reject) => {
+          transaction = database.transaction(STORE, mode)
+          const answer = work(transaction.objectStore(STORE))
+          transaction.oncomplete = () => resolve(answer?.())
+          transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up, or somebody has signed out.'))
+        })
+      } finally {
+        database.close()
+      }
     }
-  })
-  /** Resolves once it's on disk. */
-  const act = (database, mode, ask) => inTime(new Promise((resolve, reject) => {
-    const transaction = database.transaction(STORE, mode)
-    const request = ask(transaction.objectStore(STORE))
-    transaction.oncomplete = () => resolve(request.result)
-    transaction.onabort = () => reject(transaction.error ?? new Error('The browser gave up.'))
-  }))
-  const placeIn = database => ({
-    match: async path => {
-      const text = await act(database, 'readonly', store => store.get(path))
-      return text === undefined ? undefined : new Response(text)
-    },
-    put: async (path, response) => {
-      const text = await response.text()
-      await act(database, 'readwrite', store => store.put(text, path))
-    },
-    delete: async path => act(database, 'readwrite', store => store.delete(path)),
-    keys: async () => (await act(database, 'readonly', store => store.getAllKeys())).map(path => ({url: new URL(path, 'https://kept.here').href})),
-  })
+    return inTime(run(), ms).catch(error => {
+      isLate = true
+      try {
+        transaction?.abort()
+      } catch {
+        // It's over already.
+      }
+      throw error
+    })
+  }
+  /** For who has signed in when it was `made`. */
+  const placeOf = made => {
+    const here = async (mode, work) => {
+      const done = await act(mode, store => {
+        store.get(MADE).onsuccess = ({target}) => { if (target.result !== made) store.transaction.abort() }
+        return work(store)
+      })
+      if (done === null) throw new Error('Somebody has signed out.')
+      return done
+    }
+    return {
+      match: async path => {
+        const text = await here('readonly', store => {
+          const asked = store.get(path)
+          return () => asked.result
+        })
+        return text === undefined ? undefined : new Response(text)
+      },
+      put: async (path, response) => {
+        const text = await response.text()
+        await here('readwrite', store => void store.put(text, path))
+        // From now on, no other choice counts.
+        if (path === '/show') await dropOld().catch(error => console.warn('What notifications knew before is still there', error))
+      },
+      delete: async path => here('readwrite', store => void store.delete(path)),
+      keys: async () => (await here('readonly', store => {
+        const asked = store.getAllKeys()
+        return () => asked.result
+      })).filter(path => path !== MADE).map(path => ({url: new URL(path, 'https://kept.here').href})),
+    }
+  }
   const NOWHERE = {match: async () => undefined, put: async () => {}, delete: async () => {}, keys: async () => []}
 
-  /** Takes over what a version before this has left. */
-  const move = async place => {
-    if (!await caches.has(OLD)) return
-    const old = await caches.open(OLD)
-    for (const {url} of await place.match('/show') ? [] : await old.keys()) {
-      const path = new URL(url).pathname
-      const kept = await old.match(path)
-      if (kept) await place.put(path, kept)
+  /** Null if there's none. */
+  const openOld = async () => {
+    if (!await inTime(caches.has(OLD))) return null
+    const old = await inTime(caches.open(OLD))
+    return {
+      match: path => inTime(old.match(path)), put: (path, response) => inTime(old.put(path, response)),
+      delete: path => inTime(old.delete(path)), keys: () => inTime(old.keys()),
     }
-    await caches.delete(OLD)
   }
-
-  /** One connection for all, for as long as it works. */
-  let current = null
-  const connected = async mayCreate => {
-    const database = await inTime(connect(mayCreate))
-    if (!database) return null
-    database.onclose = () => { current = null } // the browser's process for it has ended
-    const place = placeIn(database)
-    const {onversionchange} = database
-    database.onversionchange = () => {
-      current = null
-      onversionchange()
-    }
-    return place
-  }
-  const opened = async mayCreate => {
-    const mine = current ??= connected(mayCreate)
-    try {
-      const place = await mine
-      if (!place && current === mine) current = null
-      return place
-    } catch (error) {
-      if (current === mine) current = null
-      throw error
-    }
+  const dropOld = async ms => inTime(caches.delete(OLD), ms)
+  /** All of it, by path. */
+  const readOld = async () => {
+    const old = await openOld()
+    const paths = (await old?.keys() ?? []).map(({url}) => new URL(url).pathname)
+    return Promise.all(paths.map(async path => [path, await (await old.match(path)).text()]))
   }
 
   // Tests run the page's push code without a browser, where there's no `self`, or give it a place of their own.
   ;(typeof self === 'undefined' ? globalThis : self).keptForNotifications ??= {
-    /** For the page. Makes it if it isn't there. */
+    /** For the page. Makes it if it isn't there, with what a version before this has left. */
     make: async () => {
-      const place = await opened(true) ?? await opened(true) // the first one can have been somebody's who mustn't make it
-      await move(place).catch(error => console.warn('What notifications knew before couldn’t be taken over', error))
-      return place
+      const old = await readOld().catch(error => {
+        console.warn('What notifications knew before couldn’t be taken over', error)
+        return []
+      })
+      const mine = String(Math.random())
+      return placeOf(await act('readwrite', store => {
+        const [made, show] = [store.get(MADE), store.get('/show')]
+        show.onsuccess = () => {
+          if (made.result === undefined) store.put(mine, MADE)
+          if (show.result === undefined) for (const [path, text] of old) store.put(text, path)
+        }
+        return () => made.result ?? mine
+      }, {mayCreate: true}))
     },
     /** For the service worker. After signing out there's nothing, and nothing is made. */
     open: async () => {
-      const place = await opened(false).catch(() => null)
-      if (place && await place.match('/show').catch(() => undefined)) return place
-      return await caches.has(OLD).catch(() => false) ? caches.open(OLD) : NOWHERE
+      const made = await act('readonly', store => {
+        const asked = store.get(MADE)
+        return () => asked.result
+      }).catch(() => undefined)
+      return typeof made === 'string' ? placeOf(made) : await openOld().catch(() => null) ?? NOWHERE
     },
-    /** For signing out, from the page. Empty first, because something can keep the browser from deleting it. */
-    forget: async () => {
-      await caches.delete(OLD)
-      if (!(await inTime(indexedDB.databases())).some(({name}) => name === DATABASE)) return
-      const place = await opened(false)
-      if (place) for (const {url} of await place.keys()) await place.delete(new URL(url).pathname)
-      current = null
-      await within(new Promise((resolve, reject) => {
-        const deleting = indexedDB.deleteDatabase(DATABASE)
-        deleting.onsuccess = () => resolve()
-        deleting.onerror = () => reject(deleting.error)
-      }))
+    /** What the person `chosen` has, and what's known of the `rooms`. Nothing after signing out. Two if a version before this has written since:
+     *  nobody can say which is newer, so the lesser counts. Rejects if it can't be read, which mustn't pass for that nothing is known. */
+    known: async () => {
+      const PATHS = ['/show', '/rooms']
+      const before = async () => {
+        const old = await openOld()
+        return old && Promise.all(PATHS.map(async path => (await old.match(path))?.text()))
+      }
+      const [here, old] = await Promise.allSettled([act('readonly', store => {
+        const asked = PATHS.map(path => store.get(path))
+        return () => asked.map(({result}) => result)
+      }), before()])
+      if (here.status === 'rejected') throw here.reason
+      if (old.status === 'rejected' && !here.value?.[0]) throw old.reason
+      return [here.value, old.value].flatMap(one => (one?.[0] ? {chosen: JSON.parse(one[0]) ?? {}, rooms: JSON.parse(one[1] ?? '{}') ?? {}} : []))
+    },
+    /** For signing out, from the page. It's emptied first, because something can keep the browser from deleting it. Each step is tried whatever
+     *  comes of the others, and only while it's still `wanted`: after waiting, what's there can be the next login's. */
+    forget: async (wanted = () => true) => {
+      const forgetHere = async () => {
+        const failure = await act('readwrite', store => { if (wanted()) store.clear() }, {ms: FORGET_MS}).then(() => null, error => error)
+        if (!wanted()) return
+        await inTime(new Promise((resolve, reject) => {
+          const deleting = indexedDB.deleteDatabase(DATABASE)
+          deleting.onsuccess = () => resolve()
+          deleting.onerror = () => reject(deleting.error)
+        }), FORGET_MS).catch(() => { if (failure) throw failure }) // or it's empty, which is enough
+      }
+      const results = await Promise.allSettled([forgetHere(), wanted() && dropOld(FORGET_MS)])
+      const failed = results.find(({status}) => status === 'rejected')
+      if (failed) throw failed.reason
     },
   }
 }

@@ -785,6 +785,16 @@ describe('before signing in', () => {
     expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
   })
 
+  it('leaves nothing for notifications of an account that’s gone, also if it signed out in a version that didn’t know of it', async () => {
+    names = 'Dinner'
+    account.wasSignedOut = true
+    await start()
+    expect(names, 'the server ended the login, and it can come back').toBe('Dinner')
+    account.wasSignedOut = false
+    await start()
+    expect([names, page.querySelector('form')]).toEqual([null, expect.anything()])
+  })
+
   it('nor when the page was loaded again for that', async () => {
     account.wasSignedOut = true
     sessionStorage.setItem('achat.sign-in-again', 'yes')

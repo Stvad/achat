@@ -171,7 +171,7 @@ export interface Kept {
   keys(): Promise<readonly {url: string}[]>
 }
 /** From public/sw/kept.js, which the service worker runs, too. */
-const shared = () => (globalThis as unknown as {keptForNotifications: {make(): Promise<Kept>; open(): Promise<Kept>; forget(): Promise<void>}}).keptForNotifications
+const shared = () => (globalThis as unknown as {keptForNotifications: {make(): Promise<Kept>; open(): Promise<Kept>; forget(wanted?: () => boolean): Promise<void>}}).keptForNotifications
 const rememberShown = async (kept?: Kept) => (kept ?? await openKept()).put('/show', Response.json({show: shownInNotifications(), ...(showsOnlyCertain() && {onlyCertain: true}), ...(isApple() && {opensAddress: true})}))
 
 /** Of `NotificationLook`, what the service worker goes by. */
@@ -215,6 +215,7 @@ export interface KnownRoom {
 export const openKept = (): Promise<Kept> => shared().make()
 /** The same, but makes nothing where nobody has signed in. */
 export const lookAtKept = (): Promise<Kept> => shared().open()
+export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
 /** What the service worker noted about notifications (public/sw/notes.js). */
 const NOTES = ['/taps', '/texts', '/pushes']
@@ -297,7 +298,7 @@ export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promi
  *  it may show once more after showing something. */
 const wipe = async (wanted = () => true): Promise<void> => {
   try {
-    await shared().forget()
+    await forgetKept(wanted)
   } finally {
     if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
   }

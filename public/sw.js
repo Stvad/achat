@@ -603,9 +603,6 @@ const QUIET_MS = 60_000
 /** How many messages a notification knows to be in it. */
 const REMEMBERED = 50
 
-/** What the person chose, `show` first of all. Nothing after signing out, or once notifications are off. Read in one go: a part that's missing
- *  because reading it failed would count as another choice. */
-const chosen = async () => await self.notes.read(openKept(), '/show').catch(() => undefined) ?? {}
 /** Whether it may say where something was said. */
 const isOpen = show => show === 'message' || show === 'name'
 /** From the least on. */
@@ -613,12 +610,17 @@ const SAYS = ['nothing', 'name', 'message']
 /** What to show of a room: what the person chose, or less if an extension says so. What it doesn't know counts as the least. */
 const leastOf = (show, most) =>
   (show === undefined || most === undefined || most === null ? show : SAYS[Math.max(0, Math.min(...[show, most].map(one => SAYS.indexOf(one))))])
-/** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
+/** What's known of a room, and what to show of it by what the person chose. No `show` after signing out, or once notifications are off, and
+ *  also if it `isUnsure`, because it couldn't be read. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [{show, opensAddress, onlyCertain}, known] = await Promise.all([chosen(), storedThere('/rooms', roomId)])
-  const room = known ?? {}
-  return {room, show: leastOf(show, room.look?.show), opensAddress, onlyCertain: onlyCertain === true}
+  const known = await self.keptForNotifications.known().catch(() => null)
+  const rooms = (known ?? []).map(({rooms}) => rooms[roomId] ?? {})
+  const [show, ...others] = (known ?? []).map(({chosen}, at) => leastOf(chosen.show, rooms[at].look?.show))
+  return {
+    room: rooms.find(({name}) => name !== undefined) ?? rooms[0] ?? {}, show: others.reduce(leastOf, show), isUnsure: !known,
+    opensAddress: known?.[0]?.chosen.opensAddress, onlyCertain: !!known?.some(({chosen}) => chosen.onlyCertain === true),
+  }
 }
 
 /** What a notification says, by its data: as many of its messages as aren't read yet. */
@@ -709,8 +711,11 @@ const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
   for (const one of await self.registration.getNotifications({tag})) if (!arrived || one.data?.arrived === arrived) one.close()
 }
-/** Not once somebody has signed out, or chose to see less. */
-const mayStillSay = async ({roomId, show}) => SAYS.indexOf((await knownOf(roomId)).show) >= SAYS.indexOf(show)
+/** Not once somebody has signed out, or chose to see less. If that can't be read now, what was read right before still counts. */
+const mayStillSay = async ({roomId, show}) => {
+  const known = await knownOf(roomId)
+  return known.isUnsure || SAYS.indexOf(known.show) >= SAYS.indexOf(show)
+}
 /** After an older one has got over a newer one: it knows nothing of the messages since. */
 const putRight = async (tag, race) => {
   const mayShow = await mayStillSay(race.there.data)
@@ -837,7 +842,7 @@ const fillAll = async (tag, {roomId}, texts) => {
     if (!done.size) return done
     await give(tag, data, {...look, ...addressFor(data, known), renotify: false, silent: true, actions: [REPLY]})
     const now = await knownOf(roomId)
-    if (now.show === show && now.onlyCertain === onlyCertain) return done
+    if (now.isUnsure || (now.show === show && now.onlyCertain === onlyCertain)) return done
     await takeDown(tag) // signed out meanwhile, or chose to see less
     return new Set()
   }
@@ -897,7 +902,8 @@ const handleMessage = async push => {
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
-      const isOutdated = wanted(await knownOf(roomId)) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
+      const after = await knownOf(roomId)
+      const isOutdated = !after.isUnsure && wanted(after) !== wanted(known) // Signed out, or chose to see less, while it was being put together.
       // On screen the app shows the message itself, and how many are unread. A newer one stays.
       if (isOutdated || inUse) await takeDown(tag, data.arrived)
       else if (show && !isAboutReaction && Number.isSafeInteger(unread)) await self.navigator.setAppBadge?.(unread)
