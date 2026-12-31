@@ -128,7 +128,7 @@ describe('a commit, however it was checked,', () => {
   beforeEach(() => checkedItself())
 
   it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/browser/parts.mjs', 'scripts/browser/selection.mjs', 'scripts/browser/touched.json', 'scripts/already-checked.mjs',
-    'vite.config.ts', 'vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
+    'vite.config.ts', 'vitest.config.ts', 'engine-tests/vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
     github[CHANGES].files.push({filename, status: 'modified'})
     expect(await why()).toContain(filename)
   })

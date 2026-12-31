@@ -1,6 +1,9 @@
 // @vitest-environment node
-import {readdirSync, readFileSync} from 'node:fs'
-import {expect, it} from 'vitest'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {expect, it, onTestFinished} from 'vitest'
 import {ALL, PARTS} from './check.mjs'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
@@ -39,6 +42,25 @@ it('has all but the browser tests in one part or another, and of what’s split 
     const pieces = tasks.map(([, ...args]) => args.join(' ')).sort()
     expect(pieces, name).toEqual(tasks.length === 1 ? [''] : tasks.map((_, i) => `--shard ${i + 1}/${tasks.length}`))
   }
+})
+
+it('runs each task of a part, builds first for those that need it, and fails if one does', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-check-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  writeFileSync(join(folder, 'pnpm'), `#!/bin/sh\necho "$*" >> '${folder}/calls'\n[ "$2" != "$FAILS" ]\n`, {mode: 0o755})
+  const check = (args, FAILS = '') => {
+    writeFileSync(join(folder, 'calls'), '')
+    const {status, stdout} = spawnSync(process.execPath, ['scripts/check.mjs', ...args], {encoding: 'utf8', env: {...process.env, PATH: `${folder}:${process.env.PATH}`, FAILS}})
+    return {status, says: stdout.trim().split('\n').at(-1), calls: readFileSync(join(folder, 'calls'), 'utf8').trim().split('\n').sort()}
+  }
+  const asked = tasks => tasks.map(task => ['run', ...task].join(' '))
+  for (const [part, tasks] of [...Object.entries(PARTS), [null, ALL]]) {
+    const needsBuild = tasks.some(([name]) => name === 'test:push')
+    expect(check(part ? ['--part', part] : [])).toEqual({status: 0, says: 'check: PASS', calls: [...asked(tasks), ...(needsBuild ? ['run build'] : [])].sort()})
+  }
+  expect(check(['--part', '3/3'], 'test')).toMatchObject({status: 1, says: 'check: FAIL (test)'})
+  expect(check(['--part', '1/3'], 'build')).toMatchObject({status: 1, says: 'check: FAIL (build)'})
+  expect(check(['--part', '4/3']).status).toBe(1)
 })
 
 it('gives the small machines only what they can finish: GitHub ends their jobs after 15 minutes, whatever limit stands there', () => {
