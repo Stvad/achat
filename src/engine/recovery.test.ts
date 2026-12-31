@@ -126,7 +126,7 @@ describe('a new recovery key for a new account', () => {
         const answer = await account.fetch(...asked)
         return ++looks > after ? answer : Response.json({...await answer.json(), device_keys: {'@me:x': {}}, failures: {}})
       })
-      return account.device()
+      return account.device(undefined, () => looks >= after)
     }
 
     it('waits for them, as they’re on their way right after signing in', async () => {
@@ -155,6 +155,57 @@ describe('a new recovery key for a new account', () => {
       await refused
       await vi.advanceTimersByTimeAsync(60_000)
       expect(changes(calls)).toEqual([])
+    })
+
+    const unlockOn = async (after: number, failsFirst = false) => {
+      const account = newAccount()
+      const key = await createRecoveryKey(account.device().me)
+      const {me, calls} = newDevice(account, after)
+      const {recoverIdentity} = me.engine.rpc.encryption
+      const signed: number[] = []
+      me.engine.rpc.encryption.recoverIdentity = async how => {
+        signed.push(Date.now())
+        return recoverIdentity(how)
+      }
+      const usual = fetch
+      let isFirst = failsFirst
+      vi.stubGlobal('fetch', async (...asked: Parameters<typeof fetch>) => {
+        if (!isFirst) return usual(...asked)
+        isFirst = false
+        return Response.json({errcode: 'M_LIMIT_EXCEEDED'}, {status: 429})
+      })
+      const began = Date.now()
+      const unlocked = unlockWithRecoveryKey(me, key)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls, 'the messages are open at once').toContain('see backup')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await unlocked).toBe('opened')
+      return signed.map(at => at - began)
+    }
+
+    it.each([false, true])('signs this device again once the server has them, after opening the messages (with a server that refuses a look: %s)', async failsFirst => {
+      const [first, second, ...more] = await unlockOn(3, failsFirst)
+      expect([first, more]).toEqual([0, []])
+      expect(second).toBeGreaterThan(0)
+    })
+
+    it('signs it once if the server had them all along, and opens the messages also if they never come', async () => {
+      expect(await unlockOn(0)).toEqual([0])
+      expect(await unlockOn(Infinity)).toEqual([0])
+    })
+
+    it('stays unlocked if signing this device again fails, as after somebody made another recovery key meanwhile', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const account = newAccount()
+      const key = await createRecoveryKey(account.device().me)
+      const {me} = newDevice(account, 3)
+      const unlocked = unlockWithRecoveryKey(me, key)
+      await vi.advanceTimersByTimeAsync(0)
+      await account.replaceKeyElsewhere()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await unlocked).toBe('opened')
+      expect(warned).toHaveBeenCalledOnce()
+      warned.mockRestore()
     })
 
     it('makes nothing if they never come', async () => {

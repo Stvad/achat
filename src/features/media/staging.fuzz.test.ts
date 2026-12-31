@@ -38,13 +38,12 @@ const pickedFile = ({no}: Picked, isBig: boolean, slow: (bytes: ArrayBuffer) => 
   return Object.defineProperties(file, {arrayBuffer: {value: () => slow(bytes)}, ...(isBig && {size: {value: TOO_BIG}})})
 }
 const wordsIn = (caption = '') => caption.split(/\s+/).filter(Boolean).map(word => Number(word.slice(1)))
-const keepsPlaces = (room: string) => room === '!b'
 /** The server won't take these. */
 const isRefused = (no: number) => no % 7 === 5
 const placeIn = (no: number): PlaceIn => (['known', 'none', 'unclear'] as const)[no % 3]
 
 const step = fc.record({
-  act: fc.oneof({weight: 8, arbitrary: fc.constant('answer')}, {weight: 5, arbitrary: fc.constantFrom('add', 'send', 'type', 'decide')}, {weight: 5, arbitrary: fc.constantFrom('wait', 'remove', 'clear', 'visit', 'close', 'look', 'size', 'photo size')}),
+  act: fc.oneof({weight: 8, arbitrary: fc.constant('answer')}, {weight: 5, arbitrary: fc.constantFrom('add', 'send', 'type', 'decide')}, {weight: 5, arbitrary: fc.constantFrom('wait', 'remove', 'clear', 'visit', 'close', 'look', 'size', 'photo size', 'open', 'places', 'another device')}),
   pick: fc.nat(11), ok: mostly,
 })
 fuzz('sends each file and each word under it once, or still has it, however often achat closes', 80, fc.asyncProperty(
@@ -59,6 +58,9 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
       const words: Thing[] = []
       const here = <T extends Thing>(all: readonly T[], place: Place) => all.filter(one => one.is === 'here' && one.place === place.name)
       let pages = 0
+      /** The rooms that are set to keep places. */
+      const keeping = new Set(['!b'])
+      const setKeeping = (room: string, keep: boolean) => void (keep ? keeping.add(room) : keeping.delete(room))
 
       const open = async (slowly = false) => {
         const createDrafts = await loadDrafts()
@@ -85,9 +87,9 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         const refused = new Set<File>()
         const going = new Set<File>()
         /** What was there when somebody pressed Send, and still has to go. */
-        const asked = new Map<string, {files: number[]; words: number[]; isLess?: boolean}>()
+        const asked = new Map<string, {files: number[]; words: number[]; isLess?: boolean; saysNoPlace: boolean}>()
 
-        const send = async (room: string, {file, caption, threadId, evenWithPlace}: OutgoingAttachment) => {
+        const send = async (room: string, {file, caption, threadId, evenWithPlace, withoutPlace}: OutgoingAttachment) => {
           const place = placeOf(room, threadId ?? null)
           const expected = asked.get(place)!
           const picked = files[Number(file.name)]
@@ -98,7 +100,9 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             expect(stage.items.filter(isBeingMade).map(({file}) => file.name), 'the smaller one is still being made').not.toContain(file.name)
             if (madeFor.has(file)) expect(madeFor.get(file), 'the size that was chosen last').toBe(stage.size)
             if (photosOf.has(picked.no)) expect(photosOf.get(picked.no)![stage.photoSize], 'the size of a photo that was chosen last').toBe(file)
-            if (located.has(file) && placeIn(picked.no) === 'unclear' && !keepsPlaces(room)) expect(evenWithPlace, 'nobody was asked').toBe(true)
+            if (expected.saysNoPlace) expect(withoutPlace, 'as the dialog said when Send was pressed').toBe(true)
+            expect(withoutPlace, 'as the dialog says now').toBe(stage.keepsPlaces === false)
+            if (located.has(file) && placeIn(picked.no) === 'unclear' && withoutPlace) expect(evenWithPlace, 'nobody was asked').toBe(true)
             expect(going.has(file), 'it’s on its way already').toBe(false)
             expect(refused.has(file), 'the server won’t take it').toBe(false)
             const said = wordsIn(caption)
@@ -107,6 +111,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             else if (expected.files.length === 1 && !expected.isLess) expect(expected.words, 'the words under one of them').toEqual([])
             if (said.length) expected.words = []
           })
+          if (placeIn(picked.no) === 'unclear' && !withoutPlace && !keeping.has(room) && !evenWithPlace) throw new Error('It may say where it was taken') // turned off at the last moment
           going.add(file)
           await later(() => {}).finally(() => going.delete(file))
           expected.files.shift()
@@ -118,6 +123,8 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         /** What there is of each photo, by its number. */
         const photosOf = new Map<number, Record<Stage['photoSize'], File>>()
         const isMade = (file: File) => madeFor.has(file) || (photosOf.get(Number(file.name))?.original ?? file) !== file
+        /** One is made at a time, also after nobody wants it any more. */
+        let photosBefore: Promise<unknown> = Promise.resolve()
         /** As photos are, even if nobody wants to know any more. */
         const isReadToTheEnd = ({name}: File) => Number(name) % 2 === 0
         const stopped = (signal: AbortSignal) => new Promise<never>((_, reject) => { signal.addEventListener('abort', () => reject(new Error('stopped'))) })
@@ -126,13 +133,21 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           refused.add(file)
           return 'too large'
         }).catch(() => null), limit: () => later(() => 100_000_000).catch(() => null), smallerPhotos: (file: File, signal: AbortSignal, onWork: (isAtWork: boolean) => void) => {
-          onWork(true)
-          return Promise.race([stopped(signal), later(() => {
-            const [high, small] = ['high', 'small'].map(() => new File([], file.name, {type: file.type, lastModified: file.lastModified}))
-            photosOf.set(Number(file.name), {high, small, original: file})
-            return {high, small}
-          }).catch(() => null).finally(() => onWork(false))])
-        }, location: {isKept: (room: string) => later(() => keepsPlaces(room)), look: (file: File, signal: AbortSignal) => {
+          const making = photosBefore.then(() => {
+            signal.throwIfAborted()
+            onWork(true)
+            return later(() => {
+              const [high, small] = ['high', 'small'].map(() => new File([], file.name, {type: file.type, lastModified: file.lastModified}))
+              if (!signal.aborted) photosOf.set(Number(file.name), {high, small, original: file}) // or the next try can still fail
+              return {high, small}
+            }).catch(() => null).finally(() => onWork(false))
+          })
+          photosBefore = making.catch(() => {})
+          return Promise.race([stopped(signal), making])
+        }, location: {isKept: (room: string) => {
+          const keeps = keeping.has(room)
+          return later(() => keeps)
+        }, keep: async (room: string, keep: boolean) => setKeeping(room, keep), look: (file: File, signal: AbortSignal) => {
           const looking = later(() => {
             if (!signal.aborted) located.add(file)
             return placeIn(Number(file.name))
@@ -194,6 +209,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           }
         }
         const act = async ({act, pick, ok}: {act: string; pick: number; ok: boolean}) => {
+          const said = PLACES.map(place => [place, stageAt(place)?.keepsPlaces] as const)
           if (act === 'answer') answer(pick, ok)
           else if (act === 'look') device.look()
           else if (act === 'wait') for (let i = 0; i < pick; i++) await turn()
@@ -202,7 +218,8 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
               const stage = stageAt(place)
               if (act === 'add') return true
               if (act === 'visit') return !stage || (!stage.items.length && stage.caption)
-              if (act.endsWith('size')) return stage?.items.length
+              if (act === 'another device') return true
+              if (act.endsWith('size') || act === 'open') return stage?.items.length
               if (act === 'remove' || act === 'clear') return stage?.items.length && (!stage.sending || stage.checking)
               return stage?.items.length && !stage.sending
             })
@@ -231,11 +248,14 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
                 for (const picked of added) if (picked.is === 'here' && !picked.isKept) unsafe.push(picked.no)
               })
             } else if (act === 'decide') staging.setEvenWithPlace(room, pick % 4 > 0)
+            else if (act === 'open') staging.askPlaces(room)
+            else if (act === 'places') void staging.setKeepsPlaces(room, pick % 2 > 0)
+            else if (act === 'another device') setKeeping(room, pick % 2 > 0)
             else if (act === 'size') staging.setSize(room, (['1080', '720', 'original'] as const)[pick % 3])
             else if (act === 'photo size') staging.setPhotoSize(room, (['high', 'small', 'original'] as const)[pick % 3])
             else if (act === 'type') staging.setCaption(room, `${caption} ${newWord()}`)
             else if (act === 'send') {
-              asked.set(place.name, {files: items.map(({file}) => Number(file.name)), words: wordsIn(caption)})
+              asked.set(place.name, {files: items.map(({file}) => Number(file.name)), words: wordsIn(caption), saysNoPlace: staging.of(room).keepsPlaces === false})
               void staging.send(room)
             } else if (act === 'visit') {
               wordsIn(caption).forEach(no => { words[no].is = 'in the box' })
@@ -252,6 +272,7 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
             }
           }
           await turn()
+          if (act !== 'places') for (const [place, before] of said) if (before === false) expect(stageAt(place)?.keepsPlaces, 'a no turns to yes only by a choice').not.toBe(true)
           check()
         }
         const unsafe: number[] = []
