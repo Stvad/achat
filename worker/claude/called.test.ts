@@ -114,7 +114,7 @@ describe('nobody does', () => {
   ])('leaves “%s” alone, which goes on about it after a pause', heard => expect(afterName(heard)).toBeNull())
 
   it.each([
-    "Claude don't worry about it, it's really not important.", 'Claude that was quick.', 'Claude, Ann is very happy with the folders, just so you know.',
+    "Claude don't worry about it, it's really not important.", "Claude, don't worry about it.", 'Claude that was quick.', 'Claude, Ann is very happy with the folders, just so you know.',
     'Claude, I love it.', 'Claude, I really like it.', 'Claude, I see it.', 'Claude, forget it.', 'Claude, good morning.', 'Claude, happy new year to you too.',
     'Claude, it works now.', "Claude, it's all good, false alarm, my wifi was off.", "Claude, it's fixed.", 'Claude, keep it up.', 'Claude, never mind, I found it myself.',
     'Claude, nice work on the search.', 'Claude, no worries. Take your time.', 'Claude, see you tomorrow.', 'Claude, thank you so much.', 'Claude, thanks.',

@@ -19,9 +19,9 @@ const isRequest = begins('', REQUEST)
 /** The model puts a comma after a name that's called, and none in “Claude said”. */
 const PAUSE = /^[,.:;!?]\s+(?!(?:who|which|and|or)\b)(?=\S)/i
 /** But also in “Claude, by the way, has …”. After a pause, those other words are requests too. */
-const isRequestAfterPause = begins('[,.:;!?]', String.raw`${REQUEST}|put|fix|change|build|move|help|look|check|use|do|don['’]t|rename|hide|open|explain|how|why|what(?! a\b)|where`)
+const isRequestAfterPause = begins('[,.:;!?]', String.raw`${REQUEST}|put|fix|change|build|move|help|look|check|use|do|don['’]t(?! (?:worry|bother))|rename|hide|open|explain|how|why|what(?! a\b)|where`)
 
-const HEDGE = String.raw`(?:(?:still|also|really|just|actually|definitely|do(?: not)?|don['’]t) ){0,3}`
+const HEDGE = String.raw`(?:(?:still|also|really|just|actually|definitely|do(?: not)?|don['’]t) )*`
 /** As in “I still want”. Only after the name itself: “Okay cloud, we really need more storage”. */
 const WISH = String.raw`(?:i ${HEDGE}think )?(?:i ${HEDGE}(?:want|need|would)|we ${HEDGE}(?:want|need|should|would)|(?:i|we)['’]d)`
 const isWish = begins('', WISH)

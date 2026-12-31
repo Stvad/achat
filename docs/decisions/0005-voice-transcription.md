@@ -53,29 +53,29 @@ When does “Claude …” call Claude, and when is it about Claude? `worker/cla
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
 - The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”.
 - “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
-- The others made clot, clod, cloud and more of the name. Those that are words of their own count only after a greeting or a pause, and with words that begin a request.
+- The others made clot, clod, cloud and more of the name. “Cloud” and “clot” are words of their own, so they count only with a request after a pause, or with “please” or “can you”.
 
 **Without a greeting** (2026-12-31). The owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. Six English voices said 57 sentences, each call once with a pause after the name and once without:
 
-- The model writes the comma only if there is a pause. Without one it writes “Claude make the dates bold”.
-- What's said about Claude comes out word for word: “makes”, “fixed”, “has”. So the form of the verb tells it apart from “make” and “fix the”.
+- Without a pause, the model writes no comma in 9 of 10 cases: “Claude make the dates bold”.
+- What's said about Claude comes out nearly word for word: “makes”, “fixed”, “has”. So the form of the verb tells it apart from “make” and “fix the”.
 - “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four. And “Claude put the button back” can be either. These do nothing.
 
 So after a pause nearly everything counts but thanks, questions about it (“Claude, does it even see …”) and what goes on about it (“Claude, by the way, has …”). Without a pause, it takes what can't go on about it (“make”, “I want”, “the search is slow”), and a longer message that later says “Can you …” or “Please …”.
 
-How well that does was tried with 230 ordinary sentences, written by a model that hadn't seen the rule, and read as text, with the comma and without it:
+This is how it does on 350 ordinary sentences by a model that hadn't seen the rule, read as text with the comma and without it. The rule wasn't changed for them:
 
-| Taken for a call | Before | At first sight | After one more fix |
-|---|---|---|---|
-| Said to Claude, with a pause (of 100) | 89 | 87 | 100 |
-| Said to Claude, without a pause (of 100) | 16 | 73 | 84 |
-| About Claude (of 100) | 1 | 1 | 1 |
-| Thanks and other remarks, with a pause (of 30) | 10 | 10 | 11 |
-| The same without a pause (of 30) | 0 | 6 | 5 |
+| Taken for a call | Before | Now |
+|---|---|---|
+| Said to Claude, with a pause (of 150) | 116 | 138 |
+| Said to Claude, without a pause (of 150) | 11 | 97 |
+| About Claude (of 150) | 2 | 3 |
+| Remarks that ask for nothing, with a pause (of 50) | 12 | 19 |
+| The same without a pause (of 50) | 0 | 7 |
 
-The last column flatters, because the fix came from these sentences. Of 120 sentences about Claude that were made to be hard, it takes 4 for a call (“Claude we should ask about that later”), and the rule before took 10.
+In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. That happens most with friendly remarks, such as “Claude, I tried the soup and it was really good” or “Hey Claude, thanks”. No person's voice was tried.
 
-In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. “Hey Claude, thanks” starts one, and so do longer thanks. No person's voice was tried.
+**To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good. Here, the first try took 87 of 100 calls with a pause, and 100 after it had been changed for the 13 others.
 
 ## Later
 
