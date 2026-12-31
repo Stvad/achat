@@ -1,11 +1,7 @@
-file:///home/runner/work/achat/achat/scripts/browser-test.mjs:27
-if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
-                   ^
-
-Error: There is no scenario called picture-captions-shots.
-    at file:///home/runner/work/achat/achat/scripts/browser-test.mjs:27:20
-    at ModuleJobSync.run (node:internal/modules/esm/module_job:679:46)
-    at node:internal/modules/run_main:199:19
-    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:105:5)
-
-Node.js v26.15.0
+(node:2836) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] picture-captions-shots: theirs
+[chromium] picture-captions-shots: small pictures: undefinedxundefined undefined of 143041, 800x600 26401 of 155643
+[chromium] picture-captions-shots: own
+browser-test: chromium picture-captions-shots passed (112.0s)
+browser-test: PASS
