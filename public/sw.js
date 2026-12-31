@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/onScreen.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -59,7 +59,7 @@ const keepWhole = async (response, start) => {
     const before = await keptText('/')
     if (start < newestKept) return
     // Or it's what is out since an engine was taken back. What the server answers now is.
-    if (mayBeOlder(text, start)) return await keepWhole(await fetch('/', {cache: 'no-store'}), ++starts)
+    if (mayBeOlder(text, start)) return await keepWhole(await download('/', {cache: 'no-store'}), ++starts)
     newestKept = start
     if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
@@ -120,18 +120,21 @@ const settle = async (entry, engine) => {
   const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
   let own = newest.includes(entry) ? await keptPage(NEWEST) : null
+  const isAnother = kept && metaIn(kept, 'engine') !== engine
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
+  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
+  const isNewer = async () => !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   if (!own && !kept.includes(entry)) {
+    // Before the server is asked: the browser can stop this while it waits for that.
+    if (isAnother && !await isNewer()) await cache.delete('/')
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
-    const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
+    const page = await download('/', {cache: 'no-cache'}).catch(() => null)
     if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
   // From now on, the version before this one starts only if it came back, and then this one isn't newer any more.
   if (own || kept.includes(entry)) await cache.delete(BEFORE)
-  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
-  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
-  const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
   const makesWay = async () => {
     const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
@@ -139,9 +142,9 @@ const settle = async (entry, engine) => {
     return lacking.some(Boolean) && !beingKept
   }
   // Looks no further for an older one: the browser can stop this at any time, and then that would open.
-  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
+  if (isAnother && (!await isNewer() || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
-    const next = own ?? await fetch('/', {cache: 'no-cache'})
+    const next = own ?? await download('/', {cache: 'no-cache'})
     const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
     const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
@@ -162,12 +165,12 @@ const settle = async (entry, engine) => {
 }
 
 const page = event => {
-  const fresh = fetch(event.request)
+  const fresh = download(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
     visit()
     const start = ++starts
-    event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
+    event.waitUntil(whileItComes(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error))))
   }
   const kept = keptPage()
   const works = fresh.then(async response => {
@@ -185,7 +188,7 @@ const page = event => {
     const before = await kept
     return before && await canStart(await before.clone().text()) ? before : works
   })
-  return Promise.race([works, slow])
+  return answerWhileItComes(Promise.race([works, slow]), () => keptPage())
 }
 
 /** For the page (src/app/updates.ts): `{here}` with the script of a version that's all here now, that there's no room for
@@ -230,12 +233,7 @@ const load = path => {
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const both = {visit: visits, heardAt: Date.now()}
-  const heard = () => { both.heardAt = Date.now() }
-  const answer = fetch(path, {cache: 'no-cache'}).then(response => {
-    heard()
-    follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
-    return response
-  })
+  const answer = download(path, {cache: 'no-cache'}, () => { both.heardAt = Date.now() })
   const kept = answer.then(async response => {
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
     // Unless an earlier download has ended after all: this one can still break off.
@@ -253,6 +251,38 @@ const load = path => {
   coming.set(path, both)
   kept.catch(() => {}).finally(() => coming.get(path) === both && coming.delete(path))
   return both
+}
+
+/** One more with each piece that any download brings. */
+let pieces = 0
+/** All that comes from achat's server for opening achat comes through here, or `untilQuiet` wouldn't know of it. */
+const download = async (request, options, heard = () => {}) => {
+  const hear = () => {
+    heard()
+    pieces++
+  }
+  const response = await fetch(request, options)
+  hear()
+  follow(response.clone(), hear).catch(() => {}) // whoever waits for the answer hears that it broke off
+  return response
+}
+/** So often is looked, and after so many looks in a row without a piece nothing more is expected. Looks, not time: while the device sleeps there are none. */
+const [LOOK_MS, QUIET_LOOKS] = [10_000, 6]
+const untilQuiet = async () => {
+  for (let [quiet, before] = [0, pieces]; quiet < QUIET_LOOKS; before = pieces) {
+    await new Promise(resolve => setTimeout(resolve, LOOK_MS))
+    quiet = pieces === before ? quiet + 1 : 0
+  }
+  // Whoever asks for one of these from now on asks the server, also in the same visit: a page that didn't get a file tries again.
+  for (const [path, {heardAt}] of coming) if (Date.now() - heardAt > LOOK_MS * (QUIET_LOOKS - 1)) coming.delete(path)
+}
+/** For all that waits for downloads, or one that never ends would keep a newer service worker away (rule 11). This stops none of them. */
+const whileItComes = work => Promise.race([work, untilQuiet()])
+/** The same for an answer that a page waits for, which has to be one: else what `instead` finds by then. */
+const answerWhileItComes = async (work, instead) => {
+  const answer = await whileItComes(work) ?? await instead?.()
+  if (!answer) throw new TypeError('Nothing has come for a minute')
+  return answer
 }
 
 const sizeOf = async answer => {
@@ -299,7 +329,7 @@ const noteNoRoom = async path => {
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
   visit()
-  const response = await fetch('/', {cache: 'no-store'})
+  const response = await download('/', {cache: 'no-store'})
   const copy = response.clone()
   await keepWhole(response, ++starts).catch(async error => {
     console.warn('The newest version isn’t kept', error)
@@ -314,12 +344,12 @@ const tellIfMissing = async ({isMissing}) => { if (isMissing) await tell('part-m
 const asset = async (event, path) => {
   const part = await keptPart(path)
   if (part) {
-    event.waitUntil(keepPart(path).catch(tellIfMissing)) // reads another copy, and loads it anew if that's broken
+    event.waitUntil(whileItComes(keepPart(path).catch(tellIfMissing))) // reads another copy, and loads it anew if that's broken
     return part
   }
   const {answer, kept} = load(path)
-  event.waitUntil(kept.catch(tellIfMissing))
-  return (await answer).clone()
+  event.waitUntil(whileItComes(kept.catch(tellIfMissing)))
+  return (await answerWhileItComes(answer)).clone()
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -396,7 +426,7 @@ const sendReports = async () => {
     const report = await (await cache.match(key))?.json()
     if (!report) return
     const response = await fetch('/push/test/received', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}),
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}), signal: AbortSignal.timeout(15_000),
     })
     if (response.status < 500) await cache.delete(key)
   }))
@@ -454,14 +484,14 @@ const handleReminder = async ({id}) => {
   const {room, show} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
-  await self.registration.showNotification(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
+  await self.onScreen.show(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
     body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
   })
 }
 
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-const openWindows = () => self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])
+const openWindows = () => self.notes.openWindows()
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */
@@ -593,8 +623,9 @@ let turn = Promise.resolve()
  *  gets stuck or fails doesn't hold up the next. */
 const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChangeQuietly() ? 0 : PATIENCE_MS))]).then(show, show))
 
-/** How many notifications the browser was given, and what the last of each tag says until it shows. */
+/** Goes up whenever the browser is given a notification or one is taken down, so that whoever has looked at what's there knows to look again. */
 let given = 0
+/** By tag, what the last one says until it shows. */
 const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
  *  that sound, not from the last message, or a long conversation would never make another. */
@@ -702,12 +733,28 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 /** By tag, how many are on their way at once, the newest of them that's there already, and the message whose notification was taken down. */
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
-const newestOf = one => one && (races.get(one.tag)?.there?.data ?? one.data)
-/** Closes the notification with this tag, or only that of the message that `arrived`. */
+const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
+/** Takes down the notifications with this tag, or only those of the message that `arrived`. Safari keeps several with the same tag. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  for (const one of await self.registration.getNotifications({tag})) if (!arrived || one.data?.arrived === arrived) one.close()
+  const before = given
+  const these = (await self.registration.getNotifications({tag})).filter(({data}) => !arrived || data?.arrived === arrived)
+  const canClose = await Promise.all(these.map(self.onScreen.canClose))
+  // A newer one is about to take its place, unless the browser keeps both, as Safari does.
+  if (arrived && canChangeQuietly() && onItsWay.has(tag) && onItsWay.get(tag).arrived !== arrived) return
+  if (given !== before) return takeDown(tag, arrived) // One that came later didn't wait for this any more, and mustn't go in its place.
+  await Promise.all(these.map((one, at) => inOrder(tag, async () => {
+    const {gone} = await self.onScreen.takeDown(one, canClose[at]) ?? {}
+    if (gone) goOnWith(gone)
+  })))
 }
+/** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
+const takeDownAll = (which, onEach) => inTurn(async () => {
+  for (const {tag, arrived} of which) {
+    await takeDown(tag, arrived)
+    onEach()
+  }
+})
 /** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own. */
 const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
   const now = await knownOf(roomId)
@@ -722,45 +769,65 @@ const putRight = async (tag, race) => {
   await give(tag, data, {...options, renotify: false, silent: true})
   if (!await mayStillSay(data)) await takeDown(tag)
 }
-/** A newer one replaces the last with this tag, also if the browser is done with the older one later. */
-const give = async (tag, data, options) => {
+/** Does something that changes what's there with this tag, and may say what that is then. A newer one stays, also if the browser is done with this
+ *  one later. */
+const inOrder = async (tag, act) => {
   const number = ++given
-  onItsWay.set(tag, data)
-  const race = races.get(tag) ?? {running: 0}
+  const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
-  const {title, body} = sayingOf(data)
   try {
-    await self.registration.showNotification(title, {...options, body, tag, data})
+    const there = await act()
     if (race.there?.number > number) await putRight(tag, race)
-    else race.there = {number, data, options}
+    else if (there) {
+      race.there = {number, ...there}
+      if (race.over === there.data.arrived) await takeDown(tag, race.over) // while it was being shown
+    }
   } finally {
-    if (onItsWay.get(tag) === data) onItsWay.delete(tag)
     if (!--race.running) races.delete(tag)
   }
 }
+/** A newer one replaces the last with this tag. */
+const give = async (tag, data, options) => {
+  onItsWay.set(tag, data)
+  const {title, body} = sayingOf(data)
+  const race = races.get(tag)
+  if (race && race.over === data.arrived) race.over = null // it's wanted again, such as with less in it
+  try {
+    await inOrder(tag, async () => {
+      await self.onScreen.show(title, {...options, body, tag, data})
+      given++ // whoever looked while it was being shown may not have seen it
+      return {data, options}
+    })
+  } finally {
+    if (onItsWay.get(tag) === data) onItsWay.delete(tag)
+  }
+}
 
-/** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`. */
-const miscounted = async (isSure, done) => {
+/** Whether somebody has the room or the thread of this one open. */
+const isBeingRead = ({roomId, threadId}, reading) => roomId === reading?.roomId && (!threadId || threadId === reading.threadId)
+/** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
+ *  those of what somebody is `reading`: they're taken down any moment. */
+const miscounted = async ({isSure, reading}, done) => {
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
-    if (!data?.had || done.has(tag) || coming.has(tag)) continue
+    if (!data?.had || done.has(tag) || coming.has(tag) || isBeingRead(data, reading)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) one.close()
+    if (known.left === 0 && data.isCorrected) await takeDown(tag, data.arrived)
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }
 /** Corrects the numbers, because some were read elsewhere. */
-const countAgain = ({isSure}) => inTurn(async () => {
+const countAgain = told => inTurn(async () => {
   const done = new Set()
   for (;;) {
     const before = given
-    const found = await miscounted(isSure, done)
+    const found = await miscounted(told, done)
     if (!found) return
     const {one, tag, data, opensAddress} = found
     const look = isOpen(data.show) ? await lookIn(data.roomId) : LOOK
@@ -868,6 +935,7 @@ const handleMessage = async push => {
   })
   /** Whether it's the first notification for this message, and the person wants to see texts. */
   let isNotable = false
+  let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
     const inUse = (await openWindows()).some(({visibilityState}) => visibilityState === 'visible')
@@ -878,6 +946,10 @@ const handleMessage = async push => {
       const known = await knownOf(roomId)
       const {room, show, onlyCertain} = known
       const tag = isAboutReaction ? reactionTag(roomId, isOpen(show) && reactedTo(push)) : tagOf(roomId, isOpen(show) ? push.threadId : undefined)
+      if (inUse && self.onScreen.needsNoneWhileVisible) {
+        wasOpen = true
+        return takeDown(tag) // it would lack this message
+      }
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
       const last = coming.get(tag) ?? newestOf(there.find(one => one.tag === tag))
@@ -906,7 +978,7 @@ const handleMessage = async push => {
       if (!isOutdated) return
     }
   })
-  const noted = noteShown()
+  const noted = noteShown(wasOpen)
   if (!isNotable) return noted
   const {soon, ...read} = await first
   delete read.isFetching
@@ -926,13 +998,22 @@ const handlePush = async (data, receivedAt) => {
 
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
 
+/** Nobody can see whether a file that's being delivered still moves. So long Chromium lets it go on, too, and the page takes over after that
+ *  (`TURN_WITHIN_MS`, src/engine/deliveries.ts). */
+const DELIVERS_MS = 5 * 60_000
 self.addEventListener('message', event => {
   if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
+  if (event.data?.takeDown) {
+    const [port] = event.ports
+    const isAtIt = () => port.postMessage('heard') // or the page closes them itself
+    isAtIt()
+    event.waitUntil(takeDownAll(event.data.takeDown, isAtIt).then(() => port.postMessage('done'), error => console.warn('A notification may still be there', error)))
+  }
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
-  if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
-  if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
-  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
+  if (event.data === 'deliver') event.waitUntil(Promise.race([self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)), new Promise(resolve => setTimeout(resolve, DELIVERS_MS))]))
+  if (event.data === 'keep-newest') event.waitUntil(whileItComes(keepNewest().catch(() => {}))) // no connection
+  if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
 })
 
 const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`
@@ -952,6 +1033,11 @@ self.addEventListener('backgroundfetchclick', event => event.waitUntil(self.brin
 
 self.addEventListener('notificationclick', event => {
   const {notification} = event
-  // Closed only once achat is on the screen, so that whoever sees nothing happen can tap again.
-  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), () => notification.close()))
+  if (notification.tag) self.onScreen.wasTapped(notification)
+  const isDone = () => {
+    if (notification.tag) goOnWith(inTurn(() => takeDown(notification.tag, notification.data?.arrived)))
+    else notification.close()
+  }
+  // Taken down only once achat is on the screen, so that whoever sees nothing happen can tap again.
+  event.waitUntil(self.bringUp(leadTo(notification.data ?? undefined, event.action === REPLY.action), caches.open(KEPT), isDone))
 })

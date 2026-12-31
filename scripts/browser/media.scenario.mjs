@@ -58,7 +58,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   const [first, second] = await until('Bob to get both', () => received('m.image').length === 2 && received('m.image'))
   assert.deepEqual([first.info.w, first.info.h, second.info.w, second.info.h], [1600, 1200, 900, 1600])
   assert.ok(first.info['xyz.amorgan.blurhash'] ?? first.info.blurhash)
-  assert.deepEqual([first.info.thumbnail_info.w, first.info.thumbnail_info.h, first.info.thumbnail_info.mimetype], [800, 600, 'image/jpeg'])
+  assert.deepEqual([first.info.thumbnail_info.w, first.info.thumbnail_info.h, first.info.thumbnail_info.mimetype], [960, 720, 'image/jpeg'])
   assert.ok(first.info.thumbnail_file.key, 'the thumbnail must be encrypted too')
   assert.ok(first.info.thumbnail_info.size < wide.length / 2)
   assert.deepEqual([first.filename ?? first.body, second.filename, second.body], ['lake.jpg', 'tower.jpg', 'by the lake, see https://example.com'])
@@ -103,7 +103,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await until('the picture', () => theirs.locator('img').evaluate(image => image.naturalWidth > 0).catch(() => false))
   assert.deepEqual(await theirs.boundingBox(), before)
   assert.ok(await theirs.locator('img').evaluate(image => image.naturalWidth) <= 1600)
-  assert.equal(await pictures.nth(0).locator('img').evaluate(image => image.naturalWidth), 800, 'the thumbnail is enough')
+  assert.equal(await pictures.nth(0).locator('img').evaluate(image => image.naturalWidth), 960, 'the thumbnail is enough')
   await shot('pictures')
   step('a picture has its space before it’s there')
 

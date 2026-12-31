@@ -52,7 +52,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 
 | Extension point | What it adds |
 |---|---|
-| `messageRenderersFacet` | How one kind of message looks |
+| `messageRenderersFacet` | How one kind of message looks, and how wide its bubble gets at most (`bubbleWidth`), so that the caption of a picture wraps under it |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageMarksFacet` | A small sign beside the time of a message, such as ✓✓ for one that was read. It has a word for screen readers, and can lead to an action by its id |
@@ -317,6 +317,15 @@ The title says how many messages are in the notification, from two on: those tha
 Several quick messages in one conversation, its threads included, make one sound: for a minute after it, others only show. Once all of the conversation's notifications are gone, because someone read or dismissed them, the next one sounds again. An extension's wish for silence comes first, and a notification that made no sound quiets nothing. All invitations together count as one conversation for that, because a bridge can send dozens at once. With “Only that something came” the push doesn't say that it's one, so then each makes its own.
 
 Each thread has a notification of its own, beside the one for what's said in the room itself. The app takes each down once that has been read, on this device or another (`clearReadNotifications`). In the background it does so only for what it knew to be unread, because a notification can be there before the app has heard of the message.
+
+**Taking one down is up to the service worker** (`public/sw/onScreen.js`), also when the page wants it (`closeNotifications` in `src/features/pushSubscription.ts`). It shows and takes down one after the other, so that nothing is shown again just when it was read. The page closes them itself only if the service worker doesn't answer. On Android, Chrome (read in the source of version 159) keeps the data of a notification apart from what's on the screen, and a tap on one without its data does nothing: Chrome finds nothing in its database and doesn't wake the service worker. `close` can leave one like that behind in two ways:
+
+- **It overtakes the showing.** `showNotification` answers as soon as the data is noted. Only then does Chrome check the text for spam and hand the notification to the installed app. `close` deletes the data at once and is there first. On a phone, one came back 0.13 seconds after it was closed, and stayed.
+- **It's from before Chrome was started anew.** Chrome takes only those off the screen that it has shown, or that were tapped, since then. Of others it deletes just the data.
+
+So on Android the service worker closes at once only what has surely arrived and what Chrome still knows: what it has shown itself at least three seconds ago, what was tapped, and what was shown while a page was open that's still open, because a page doesn't outlive Chrome. In the place of others it first shows one that says only "achat", without a sound, and closes that three seconds later. Three seconds is a guess with room to spare, because nothing says when a notification has arrived. A page can't find one that has lost its data already: it goes when somebody swipes it away, or when the next message in that chat takes its place. Not covered: swiping one away just while it's being shown again, and a browser on Android that calls itself one on a computer ("Desktop site").
+
+**While achat is on the screen**, Chromium shows no notification for a message, because it asks for none then (`push_messaging_notification_manager.cc`, the same on Android and computers). Safari asks for one with every push, and takes the subscription away otherwise, so there it's shown and taken down again. Newer versions refuse that for the first 30 seconds (`Notification.cpp` in WebKit), and then it stays until achat next takes down what's read. Safari also keeps several with the same tag ([WebKit bug 258922](https://bugs.webkit.org/show_bug.cgi?id=258922)), so taking down means all of them.
 
 "Reply" in a notification opens achat with the cursor in the text box of that room or thread (`writeHref` in `src/app/route.ts`). It can't send anything itself, because the service worker uses the login for nothing but keys. iPhones and iPads show no buttons in a web app's notifications, so nothing depends on it.
 

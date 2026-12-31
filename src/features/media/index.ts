@@ -7,6 +7,7 @@ import {isCovered, uncover} from './covered'
 import {canForward, FORWARD, Forward, openForward} from './Forward'
 import {FileMessage, Picture, Upload, Video} from './Picture'
 import {save} from '@/app/save'
+import {bubbleWidthOf, frameOf, videoFrameOf} from './frame'
 import {canOpen, openPdf} from './openPdf'
 import {Behind, VideoSetting} from './VideoSize'
 import {pictureId, Viewer} from './Viewer'
@@ -18,8 +19,8 @@ const attach = (id: string, label: string, Icon: PlusItem['Icon'], accept: strin
   plusMenuFacet.of({id, label, Icon, accept, onFiles: (files, roomId, chat) => addHere(chat, roomId, files)})
 
 export const mediaFeature = [
-  messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Picture}),
-  messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video}),
+  messageRenderersFacet.of({id: 'image', matches: kind('m.image', 'm.sticker'), Component: Picture, bubbleWidth: ({kind, attachment}) => (kind === 'm.sticker' ? null : bubbleWidthOf(frameOf(attachment!)))}),
+  messageRenderersFacet.of({id: 'video', matches: kind('m.video'), Component: Video, bubbleWidth: ({attachment}) => bubbleWidthOf(videoFrameOf(attachment!))}),
   messageRenderersFacet.of({id: 'file', matches: kind('m.file'), Component: FileMessage}),
   messageExtrasFacet.of({id: 'upload', place: 'bottom', Component: Upload}),
   actionsFacet.of({about: 'message', id: 'forward', before: 'copy-link', after: 'copy-place', label: 'Forward', keys: 'f', applies: ({message}) => canForward(message), run: ({message}) => openForward(message)}),

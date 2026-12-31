@@ -9,7 +9,7 @@ import {formatDuration, formatSize} from '../format'
 import {Blur} from './Blur'
 import {Cover} from './Cover'
 import {uncovering, useCovered} from './covered'
-import {frameOf} from './frame'
+import {frameOf, isRoomy, videoFrameOf} from './frame'
 import {OpenFile} from './OpenFile'
 import {SaveFile} from './SaveFile'
 import {altOf, pictureId} from './Viewer'
@@ -55,10 +55,11 @@ export const Picture = ({message}: {message: Message}) => {
   if (broken && !preview.isCovered) return <><p className="quiet">This picture can’t be shown here.</p><SaveFile message={message} /></>
   if (preview.failed) return <><p className="quiet">This picture couldn’t be loaded.</p><button className="chip" onClick={preview.retry}>Try again</button> <SaveFile message={message} /></>
   const sticker = message.kind === 'm.sticker'
-  const frame = <Frame message={message} preview={preview} size={frameOf(message.attachment!, sticker)} onError={() => setBroken(true)} />
+  const size = frameOf(message.attachment!, sticker)
+  const frame = <Frame message={message} preview={preview} size={size} onError={() => setBroken(true)} />
   if (sticker) return frame
   const open = {'aria-label': `Open ${message.body}`, onClick: () => { location.hash = panelHref(message.roomId, 'photo', pictureId(message), threads.here) }}
-  return <button className="photo" data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : open)}>{frame}</button>
+  return <button className={isRoomy(size) ? 'photo roomy' : 'photo'} data-hold {...(preview.isCovered ? uncovering(message, pictureId(message)) : open)}>{frame}</button>
 }
 
 /** `isNotYet`: whoever sent it is still sending the file. */
@@ -78,7 +79,7 @@ export const Video = ({message}: {message: Message}) => {
   const [isNotYet, setIsNotYet] = useState(false)
   const {url, error} = useBlobUrl(wanted ? message.id : null, () => chat.media(message, () => setIsNotYet(true)), {version: addressOf(message)})
   if (wanted && preview.isCovered) setWanted(false) // an edit can hide it while it plays
-  const size = frameOf(message.attachment!) ?? {width: 280, height: 180}
+  const size = videoFrameOf(message.attachment!)
   const {durationMs} = message.attachment!
   if (!preview.isCovered && (broken || hasFailed(error, message))) {
     return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
