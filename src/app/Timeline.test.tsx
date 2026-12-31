@@ -122,7 +122,7 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
   expect(page.querySelector('[data-opening]')).toBeNull()
   // A recording goes out when a finger is lifted that was put down long before.
-  const sent = isSent ? [{...line(960), mine: true, status: 'sending'} as Message] : []
+  const sent = isSent ? [{...line(960), sentAt: Date.now(), mine: true, status: 'sending'} as Message] : []
   await load([...lines(900, 960), ...sent])
   await load([...lines(0, 960), ...sent])
   await act(async () => place.resolve(read.slice(1)))
@@ -159,7 +159,7 @@ it('counts as read what was there when they sent something, also when the word t
   layOut()
   missed = Promise.withResolvers()
   await open()
-  await load([...messages, {...line(500), mine: true, status: 'sending', eventId: null} as Message])
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
   expect(markRead).not.toHaveBeenCalled()
   await act(async () => missed!.resolve(true))
   expect(firstUnread()).toBe('$200')
@@ -167,12 +167,12 @@ it('counts as read what was there when they sent something, also when the word t
 })
 
 it.each<[string, object, boolean]>([
-  ['was on its way before they came', {}, true],
+  ['was on its way before they came', {sentAt: 500}, true],
   ['is an extension’s answer', {kind: 'm.notice'}, false],
 ])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere) => {
   layOut()
   missed = Promise.withResolvers()
-  const theirs = {...line(500), mine: true, status: 'sending', eventId: null, ...how} as Message
+  const theirs = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'sending', eventId: null, ...how} as Message
   if (isThere) messages = [...messages, theirs]
   await open()
   if (!isThere) await load([...messages, theirs])
@@ -181,10 +181,19 @@ it.each<[string, object, boolean]>([
   expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
 })
 
+it('goes to what they sent before the conversation had loaded', async () => {
+  const {rows, topOf, view, height} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBe(view - height)
+})
+
 it('counts only what’s on the screen as read of what came while they were away, also when their message goes out by itself', async () => {
   layOut()
   firstUnreadId = null
-  const waiting = {...line(500), mine: true, status: 'waiting', eventId: null} as Message
+  const waiting = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'waiting', eventId: null} as Message
   await open()
   await load([...lines(0, 500), waiting])
   markRead.mockClear()

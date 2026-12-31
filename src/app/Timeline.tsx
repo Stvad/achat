@@ -376,27 +376,27 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const last = messages.at(-1)
   const newest = loaded.at(-1)
-  /** Not what an extension answers by itself. */
-  const sending = newest?.mine && newest.kind !== 'm.notice' && ['sending', 'waiting'].includes(newest.status) ? newest.id : null
-  /** One can still be on its way from before. Unknown until the conversation has loaded. */
-  const [wasSending, setWasSending] = useState<string | null>()
+  const [openedAt] = useState(() => Date.now())
+  /** One can still be on its way from before. */
+  const sending = newest?.mine && ['sending', 'waiting'].includes(newest.status) && newest.sentAt >= openedAt ? newest.id : null
+  const [wasSending, setWasSending] = useState<string | null>(null)
   /** What was just sent, until the view goes there. It can have been sent before it's drawn. */
   const [justSent, setJustSent] = useState<string | null>(null)
-  if (newest && sending !== wasSending) {
+  if (sending !== wasSending) {
     setWasSending(sending)
-    if (sending && wasSending !== undefined) setJustSent(sending)
+    if (sending) setJustSent(sending)
   }
   useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
   // Something else could get its id later.
   useEffect(() => (justSent === null ? undefined : afterTaps(() => LANDING_MS, () => setJustSent(null))), [justSent])
-  const isSentDrawn = justSent !== null && messages.some(({id}) => id === justSent)
+  const sentKind = justSent === null ? undefined : messages.find(({id}) => id === justSent)?.kind
   useLayoutEffect(() => {
-    if (!isSentDrawn) return
+    if (sentKind === undefined) return
     setJustSent(null)
-    clearLine()
+    clearLine(sentKind !== 'm.notice') // which can be an extension's, that answers by itself
     stay()
     goToBottom()
-  }, [isSentDrawn, goToBottom, clearLine, stay])
+  }, [sentKind, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">

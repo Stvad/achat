@@ -167,7 +167,7 @@ it('draws no line for somebody who has answered or lost their place meanwhile', 
     search = Promise.withResolvers()
     await act(async () => root.render(<Room key={end} />))
     await pass(PATIENCE_MS)
-    await act(async () => opening[end]())
+    await act(async () => (end === 'clear' ? opening.clear(true) : opening.doubt()))
     await find('$new')
     isOpen(end === 'clear')
   }
@@ -261,19 +261,20 @@ describe('when what was missed hasn’t arrived yet', () => {
     await find('$new')
     say('$new')
     await touch()
-    await act(async () => (what === 'sent something' ? opening.clear() : opening.vouch()))
+    await act(async () => (what === 'sent something' ? opening.clear(true) : opening.vouch()))
     await arrive(true, '$new')
     isOpen(true, '$new')
   })
 
-  it('believes nobody whose message goes out while they’re away before it was all there', async () => {
+  it.each(['while', 'after'])('believes nobody whose message goes out %s the page was hidden before it was all there', async when => {
     await draw()
     await find(null)
     await touch()
     say('$new')
     await draw({isAway: true, isHidden: true})
-    await act(async () => opening.clear())
+    if (when === 'while') await act(async () => opening.clear(true))
     await draw()
+    if (when === 'after') await act(async () => opening.clear(true))
     await arrive(true, '$new')
     isOpen(false, '$new')
   })
@@ -323,7 +324,7 @@ describe('when what was missed hasn’t arrived yet', () => {
   it.each(['going to a message', 'sending one', 'losing their place'])('only draws the line after %s', async what => {
     await draw({jumping: what === 'going to a message'})
     await draw()
-    if (what === 'sending one') await act(async () => opening.clear())
+    if (what === 'sending one') await act(async () => opening.clear(true))
     if (what === 'losing their place') await act(async () => opening.doubt())
     isOpen(false)
     say('$new')
@@ -336,7 +337,7 @@ describe('when what was missed hasn’t arrived yet', () => {
 
   it('is sure after sending a message when all that came has been read', async () => {
     await draw()
-    await act(async () => opening.clear())
+    await act(async () => opening.clear(true))
     await arrive(true, null)
     isOpen(true)
   })
@@ -631,17 +632,17 @@ describe('while somebody was away', () => {
     await leave(isHidden ? 'hidden' : 'cut off')
     say('$new')
     await draw({isAway: true, isHidden})
-    if (when !== 'just after that') await act(async () => opening.clear())
+    if (when !== 'just after that') await act(async () => opening.clear(true))
     missed = Promise.withResolvers()
     await comeBack()
-    if (when === 'just after that') await act(async () => opening.clear())
+    if (when === 'just after that') await act(async () => opening.clear(true))
     await act(async () => missed!.resolve(true))
     isOpen(false)
   })
   it('goes on counting what’s seen after sending something without a connection', async () => {
     await open()
     await leave('cut off')
-    await act(async () => opening.clear())
+    await act(async () => opening.clear(true))
     expect(opening).toMatchObject({counts: true, sure: false})
   })
   it('goes there after the connection was gone, once it’s all there', async () => {

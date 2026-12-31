@@ -127,8 +127,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         ended = true
         reason = now.act === 'clear'
         vouchedFor = reason ? messages.length : null
-        const {[now.act]: end} = opening
-        await act(async () => end())
+        await act(async () => (now.act === 'clear' ? opening.clear(true) : opening.doubt()))
       }
       if (behind) expect(opening.sure, 'more may come').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
