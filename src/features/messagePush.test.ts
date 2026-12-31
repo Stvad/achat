@@ -112,14 +112,14 @@ it('has notifications carry their address on iPhones and iPads, also on one that
 
 it('tells the service worker once only certain texts are wanted, and keeps that when notifications go off and on', async () => {
   const closed: string[] = []
-  vi.stubGlobal('navigator', {userAgent: '', serviceWorker: {getRegistration: async () => ({getNotifications: async () => ['!a:x', 'reminder:1'].map(tag => ({tag, close: () => closed.push(tag)}))})}})
+  vi.stubGlobal('navigator', {userAgent: '', serviceWorker: {getRegistration: async () => ({getNotifications: async () => [{tag: '!a:x'}, {tag: 'reminder:1', data: {roomId: '!a:x'}}, {tag: 'reminder:2', data: {roomId: '!a:x', show: 'message'}}].map(one => ({...one, close: () => closed.push(one.tag)}))})}})
   const told = async () => await kept.get('/show')!.clone().json() as object
   await rememberRooms(openKept(), '@me:x', async () => [])
   expect([showsOnlyCertain(), await told()]).toEqual([false, {show: 'message'}])
   await showOnlyCertain(true)
-  expect([showsOnlyCertain(), await told(), closed]).toEqual([true, {show: 'message', onlyCertain: true}, ['!a:x']])
+  expect([showsOnlyCertain(), await told(), closed]).toEqual([true, {show: 'message', onlyCertain: true}, ['!a:x', 'reminder:2']])
   declineMessagePush()
   expect(showsOnlyCertain()).toBe(true)
   await showOnlyCertain(false)
-  expect([showsOnlyCertain(), await told(), closed]).toEqual([false, {show: 'message'}, ['!a:x']])
+  expect([showsOnlyCertain(), await told(), closed]).toEqual([false, {show: 'message'}, ['!a:x', 'reminder:2']])
 })

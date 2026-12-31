@@ -25,6 +25,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
   const createDevice = () => {
     const {engine, emit} = fakeEngine({
       account: {
+        ignoredUsers: async () => [],
         // As the engine does: from the server, each time it's asked.
         sealedData: async () => {
           const content = versions.at(-1)
@@ -40,7 +41,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
       },
       session: {syncStatus: async () => ({state: 'live'})},
     })
-    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore)
+    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {note: () => {}, forReminder: async () => null})
     reminders.list()
     return {
       reminders,
