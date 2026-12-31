@@ -51,31 +51,37 @@ Only the smaller of the package's two versions is hosted. Graphics chips without
 When does “Claude …” call Claude, and when is it about Claude? `worker/claude/called.ts` decides from the text alone. It rests on what the model wrote when computer voices read 38 sentences on 2026-12-26: 28 of them by three English voices, and ten by an Irish, an Indian and four made for other languages, which are far worse than any person.
 
 - The five English ones nearly always got the name right (once each it was “Cord” and “Clod”), and “cloud” always.
-- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”. In “Hey, Claude said …” the comma is before it. So after a greeting a pause decides, or else words that can't follow the name when it's talked about, such as “can you” or “make”.
+- The model writes a comma after a name that's called (“Claude, make …”, “Hey Claude, stop”), and none in “Claude said …”.
 - “At Claude” came out as “Add Claude” or “But Claude” with two of the three.
-- The others made clot, clod, cloud and more of the name. “Cloud” and “clot” are words of their own, so they count only with a request after a pause, or with “please” or “can you”.
+- The others made clot, clod, cloud and more of the name.
 
-**Without a greeting** (2026-12-31). The owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. Six English voices said 57 sentences, each call once with a pause after the name and once without:
+On 2026-12-31, six English voices said 57 sentences without a greeting, each call once with a pause after the name and once without:
 
 - Without a pause, the model writes no comma in 9 of 10 cases: “Claude make the dates bold”.
-- What's said about Claude comes out nearly word for word: “makes”, “fixed”, “has”. So the form of the verb tells it apart from “make” and “fix the”.
-- “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four. And “Claude put the button back” can be either. These do nothing.
+- What's said about Claude comes out nearly word for word: “makes”, “fixed”, “has”.
+- “Claude fix the scrolling” came out as “Claude fixed the scrolling” with two of six voices, and “move the” as “moved the” with four.
 
-So after a pause nearly everything counts but thanks, questions about it (“Claude, does it even see …”) and what goes on about it (“Claude, by the way, has …”). Without a pause, it takes what can't go on about it (“make”, “I want”, “the search is slow”), and a longer message that later says “Can you …” or “Please …”.
+**Whatever begins with the name is a call, unless it's surely something else** (since 2026-12-31). Before that, it had to be surely a call. That fitted while people said “hey” first. But the owner mostly just says “Claude”, and the rule is asked only in the chat where Claude takes requests. A request that isn't heard annoys each time, and `stop` ends a session that nobody wanted. So these are no calls:
 
-This is how it does on 350 ordinary sentences by a model that hadn't seen the rule, read as text with the comma and without it. The rule wasn't changed for them:
+- What says something about Claude: a verb in the third person or the past, directly or after a few words between commas (“Claude said …”, “Claude, by the way, has …”).
+- Only thanks or praise.
+- Other things of that name, such as Claude Code. And “Cloud”, unless a request follows.
 
-| Taken for a call | Before | Now |
-|---|---|---|
-| Said to Claude, with a pause (of 150) | 116 | 138 |
-| Said to Claude, without a pause (of 150) | 11 | 97 |
-| About Claude (of 150) | 2 | 3 |
-| Remarks that ask for nothing, with a pause (of 50) | 12 | 19 |
-| The same without a pause (of 50) | 0 | 7 |
+Two are open. “Claude put the button back” and “Claude let …” can be either, and count as calls. “Claude fixed the scrolling” can be a “fix” that was misheard, and doesn't count, because that's what friends say about it most.
 
-In doubt it does nothing, because answering with `@Claude` still works. When it's wrong, `stop` ends the session. That happens most with friendly remarks, such as “Claude, I tried the soup and it was really good”. No person's voice was tried.
+Tried on 460 ordinary sentences by a model that hadn't seen the rule, read as text with the comma and without it. These are the numbers from the first try. The rule in between, with some twenty lists of words for what a call looks like, is in the history of pull request 956.
 
-**To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good. Here, the first try took 87 of 100 calls with a pause, and 100 after it had been changed for the 13 others.
+| Taken for a call | Before | In between | Now |
+|---|---|---|---|
+| Said to Claude, with a pause (of 200) | 127 | 175 | 197 |
+| Said to Claude, without a pause (of 200) | 5 | 115 | 197 |
+| About Claude (of 200) | 3 | 2 | 18 |
+| Remarks that ask for nothing, with a pause (of 60) | 18 | 23 | 35 |
+| The same without a pause (of 60) | 0 | 10 | 35 |
+
+So the price is a session now and then that nobody wanted, mostly after a friendly remark (“Claude, I owe you a beer”). No person's voice was tried, and nobody has counted how often such remarks come.
+
+**To change the rule**, put the sentence that it gets wrong into `called.test.ts` first. Then compare the old and the new rule on sentences that neither was made for: on those that led to a change, any rule looks good.
 
 ## Later
 
