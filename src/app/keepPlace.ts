@@ -13,9 +13,12 @@ export const LATE_MS = 10_000
  * does when too much was missed while offline. After a while, or once the server refuses, it shows
  * those instead, and still goes back when the place is found soon, unless the person has done anything by then.
  * Returns what says that they have, where no touch does.
+ *
+ * What was missed can be drawn at the same moment as the place, and then the view has just gone there (`useOpening`).
+ * `lost` says so only with the next drawing, so before anything moves, `isLost` is asked.
  */
 export const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[],
-  {lost, atBottom, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'atBottom' | 'goTo' | 'goToBottom'>,
+  {lost, isLost, atBottom, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'isLost' | 'atBottom' | 'goTo' | 'goToBottom'>,
   {drawBackTo, doubt, jumping}: {drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
   const chat = useChat()
   /** What was lost, while the newest messages are shown instead. */
@@ -49,6 +52,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   useEffect(() => {
     if (!lost) return
     const showNewest = () => {
+      if (!isLost()) return
       setLate(touched.current ? null : lost)
       doubt()
       goToBottom()
@@ -59,7 +63,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
     if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
     const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
-  }, [lost, id, isGone, isHeldUp, doubt, goToBottom])
+  }, [lost, isLost, id, isGone, isHeldUp, doubt, goToBottom])
 
   useEffect(() => {
     if (!late) return
@@ -73,8 +77,8 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   useLayoutEffect(() => {
     const row = place && id && rowOf(scroller, id)
     if (!row) return
-    if (lost || atBottom.current) goTo(row, place.top) // otherwise moved without a touch, as by a screen reader
+    if (lost ? isLost() : atBottom.current) goTo(row, place.top) // otherwise moved without a touch, as by a screen reader
     forget()
-  }, [scroller, lost, place, id, messages, atBottom, goTo, forget])
+  }, [scroller, lost, isLost, place, id, messages, atBottom, goTo, forget])
   return stay
 }
