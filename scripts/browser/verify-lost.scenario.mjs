@@ -2,13 +2,13 @@
 // keys, or say what to do. No device is left without a way to get them.
 import assert from 'node:assert/strict'
 import {shotInBothColours} from './fixture.mjs'
-import {askOtherDevices, emojiOn, newDevice, readsHistory, verificationStep} from './newcomer.mjs'
+import {anotherOwnDevice, askOtherDevices, emojiOn, readsHistory, verificationStep} from './newcomer.mjs'
 
 const MATCH = {name: 'They match', exact: true}
 const says = (on, heading) => on.getByRole('heading', {name: heading, exact: true}).waitFor()
 
 export const run = async world => {
-  const {page, app, gate, me, signIn, unlock, step, shot} = world
+  const {page, app, gate, signIn, unlock, step, shot} = world
   await page.goto(app)
   await signIn()
   await unlock()
@@ -31,7 +31,7 @@ export const run = async world => {
     await fresh.getByRole('button', MATCH).click()
   }
 
-  const first = await newDevice(world, me)
+  const first = await anotherOwnDevice(world)
   await askOtherDevices(first.page)
   await showDevices()
   await compare(first.page, 'Verify achat')
@@ -60,7 +60,7 @@ export const run = async world => {
   await first.close()
   step('a device that was verified and never heard of it can start again, and gets the keys')
 
-  const last = await newDevice(world, me)
+  const last = await anotherOwnDevice(world)
   await askOtherDevices(last.page)
   await showDevices()
   await compare(last.page, 'Verify achat')

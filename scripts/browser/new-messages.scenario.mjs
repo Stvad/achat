@@ -22,11 +22,19 @@ export const run = async ({page, app, gate, alice, bob, roomId: secret, signIn, 
   await page.goto(app)
   await signIn()
   await unlock()
+  // The engine tells of a new message only after it has asked the server for those around it.
+  const lookedAt = new Set()
+  gate.meddle = ({path, ended}) => {
+    const [, id] = /\/context\/([^?]+)/.exec(path) ?? []
+    if (id) void ended.then(() => lookedAt.add(decodeURIComponent(id)))
+  }
   // Encrypted, so only once he knows of this device.
-  await bob.sendTextMessage(secret, 'from before')
+  const {event_id: before} = await bob.sendTextMessage(secret, 'from before')
   const {event_id: event} = await bob.sendEvent(secret, 'm.room.message', {msgtype: 'm.notice', body: 'Added', 'dev.achat.extension': {source: CODE}})
   await alice.sendStateEvent(secret, 'dev.achat.room.extension', {event}, 'hears')
   await openRoom(page, /Secret plans/)
+  await until('achat to have told of the one from before', () => lookedAt.has(before))
+  gate.meddle = null
   await page.getByRole('link', {name: 'This conversation has an extension'}).click()
   await page.getByRole('button', {name: 'Turn on'}).click()
   await page.getByRole('status').getByText('On.', {exact: true}).waitFor()

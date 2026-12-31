@@ -1,6 +1,6 @@
 // The keys an account has must survive whatever the server and other devices do meanwhile.
 import assert from 'node:assert/strict'
-import {device, hold, PASSWORD, setUpRecovery} from './fixture.mjs'
+import {device, hearNothing, PASSWORD, setUpRecovery} from './fixture.mjs'
 import {isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openRecovery, openSetUp, register, unlockWith} from './newcomer.mjs'
 
 /** Each on an account and a gate rule of its own, one after another, because they share the gate. */
@@ -27,7 +27,7 @@ export const run = async world => {
 
   // Another app sets everything up while this one hears nothing.
   gate.meddle = request => void (isUpload(request) && uploads++)
-  let hearAgain = hold(gate, 'syncsHeld')
+  let hearAgain = await hearNothing(gate)
   const element = await device(homeserver, dan.user)
   const elementKey = await setUpRecovery(element, dan.user)
   const theirs = await keysOnServer(homeserver, dan.id, first.token)
@@ -44,7 +44,7 @@ export const run = async world => {
   // Another app replaces only the identity, so the backup doesn't give it away.
   await openRecovery(first.page)
   await first.page.getByRole('button', {name: 'Make a new recovery key'}).waitFor()
-  hearAgain = hold(gate, 'syncsHeld')
+  hearAgain = await hearNothing(gate)
   await element.getCrypto().bootstrapCrossSigning({
     setupNewCrossSigning: true,
     authUploadDeviceSigningKeys: request => request({type: 'm.login.password', identifier: {type: 'm.id.user', user: dan.user}, password: PASSWORD}),
