@@ -14,12 +14,21 @@
   /** By tag, those that this service worker has shown. It never outlives the browser, so the browser can take them down. */
   const shown = new Map()
   const hasArrived = ({arrivedBy}) => Date.now() >= arrivedBy
+  const pagesOpen = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}).catch(() => [])).map(({id}) => id)
+  /** One that an earlier service worker has shown. If a page is still open that was open then, the browser hasn't been started anew since. */
+  const isOfThisRun = async ({data}) => {
+    const {arrivedBy, pages} = data?.shown ?? {}
+    if (!hasArrived({arrivedBy}) || !Array.isArray(pages)) return false
+    const open = await pagesOpen()
+    return pages.some(id => open.includes(id))
+  }
   /** One that's only still there because it can't be closed yet. */
   const isLeaving = ({data}) => data?.isLeaving === true
-  const show = (title, options) => {
-    const {tag} = options
-    shown.set(tag, {arrivedBy: Date.now() + ARRIVES_MS})
-    return self.registration.showNotification(title, options)
+  const show = async (title, options) => {
+    const {tag, data} = options
+    const arrivedBy = Date.now() + ARRIVES_MS
+    shown.set(tag, {arrivedBy})
+    await self.registration.showNotification(title, canStayBehind ? {...options, data: {...data, shown: {arrivedBy, pages: await pagesOpen()}}} : options)
   }
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
   const closeOnceArrived = async (tag, mine) => {
@@ -36,8 +45,10 @@
     /** Resolves once it says nothing any more, to `gone`: a promise for when it's off the screen. */
     takeDown: async one => {
       const {tag} = one
-      const state = shown.get(tag)
-      if (!canStayBehind || !tag || (state && hasArrived(state))) return one.close()
+      if (!canStayBehind || !tag) return one.close()
+      const isKnown = await isOfThisRun(one)
+      const state = shown.get(tag) // after that, or it could be shown again meanwhile
+      if (state ? hasArrived(state) : isKnown) return one.close()
       if (state && isLeaving(one)) return
       // With an `arrived` of its own, as each message has: whoever wants this one gone doesn't mean the message that takes its place.
       const showing = show('achat', {...self.pictures, tag, renotify: false, silent: true, data: {isLeaving: true, arrived: `none ${Date.now()}`}})

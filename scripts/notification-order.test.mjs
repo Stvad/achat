@@ -48,6 +48,23 @@ it('takes down what was shown before Chrome was started anew, and has it say not
   expect(onScreen(phone)).toEqual([])
 })
 
+it('takes one down at once, also after the service worker was ended, if a page shows that Chrome wasn’t started anew since', async () => {
+  for (const [stays, restart, waits] of [[true, 'start', 5000], [false, 'start', 5000], [true, 'start', 100], [false, 'restartBrowser', 5000]]) {
+    const windows = [{id: 'before', visibilityState: 'hidden'}]
+    const phone = phoneOn({windows})
+    await phone.push(text('one'))
+    await wait(waits)
+    phone[restart]()
+    if (!stays) windows[0].id = 'after'
+    await phone.read([room(0)])
+    const isAtOnce = stays && waits > 3000
+    expect(phone.history.length, `${stays} ${restart} ${waits}`).toBe(isAtOnce ? 1 : 2)
+    if (isAtOnce) expect(onScreen(phone)).toEqual([])
+    await wait(10_000)
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  }
+})
+
 it('takes down one that has surely arrived without showing anything again', async () => {
   const phone = phoneOn()
   await phone.push(text('one'))
