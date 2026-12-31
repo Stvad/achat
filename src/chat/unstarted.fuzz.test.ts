@@ -6,7 +6,7 @@ import {BEA, CLEO, close, createServer, ME, open, UNREADABLE, wait, type Room} f
 // A chat that couldn't be started leaves a room behind, which achat takes out of the list and leaves later. Whatever happens
 // meanwhile, here or in other apps, and whenever achat is closed: it never does that to a room that somebody else was ever in
 // or invited to, that something was written in, that was opened here, that another app made, or that this person got when
-// starting a chat. And in the end nothing is left over.
+// starting a chat. In the end nothing is left over, and nobody was asked into two chats with the same person.
 
 const act = fc.oneof(
   {weight: 4, arbitrary: fc.record({
@@ -115,6 +115,9 @@ fuzz('leaves and hides only what’s left of a chat that wasn’t started, and a
     // Then groups can't be told apart for sure, and stay.
     const hasGroupForOne = acts.some(one => one.kind === 'start' && one.group && !one.people.length)
     expect(server.rooms.filter(room => room.membership === 'joined' && isLeftOver(room) && isAsMade(room) && !(hasGroupForOne && room.name === 'Holiday')).map(({id}) => id), 'left over').toEqual([])
+    // Somebody who was asked in elsewhere makes it another chat.
+    const chatsWithBea = server.rooms.filter(({name, events, membership}) => name === 'Empty Room' && membership === 'joined' && events.some(({type, state_key}) => type === 'm.room.member' && state_key === BEA) && !events.some(({state_key}) => state_key === CLEO))
+    expect(chatsWithBea.length, 'chats with Bea').toBeLessThan(2)
     rethrow()
   } finally {
     close()

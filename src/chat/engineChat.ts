@@ -1,4 +1,5 @@
 import type {Engine} from '@/engine/engine'
+import {askForJoinedRooms} from '@/engine/joinedRooms'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
 import {createAnswers} from './answers'
@@ -366,8 +367,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const message = lastSaid.messageOf(room)
     return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
-  const unstarted = createUnstarted(core, roomsChanged)
-  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, server => !!invitations.servers()?.includes(server))
+  const unstarted = createUnstarted(core, () => askForJoinedRooms(engine, session), roomsChanged)
+  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, {isOwnBridge: server => !!invitations.servers()?.includes(server), isLive: live.isLive})
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)
