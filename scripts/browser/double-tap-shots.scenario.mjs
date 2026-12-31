@@ -1,5 +1,5 @@
 // Pictures only, never for main. The same on the code before and after.
-import {encryption, openRoom, openSettings, until} from './fixture.mjs'
+import {encryption, onScreen, openRoom, openSettings, until} from './fixture.mjs'
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   const isBefore = process.env.WHAT === 'before'
@@ -19,12 +19,17 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await say(alice, 'Yes, and the big pot')
   const long = await say(bob, `How to get there, for everybody who comes by car. ${'Take the road along the river until the mill, then the second left after the bridge. There’s a gate, which you can open, but please close it behind you because of the sheep. '.repeat(9)}`)
   await say(bob, 'I found the old map, with the path behind the mill')
+  await say(alice, 'Great, bring it along')
+  await say(bob, 'ok')
   await openRoom(page, /Lake weekend/)
   const map = page.locator('.message', {hasText: 'the old map'})
   await map.waitFor()
+  await page.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
+  await page.waitForTimeout(600)
+  await onScreen(map)
   const twice = async where => {
     const {x, y, width, height} = await where.boundingBox()
-    const at = [x + width / 2, Math.max(120, Math.min(700, y + height / 2))]
+    const at = [x + width / 2, Math.max(120, Math.min(760, y + height / 2))]
     await Promise.all([page.touchscreen.tap(...at), page.touchscreen.tap(...at)])
   }
   const freeze = () => page.addStyleTag({content: '.popped > span { animation-play-state: paused !important; animation-delay: -.4s !important; }'}).catch(() => {})
