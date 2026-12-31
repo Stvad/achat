@@ -1,6 +1,7 @@
 // A browser for the tests of public/sw/tap.js, as strict and as unreliable as the real ones are.
 import {readFileSync} from 'node:fs'
 import {vi} from 'vitest'
+import {noDatabase} from './noDatabase.mjs'
 
 const refused = () => Promise.reject(new DOMException('Not allowed', 'InvalidAccessError'))
 const never = () => new Promise(() => {})
@@ -123,7 +124,7 @@ export const tapDevice = ({windows = [], opens = 'works', isStrict = true, allow
     },
   }
   const cache = {match: async path => kept.has(path) ? new Response(kept.get(path)) : undefined, put: async (path, answer) => (hangs ? never() : void kept.set(path, await answer.text()))}
-  const load = path => new Function('self', 'caches', 'importScripts', 'MessageChannel', readFileSync(`public${path}`, 'utf8'))(self, {has: async () => true, open: async () => { if (!opensCache) throw new Error('no storage'); return cache }}, (...paths) => paths.forEach(load), Channel)
+  const load = path => new Function('self', 'indexedDB', 'caches', 'importScripts', 'MessageChannel', readFileSync(`public${path}`, 'utf8'))(self, noDatabase, {has: async () => true, open: async () => { if (!opensCache) throw new Error('no storage'); return cache }}, (...paths) => paths.forEach(load), Channel)
   load('/sw.js')
   /** Resolves with whether the notification is gone, once all that the tap started is over. */
   const tap = async ({data = {roomId: '!a:x'}, action = '', wait = 20_000} = {}) => {

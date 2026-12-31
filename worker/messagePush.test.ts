@@ -192,30 +192,30 @@ describe('message notifications', () => {
   })
 
   it('ends the subscription at sign-out even if the server never hears of it', async () => {
-    const deleted: string[] = []
-    vi.stubGlobal('keptForNotifications', {forget: async () => deleted.push('kept')})
+    const forget = vi.fn(async () => {})
+    vi.stubGlobal('keptForNotifications', {forget})
     await messages.turnOnMessagePush(registrar)
     await messages.forgetNotifications(() => true)
     expect(subscription).toBeNull()
     expect(server.size, 'the server was not told').toBe(1)
-    expect(new Set(deleted)).toEqual(new Set(['kept']))
+    expect(forget).toHaveBeenCalled()
     expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
     await startAndSettle()
     expect(made, 'and nothing comes back by itself').toBe(1)
   })
 
   it('clears local data at sign-out without waiting for a change that hangs', async () => {
-    const deleted: string[] = []
-    vi.stubGlobal('keptForNotifications', {forget: async () => deleted.push('kept')})
+    const forget = vi.fn(async () => {})
+    vi.stubGlobal('keptForNotifications', {forget})
     let finish = () => {}
     const slow = {...registrar, register: () => new Promise<void>(resolve => { finish = resolve })}
     const turningOn = messages.turnOnMessagePush(slow)
     await vi.waitFor(() => expect(made).toBe(1))
     const forgetting = messages.forgetNotifications(() => true)
-    await vi.waitFor(() => expect(deleted).toEqual(['kept']))
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledOnce())
     finish()
     await Promise.all([turningOn, forgetting])
-    expect(deleted, 'again, because that change may have saved something').toEqual(['kept', 'kept'])
+    expect(forget, 'again, because that change may have saved something').toHaveBeenCalledTimes(2)
     expect(subscription).toBeNull()
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
   })

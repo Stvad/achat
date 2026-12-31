@@ -1,6 +1,7 @@
 // A device for the tests of public/sw.js that keeps the notifications it shows.
 import {readFileSync} from 'node:fs'
 import {vi} from 'vitest'
+import {noDatabase} from './noDatabase.mjs'
 import {clearReadNotifications} from '../src/features/messagePush.ts'
 
 export const [GROUP, CHAT, SECRET] = ['!group:x', '!chat:x', '!secret:x']
@@ -53,7 +54,7 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
         }),
       },
     }
-    const load = path => new Function('self', 'caches', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, (...paths) => paths.forEach(load))
+    const load = path => new Function('self', 'caches', 'indexedDB', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, noDatabase, (...paths) => paths.forEach(load))
     load('/sw.js')
     Object.assign(self, {decryptMessage, fetchKey, openMessage})
   }
@@ -100,6 +101,8 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     for (const path of Object.keys(kept)) delete kept[path]
     shown.clear()
   }
+  /** The browser's storage fails for this one. */
+  const breakAt = path => void Object.defineProperty(kept, path, {configurable: true, get: () => { throw new Error('The browser gave up.') }})
   /** Something that the app does. */
   const act = async does => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
@@ -116,5 +119,5 @@ export const device = ({isQuiet = true, fetchKey = async () => ({why: 'not there
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, push, pushInSeries, kept, shown, history, now, choose, read, tell, act, signOut, setAppBadge}
+  return {get self() { return self }, start, push, pushInSeries, kept, shown, history, now, choose, read, tell, act, signOut, breakAt, setAppBadge}
 }

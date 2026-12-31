@@ -1,6 +1,6 @@
 // Why a notification came without its text, noted by the real service worker with the engine's real keys, and shown in Settings.
 import assert from 'node:assert/strict'
-import {openSettings, pretendPush, signOut, until} from './fixture.mjs'
+import {keptPaths, openSettings, pretendPush, signOut, until} from './fixture.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -66,6 +66,6 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await shot('settings')
   await page.goBack()
   await signOut(page)
-  assert.equal(await worker.evaluate(async () => (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')), false)
+  assert.deepEqual(await keptPaths(worker), [])
   step('Settings shows it, and signing out deletes it')
 }

@@ -99,7 +99,7 @@ it.each([
   }
 })
 
-it('takes a key under another one’s id for none, as anybody could put it into the backup, so that the right one is fetched', async () => {
+it('takes a key under another one’s id for none, so that the right one is fetched', async () => {
   const other = base64(crypto.getRandomValues(new Uint8Array(32)))
   const say = vi.fn()
   const falseOne = session(seed, 0, {pickle: {...session(seed, 0).pickle, signing_key: other}})
@@ -107,7 +107,7 @@ it('takes a key under another one’s id for none, as anybody could put it into 
   expect(say.mock.calls).toEqual([['no key']])
 })
 
-it('refuses a key whose ratchet isn’t the message’s, as anybody could put it into the backup', async () => {
+it('refuses a key whose ratchet isn’t the message’s', async () => {
   const wrong = session([9, 9, 9, 9].map(byte => new Uint8Array(32).fill(byte)), 0)
   await expect(reader(wrong)(wrapped(await encrypt(seed, 0, event)))).rejects.toThrow('Wrong key')
 })

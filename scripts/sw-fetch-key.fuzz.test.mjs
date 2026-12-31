@@ -221,6 +221,19 @@ describe('whatever others send that takes long', () => {
     expect((await read({sender: '@fay:x'})).session).toBeDefined()
   })
 
+  it('spends only so long on all others together, and doesn’t count that against the sender', async () => {
+    const before = Array.from({length: 99}, (_, i) => one => ({...forged(1)(one), sender: `@else${i}:x`}))
+    const [others, own] = [await phone({before}), await phone({before})]
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 60))
+    try {
+      expect((await others.read({sender: '@fay:x'})).session).toBeUndefined()
+      expect((await own.read()).session).toBeDefined()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('asks the server again for a key that wasn’t there the last time', async () => {
     const {read, asked, wanted} = await flooded(6)
     expect((await read({sessionId: 'another key'})).why).toBe('only achat')

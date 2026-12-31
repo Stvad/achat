@@ -317,11 +317,19 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await viewer.waitFor({state: 'detached'})
   step('a picture stays open while it’s sent')
 
-  await chooseFiles(page, 'scripts/browser/clip.webm')
   if (browserName !== 'webkit' || process.platform !== 'linux') { // see `leavePreviewsEmpty`
-    await until('a picture of the video that was chosen', () => staging.locator('video').evaluate(({readyState, HAVE_CURRENT_DATA}) => readyState >= HAVE_CURRENT_DATA))
+    // The sound of this one begins first, as in films from some phones.
+    await chooseFiles(page, 'scripts/browser/late.webm')
+    await until('a picture of the video that was chosen', () => staging.locator('video').evaluate(video => {
+      const context = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d')
+      context.drawImage(video, 0, 0, 1, 1)
+      return video.paused && context.getImageData(0, 0, 1, 1).data[3] > 0
+    }))
     await shot('chosen-video')
+    await staging.getByRole('button', {name: 'Cancel'}).click()
+    await staging.waitFor({state: 'hidden'})
   }
+  await chooseFiles(page, 'scripts/browser/clip.webm')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
   const [clip] = await until('the video', () => received('m.video').length === 1 && received('m.video'))
   assert.ok(!received('m.image').some(({body}) => body === 'regret.jpg'), 'a cancelled upload must not arrive')

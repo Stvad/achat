@@ -1,7 +1,7 @@
 // The pictures that achat leaves on the device for notifications, which can't get any themselves.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, pretendPush, signOut, until} from './fixture.mjs'
+import {addExtension, keptPaths, pretendPush, signOut, until} from './fixture.mjs'
 
 export const prepare = async (context, about) => {
   await pretendPush(context, about)
@@ -99,6 +99,6 @@ export const run = async ({page, app, browserName, alice, bob, signIn, unlock, s
   step('and they’re as before once it’s off, though another one doesn’t run')
 
   await signOut(page)
-  assert.equal(await page.evaluate(async () => (await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')), false)
+  assert.deepEqual(await keptPaths(page), [])
   step('and gone after signing out')
 }

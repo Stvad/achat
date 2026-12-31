@@ -1,5 +1,5 @@
 import type {RoomSummary} from '@/chat/api'
-import type {Kept as Store} from './messagePush'
+import type {Kept} from './messagePush'
 import {hueOf, initialsOf} from '@/app/pictureText'
 
 /** Those somebody most likely writes in. The others' notifications show achat's icon. */
@@ -63,13 +63,10 @@ const inTime = <T>(work: Promise<T>): Promise<T> => {
 }
 
 /** Says whether it has all of them. */
-const keepAll = async (cache: Store, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
+const keepAll = async (cache: Kept, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
   // Without a picture or letters, achat's icon says more.
   const wanted = new Map(rooms.filter(room => pictureOf(room) ?? lettersOf(room)).toSorted((a, b) => Number(!!pictureOf(a)) - Number(!!pictureOf(b))).map(room => [PLACE + encodeURIComponent(room.id), room])) // first what needs no download
-  for (const {url} of await cache.keys()) {
-    const {pathname} = new URL(url)
-    if (pathname.startsWith(PLACE) && !wanted.has(pathname)) await cache.delete(pathname)
-  }
+  for (const path of await cache.keys()) if (path.startsWith(PLACE) && !wanted.has(path)) await cache.delete(path)
   let isComplete = true
   for (const [place, room] of wanted) {
     const kept = await (await cache.match(place))?.json() as Drawn | undefined
@@ -99,7 +96,7 @@ export const createPictureKeeper = (urlOf: (picture: string) => Promise<string>,
   return {
     /** Does nothing unless a picture or a name changed. `opened` is from when the rooms were read: nothing written to it comes back
      *  after signing out. */
-    follow: (rooms: readonly Room[], opened: Promise<Store>): Promise<void> => {
+    follow: (rooms: readonly Room[], opened: Promise<Kept>): Promise<void> => {
       const now = newest(rooms)
       const needed = now.map(room => room.id + sourceOf(room) + sourceOf(room, null)).toSorted().join()
       if (needed === done) return drawing

@@ -5,6 +5,7 @@ import {mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {webkit} from 'playwright'
+import {keptPaths} from './fixture.mjs'
 
 export const run = async ({app, browserName, step}) => {
   if (browserName !== 'webkit') return // the others keep a second one from starting
@@ -26,10 +27,11 @@ export const run = async ({app, browserName, step}) => {
     return await (await cache.match(path))?.text() ?? null
   }, [path, text])
   try {
-    const achat = await start()
+    const [achat, push] = [await start(), await start()]
+    const looks = push.evaluate(async () => { for (let i = 0; i < 20; i++) await self.keptForNotifications.open() })
     await write(achat, 'make', '/show', 'message')
+    await looks
     await inCache(achat, '/show', 'message')
-    const push = await start()
     assert.equal(await read(push, 'open', '/show'), 'message')
     await write(push, 'open', '/pushes', 'came')
     await inCache(push, '/pushes', 'came')
@@ -42,8 +44,17 @@ export const run = async ({app, browserName, step}) => {
     assert.equal(await read(push, 'open', '/show').catch(() => null) ?? null, null)
     await write(push, 'open', '/pushes', 'late').catch(() => {})
     assert.equal(await read(achat, 'open', '/show') ?? null, null)
-    assert.equal(await achat.evaluate(async () => (await indexedDB.databases()).length), 0)
     step('after signing out in one, the other has nothing left and brings nothing back')
+
+    for (let round = 0; round < 10; round++) {
+      const looks = push.evaluate(async () => { for (let i = 0; i < 20; i++) await self.keptForNotifications.open() })
+      await write(achat, 'make', '/show', round)
+      await looks
+      assert.deepEqual([await read(push, 'open', '/show'), await read(achat, 'make', '/show')], [round, round])
+      await achat.evaluate(() => self.keptForNotifications.forget())
+      assert.deepEqual([await keptPaths(achat), await keptPaths(push)], [[], []])
+    }
+    step('looks from the other take nothing away while one signs in and out')
   } finally {
     for (const context of sets) await context.close()
     await rm(folder, {recursive: true, force: true})
