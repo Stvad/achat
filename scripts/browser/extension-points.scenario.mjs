@@ -1,7 +1,7 @@
 // What an extension can do besides links: add, wrap, change and switch off, and break without harm.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {menuOf, OLD_EXTENSION, openRoom, until} from './fixture.mjs'
+import {addExtension, menuOf, OLD_EXTENSION, openRoom, until} from './fixture.mjs'
 
 const EXAMPLE = readFileSync('extensions/example.js', 'utf8')
 const EVENING = readFileSync('extensions/evening.js', 'utf8')
@@ -40,6 +40,10 @@ export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEff
 }`
 const BREAKS = `/** @name Breaks */
 export default ({messageRenderersFacet}) => messageRenderersFacet.of({id: 'breaks', matches: () => true, Component: () => { throw new Error('no') }})`
+
+// Without a grey: Evening's can't be read on this, so in that room this one is left out.
+const NIGHT = `/** @name Night */
+export default ({themesFacet}) => themesFacet.of({id: 'night', colours: {bg: '#101010', panel: '#141414', mine: '#1a1a1a', ink: '#eeeeee', accent: '#f4e6d8', 'on-accent': '#111111'}})`
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await bob.createRoom({name: 'Workshop', invite: [alice.getUserId()]})
@@ -122,5 +126,18 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await shot('theme-dark')
   const said = await page.locator('.conversation .trust.warning').first().evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
   assert.deepEqual(said, ['rgb(240, 160, 142)', 'rgb(31, 33, 35)'], 'that it isn’t encrypted stays readable, whatever the colours')
+  const button = await page.getByRole('link', {name: 'Extensions that are on'}).evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
+  assert.deepEqual(button, ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
   step('one gives the room other colours, for light and dark, and leaves the rest as it was')
+
+  await page.emulateMedia({colorScheme: 'light'})
+  await addExtension(page, app, NIGHT)
+  await until('the person’s own colours', async () => await colourOf('body') === 'rgb(16, 16, 16)')
+  await openRoom(page, /Workshop/)
+  await until('the room’s colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
+  await shot('two-themes')
+  assert.equal(await page.locator('.conversation .bar .name').evaluate(element => getComputedStyle(element).color), 'rgb(34, 36, 31)', 'nothing of a theme that was left out')
+  const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
+  assert.notEqual(await bars('.timeline'), await bars('html'), 'nor in the scrollbar')
+  step('a theme that doesn’t go with the room’s leaves nothing behind in there')
 }

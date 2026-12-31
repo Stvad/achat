@@ -15,7 +15,7 @@ const runtime = resolveFacetRuntimeSync(pinsFeature)
 const [{Component: Line}] = runtime.read(roomLinesFacet)
 const [{Component: Panel}] = runtime.read(panelsFacet)
 const [{Component: Mark}] = runtime.read(messageExtrasFacet)
-const quote = (id: string, over: Partial<Quote> = {}): Quote => ({id, senderName: 'Bea', text: `words of ${id}`, state: 'known', trustIssue: null, ...over})
+const quote = (id: string, over: Partial<Quote> = {}): Quote => ({id, senderName: 'Bea', text: `words of ${id}`, picture: null, state: 'known', trustIssue: null, ...over})
 const unknown = {senderName: null, text: '', state: 'unknown'} as const
 const gone = {senderName: null, text: '', state: 'gone'} as const
 

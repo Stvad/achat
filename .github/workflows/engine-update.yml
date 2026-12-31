@@ -175,7 +175,7 @@ jobs:
     name: Have it checked
     needs: offer
     if: ${{ !cancelled() && needs.offer.outputs.built == 'true' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest # GitHub ends a job on the small one after 15 minutes, and the checks can take longer
     timeout-minutes: 50
     permissions:
       contents: read
