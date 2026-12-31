@@ -130,7 +130,7 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   else expect(whereItIs()).toBe(before)
 })
 
-it('goes to the first message that was missed, and not back to where they were, when one page brings both', async () => {
+it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])('goes to the first message that was missed, %s, and not back to where they were, when one page brings both', async (_, first) => {
   place = Promise.withResolvers()
   const {rows, topOf} = layOut()
   firstUnreadId = null
@@ -146,11 +146,41 @@ it('goes to the first message that was missed, and not back to where they were, 
     messages = lines(0, 560)
     version++
     listeners.forEach(listener => listener())
-    search.resolve('$500')
+    search.resolve(first)
     place.resolve('490')
   })
-  expect(firstUnread()).toBe('$500')
-  expect(topOf(rows().find(row => row.getAttribute('data-event') === '$500')!)).toBe(TOP_GAP_PX)
+  expect(firstUnread()).toBe(first)
+  const at = topOf(rows().find(row => row.getAttribute('data-event') === first)!)
+  if (first === '$500') expect(at).toBe(TOP_GAP_PX)
+  else expect(at, 'on the screen').toBeGreaterThanOrEqual(0)
+})
+
+it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
+  vi.useFakeTimers()
+  layOut()
+  vi.spyOn(chat.history, 'loadBackTo').mockImplementation(async (_, id) => id.slice(1))
+  firstUnreadId = null
+  const own = (isSent: boolean) => Array.from({length: 12}, (_, i) => ({...line(i), id: `own${i}`, mine: true, eventId: isSent ? `$own${i}` : null, status: isSent ? 'sent' : 'waiting'}) as unknown as Message)
+  messages = [...lines(0, 500), ...own(false)]
+  await open()
+  const search = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(search.promise)
+  ;[missed, isLive] = [Promise.withResolvers(), false]
+  await load(messages)
+  isLive = true
+  await load([...messages])
+  await act(async () => missed!.resolve(true))
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  await act(async () => {
+    messages = [...lines(900, 920), ...own(true)]
+    version++
+    listeners.forEach(listener => listener())
+    search.resolve('$905')
+  })
+  await act(() => vi.advanceTimersByTimeAsync(60_000))
+  expect(page.querySelector('[data-opening]')).toBeNull()
 })
 
 const touch = () => tell('pointerdown')
