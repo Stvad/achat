@@ -293,3 +293,23 @@ describe('all of the list', () => {
     expect([menu.isConnected, menu.closest('li'), page.querySelector('dialog') === menu]).toEqual([true, null, true])
   })
 })
+
+it('keeps a room that was left behind for a newer one only while something waits there, in a thread too, and finds it in a search', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const old = {...room('Lake', 1), leftBehind: true, replaced: true}
+  const chat = standIn({rooms: () => [old, room('Books', 2)], outbox: {failed: () => []}})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  const inThread = composersOf(chat).in('$t')
+  inThread.setText(old.id, 'mine leaks')
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={null} /></AppProvider>))
+  const names = () => [...page.querySelectorAll('.room-name')].map(name => name.textContent)
+  expect(names()).toEqual(['Books', 'Lake'])
+  expect(page.textContent).toMatch(/Draft in a thread:\s*mine leaks/)
+  await act(async () => inThread.setText(old.id, ''))
+  expect(names()).toEqual(['Books'])
+  await act(async () => typeInto(page.querySelector('input')!, 'lak'))
+  expect(names()).toEqual(['Lake'])
+  await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})

@@ -14,7 +14,8 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 }
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
+export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
+export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
@@ -27,7 +28,9 @@ export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, p
   setUpRecovery(client: MatrixClient, user: string): Promise<string>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
-  uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
+  uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<EncryptedFile>
+  /** The other way round. Null if the server doesn't have it, for which it waits that long. */
+  decrypted(client: MatrixClient, file: EncryptedFile, waitMs?: number): Promise<Buffer | null>
   /** `alice` compares emoji with `bob`, in short. */
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>

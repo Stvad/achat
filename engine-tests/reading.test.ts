@@ -16,7 +16,7 @@ const reopened = async <T>(meanwhile: (lake: Awaited<ReturnType<typeof lakeHouse
   const held = Promise.withResolvers<void>()
   phone.network.between = async (request, send) => {
     const url = decodeURIComponent(request.url)
-    if (isRefused && url.includes(`/event/${isRefused(happened)}`)) return Object.defineProperty(Response.json({errcode: 'M_UNKNOWN', error: 'Not now'}, {status: 500}), 'url', {value: request.url})
+    if (isRefused && url.includes(`/event/${isRefused(happened)}`)) return Response.json({errcode: 'M_UNKNOWN', error: 'Not now'}, {status: 500})
     if (isHeld.test(url)) await held.promise
     return send(request)
   }

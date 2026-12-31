@@ -26,7 +26,7 @@ export const deviceOf = (user: string) => {
   const phone = createDevice(bundles)
   /** achat, freshly started there. */
   const open = async () => {
-    const {achat, run, close} = phone.openPage()
+    const {achat, run, close, skip} = phone.openPage()
     onTestFinished(close)
     const engine = achat.startEngine()
     engine.onCrash(why => crashed.reject(new Error(`The engine crashed: ${why}`)))
@@ -48,7 +48,7 @@ export const deviceOf = (user: string) => {
       })
     }
     return {
-      me, engine, chat, recovery: achat.recovery, page: {achat, run}, untilServerKnowsIt,
+      me, engine, chat, recovery: achat.recovery, page: {achat, run}, skip, untilServerKnowsIt,
       unlockWith: async (key: string) => {
         await untilServerKnowsIt()
         return achat.recovery.unlockWithRecoveryKey(me, key)

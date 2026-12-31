@@ -161,7 +161,7 @@ export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const keysTold = new Map()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
     /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
@@ -219,14 +219,9 @@ export const startGate = async homeserver => {
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
-    // As an older server, which knows a file's address only once it has the file.
-    if (gate.givesNoAddresses && /\/media\/v1\/create$/.test(incoming.url) && incoming.method === 'POST') {
-      return response.writeHead(404, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify({errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request'}))
-    }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
-    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
+    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
-    if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
@@ -244,7 +239,6 @@ export const startGate = async homeserver => {
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told) say(`is for the scenario: ${typeof told === 'string' ? told : Object.keys(told).join(', ')}`)
     if (told === 'cut') return response.destroy()
-    if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
       await passRenamed(gate, homeserver, incoming, body, response)
@@ -460,11 +454,12 @@ export const uploadEncrypted = async (client, bytes) => {
   return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
 }
 
-/** The other way round, from what a message has as its `file`. */
-export const decrypted = async (client, {url, key, iv}) => {
-  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
+/** The other way round, from what a message has as its `file`. Null if the server doesn't have it, for which it waits that long. */
+export const decrypted = async (client, {url, key, iv}, waitMs = 20_000) => {
+  const answer = await fetch(`${client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true)}&timeout_ms=${waitMs}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  if (!answer.ok) return null
   const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
-  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
+  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, await answer.arrayBuffer()))
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
