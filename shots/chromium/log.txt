@@ -1,71 +1,38 @@
-(node:3203) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2963) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-[chromium] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 388 KB | Original, 2.4 MB | 721 ms in chromium
-[chromium] video-size: a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what
-[chromium] video-size: it can go as it is, without the place
+[chromium] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 388 KB | Original, 2.4 MB | 606 ms in chromium
 [chromium] photo-size: a photo gets smaller by itself with all its pixels, the right way up, and says when but not where it was taken
-[chromium] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
-[chromium] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 682 KB | Original, 3.7 MB | 370 ms in chromium
-[chromium] media: someone can be tagged in a caption
-[chromium] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 499 KB | Original, 2.6 MB | 332 ms in chromium
-[chromium] media: a picture has its space before it’s there
-[chromium] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
-[chromium] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
-[chromium] media: pictures can be pasted and dropped, and nothing goes out without asking
-[chromium] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 534 KB | Original, 4.4 MB | 956 ms in chromium
-[chromium] video-size: one that achat was closed over is there again, and is made smaller then
-[chromium] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 234 KB | Original, 1.9 MB | 569 ms in chromium
-[chromium] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
-[chromium] media: on a computer, what’s typed after pasting a picture is its caption
-[chromium] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 513 KB | Original, 5.0 MB | 522 ms in chromium
-[chromium] video-size: what’s chosen in Settings counts for the next video
-browser-test: chromium video-size passed (18.9s)
-[chromium] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 296 KB | Original, 4.2 MB | 329 ms in chromium
-[chromium] media: a photo goes without the place it was taken, unless this chat keeps it
-[chromium] media: a PNG goes without a place that is compressed
-[chromium] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 609 KB | Original, 23.0 MB | 807 ms in chromium
-[chromium] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
-[chromium] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.8 MB | Smaller, 441 KB | Original, 6.5 MB | 539 ms in chromium
-[chromium] forward: a picture can be forwarded from its menu, and going back leads to where it was
-[chromium] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
-[chromium] forward: and from the viewer, where cancelling sends nothing
-[chromium] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 329 KB | Original, 7.4 MB | 335 ms in chromium
-[chromium] photo-measure: parts: {"decode":63,"draw":19,"glance at the bitmap":7,"glance at the canvas":11,"glance, medium":0,"encode":137,"half":5,"encode half":42}
-[chromium] photo-measure: wide: ["display-p3",true,true,[254,0,0,255]]
-browser-test: chromium photo-measure passed (29.8s)
-[chromium] forward: a forwarded photo gets the same question about its place
-[chromium] media: a picture stays open while it’s sent
-[chromium] forward: one from a thread goes to the other conversation itself, and going back leads to the thread
-[chromium] media: an upload shows how far it is, and can be cancelled
-[chromium] media: a video shows its first frame, and plays
-[chromium] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
-browser-test: chromium media passed (34.0s)
-[chromium] forward: a text goes in the text box of the other conversation, as a quote
-browser-test: chromium forward passed (13.0s)
-[chromium] share: something shared while signed out waits until it’s sent or discarded
-[chromium] drafts: after a reload, a reply is still there with what it answers
-[chromium] share: a shared link goes to the conversation picked, once you press send
-[chromium] share: a shared photo gets the same questions as one chosen in achat, and what was half written stays
-[chromium] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
-[chromium] drafts: what was typed is the caption of files added after it, and back in the text box without them
-[chromium] share: what’s shared goes to the room picked, also when a thread in it was open
-[chromium] drafts: files that were picked are still there, with their caption
-[chromium] share: on a full device nothing shared is lost without a word, and an earlier one stays
-[chromium] share: discarding it or signing out leaves nothing behind
-browser-test: chromium share passed (12.9s)
-[chromium] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
-[chromium] photo-size FAILED locator.waitFor: Timeout 40000ms exceeded.
-Call log:
-  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible
+[chromium] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 682 KB | Original, 3.7 MB | 586 ms in chromium
+[chromium] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 499 KB | Original, 2.6 MB | 488 ms in chromium
+[chromium] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 534 KB | Original, 4.4 MB | 596 ms in chromium
+[chromium] photo-size: it can go smaller still or as it is, with the place where the chat keeps that
+[chromium] photo-size: one that was made smaller already loses nothing when it’s sent on
+[chromium] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 234 KB | Original, 1.9 MB | 358 ms in chromium
+[chromium] photo-size FAILED AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
 
-    at choose (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:76:47)
-    at async run (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:95:3)
-    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
-    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
-  log: [
-    "  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible"
-  ],
-  name: 'TimeoutError'
+  [
++   'screen.jpg',
++   73798,
++   'image/jpeg'
+-   'screen.png',
+-   944908,
+-   'image/png'
+  ]
+
+    at run (file:///home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:117:10)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:96:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:57:12)
+    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:115:12)
+    at async Promise.all (index 0)
+    at async runCrowd (file:///home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:121:17 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
 } 
 The page said:
 ‹
@@ -75,39 +42,993 @@ Today
 “bob-chromium-photo-size” joined
 bob-chromium-photo-size
 written before achat existed
-10:11 AM
+10:15 AM
 ⋯
-10:11 AM
+10:15 AM
+⋯
+10:15 AM
+⋯
+10:15 AM
+⋯
+10:15 AM
+⋯
+Cancel
+Sending…
 ⋯
 +
-×
-Smaller, 426 KB ▾
-Include location in this chat
-Cancel
-Send
-Failed to load resource: the server responded with a status of 404 (Not Found)
-WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
-WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
-WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
-WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-photo-size:localhost" device_id="MSKEJEGNJB" curve25519_key="curve25519:ALQxWOdWUpfQUG98DiMAF3QbHI1JF2bSvBELVCjKUnY" ed25519_key="ed25519:cHo+OM2iB7nNAt/sOyT/nOgkoWGXDO/D8vCDNOvGBwM"
-WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
-WARN sync_once{conn_id="room-list"   timeout=0 timeout=0}:handle_response:build{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA"}:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" ev
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events:decrypt_room_event{room_id=
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_event_cache_updates:retry_decryption_for_events: matrix_sdk::event_cache::r
-WARN decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" origin_server_ts="202
-WARN retry_decryption:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcUKmLA" sender="@bob-chromium-photo-size:localhost" sender="@bob-chromium-photo-size:localhost" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" event_id="$s6hcHbsaGgKtnO61enryAwgv3eGcpe2eFBxokNKvj2o" orig
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!UVLQRIQU2MRcqeYaaKN6oXqvzsDqGiv567LctcU
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
-No available adapters.
-Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently
-[chromium] drafts: a recording that was cut off is there up to about the last second
-[chromium] drafts: on a device that is full, a recording says that it isn’t kept
-[chromium] drafts: on a device that is full, text says that it isn’t kept, until it is
-[chromium] drafts: files that wait in a thread show outside it, after a reload too, until they’re gone
-[chromium] drafts: a thread keeps what’s half written in it apart from its room
-[chromium] drafts: a draft goes along to another tab and back
-[chromium] drafts: half-filled forms are still there, and so is a time for a reminder
-[chromium] drafts: after the server signed this device out, the draft is there on signing in again
-[chromium] drafts: signing out says that it deletes drafts, and does
-browser-test: chromium drafts passed (46.8s)
+
+What happened, by seconds:
+   5.789 alice WYG: → #1 GET v3/room_keys/version
+   5.790 bob LEI: → #2 GET v3/room_keys/version
+   5.793 alice WYG: → #5 GET versions
+   5.793 bob LEI: → #6 GET versions
+   5.821 alice WYG: ← #5 200 after 28 ms
+   5.823 test: waits for first sync
+   5.824 alice WYG: → #9 GET v3/pushrules/
+   5.825 alice WYG: → #10 GET v3/capabilities
+   5.825 alice WYG: → #11 GET v1/rtc/transports
+   5.827 bob LEI: ← #6 200 after 34 ms
+   5.828 test: waits for first sync
+   5.828 bob LEI: → #15 GET v3/pushrules/
+   5.828 bob LEI: → #16 GET v3/capabilities
+   5.828 bob LEI: → #17 GET v1/rtc/transports
+   5.829 alice WYG: ← #1 404 after 40 ms M_NOT_FOUND No backup found
+   5.833 bob LEI: ← #2 404 after 43 ms M_NOT_FOUND No backup found
+   5.847 bob LEI: ← #16 200 after 19 ms
+   5.848 bob LEI: ← #17 200 after 20 ms
+   5.848 alice WYG: ← #10 200 after 23 ms
+   5.849 alice WYG: ← #11 200 after 24 ms
+   5.851 alice WYG: ← #9 200 after 27 ms
+   5.851 alice WYG: → #22 POST v3/user/@alice-chromium-photo-size:localhost/filter
+   5.852 bob LEI: ← #15 200 after 24 ms
+   5.853 bob LEI: → #23 POST v3/user/@bob-chromium-photo-size:localhost/filter
+   5.865 alice WYG: ← #22 200 after 14 ms
+   5.866 alice WYG: → #26 GET v3/sync
+   5.866 bob LEI: ← #23 200 after 13 ms
+   5.867 bob LEI: → #27 GET v3/sync
+   5.921 alice WYG: ← #26 200 after 55 ms account: m.push_rules, m.presence
+   5.931 alice WYG: → #31 GET v3/sync
+   5.931 alice WYG: → #32 POST v3/keys/upload
+   5.932 bob LEI: ← #27 200 after 65 ms account: m.push_rules, m.presence
+   5.940 bob LEI: → #33 GET v3/sync
+   5.940 bob LEI: → #34 POST v3/keys/upload
+   5.950 test: has seen first sync
+   5.950 test: has seen first sync
+   5.956 alice WYG: → #37 POST v3/keys/device_signing/upload
+   5.956 bob LEI: → #38 POST v3/keys/device_signing/upload
+   5.974 alice WYG: ← #31 200 after 43 ms devices of @alice-chromium-photo-size
+   5.978 alice WYG: → #43 GET v3/sync
+   5.978 bob LEI: ← #33 200 after 38 ms devices of @bob-chromium-photo-size
+   5.982 bob LEI: → #44 GET v3/sync
+   6.007 bob LEI: ← #34 200 after 67 ms
+   6.010 bob LEI: → #47 POST v3/keys/query
+   6.011 alice WYG: ← #32 200 after 80 ms
+   6.014 alice WYG: → #48 POST v3/keys/query
+   6.028 alice WYG: ← #37 200 after 72 ms
+   6.031 alice WYG: → #50 POST v3/keys/signatures/upload
+   6.032 bob LEI: ← #38 200 after 76 ms
+   6.033 bob LEI: → #51 POST v3/keys/signatures/upload
+   6.033 bob LEI: ← #47 200 after 23 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.036 bob LEI: → #52 POST v3/keys/query
+   6.040 alice WYG: ← #43 200 after 62 ms devices of @alice-chromium-photo-size
+   6.043 alice WYG: → #56 GET v3/sync
+   6.044 bob LEI: ← #44 200 after 62 ms devices of @bob-chromium-photo-size
+   6.047 bob LEI: → #57 GET v3/sync
+   6.059 alice WYG: ← #48 200 after 45 ms @alice-chromium-photo-size has WYGNLLTSVY
+   6.060 alice WYG: → #61 POST v3/keys/query
+   6.061 alice WYG: ← #56 200 after 18 ms devices of @alice-chromium-photo-size
+   6.064 alice WYG: → #62 GET v3/sync
+   6.065 bob LEI: ← #52 200 after 29 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.067 bob LEI: → #63 GET v3/room_keys/version
+   6.067 bob LEI: → #64 POST v3/keys/query
+   6.072 bob LEI: ← #51 200 after 40 ms
+   6.078 bob LEI: ← #57 200 after 31 ms devices of @bob-chromium-photo-size
+   6.081 bob LEI: → #66 GET v3/sync
+   6.086 alice WYG: ← #50 200 after 55 ms
+   6.095 alice WYG: ← #62 200 after 31 ms devices of @alice-chromium-photo-size
+   6.098 alice WYG: → #69 GET v3/sync
+   6.099 bob LEI: ← #63 404 after 32 ms M_NOT_FOUND No backup found
+   6.102 bob LEI: ← #64 200 after 35 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.104 bob LEI: → #71 POST v3/keys/query
+   6.106 alice WYG: ← #61 200 after 46 ms @alice-chromium-photo-size has WYGNLLTSVY
+   6.108 alice WYG: → #72 GET v3/room_keys/version
+   6.108 alice WYG: → #73 POST v3/keys/query
+   6.108 bob LEI: ← #66 200 after 27 ms devices of @bob-chromium-photo-size
+   6.112 bob LEI: → #74 GET v3/sync
+   6.119 bob LEI: → #78 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.secret_storage.key.692qh186clgKG9PaixHBfEQvLDPSq7u2
+   6.119 alice WYG: → #79 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB
+   6.126 bob LEI: ← #71 200 after 22 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.127 bob LEI: → #83 POST v3/keys/query
+   6.129 alice WYG: ← #72 404 after 21 ms M_NOT_FOUND No backup found
+   6.130 alice WYG: ← #73 200 after 22 ms @alice-chromium-photo-size has WYGNLLTSVY
+   6.138 bob LEI: ← #78 200 after 19 ms
+   6.138 bob LEI: ← #83 200 after 11 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.140 alice WYG: ← #79 200 after 21 ms
+   6.147 bob LEI: ← #74 200 after 34 ms account: m.secret_storage.key.692qh186clgKG9PaixHBfEQvLDPSq7u2
+   6.150 bob LEI: → #85 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   6.150 bob LEI: → #86 GET v3/sync
+   6.151 alice WYG: ← #69 200 after 53 ms account: m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB
+   6.155 alice WYG: → #87 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   6.155 alice WYG: → #88 GET v3/sync
+   6.165 bob LEI: ← #85 200 after 14 ms
+   6.165 bob LEI: ← #86 200 after 15 ms account: m.secret_storage.default_key
+   6.171 bob LEI: → #93 GET v3/sync
+   6.172 bob LEI: → #94 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.cross_signing.master
+   6.176 alice WYG: ← #87 200 after 21 ms
+   6.184 bob LEI: ← #94 200 after 12 ms
+   6.189 alice WYG: ← #88 200 after 34 ms account: m.secret_storage.default_key
+   6.193 alice WYG: → #96 GET v3/sync
+   6.197 bob LEI: ← #93 200 after 26 ms account: m.cross_signing.master
+   6.200 bob LEI: → #98 GET v3/sync
+   6.202 alice WYG: → #100 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.master
+   6.203 bob LEI: → #102 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.cross_signing.user_signing
+   6.213 alice WYG: ← #100 200 after 11 ms
+   6.215 bob LEI: ← #102 200 after 12 ms
+   6.226 alice WYG: ← #96 200 after 33 ms account: m.cross_signing.master
+   6.230 alice WYG: → #105 GET v3/sync
+   6.230 bob LEI: ← #98 200 after 30 ms account: m.cross_signing.user_signing
+   6.233 bob LEI: → #106 GET v3/sync
+   6.235 alice WYG: → #109 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.user_signing
+   6.236 bob LEI: → #110 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.cross_signing.self_signing
+   6.246 alice WYG: ← #109 200 after 11 ms
+   6.247 bob LEI: ← #110 200 after 11 ms
+   6.258 alice WYG: ← #105 200 after 28 ms account: m.cross_signing.user_signing
+   6.262 alice WYG: → #113 GET v3/sync
+   6.262 bob LEI: ← #106 200 after 29 ms account: m.cross_signing.self_signing
+   6.265 bob LEI: → #114 GET v3/room_keys/version
+   6.265 bob LEI: → #115 GET v3/sync
+   6.267 alice WYG: → #118 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.self_signing
+   6.271 bob LEI: ← #114 404 after 6 ms M_NOT_FOUND No backup found
+   6.273 bob LEI: → #119 POST v3/room_keys/version
+   6.280 bob LEI: ← #119 200 after 7 ms
+   6.286 alice WYG: ← #118 200 after 19 ms
+   6.295 alice WYG: ← #113 200 after 33 ms account: m.cross_signing.self_signing
+   6.298 alice WYG: → #124 GET v3/room_keys/version
+   6.298 alice WYG: → #125 GET v3/sync
+   6.299 bob LEI: → #126 PUT v3/user/@bob-chromium-photo-size:localhost/account_data/m.megolm_backup.v1
+   6.306 alice WYG: ← #124 404 after 8 ms M_NOT_FOUND No backup found
+   6.306 alice WYG: → #128 POST v3/room_keys/version
+   6.310 bob LEI: ← #126 200 after 11 ms
+   6.313 alice WYG: ← #128 200 after 7 ms
+   6.316 alice WYG: → #131 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/m.megolm_backup.v1
+   6.316 bob LEI: ← #115 200 after 51 ms account: m.megolm_backup.v1
+   6.319 bob LEI: → #132 GET v3/sync
+   6.328 alice WYG: ← #131 200 after 12 ms
+   6.343 alice WYG: ← #125 200 after 45 ms account: m.megolm_backup.v1
+   6.346 alice WYG: → #137 POST v3/createRoom
+   6.346 alice WYG: → #138 GET v3/sync
+   6.499 alice WYG: ← #138 200 after 152 ms devices of @alice-chromium-photo-size; !4-Jj0pF: m.room.create $4-Jj0 ×2, m.room.member $xZgmh ×2
+   6.503 alice WYG: → #141 GET v3/sync
+   6.503 alice WYG: → #142 POST v3/keys/query
+   6.514 alice WYG: ← #142 200 after 11 ms @alice-chromium-photo-size has WYGNLLTSVY
+   6.538 alice WYG: ← #141 200 after 35 ms !4-Jj0pF: m.room.power_levels $6_7-p ×2, m.room.join_rules $2YHPo ×2, m.room.history_visibility $RgVPM ×2, m.room.guest_access $ELPB3 ×2, m.room.encryption $SijpR ×2, m.room.name $FmuIT ×2
+   6.543 alice WYG: → #144 GET v3/sync
+   6.561 alice WYG: ← #137 200 after 215 ms
+   6.561 bob LEI: → #146 POST v3/join/!4-Jj0pFS…
+   6.592 bob LEI: ← #132 200 after 273 ms !4-Jj0pF: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
+   6.599 bob LEI: → #148 GET v3/sync
+   6.600 alice WYG: ← #144 200 after 57 ms devices of @bob-chromium-photo-size; account: m.presence; !4-Jj0pF: m.room.member $ESaih ×2
+   6.605 alice WYG: → #149 GET v3/sync
+   6.606 alice WYG: → #150 POST v3/keys/query
+   6.626 alice WYG: ← #150 200 after 20 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.633 bob LEI: ← #146 200 after 72 ms
+   6.634 test: waits for Bob to see Alice
+   6.650 alice WYG: ← #149 200 after 45 ms devices of @bob-chromium-photo-size; account: m.presence; !4-Jj0pF: m.room.member $jlkhx ×2
+   6.655 alice WYG: → #155 GET v3/sync
+   6.655 alice WYG: → #156 POST v3/keys/query
+   6.661 alice WYG: ← #156 200 after 6 ms @bob-chromium-photo-size has LEIJJHJPDS
+   6.671 bob LEI: ← #148 200 after 72 ms devices of @bob-chromium-photo-size, @alice-chromium-photo-size; account: m.presence; !4-Jj0pF: m.room.create $4-Jj0 ×2, m.room.member $xZgmh ×2, m.room.power_levels $6_7-p ×2, m.room.join_rules $2YHPo ×2, m.room.history_visibility $RgVPM ×2, m.room.guest_access $ELPB3 ×2, m.room.encryption $SijpR ×2, m.room.name $FmuIT ×2, m.room.member $ESaih, m.room.member $jlkhx ×2
+   6.678 bob LEI: → #159 GET v3/sync
+   6.678 bob LEI: → #160 POST v3/keys/query
+   6.682 bob LEI: ← #160 200 after 4 ms @alice-chromium-photo-size has WYGNLLTSVY; @bob-chromium-photo-size has LEIJJHJPDS
+   6.749 test: has seen Bob to see Alice
+   6.749 bob LEI: → #163 POST v3/keys/claim
+   6.757 bob LEI: ← #163 200 after 8 ms
+   6.765 bob LEI: → #166 PUT v3/sendToDevice/m.room.encrypted/8ca5424639d74426ba9e5a0253aad67e
+   6.766 bob LEI: → #167 PUT v3/room_keys/keys
+   6.790 bob LEI: ← #166 200 after 25 ms
+   6.791 bob LEI: → #171 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/m1798712117170.0
+   6.792 alice WYG: ← #155 200 after 136 ms account: m.room.encrypted
+   6.799 alice WYG: → #172 GET v3/sync
+   6.799 alice WYG: → #173 POST v3/keys/upload
+   6.801 alice WYG: → #174 PUT v3/room_keys/keys
+   6.814 bob LEI: ← #167 200 after 48 ms
+   6.825 alice WYG: ← #173 200 after 26 ms
+   6.828 alice WYG: ← #174 200 after 27 ms
+   6.844 bob LEI: ← #171 200 after 53 ms
+   6.844 test: waits for Alice’s first device to read it
+   6.850 bob LEI: ← #159 200 after 172 ms !4-Jj0pF: m.room.encrypted $zL2dU
+   6.854 bob LEI: → #177 GET v3/sync
+   6.855 alice WYG: ← #172 200 after 55 ms !4-Jj0pF: m.room.encrypted $zL2dU
+   6.859 alice WYG: → #178 GET v3/sync
+   6.945 test: has seen Alice’s first device to read it
+   6.945 test: waits for the key backup
+   6.947 test: has seen the key backup
+   7.190 page: resize 980×2121
+   7.211 our Worker: → #179 GET /
+   7.216 our Worker: ← #179 200 after 5 ms
+   7.238 page: resize 390×844 (heard 33 ms later)
+   7.243 page: on the screen: + “achat”
+   7.484 page: a service worker started
+   7.488 page: pageshow
+   7.497 page: on the screen: + “Starting…”
+   8.101 page: on the screen: + “achatServerContinue” − “Starting…”
+   8.134 our Worker: → #182 GET /
+   8.136 our Worker: ← #182 200 after 1 ms
+   8.410 page: focusin input “”
+   8.414 page: beforeinput input “”
+   8.459 page: pointerdown button.primary “Continue”
+   8.460 page: focusin button.primary “Continue”
+   8.461 page: click button.primary “Continue”
+   8.461 page: submit form “achatServerContinue”
+   8.464 page: on the screen: + “One moment…”
+   8.494 nobody: → #184 GET v1/auth_metadata
+   8.497 nobody: ← #184 404 after 3 ms M_UNRECOGNIZED Unrecognized request
+   8.500 nobody: → #186 GET v3/login
+   8.501 nobody: ← #186 200 after 1 ms
+   8.505 page: focusin input “”
+   8.505 page: on the screen: + “Username” “Password” “Sign in”
+   8.513 page: beforeinput input “”
+   8.522 page: focusin input “”
+   8.524 page: beforeinput input “”
+   8.557 page: pointerdown button.primary “Sign in”
+   8.557 page: focusin button.primary “Sign in”
+   8.558 page: click button.primary “Sign in”
+   8.558 page: submit form “achatServerUsernamePasswordSign in”
+   8.558 page: on the screen: + “One moment…”
+   8.731 nobody: → #187 GET versions
+   8.736 nobody: ← #187 200 after 5 ms
+   8.764 nobody: → #189 POST v3/login
+   8.783 bob LEI: ← #177 200 after 1929 ms devices of @alice-chromium-photo-size
+   8.788 bob LEI: → #191 GET v3/sync
+   8.788 bob LEI: → #192 POST v3/keys/query
+   8.790 alice WYG: ← #178 200 after 1930 ms devices of @alice-chromium-photo-size
+   8.794 alice WYG: → #193 GET v3/sync
+   8.794 alice WYG: → #194 POST v3/keys/query
+   8.795 nobody: ← #189 200 after 31 ms
+   8.818 bob LEI: ← #192 200 after 30 ms @alice-chromium-photo-size has WYGNLLTSVY
+   8.821 alice WYG: ← #194 200 after 27 ms @alice-chromium-photo-size has WYGNLLTSVY
+   8.860 device 1: → #199 GET versions
+   8.871 device 1: ← #199 200 after 11 ms
+   8.882 device 1: → #201 GET versions
+   8.890 device 1: ← #201 200 after 8 ms
+   8.922 device 1: → #203 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   8.935 nobody: → #206 GET v1/auth_metadata
+   8.935 device 1: ← #203 200 after 13 ms
+   8.949 device 1: → #207 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   8.952 device 1: → #208 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.profile_overrides
+   8.952 device 1: → #209 GET v3/user/@alice-chromium-photo-size:localhost/account_data/moe.sable.dehydrated_device
+   8.955 device 1: ← #207 200 after 6 ms
+   8.963 device 1: → #211 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.key_backup
+   8.977 device 1: → #213 GET v3/joined_rooms
+   8.981 device 1: ← #209 404 after 29 ms M_NOT_FOUND Account data not found
+   8.981 device 1: ← #208 404 after 29 ms M_NOT_FOUND Account data not found
+   8.981 nobody: ← #206 404 after 46 ms M_UNRECOGNIZED Unrecognized request
+   8.992 device 1: ← #211 404 after 29 ms M_NOT_FOUND Account data not found
+   8.996 device 1: ← #213 200 after 19 ms
+   9.010 device 1: → #219 POST v3/keys/query
+   9.035 device 1: → #221 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.push_rules
+   9.038 device 1: ← #219 200 after 28 ms @alice-chromium-photo-size has WYGNLLTSVY
+   9.044 device 1: ← #221 200 after 9 ms
+   9.053 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
+   9.053 page: warning WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
+   9.058 nobody: → #222 GET /.well-known/matrix/client
+   9.067 nobody: ← #222 404 after 9 ms M_NOT_FOUND .well-known not available
+   9.181 page: on the screen: + “achatGet notified about new messages on this device, also wh” − “achatServerUsernamePasswordOne moment…”
+   9.188 device 1: → #223 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+   9.201 device 1: ← #223 404 after 13 ms M_NOT_FOUND Account data not found
+   9.201 device 1: → #225 GET v1/media/config
+   9.203 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+   9.213 device 1: ← #225 200 after 12 ms
+   9.228 device 1: → #227 GET v3/user/@alice-chromium-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+   9.233 device 1: ← #227 404 after 5 ms M_NOT_FOUND Account data not found
+   9.255 device 1: → #228 POST org.matrix.simplified_msc3575/sync
+   9.287 our Worker: → #231 GET /claude/workshop
+   9.287 our Worker: ← #231 200 after 0 ms
+   9.296 page: on the screen: + “achat” − “achat”
+   9.328 device 1: ← #228 200 after 69 ms !4-Jj0pF: m.room.create $4-Jj0 ×2, m.room.encryption $SijpR ×2, m.room.histor … s $6_7-p ×2, m.room.guest_access $ELPB3, m.room.member $ESaih, m.room.encrypted $zL2dU, ; account: m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB, m.secret_storage.default_key, m.cross_signing.master, m.cross_signing.user_signing, m.cross_signing.self_signing, m.megolm_backup.v1, m.push_rules
+   9.346 device 1: → #233 POST org.matrix.simplified_msc3575/sync
+   9.347 device 1: → #234 GET v3/pushrules/
+   9.353 device 1: ← #234 200 after 6 ms
+   9.354 device 1: ← #233 200 after 8 ms no events
+   9.357 device 1: → #235 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.invitations
+   9.358 device 1: → #236 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.left_rooms
+   9.367 device 1: → #237 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.recent_emoji
+   9.371 device 1: ← #236 404 after 13 ms M_NOT_FOUND Account data not found
+   9.371 device 1: ← #235 404 after 14 ms M_NOT_FOUND Account data not found
+   9.376 device 1: ← #237 404 after 9 ms M_NOT_FOUND Account data not found
+   9.429 device 1: → #243 POST v3/keys/query
+   9.435 device 1: ← #243 200 after 5 ms @alice-chromium-photo-size has WYGNLLTSVY
+   9.438 device 1: → #244 POST v3/keys/upload
+   9.456 device 1: → #246 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.467 bob LEI: ← #191 200 after 679 ms devices of @alice-chromium-photo-size
+   9.474 bob LEI: → #248 GET v3/sync
+   9.475 bob LEI: → #249 POST v3/keys/query
+   9.475 device 1: → #250 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.476 alice WYG: ← #193 200 after 682 ms devices of @alice-chromium-photo-size
+   9.482 alice WYG: → #251 GET v3/sync
+   9.482 alice WYG: → #252 POST v3/keys/query
+   9.482 device 1: ← #246 404 after 26 ms M_NOT_FOUND Account data not found
+   9.485 device 1: → #253 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.498 device 1: ← #253 404 after 13 ms M_NOT_FOUND Account data not found
+   9.506 device 1: ← #250 404 after 31 ms M_NOT_FOUND Account data not found
+   9.507 device 1: ← #244 200 after 69 ms
+   9.508 alice WYG: ← #252 200 after 26 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+   9.512 bob LEI: ← #249 200 after 37 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+   9.519 device 1: → #260 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.522 device 1: ← #260 404 after 3 ms M_NOT_FOUND Account data not found
+   9.530 page: warning WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+   9.541 device 1: → #262 GET v3/user/@alice-chromium-photo-size:localhost/account_data/moe.sable.dm_notification_default
+   9.543 device 1: ← #262 404 after 2 ms M_NOT_FOUND Account data not found
+   9.591 page: warning WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-chromium-photo-size:localhost" device_id="QYGHNQWNRX" curve25519_key="curve25519:zfKA0at9QFSeTf6KH+CmB0txpo4p7jWVVIftvHLAgkA" ed25519_key="ed25519:O6SKdu9VlEREFA439OPgjKgu9bbk7/xJvu3eF7S4jH4" (×2)
+   9.602 page: on the screen: + “Unlock your encrypted history on this device.Use another dev”
+   9.632 device 1: → #265 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   9.637 device 1: → #266 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.638 device 1: ← #265 200 after 6 ms
+   9.639 device 1: ← #266 404 after 2 ms M_NOT_FOUND Account data not found
+   9.644 device 1: → #268 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.650 device 1: ← #268 404 after 6 ms M_NOT_FOUND Account data not found
+   9.657 device 1: → #271 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+   9.659 device 1: ← #271 200 after 2 ms
+   9.697 device 1: → #273 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.700 device 1: → #274 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.703 device 1: ← #274 404 after 3 ms M_NOT_FOUND Account data not found
+   9.703 device 1: ← #273 404 after 6 ms M_NOT_FOUND Account data not found
+   9.706 device 1: → #276 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.710 device 1: → #277 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.710 device 1: ← #276 404 after 4 ms M_NOT_FOUND Account data not found
+   9.714 device 1: ← #277 404 after 4 ms M_NOT_FOUND Account data not found
+   9.723 page: on the screen: + “Search” “Show only” “LLoading…⋯” − “Loading your rooms…”
+   9.796 device 1: → #281 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.798 device 1: ← #281 404 after 2 ms M_NOT_FOUND Account data not found
+   9.801 device 1: → #282 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.807 device 1: ← #282 404 after 6 ms M_NOT_FOUND Account data not found
+   9.859 device 1: → #285 POST v3/keys/upload
+   9.862 device 1: → #286 POST v3/keys/query
+   9.868 device 1: → #287 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.875 device 1: → #288 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.875 device 1: ← #287 404 after 7 ms M_NOT_FOUND Account data not found
+   9.879 device 1: ← #286 200 after 17 ms @bob-chromium-photo-size has LEIJJHJPDS
+   9.879 device 1: ← #288 404 after 4 ms M_NOT_FOUND Account data not found
+   9.883 device 1: ← #285 200 after 24 ms
+   9.912 page: on the screen: + “SP” “Secret plans”
+   9.934 device 1: → #293 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.940 device 1: → #294 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.945 device 1: ← #293 404 after 11 ms M_NOT_FOUND Account data not found
+   9.947 device 1: ← #294 404 after 7 ms M_NOT_FOUND Account data not found
+   9.974 device 1: → #295 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+   9.977 device 1: → #296 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+   9.983 device 1: ← #296 404 after 6 ms M_NOT_FOUND Account data not found
+   9.983 device 1: ← #295 404 after 9 ms M_NOT_FOUND Account data not found
+   9.991 device 1: → #299 POST org.matrix.simplified_msc3575/sync
+  10.002 device 1: ← #299 200 after 11 ms devices of @alice-chromium-photo-size
+  10.079 device 1: → #303 POST v3/keys/query
+  10.082 device 1: → #304 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  10.089 device 1: ← #303 200 after 10 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  10.089 device 1: ← #304 200 after 7 ms
+  10.112 page: on the screen: + “1 unread”
+  10.139 device 1: → #307 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  10.144 device 1: ← #307 404 after 5 ms M_NOT_FOUND Account data not found
+  10.149 device 1: → #308 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  10.155 device 1: ← #308 404 after 6 ms M_NOT_FOUND Account data not found
+  10.171 device 1: → #309 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.push_rules
+  10.171 device 1: → #310 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  10.178 device 1: ← #309 200 after 7 ms
+  10.178 device 1: ← #310 200 after 7 ms
+  10.255 device 1: → #315 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  10.263 device 1: ← #315 404 after 8 ms M_NOT_FOUND Account data not found
+  10.265 device 1: → #317 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  10.274 device 1: ← #317 404 after 9 ms M_NOT_FOUND Account data not found
+  10.279 device 1: → #319 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  10.282 device 1: → #320 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  10.283 device 1: → #321 POST org.matrix.simplified_msc3575/sync
+  10.284 device 1: ← #319 404 after 5 ms M_NOT_FOUND Account data not found
+  10.294 device 1: ← #320 404 after 12 ms M_NOT_FOUND Account data not found
+  10.304 device 1: → #323 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  10.305 device 1: → #324 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  10.314 page: on the screen: + “10:15 AM”
+  10.318 device 1: ← #323 404 after 14 ms M_NOT_FOUND Account data not found
+  10.319 device 1: ← #324 404 after 14 ms M_NOT_FOUND Account data not found
+  10.360 device 1: → #327 GET v3/rooms/!4-Jj0pFS…/context/$zL2dUc8F…
+  10.360 device 1: → #328 POST org.matrix.simplified_msc3575/sync
+  10.382 device 1: ← #328 200 after 22 ms no events
+  10.382 device 1: ← #327 200 after 22 ms
+  10.387 test: waits for Bob’s app to hear of this device
+  10.398 test: has seen Bob’s app to hear of this device
+  10.426 device 1: → #331 POST org.matrix.simplified_msc3575/sync
+  10.456 page: pointerdown button.chip “Enter recovery key”
+  10.457 page: focusin button.chip “Enter recovery key”
+  10.458 page: click button.chip “Enter recovery key”
+  10.460 page: focusin input “”
+  10.460 page: on the screen: + “Recovery key or passphraseI can’t find itUnlock” − “Unlock your encrypted history on this device.Use another dev”
+  10.504 page: beforeinput input “”
+  11.355 page: pointerdown button.primary “Unlock”
+  11.355 page: focusin button.primary “Unlock”
+  11.356 page: click button.primary “Unlock”
+  11.356 page: submit form.banner “Recovery key or passphraseI can’t find itUnlock”
+  11.357 page: on the screen: + “Unlocking…”
+  11.362 device 1: → #335 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.365 device 1: ← #335 200 after 3 ms
+  11.376 device 1: → #336 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB
+  11.379 device 1: ← #336 200 after 3 ms
+  11.396 device 1: → #338 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.405 device 1: ← #338 200 after 9 ms
+  11.412 device 1: → #340 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB
+  11.414 device 1: ← #340 200 after 2 ms
+  11.433 device 1: → #343 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.master
+  11.437 device 1: ← #343 200 after 4 ms
+  11.447 device 1: → #345 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.self_signing
+  11.450 device 1: ← #345 200 after 3 ms
+  11.462 device 1: → #347 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.cross_signing.user_signing
+  11.465 device 1: ← #347 200 after 3 ms
+  11.473 device 1: → #349 POST v3/keys/query
+  11.477 device 1: ← #349 200 after 4 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  11.492 device 1: → #351 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.494 device 1: ← #351 200 after 2 ms
+  11.513 device 1: → #353 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.515 device 1: → #354 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.519 device 1: ← #354 404 after 4 ms M_NOT_FOUND Account data not found
+  11.519 device 1: ← #353 404 after 6 ms M_NOT_FOUND Account data not found
+  11.535 device 1: → #355 POST v3/keys/signatures/upload
+  11.551 device 1: → #358 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.554 device 1: ← #355 200 after 19 ms
+  11.555 bob LEI: ← #248 200 after 2081 ms devices of @alice-chromium-photo-size
+  11.560 bob LEI: → #359 GET v3/sync
+  11.561 bob LEI: → #360 POST v3/keys/query
+  11.563 device 1: ← #358 404 after 12 ms M_NOT_FOUND Account data not found
+  11.564 alice WYG: ← #251 200 after 2082 ms devices of @alice-chromium-photo-size
+  11.569 alice WYG: → #361 GET v3/sync
+  11.569 alice WYG: → #362 POST v3/keys/query
+  11.571 device 1: ← #321 200 after 1287 ms devices of @alice-chromium-photo-size
+  11.571 device 1: → #363 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.574 device 1: → #364 POST v3/keys/query
+  11.576 device 1: ← #363 404 after 5 ms M_NOT_FOUND Account data not found
+  11.580 bob LEI: ← #360 200 after 19 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  11.583 alice WYG: ← #362 200 after 14 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  11.587 device 1: ← #364 200 after 13 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  11.587 device 1: → #366 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.591 device 1: → #369 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.595 device 1: ← #366 404 after 8 ms M_NOT_FOUND Account data not found
+  11.599 device 1: ← #369 404 after 8 ms M_NOT_FOUND Account data not found
+  11.613 device 1: → #372 POST v3/keys/query
+  11.639 device 1: ← #372 200 after 26 ms @alice-chromium-photo-size has QYGHNQWNRX, WYGNLLTSVY
+  11.639 device 1: → #378 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.647 device 1: ← #378 200 after 8 ms
+  11.666 device 1: → #380 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.key_backup
+  11.668 device 1: ← #380 404 after 2 ms M_NOT_FOUND Account data not found
+  11.671 device 1: → #381 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.674 device 1: → #382 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.675 device 1: ← #381 404 after 4 ms M_NOT_FOUND Account data not found
+  11.679 device 1: ← #382 404 after 5 ms M_NOT_FOUND Account data not found
+  11.681 device 1: → #384 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.684 device 1: ← #384 200 after 3 ms
+  11.686 device 1: → #385 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  11.687 device 1: ← #385 404 after 1 ms M_NOT_FOUND Account data not found
+  11.690 device 1: → #387 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.key_backup
+  11.693 device 1: ← #387 404 after 3 ms M_NOT_FOUND Account data not found
+  11.707 device 1: → #391 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  11.708 device 1: → #392 GET v3/user/@alice-chromium-photo-size:localhost/account_data/org.matrix.msc3814
+  11.716 device 1: ← #391 404 after 9 ms M_NOT_FOUND Account data not found
+  11.716 device 1: → #394 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.718 device 1: → #395 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.720 device 1: ← #392 404 after 12 ms M_NOT_FOUND Account data not found
+  11.721 device 1: ← #394 404 after 5 ms M_NOT_FOUND Account data not found
+  11.723 device 1: ← #395 404 after 5 ms M_NOT_FOUND Account data not found
+  11.731 device 1: → #396 POST v3/keys/claim
+  11.736 device 1: ← #396 200 after 5 ms
+  11.741 device 1: → #398 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.megolm_backup.v1
+  11.746 device 1: ← #398 200 after 5 ms
+  11.754 device 1: → #401 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.756 device 1: ← #401 404 after 2 ms M_NOT_FOUND Account data not found
+  11.758 device 1: → #402 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.760 device 1: ← #402 404 after 2 ms M_NOT_FOUND Account data not found
+  11.771 device 1: → #405 GET v3/room_keys/version
+  11.777 device 1: ← #405 200 after 6 ms
+  11.801 device 1: → #411 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.806 device 1: → #412 POST org.matrix.simplified_msc3575/sync
+  11.806 device 1: → #413 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.808 device 1: ← #411 404 after 7 ms M_NOT_FOUND Account data not found
+  11.817 device 1: ← #413 404 after 11 ms M_NOT_FOUND Account data not found
+  11.831 device 1: → #416 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.835 device 1: → #417 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.key_backup
+  11.837 device 1: ← #416 200 after 6 ms
+  11.841 device 1: ← #417 404 after 6 ms M_NOT_FOUND Account data not found
+  11.841 device 1: → #419 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.847 device 1: → #420 PUT v3/sendToDevice/m.room.encrypted/590a8f63471d412cb0df0811db9ca710
+  11.848 device 1: ← #419 200 after 7 ms
+  11.852 device 1: → #421 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.857 device 1: ← #421 404 after 5 ms M_NOT_FOUND Account data not found
+  11.857 device 1: → #423 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.868 device 1: ← #423 404 after 11 ms M_NOT_FOUND Account data not found
+  11.868 device 1: ← #420 200 after 21 ms
+  11.869 device 1: → #425 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.default_key
+  11.873 device 1: → #426 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  11.875 device 1: ← #425 200 after 6 ms
+  11.876 alice WYG: ← #361 200 after 307 ms account: m.room.encrypted
+  11.885 alice WYG: → #428 GET v3/sync
+  11.886 alice WYG: → #429 POST v3/keys/upload
+  11.894 device 1: ← #426 404 after 21 ms M_NOT_FOUND Account data not found
+  11.894 device 1: → #431 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.secret_storage.key.r4QnqbIRtcANyfWFwzEkGpf0FsWjWwoB
+  11.903 device 1: ← #431 200 after 9 ms
+  11.903 device 1: → #433 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.908 device 1: ← #433 404 after 5 ms M_NOT_FOUND Account data not found
+  11.908 device 1: → #436 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.918 device 1: ← #436 404 after 10 ms M_NOT_FOUND Account data not found
+  11.920 device 1: → #440 GET v3/room_keys/version
+  11.933 alice WYG: ← #429 200 after 47 ms
+  11.947 device 1: ← #440 200 after 27 ms
+  11.959 device 1: → #446 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  11.961 device 1: → #448 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.961 device 1: → #449 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.971 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="iden … cbvYvxycupVIwN1uNBp1Kvjc") session_id="25cF28kBxNWjWtzB1gYCiOrLCgkeBerA9uirRFPkJJQ" session_id="25cF28kBxNWjWtzB1gYCiOrLCgkeBerA9uirRFPkJJQ" message_index=0 message_index=0}: matrix_sdk_crypto::machine: Failed to decrypt a room event: Can't find the room key to decrypt the event, withheld code: None (×5)
+  11.971 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event despite receiving a room key or request to redecrypt (×2)
+  11.975 device 1: ← #448 404 after 14 ms M_NOT_FOUND Account data not found
+  11.976 device 1: ← #449 404 after 15 ms M_NOT_FOUND Account data not found
+  11.980 device 1: → #452 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  11.981 device 1: ← #446 404 after 22 ms M_NOT_FOUND Account data not found
+  11.982 device 1: → #453 PUT v3/sendToDevice/m.room.encrypted/2891b68b5e824b43b2b4716f1dac1cc2
+  11.983 device 1: → #454 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  11.987 device 1: ← #452 404 after 7 ms M_NOT_FOUND Account data not found
+  11.988 device 1: ← #454 404 after 5 ms M_NOT_FOUND Account data not found
+  11.993 device 1: → #457 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  11.997 device 1: ← #457 404 after 4 ms M_NOT_FOUND Account data not found
+  12.001 device 1: ← #453 200 after 20 ms
+  12.003 alice WYG: ← #428 200 after 118 ms account: m.room.encrypted
+  12.011 alice WYG: → #458 GET v3/sync
+  12.011 device 1: → #459 PUT v3/user/@alice-chromium-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  12.021 device 1: ← #459 200 after 10 ms
+  12.026 alice WYG: ← #458 200 after 15 ms account: dev.zirco.msc4483.account_data.key
+  12.031 alice WYG: → #462 GET v3/sync
+  12.032 device 1: ← #331 200 after 1606 ms account: dev.zirco.msc4483.account_data.key
+  12.032 device 1: → #463 GET v3/user/@alice-chromium-photo-size:localhost/account_data/moe.sable.dehydrated_device
+  12.032 device 1: → #464 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.profile_overrides
+  12.035 device 1: → #466 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.megolm_backup.v1
+  12.036 device 1: ← #463 404 after 4 ms M_NOT_FOUND Account data not found
+  12.038 device 1: ← #464 404 after 6 ms M_NOT_FOUND Account data not found
+  12.040 device 1: ← #466 200 after 5 ms
+  12.041 device 1: → #467 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.reminders
+  12.044 device 1: → #468 GET v3/user/@alice-chromium-photo-size:localhost/account_data/dev.achat.extensions
+  12.047 device 1: ← #468 404 after 3 ms M_NOT_FOUND Account data not found
+  12.048 device 1: ← #467 404 after 7 ms M_NOT_FOUND Account data not found
+  12.050 device 1: → #470 GET v3/room_keys/version
+  12.052 device 1: → #471 GET v3/user/@alice-chromium-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+  12.057 device 1: ← #471 404 after 5 ms M_NOT_FOUND Account data not found
+  12.063 device 1: → #474 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.profile_overrides
+  12.073 device 1: ← #470 200 after 23 ms
+  12.076 device 1: ← #474 404 after 13 ms M_NOT_FOUND Account data not found
+  12.084 device 1: → #478 GET v3/room_keys/keys/!4-Jj0pFS…/25cF28kBxNWjWtzB1gYCiOrLCgkeBerA9uirRFPkJJQ
+  12.088 device 1: ← #478 200 after 5 ms
+  12.088 device 1: → #479 POST org.matrix.simplified_msc3575/sync
+  12.089 device 1: → #480 GET v3/room_keys/version
+  12.092 device 1: → #481 GET v3/user/@alice-chromium-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+  12.097 device 1: ← #481 404 after 5 ms M_NOT_FOUND Account data not found
+  12.105 device 1: ← #480 200 after 16 ms
+  12.111 page: on the screen: + “(1) achat” − “achat”
+  12.151 device 1: → #485 GET v3/room_keys/version
+  12.160 device 1: ← #485 200 after 9 ms
+  12.181 device 1: → #488 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.key_backup
+  12.183 device 1: ← #488 404 after 2 ms M_NOT_FOUND Account data not found
+  12.197 device 1: → #490 GET v3/user/@alice-chromium-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  12.201 device 1: ← #490 404 after 4 ms M_NOT_FOUND Account data not found
+  12.207 page: on the screen: + “Unlock”
+  12.208 page: on the screen: − “Recovery key or passphraseI can’t find itUnlock”
+  12.222 page: on the screen: + “written before achat existed”
+  12.705 page: pointerdown span.room-name “Secret plans”
+  12.705 page: focusin a “SPSecret plans10:15 AMwritten before achat existed1”
+  12.706 page: click span.room-name “Secret plans”
+  12.706 page: popstate #/room/!4-Jj0pFSxr6WbuQnffT_AyvF9taltf2NMKGyMmVeFmw
+  12.706 page: hashchange #/room/!4-Jj0pFSxr6WbuQnffT_AyvF9taltf2NMKGyMmVeFmw (heard 230 ms later)
+  12.982 page: on the screen: + “‹Secret plansLoading…Loading messages…+CancelSendSend” − “Pick a room.”
+  12.990 device 1: → #502 GET v3/rooms/!4-Jj0pFS…/state/m.room.pinned_events/
+  12.996 device 1: → #503 GET v3/rooms/!4-Jj0pFS…/state
+  13.007 device 1: → #504 GET v3/rooms/!4-Jj0pFS…/members
+  13.010 device 1: ← #502 404 after 20 ms M_NOT_FOUND Event not found.
+  13.011 device 1: ← #503 200 after 15 ms
+  13.015 device 1: ← #504 200 after 7 ms
+  13.137 device 1: ← #479 cut off after 1049 ms
+  13.155 device 1: → #511 POST org.matrix.simplified_msc3575/sync
+  13.176 device 1: ← #511 200 after 21 ms no events
+  13.202 device 1: → #514 POST org.matrix.simplified_msc3575/sync
+  13.232 device 1: → #516 GET v3/rooms/!4-Jj0pFS…/messages
+  13.232 device 1: → #517 GET v1/rooms/!4-Jj0pFS…/threads
+  13.238 page: on the screen: + “Today” ““bob-chromium-photo-size” joined” “bob-chromium-photo-sizewritten before achat existed10:15 AM⋯”
+  13.251 device 1: ← #517 200 after 19 ms
+  13.255 device 1: ← #516 200 after 23 ms
+  13.343 page: on the screen: + “New messages” − “Loading messages…”
+  13.364 device 1: → #518 POST v3/rooms/!4-Jj0pFS…/receipt/m.read/$zL2dUc8F…
+  13.375 page: warning No available adapters.
+  13.382 device 1: ← #518 200 after 18 ms
+  13.387 device 1: ← #514 200 after 185 ms !4-Jj0pF: m.receipt
+  13.389 alice WYG: ← #462 200 after 1358 ms !4-Jj0pF: m.receipt
+  13.398 alice WYG: → #519 GET v3/sync
+  13.400 bob LEI: ← #359 200 after 1840 ms !4-Jj0pF: m.receipt
+  13.405 bob LEI: → #520 GET v3/sync
+  13.413 page: on the screen: + “achat” “Start of the conversation” − “(1) achat” “1 unread”
+  13.419 device 1: → #521 POST v3/rooms/!4-Jj0pFS…/read_markers
+  13.424 device 1: → #522 POST v3/rooms/!4-Jj0pFS…/read_markers
+  13.426 device 1: → #523 POST v3/rooms/!4-Jj0pFS…/read_markers
+  13.433 device 1: → #524 POST org.matrix.simplified_msc3575/sync
+  13.440 page: pointerdown button.icon-button “Photos, files and more”
+  13.442 device 1: → #525 POST v3/rooms/!4-Jj0pFS…/read_markers
+  13.442 page: focusin button.icon-button “Photos, files and more”
+  13.445 page: click button.icon-button “Photos, files and more”
+  13.448 device 1: ← #523 200 after 22 ms
+  13.448 device 1: ← #522 200 after 24 ms
+  13.448 page: focusin button.plus-item “Photos and videos”
+  13.449 page: on the screen: + “Send”
+  13.451 page: toggle dialog.sheet “Send”
+  13.452 device 1: ← #521 200 after 33 ms
+  13.452 device 1: ← #525 200 after 10 ms
+  13.459 device 1: ← #524 200 after 26 ms !4-Jj0pF: m.fully_read
+  13.460 alice WYG: ← #519 200 after 62 ms !4-Jj0pF: m.fully_read
+  13.469 alice WYG: → #526 GET v3/sync
+  13.476 device 1: → #527 POST org.matrix.simplified_msc3575/sync
+  13.486 device 1: ← #527 200 after 10 ms !4-Jj0pF: m.fully_read
+  13.501 device 1: → #528 POST org.matrix.simplified_msc3575/sync
+  13.522 page: pointerdown button.plus-item “File”
+  13.523 page: focusin button.plus-item “File”
+  13.523 page: click button.plus-item “File”
+  13.524 page: focusin button.icon-button “Photos, files and more”
+  13.525 page: click input “”
+  13.535 page: close dialog.sheet “Send”
+  13.536 page: on the screen: − “Send”
+  14.004 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  14.005 page: focusin button.primary “Send”
+  14.005 page: on the screen: + “×”
+  14.019 page: toggle dialog.sheet “Send files”
+  14.522 page: on the screen: + “Checking…”
+  14.736 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  14.803 page: on the screen: + “Include location in this chat”
+  14.804 page: on the screen: − “Checking…”
+  15.138 page: pointerdown button.primary “Send”
+  15.139 page: click button.primary “Send”
+  15.140 page: on the screen: + “Sending…”
+  15.144 test: waits for Bob to get the photo
+  15.287 page: focusin button.icon-button “Photos, files and more”
+  15.288 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: High quality, 1.3 MB”
+  15.289 page: close dialog.sheet “Send files”
+  15.291 page: toggle dialog.sheet “Send files”
+  15.301 page: on the screen: + “Yours, being sent” “You: Photo”
+  15.323 page: on the screen: + “CancelSending…⋯” − “New messages”
+  15.356 device 1: → #529 POST v3/upload
+  15.368 device 1: ← #529 200 after 12 ms
+  15.473 device 1: → #530 POST v1/create
+  15.478 device 1: ← #530 200 after 5 ms
+  15.504 device 1: → #531 PUT v3/upload/localhost/UavgptCQieiWaMJlSXzLfrWF
+  15.515 device 1: → #532 GET v3/rooms/!4-Jj0pFS…/members
+  15.517 page: on the screen: + “Uploading” “Sending to the server” − “Uploading”
+  15.522 device 1: ← #532 200 after 7 ms
+  15.528 device 1: ← #531 200 after 24 ms
+  15.544 device 1: → #533 POST v3/keys/claim
+  15.548 device 1: ← #533 200 after 4 ms
+  15.590 device 1: → #534 PUT v3/sendToDevice/m.room.encrypted/c10908e30d4443838f12e19f06b859fa
+  15.599 alice WYG: ← #526 200 after 2130 ms account: m.room.encrypted
+  15.605 alice WYG: → #535 GET v3/sync
+  15.606 device 1: ← #534 200 after 16 ms
+  15.607 bob LEI: ← #520 200 after 2202 ms account: m.room.encrypted
+  15.617 bob LEI: → #536 GET v3/sync
+  15.617 bob LEI: → #537 POST v3/keys/upload
+  15.621 alice WYG: → #538 PUT v3/room_keys/keys
+  15.622 bob LEI: → #539 PUT v3/room_keys/keys
+  15.625 device 1: → #540 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/69dd8526823840daa9ff384142180254
+  15.630 bob LEI: ← #537 200 after 13 ms
+  15.635 bob LEI: ← #539 200 after 13 ms
+  15.636 alice WYG: ← #538 200 after 15 ms
+  15.657 device 1: ← #540 200 after 31 ms
+  15.664 device 1: ← #528 200 after 2163 ms !4-Jj0pF: m.room.encrypted $YdzRj
+  15.667 alice WYG: ← #535 200 after 62 ms !4-Jj0pF: m.room.encrypted $YdzRj
+  15.673 alice WYG: → #541 GET v3/sync
+  15.675 bob LEI: ← #536 200 after 58 ms !4-Jj0pF: m.room.encrypted $YdzRj
+  15.681 bob LEI: → #542 GET v3/sync
+  15.706 device 1: → #543 POST org.matrix.simplified_msc3575/sync
+  15.716 page: on the screen: + “10:15 AM” − “Sending to the serverCancel”
+  15.747 test: has seen Bob to get the photo
+  15.947 page: on the screen: − “Yours, being sent”
+  16.018 test: step done: a photo gets smaller by itself with all its pixels, the right way up, and says when but not where it was taken
+  16.055 page: pointerdown button.icon-button “Photos, files and more”
+  16.056 page: click button.icon-button “Photos, files and more”
+  16.058 page: focusin button.plus-item “Photos and videos”
+  16.059 page: on the screen: + “Send”
+  16.072 page: toggle dialog.sheet “Send”
+  16.108 page: pointerdown button.plus-item “File”
+  16.109 page: focusin button.plus-item “File”
+  16.110 page: click button.plus-item “File”
+  16.112 page: focusin button.icon-button “Photos, files and more”
+  16.112 page: click input “”
+  16.119 page: close dialog.sheet “Send”
+  16.120 page: on the screen: − “Send”
+  16.708 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  16.708 page: focusin button.primary “Send”
+  16.708 page: on the screen: + “×”
+  16.712 page: toggle dialog.sheet “Send files”
+  16.725 device 1: → #544 POST v3/rooms/!4-Jj0pFS…/read_markers
+  16.737 device 1: ← #544 200 after 12 ms
+  16.746 alice WYG: ← #541 200 after 1073 ms !4-Jj0pF: m.fully_read
+  16.752 alice WYG: → #545 GET v3/sync
+  16.755 device 1: ← #543 200 after 1049 ms !4-Jj0pF: m.fully_read
+  16.776 device 1: → #546 POST org.matrix.simplified_msc3575/sync
+  17.258 page: on the screen: + “Checking…”
+  17.290 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  17.349 page: on the screen: + “Include location in this chat”
+  17.350 page: on the screen: − “Checking…”
+  17.705 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.706 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.706 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.709 page: focusin button “High quality, 1.3 MB”
+  17.709 page: on the screen: + “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  17.722 page: toggle dialog.sheet “Size of the photo”
+  17.760 page: keydown Escape button “High quality, 1.3 MB”
+  17.762 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.768 page: close dialog.sheet “Size of the photo”
+  17.769 page: on the screen: − “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  17.805 page: pointerdown input “”
+  17.805 page: focusin input “”
+  17.806 page: click input “”
+  17.815 device 1: → #548 PUT v3/user/@alice-chromium-photo-size:localhost/rooms/!4-Jj0pFS…/account_data/dev.achat.photo_location
+  17.826 device 1: ← #548 200 after 11 ms
+  17.834 alice WYG: ← #545 200 after 1082 ms !4-Jj0pF: dev.achat.photo_location
+  17.839 alice WYG: → #549 GET v3/sync
+  17.839 device 1: ← #546 200 after 1063 ms !4-Jj0pF: dev.achat.photo_location
+  17.857 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.858 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.859 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.863 device 1: → #550 POST org.matrix.simplified_msc3575/sync
+  17.863 page: focusin button “High quality, 1.3 MB”
+  17.864 page: on the screen: + “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  17.872 page: toggle dialog.sheet “Size of the photo”
+  17.904 page: pointerdown button “Smaller, 426 KB”
+  17.905 page: focusin button “Smaller, 426 KB”
+  17.905 page: click button “Smaller, 426 KB”
+  17.907 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  17.908 page: on the screen: + “Smaller, 426 KB”
+  17.911 test: waits for the choice
+  17.914 test: has seen the choice
+  17.918 page: close dialog.sheet “Size of the photo”
+  17.918 page: on the screen: − “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  17.947 page: pointerdown button.primary “Send”
+  17.947 page: focusin button.primary “Send”
+  17.948 page: click button.primary “Send”
+  17.948 page: on the screen: + “Sending…”
+  17.955 test: waits for Bob to get the photo
+  18.008 page: focusin button.icon-button “Photos, files and more”
+  18.009 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: Smaller, 426 KB”
+  18.009 page: toggle dialog.sheet “Send files”
+  18.019 page: on the screen: + “Yours, being sent”
+  18.022 page: close dialog.sheet “Send files”
+  18.030 page: on the screen: + “CancelSending…⋯”
+  18.049 device 1: → #551 POST v3/upload
+  18.058 device 1: ← #551 200 after 9 ms
+  18.092 device 1: → #552 POST v3/upload
+  18.097 device 1: ← #552 200 after 5 ms
+  18.139 device 1: → #553 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/e96792604e8f44e78620fddf11cd6973
+  18.162 device 1: ← #553 200 after 23 ms
+  18.169 device 1: ← #550 200 after 306 ms !4-Jj0pF: m.room.encrypted $_4n-Y
+  18.171 bob LEI: ← #542 200 after 2490 ms !4-Jj0pF: m.room.encrypted $_4n-Y
+  18.179 bob LEI: → #554 GET v3/sync
+  18.180 alice WYG: ← #549 200 after 340 ms !4-Jj0pF: m.room.encrypted $_4n-Y
+  18.189 alice WYG: → #555 GET v3/sync
+  18.230 page: on the screen: + “10:15 AM” − “Yours, being sent” “Cancel”
+  18.244 device 1: → #556 POST org.matrix.simplified_msc3575/sync
+  18.255 test: has seen Bob to get the photo
+  18.537 page: pointerdown button.icon-button “Photos, files and more”
+  18.538 page: click button.icon-button “Photos, files and more”
+  18.539 page: focusin button.plus-item “Photos and videos”
+  18.540 page: on the screen: + “Send”
+  18.552 page: toggle dialog.sheet “Send”
+  18.572 page: pointerdown button.plus-item “File”
+  18.573 page: focusin button.plus-item “File”
+  18.573 page: click button.plus-item “File”
+  18.574 page: focusin button.icon-button “Photos, files and more”
+  18.574 page: click input “”
+  18.585 page: close dialog.sheet “Send”
+  18.585 page: on the screen: − “Send”
+  18.908 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  18.909 page: focusin button.primary “Send”
+  18.909 page: on the screen: + “×”
+  18.913 page: toggle dialog.sheet “Send files”
+  18.924 device 1: → #557 POST v3/rooms/!4-Jj0pFS…/read_markers
+  18.932 device 1: ← #557 200 after 8 ms
+  18.941 alice WYG: ← #555 200 after 752 ms !4-Jj0pF: m.fully_read
+  18.950 alice WYG: → #558 GET v3/sync
+  18.950 device 1: ← #556 200 after 706 ms !4-Jj0pF: m.fully_read
+  18.973 device 1: → #559 POST org.matrix.simplified_msc3575/sync
+  19.407 page: on the screen: + “Checking…”
+  19.439 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  19.500 page: on the screen: + “Include location in this chat”
+  19.501 page: on the screen: − “Checking…”
+  19.953 page: pointerdown input “”
+  19.954 page: focusin input “”
+  19.954 page: click input “”
+  19.958 device 1: → #560 PUT v3/user/@alice-chromium-photo-size:localhost/rooms/!4-Jj0pFS…/account_data/dev.achat.photo_location
+  19.964 device 1: ← #560 200 after 6 ms
+  19.970 alice WYG: ← #558 200 after 1020 ms !4-Jj0pF: dev.achat.photo_location
+  19.975 alice WYG: → #561 GET v3/sync
+  19.975 device 1: ← #559 200 after 1002 ms !4-Jj0pF: dev.achat.photo_location
+  19.991 device 1: → #562 POST org.matrix.simplified_msc3575/sync
+  19.995 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  19.996 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  19.997 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  19.998 page: focusin button “High quality, 1.3 MB”
+  19.998 page: on the screen: + “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  20.004 page: toggle dialog.sheet “Size of the photo”
+  20.038 page: pointerdown button “Original, 2.9 MB”
+  20.039 page: focusin button “Original, 2.9 MB”
+  20.039 page: click button “Original, 2.9 MB”
+  20.040 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  20.043 page: on the screen: + “Original, 2.9 MB”
+  20.049 test: waits for the choice
+  20.053 page: close dialog.sheet “Size of the photo”
+  20.053 page: on the screen: − “High quality, 1.3 MBSmaller, 426 KBOriginal, 2.9 MB”
+  20.055 test: has seen the choice
+  20.191 page: pointerdown button.primary “Send”
+  20.191 page: focusin button.primary “Send”
+  20.192 page: click button.primary “Send”
+  20.192 page: on the screen: + “Sending…”
+  20.196 test: waits for Bob to get the photo
+  20.335 page: focusin button.icon-button “Photos, files and more”
+  20.336 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: Original, 2.9 MB”
+  20.337 page: close dialog.sheet “Send files”
+  20.338 page: toggle dialog.sheet “Send files”
+  20.343 page: on the screen: + “Yours, being sent”
+  20.355 page: on the screen: + “CancelSending…⋯”
+  20.391 device 1: → #563 POST v3/upload
+  20.396 device 1: ← #563 200 after 5 ms
+  20.520 device 1: → #564 POST v1/create
+  20.524 device 1: ← #564 200 after 4 ms
+  20.543 device 1: → #565 PUT v3/upload/localhost/tyKnZOxGtMDyfawKFFKwNvpi
+  20.565 device 1: ← #565 200 after 22 ms
+  20.580 device 1: → #566 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/1276295569ac4f09a5e678eadd95f3cc
+  20.603 device 1: ← #566 200 after 23 ms
+  20.609 device 1: ← #562 200 after 618 ms !4-Jj0pF: m.room.encrypted $11ucL
+  20.613 bob LEI: ← #554 200 after 2435 ms !4-Jj0pF: m.room.encrypted $11ucL
+  20.619 bob LEI: → #567 GET v3/sync
+  20.620 alice WYG: ← #561 200 after 645 ms !4-Jj0pF: m.room.encrypted $11ucL
+  20.626 alice WYG: → #568 GET v3/sync
+  20.653 device 1: → #569 POST org.matrix.simplified_msc3575/sync
+  20.698 test: has seen Bob to get the photo
+  20.723 test: step done: it can go smaller still or as it is, with the place where the chat keeps that
+  20.750 page: on the screen: + “10:15 AM” − “Yours, being sent” “Cancel”
+  20.770 page: pointerdown button.icon-button “Photos, files and more”
+  20.771 page: click button.icon-button “Photos, files and more”
+  20.772 page: focusin button.plus-item “Photos and videos”
+  20.772 page: on the screen: + “Send”
+  20.785 page: toggle dialog.sheet “Send”
+  20.804 page: pointerdown button.plus-item “File”
+  20.804 page: focusin button.plus-item “File”
+  20.804 page: click button.plus-item “File”
+  20.805 page: focusin button.icon-button “Photos, files and more”
+  20.805 page: click input “”
+  20.818 page: close dialog.sheet “Send”
+  20.819 page: on the screen: − “Send”
+  20.958 page: focusin button.staged-remove “Remove IMG_1.jpg”
+  20.958 page: focusin button.primary “Send”
+  20.958 page: on the screen: + “×”
+  20.964 page: toggle dialog.sheet “Send files”
+  21.259 device 1: → #570 POST v3/rooms/!4-Jj0pFS…/read_markers
+  21.266 device 1: ← #570 200 after 7 ms
+  21.271 device 1: ← #569 200 after 618 ms !4-Jj0pF: m.fully_read
+  21.272 alice WYG: ← #568 200 after 646 ms !4-Jj0pF: m.fully_read
+  21.276 alice WYG: → #571 GET v3/sync
+  21.283 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  21.288 device 1: → #572 POST org.matrix.simplified_msc3575/sync
+  21.320 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  21.321 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  21.321 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  21.322 page: focusin button “High quality, 1.3 MB”
+  21.323 page: on the screen: + “High quality, 1.3 MBSmaller, 427 KBOriginal, 1.3 MB”
+  21.335 page: toggle dialog.sheet “Size of the photo”
+  21.353 page: pointerdown button “Original, 1.3 MB”
+  21.354 page: focusin button “Original, 1.3 MB”
+  21.354 page: click button “Original, 1.3 MB”
+  21.355 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  21.355 page: on the screen: + “Original, 1.3 MB”
+  21.357 test: waits for the choice
+  21.359 test: has seen the choice
+  21.368 page: close dialog.sheet “Size of the photo”
+  21.368 page: on the screen: − “High quality, 1.3 MBSmaller, 427 KBOriginal, 1.3 MB”
+  21.387 page: pointerdown button.staged-option “Size of the photo: Original, 1.3 MB”
+  21.387 page: click button.staged-option “Size of the photo: Original, 1.3 MB”
+  21.388 page: focusin button “High quality, 1.3 MB”
+  21.389 page: on the screen: + “High quality, 1.3 MBSmaller, 427 KBOriginal, 1.3 MB”
+  21.402 page: toggle dialog.sheet “Size of the photo”
+  21.420 page: pointerdown button “High quality, 1.3 MB”
+  21.420 page: click button “High quality, 1.3 MB”
+  21.421 page: focusin button.staged-option “Size of the photo: Original, 1.3 MB”
+  21.422 page: on the screen: + “High quality, 1.3 MB”
+  21.424 test: waits for the choice
+  21.426 test: has seen the choice
+  21.434 page: close dialog.sheet “Size of the photo”
+  21.435 page: on the screen: − “High quality, 1.3 MBSmaller, 427 KBOriginal, 1.3 MB”
+  21.453 page: pointerdown button.primary “Send”
+  21.454 page: focusin button.primary “Send”
+  21.454 page: click button.primary “Send”
+  21.455 page: on the screen: + “Sending…”
+  21.458 test: waits for Bob to get the photo
+  21.565 page: focusin button.icon-button “Photos, files and more”
+  21.566 page: on the screen: + “Send” − “×” “Size of the photo: High quality, 1.3 MB”
+  21.566 page: close dialog.sheet “Send files”
+  21.567 page: toggle dialog.sheet “Send files”
+  21.570 page: on the screen: + “Yours, being sent”
+  21.579 page: on the screen: + “CancelSending…⋯”
+  21.594 device 1: → #573 POST v3/upload
+  21.600 device 1: ← #573 200 after 6 ms
+  21.666 device 1: → #574 POST v1/create
+  21.670 device 1: ← #574 200 after 4 ms
+  21.687 device 1: → #575 PUT v3/upload/localhost/ynCkpmVEVeiVxEgJCfhQWbXD
+  21.701 device 1: ← #575 200 after 14 ms
+  21.718 device 1: → #576 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/adb30751d6744ca2b7e49022e0ed8d3f
+  21.739 device 1: ← #576 200 after 21 ms
+  21.744 device 1: ← #572 200 after 456 ms !4-Jj0pF: m.room.encrypted $H8-Lv
+  21.749 alice WYG: ← #571 200 after 473 ms !4-Jj0pF: m.room.encrypted $H8-Lv
+  21.756 alice WYG: → #577 GET v3/sync
+  21.758 bob LEI: ← #567 200 after 1139 ms !4-Jj0pF: m.room.encrypted $H8-Lv
+  21.764 bob LEI: → #578 GET v3/sync
+  21.779 page: on the screen: + “10:15 AM” − “Cancel”
+  21.784 device 1: → #579 POST org.matrix.simplified_msc3575/sync
+  21.858 test: has seen Bob to get the photo
+  21.871 test: step done: one that was made smaller already loses nothing when it’s sent on
+  21.979 page: on the screen: − “Yours, being sent”
+  21.988 page: pointerdown button.icon-button “Photos, files and more”
+  21.988 page: click button.icon-button “Photos, files and more”
+  21.991 page: focusin button.plus-item “Photos and videos”
+  21.991 page: on the screen: + “Send”
+  22.003 page: toggle dialog.sheet “Send”
+  22.038 page: pointerdown button.plus-item “File”
+  22.039 page: focusin button.plus-item “File”
+  22.039 page: click button.plus-item “File”
+  22.041 page: focusin button.icon-button “Photos, files and more”
+  22.041 page: click input “”
+  22.051 page: close dialog.sheet “Send”
+  22.052 page: on the screen: − “Send”
+  22.163 page: focusin button.staged-remove “Remove screen.png”
+  22.163 page: focusin button.primary “Send”
+  22.163 page: on the screen: + “×”
+  22.166 page: toggle dialog.sheet “Send files”
+  22.185 page: warning Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read-frequently (×3)
+  22.214 page: on the screen: + “Size of the photo: High quality, 74 KB”
+  22.222 page: pointerdown button.primary “Send”
+  22.222 page: click button.primary “Send”
+  22.223 page: on the screen: + “Sending…”
+  22.226 test: waits for Bob to get the photo
+  22.249 page: focusin button.icon-button “Photos, files and more”
+  22.250 page: on the screen: + “Send” − “×” “Size of the photo: High quality, 74 KB”
+  22.250 page: toggle dialog.sheet “Send files”
+  22.253 page: on the screen: + “Yours, being sent”
+  22.254 page: close dialog.sheet “Send files”
+  22.270 page: on the screen: + “CancelSending…⋯”
+  22.276 device 1: → #580 POST v3/upload
+  22.283 device 1: ← #580 200 after 7 ms
+  22.289 device 1: → #581 POST v3/rooms/!4-Jj0pFS…/read_markers
+  22.297 device 1: ← #581 200 after 8 ms
+  22.300 alice WYG: ← #577 200 after 544 ms !4-Jj0pF: m.fully_read
+  22.306 alice WYG: → #582 GET v3/sync
+  22.307 device 1: ← #579 200 after 523 ms !4-Jj0pF: m.fully_read
+  22.336 device 1: → #583 POST org.matrix.simplified_msc3575/sync
+  22.346 device 1: → #584 PUT v3/rooms/!4-Jj0pFS…/send/m.room.encrypted/60bce68f2c70477894c09a5c125ec5d0
+  22.391 device 1: ← #584 200 after 45 ms
+  22.395 device 1: ← #583 200 after 59 ms !4-Jj0pF: m.room.encrypted $NZdNV
+  22.399 alice WYG: ← #582 200 after 92 ms !4-Jj0pF: m.room.encrypted $NZdNV
+  22.404 alice WYG: → #585 GET v3/sync
+  22.405 bob LEI: ← #578 200 after 641 ms !4-Jj0pF: m.room.encrypted $NZdNV
+  22.410 bob LEI: → #586 GET v3/sync
+  22.426 test: has seen Bob to get the photo
+  22.438 test: failed: Expected values to be strictly deep-equal: + actual - expected [ + 'screen.jpg', + 73798, + 'image/jpeg' - 'screen.png', - 944908, - 'image/png' ]
+[chromium] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 513 KB | Original, 5.0 MB | 650 ms in chromium
+[chromium] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 296 KB | Original, 4.2 MB | 479 ms in chromium
+[chromium] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 609 KB | Original, 23.0 MB | 955 ms in chromium
+[chromium] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.8 MB | Smaller, 441 KB | Original, 6.5 MB | 654 ms in chromium
+[chromium] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 329 KB | Original, 7.4 MB | 481 ms in chromium
+[chromium] photo-measure: parts: {"decode":88,"draw":22,"glance at the bitmap":6,"glance at the canvas":11,"glance, medium":0,"encode":154,"half":6,"encode half":82}
+[chromium] photo-measure: Apple iPhone 5.jpg: off by 0.0 and 3.0
+[chromium] photo-measure: Apple iPhone 6 plus.jpg: off by 0.0 and 2.6
+[chromium] photo-measure: Apple iPhone 6.jpg: off by 0.0 and 2.5
+[chromium] photo-measure: Google Pixel 2.jpg: off by 0.0 and 2.7
+[chromium] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: off by 0.0 and 2.8
+[chromium] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: off by 3.2 and 0.0
+[chromium] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: off by 0.0 and 3.1
+[chromium] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: off by 0.0 and 2.0
+[chromium] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: off by 2.0 and 0.0
+[chromium] photo-measure: Samsung SM-N950F (Note 8).jpg: off by 0.0 and 4.0
+[chromium] photo-measure: wide: {"itself":"255,0,0","canvas":"255,0,0","bitmap":"254,0,0","plain":"233,51,35","image":"254,0,0","bitmapOfImage":"254,0,0"}
+browser-test: chromium photo-measure passed (41.6s)
 browser-test: FAIL
