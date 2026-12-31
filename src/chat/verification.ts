@@ -1,7 +1,7 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, lacksKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
-import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, toCompare, type Flow} from './comparison'
+import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 
 interface WithDevice extends Flow {
@@ -57,7 +57,9 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
       const id = await mine.sending
       heard.add(id)
-      if (mine === flows.current) mine.id ??= id
+      if (mine !== flows.current || !mine.sending) return // left, or called off meanwhile
+      flows.identify(mine, id, advance)
+      flows.whenStuck(mine, SLOW_MS, () => { if (mine.id && !mine.hasBegun) show(mine, {step: 'waiting', asked: true, isSlow: true}) }, 'waiting')
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String(error))) {
@@ -94,7 +96,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     if (heard.has(id)) return
     heard.add(id)
     if (initiated_by_us) {
-      if (flows.current?.sending) flows.current.id ??= id // before that, it's one that was left
+      if (flows.current?.sending) flows.identify(flows.current, id, advance) // before that, it's one that was left
       return
     }
     if (!is_self) return
@@ -107,8 +109,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     switch (state.phase) {
       case 'choose':
         if (!state.can_compare) return failed(mine)(new Error('The other device can’t compare emoji'))
-        if (mine.begins) encryption.startSasVerification({user_id: userId, flow_id: mine.id!}).catch(failed(mine))
-        return
+        return flows.compare(mine)
       case 'compare':
         if (mine.now.step !== 'waiting') return
         return show(mine, toCompare(state))
@@ -163,6 +164,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       void changed()
     }
     if (flows.current && id === flows.current.id) return isHeard(flows.current, state) ? advance(flows.current, state) : undefined
+    flows.keepEarly(id, state)
     if (state.phase === 'cancelled' && !heard.has(id)) askAgainAfterCrossing()
   }))
 

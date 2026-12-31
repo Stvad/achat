@@ -8,7 +8,7 @@ export const CROSSED = /another ongoing request/
 const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
 
 /** Longer than the last two messages take on a slow connection, unless the other person is still looking. */
-const SLOW_MS = 15_000
+export const SLOW_MS = 15_000
 /** The engine gives up a minute after the last message, when it next hears from the server, which can take half a minute. Without a
  *  connection it doesn't. */
 const LONGEST_MS = 100_000
@@ -32,8 +32,11 @@ export interface Flow {
   id: string | null
   /** The request on its way to the engine. */
   sending?: Promise<string>
+  /** The newest of each request that the engine told of meanwhile. The other side's answer can come before the engine's own. */
+  early?: Map<string, VerificationView>
   /** Only the side that asked begins the comparison: if both do at the same moment, the engine calls off both. */
   begins: boolean
+  hasBegun?: boolean
   /** The person here said that the emoji are the same. */
   isMatched?: boolean
   /** The engine has said that it's done, and that is being looked into. */
@@ -81,8 +84,28 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       if (of === flows.current && !isOver(of.now) && of.id) void flows.callOff(of.userId, of.id)
       flows.show(of, {step: 'ended', why: 'failed'})
     },
-    whenStuck: (of: F, ms: number, act: () => void) => void setTimeout(() => {
-      if (of === flows.current && of.now.step === 'matched' && !of.isEnding) act()
+    /** News of a request that isn't the current one's, as far as is known yet. */
+    keepEarly: (id: string, state: VerificationView) => {
+      const flow = flows.current
+      if (flow?.sending && !flow.id) (flow.early ??= new Map()).set(id, state)
+    },
+    /** Says which request it is, and goes on with what the engine has said of it already. */
+    identify: (of: F, id: string, advance: (of: F, state: VerificationView) => void) => {
+      of.id ??= id
+      const state = of.early?.get(of.id)
+      of.early = undefined
+      if (state && isHeard(of, state)) advance(of, state)
+    },
+    /** Only once: the engine follows a request that it hears back from the server a second time, and says each thing twice then. Two
+     *  comparisons that begin at the same moment it calls off. */
+    compare: (of: F) => {
+      if (!of.begins || of.hasBegun) return
+      of.hasBegun = true
+      if (of.now.step === 'waiting' && of.now.isSlow) flows.show(of, {step: 'waiting', asked: true}) // it has answered
+      encryption.startSasVerification({user_id: of.userId, flow_id: of.id!}).catch(flows.failed(of))
+    },
+    whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {
+      if (of === flows.current && of.now.step === step && !of.isEnding) act()
     }, ms),
     match: async () => {
       const mine = flows.current
