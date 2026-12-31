@@ -25,7 +25,13 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
     const [{y}, frame] = await Promise.all([row.boundingBox(), timeline.boundingBox()])
     return y >= frame.y && y < frame.y + frame.height
   }
-  const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+  /** Until achat has heard back that it's read, it opens with the line about what's new again. */
+  const back = async () => {
+    await page.getByRole('link', {name: 'Back to rooms'}).click()
+    const row = page.getByRole('link', {name: /Holiday/})
+    await row.waitFor()
+    await row.locator('.badge').waitFor({state: 'detached'})
+  }
   const readAll = async () => {
     if (await below() >= 2) await page.getByRole('button', {name: 'Go to the newest message'}).click()
     await until('it all to be read', () => isRead(read))

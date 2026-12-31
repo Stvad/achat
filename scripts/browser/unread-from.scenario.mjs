@@ -54,6 +54,7 @@ export const run = async ({page, app, gate, alice, bob, me, homeserver, browserN
   await until('the mark to go', async () => (await mark()).unread === false)
   await toEnd(page)
   await toList()
+  await row(page).waitFor() // or there's no dot only because there's no list yet
   await dot(page).waitFor({state: 'detached'})
   await openRoom(page, /Lake house/)
   await until('the end', () => isInView(page, 'line 60.'))
