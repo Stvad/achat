@@ -460,7 +460,7 @@ describe('leaving', () => {
       return kick()
     })]
     const rpc = {rooms: {leave: inEngine, open: async () => ({predecessor: await predecessor()})}, members: {kick: atServer}, room_state: {eventsRaw}}
-    const leaving = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).leave('!r:x').then(() => 'done', () => 'failed')
+    const leaving = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).leave('!r:x').then(() => 'done', ({message}: Error) => (!message.startsWith('This invitation is gone already') ? 'failed' : message.endsWith('Try again in a moment.') ? 'said to try again' : 'said that it’s gone'))
     await vi.runAllTimersAsync()
     expect(atServer).toHaveBeenCalledExactlyOnceWith({room_id: '!r:x', user_id: '@me:x'})
     return [await leaving, inEngine.mock.calls.length ? 'also in the engine' : 'only at the server']
@@ -469,21 +469,63 @@ describe('leaving', () => {
   it('takes an invitation out of the engine if no sync does', async () => {
     expect(await leave({})).toEqual(['done', 'also in the engine'])
     expect(await leave({kick: refused}), 'gone already').toEqual(['done', 'also in the engine'])
+    const slowly = () => new Promise(resolve => { setTimeout(resolve, 20_000, null) })
+    expect(await leave({kick: refused, predecessor: slowly}), 'also on a slow connection').toEqual(['done', 'also in the engine'])
   })
   it('leaves it to the sync otherwise, because the engine would forget the room as well', async () => {
     expect(await leave({isHeard: true})).toEqual(['done', 'only at the server'])
   })
+  it('is done as soon as the engine has said that it’s safe', async () => {
+    const isDone = vi.fn()
+    const rpc = {rooms: {open: async () => ({predecessor: null}), leave: done}, members: {kick: refused}, room_state: {eventsRaw: async () => [{type: 'm.room.create'}]}}
+    void joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [{room_id: '!r:x', state: 'invited'}]}).leave('!r:x').then(isDone)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(isDone).toHaveBeenCalledOnce()
+  })
+  it('says to try again if the engine couldn’t take it out', async () => {
+    const rpc = {rooms: {open: async () => ({predecessor: null}), leave: broken}, members: {kick: refused}, room_state: {eventsRaw: async () => [{type: 'm.room.create'}]}}
+    const leaving = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [{room_id: '!r:x', state: 'invited'}]}).leave('!r:x')
+    const failure = expect(leaving).rejects.toThrow('Try again in a moment.')
+    await vi.runAllTimersAsync()
+    await failure
+  })
+  it('stays in a room that was accepted while the no was still under way, but not when they decline it again later', async () => {
+    const opened = Promise.withResolvers<{predecessor: null}>()
+    const inEngine = vi.fn(done)
+    const rpc = {rooms: {open: () => opened.promise, leave: inEngine, join: async () => '!r:x'}, members: {kick: refused}, room_state: {eventsRaw: async () => [{type: 'm.room.create'}]}, account: {data: async () => ({})}}
+    const joining = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [{room_id: '!r:x', state: 'invited'}]})
+    const leaving = joining.leave('!r:x')
+    await vi.advanceTimersByTimeAsync(100)
+    void joining.join({address: '!r:x', via: []})
+    await vi.advanceTimersByTimeAsync(100)
+    opened.resolve({predecessor: null})
+    await vi.runAllTimersAsync()
+    await leaving
+    expect(inEngine).not.toHaveBeenCalled()
+    void joining.leave('!r:x')
+    await vi.runAllTimersAsync()
+    expect(inEngine).toHaveBeenCalledOnce()
+  })
+  it('is done once a sync takes it out, however long the engine still takes', async () => {
+    let rooms = [{room_id: '!r:x', state: 'invited'}]
+    setTimeout(() => { rooms = [] }, 8000)
+    const rpc = {rooms: {open: () => new Promise(() => {})}, members: {kick: done}, room_state: {eventsRaw: async () => [{type: 'm.room.create'}]}}
+    const isDone = vi.fn()
+    void joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}).leave('!r:x').then(isDone)
+    await vi.advanceTimersByTimeAsync(8500)
+    expect(isDone).toHaveBeenCalledOnce()
+  })
   it('says so if the server can’t be asked', async () => {
     expect(await leave({kick: broken})).toEqual(['failed', 'only at the server'])
   })
-  it.each<[string, Given]>([
-    ['it claims to replace another room', {predecessor: async () => ({room_id: '!other:x', via: []})}],
-    ['the engine can’t say', {predecessor: broken}],
-    ['the engine hasn’t heard yet', {eventsRaw: async () => []}],
-    ['its store can’t be read', {eventsRaw: broken}],
-  ])('leaves no other room if %s', async (_, given) => {
+  it.each<[string, Given, string]>([
+    ['it claims to replace another room', {predecessor: async () => ({room_id: '!other:x', via: []})}, 'said that it’s gone'],
+    ['the engine can’t say', {predecessor: broken}, 'said to try again'],
+    ['the engine hasn’t heard yet', {eventsRaw: async () => []}, 'said to try again'],
+    ['its store can’t be read', {eventsRaw: broken}, 'said to try again'],
+  ])('leaves no other room if %s', async (_, given, said) => {
     expect(await leave(given)).toEqual(['done', 'only at the server'])
-    expect(await leave({...given, kick: refused})).toEqual(['failed', 'only at the server'])
+    expect(await leave({...given, kick: refused}), 'in words that a person can use').toEqual([said, 'only at the server'])
   })
   it('never does that with a room this person is in', async () => {
     expect(await leave({state: 'joined'})).toEqual(['done', 'only at the server'])
