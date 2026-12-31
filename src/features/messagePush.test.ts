@@ -46,7 +46,7 @@ it('keeps the notes about notifications for the same person, and not for the nex
   const notes = ['/taps', '/texts', '/pushes']
   await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
   notes.forEach(path => kept.set(path, Response.json([])))
-  await rememberRooms(openKept(), '@me:x', async () => [])
+  await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
   expect([...kept.keys()]).toEqual(expect.arrayContaining(notes))
   await rememberRooms(openKept(), '@you:x', async before => {
     expect(await before(), 'what the last one’s extensions wanted').toEqual({})
