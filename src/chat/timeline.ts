@@ -338,10 +338,10 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
     },
     get reachedStart() { return reachedStart || isCutOff },
     get loads() { return loads },
+    get finds() { return finds },
     get hasNewer() { return hasNewer },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
-    get finds() { return finds },
     get isHeldUp() { return isHeldUp },
   }
 }
