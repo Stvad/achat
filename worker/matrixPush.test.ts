@@ -83,7 +83,7 @@ describe('the Matrix push gateway', () => {
 
   it('cuts a caption and a file’s name alike, because a text that’s the name isn’t shown', async () => {
     const name = `${'long '.repeat(150)}.jpg`
-    const {body, filename} = (await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.image', body: name, filename: name}})).event!.content
+    const {body, filename}: {body?: string; filename?: string} = (await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.image', body: name, filename: name}})).event!.content
     expect(body).toBe(filename)
   })
 
