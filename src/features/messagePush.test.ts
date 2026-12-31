@@ -52,6 +52,35 @@ it('keeps the notes about notifications for the same person, and not for the nex
   expect([...kept.keys()].toSorted()).toEqual(['/me', '/rooms', '/show'])
 })
 
+it('keeps the notes if it can’t be read just then whose they are, and still knows the next one', async () => {
+  const [storage, me] = [(globalThis as unknown as {keptForNotifications: {make: typeof openKept}}).keptForNotifications, '@me:x']
+  await rememberRooms(openKept(), me, async () => [])
+  kept.set('/pushes', Response.json([]))
+  const failing = {make: async () => {
+    const place = await storage.make()
+    return {...place, match: async (path: string) => { if (path === '/me') throw new Error('The browser’s storage doesn’t answer.'); return place.match(path) }}
+  }}
+  vi.stubGlobal('keptForNotifications', failing)
+  for (const who of [me, '@you:x']) await expect(rememberRooms(openKept(), who, async () => [room({})])).rejects.toThrow('doesn’t answer')
+  expect([kept.has('/pushes'), await rooms()]).toEqual([true, {}])
+  vi.stubGlobal('keptForNotifications', storage)
+  await rememberRooms(openKept(), '@you:x', async () => [])
+  expect(kept.has('/pushes')).toBe(false)
+  kept.set('/pushes', Response.json([]))
+  kept.set('/me', new Response('{'))
+  await rememberRooms(openKept(), '@you:x', async () => [])
+  expect(kept.has('/pushes'), 'broken for good: it can be anybody’s').toBe(false)
+})
+
+it('keeps what an extension wants of a room if that can’t be read just then', async () => {
+  const hidden = {one: {show: 'nothing'} as const}
+  await rememberRooms(openKept(), '@me:x', async () => [room(hidden)])
+  const place = await openKept()
+  const failing = Promise.resolve({...place, match: async (path: string) => { if (path === '/rooms') throw new Error('The browser gave up.'); return place.match(path) }})
+  await expect(rememberRooms(failing, '@me:x', async before => [room((await before())['!a:x'] as Record<string, KnownLook> ?? {})])).rejects.toThrow('gave up')
+  expect((await rooms())['!a:x'].looks).toEqual(hidden)
+})
+
 it('has notifications carry their address on iPhones and iPads, also on one that says it’s a Mac', async () => {
   const noted = async (userAgent: string, platform: string, maxTouchPoints: number) => {
     vi.stubGlobal('navigator', {userAgent, platform, maxTouchPoints})
