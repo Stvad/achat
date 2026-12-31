@@ -4,10 +4,10 @@
 // signed out by that, and nothing may be used that isn't on the device yet.
 import {readFileSync} from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
-import {IDBFactory, IDBObjectStore} from 'fake-indexeddb'
+import {IDBFactory, IDBObjectStore, IDBRequest, IDBTransaction} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {fuzz} from '../src/fuzz.testing.ts'
+import {fuzz as anyFuzz} from '../src/fuzz.testing.ts'
 
 /** Each achat gets its own copy, with its own browser around it. */
 const engineCode = file => {
@@ -16,6 +16,18 @@ const engineCode = file => {
 }
 const [RENEWALS, SOLE_TAB, SAVED_SESSION] = ['src/engine/renewals.ts', 'src/engine/soleTab.ts', 'src/engine/savedSession.ts'].map(engineCode)
 const LOGIN = `${readFileSync('public/sw/login.js', 'utf8')}\nreturn self`
+/** Goes up with everything that any storage does. */
+let storageAt = 0
+for (const [of, name] of [[IDBFactory.prototype, 'open'], [IDBFactory.prototype, 'databases'], [IDBRequest.prototype, 'dispatchEvent'], [IDBTransaction.prototype, 'dispatchEvent']]) {
+  const real = of[name]
+  of[name] = function (...given) {
+    storageAt++
+    return real.apply(this, given)
+  }
+}
+/** Ends all that a case has begun, or it would go on beside the next ones. */
+const everyone = []
+const endAll = () => everyone.splice(0).forEach(end => end())
 const later = ms => new Promise(resolve => setTimeout(resolve, ms))
 const never = new Promise(() => {})
 
@@ -172,6 +184,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
       queue.filter(one => one.me === me).forEach(one => queue.splice(queue.indexOf(one), 1))
       held.filter(one => one.me === me).forEach(letGo)
     }
+    everyone.push(end)
     return {load, end, unlessOver, fetch: browser.fetch, me, locks: browser.navigator.locks}
   }
 
@@ -302,8 +315,15 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
   return {beforeOnDisk, byWorker, openAchat, renewNow, wakeWorker, putOnDisk, tokensOnDisk, renewals, tooSoon, dead, onDisk: async () => (await tokensOnDisk()).refresh_token}
 }
 
-const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
-/** The storage and `Response` go by the real event loop, so that has to turn between two steps of the time. */
+/** The storage and `Response` go by the real event loop, so that has to turn between two steps of the time: until the storage is done, or somebody's
+ *  time would be up although nothing takes long. Not for ever, because whoever sleeps can have it open. */
+const settle = async () => {
+  for (let idle = 0, turns = 0; idle < 6 && turns < 200; turns++) {
+    const before = storageAt
+    await new Promise(resolve => setImmediate(resolve))
+    idle = storageAt === before ? idle + 1 : 0
+  }
+}
 const pass = async ms => {
   let isOver = false
   setTimeout(() => { isOver = true }, ms)
@@ -313,8 +333,10 @@ const pass = async ms => {
     await settle()
   }
 }
+const fuzz = (name, cases, property) => anyFuzz(name, cases, property.afterEach(endAll))
 beforeEach(() => void vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']}))
 afterEach(() => {
+  endAll()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -814,6 +836,30 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
   const pushes = ['push', 'push', 'push', 'push', 'stop']
   const doing = (...all) => fc.array(fc.record({does: fc.constantFrom(...pushes, ...all), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000), fc.nat(120_000))}), {minLength: 1, maxLength: 16})
 
+  /** Whether one of the next three finds a login that works, and otherwise why not. A single one can give up without anything being wrong, as below. */
+  const nextPushes = async (server, wakeWorker) => {
+    for (let tries = 0; tries < 3; tries++) {
+      server.expireAll()
+      const worker = wakeWorker()
+      await pass(20_000)
+      if (worker.hasRead) return 'get through'
+      if (worker.why) return worker.why
+    }
+    return 'all give up'
+  }
+
+  // Each takes the login that the other has saved, and that the server has ended for its own.
+  it.each([[0, 0, 0], [50, 50, 0], [100, 300, 5]])('one push gives up if both renew in the same moment again and again, but achat works, and so does the next push: %i, %i and %i ms', async (thereMs, backMs, storageMs) => {
+    const server = loginServer()
+    const {openAchat, wakeWorker, tooSoon} = await device({...renewedOnce(server), server, isApart: true, thereMs: () => thereMs, backMs: () => backMs, storageMs: () => storageMs})
+    server.expireAll()
+    const [achat, worker] = [openAchat(), wakeWorker()]
+    await pass(20_000)
+    expect([achat.state, worker.hasRead, tooSoon]).toEqual(['works', false, []])
+    expect(await nextPushes(server, wakeWorker)).toBe('get through')
+    expect(achat.state).toBe('works')
+  })
+
   fuzz('both renew at once, and nobody is signed out or uses what isn’t on the device', 15, fc.asyncProperty(
     times(mostly(40, 1, 5000)), delays(200), delays(200), times(fc.nat(9).map(one => !one)), times(fc.nat(9).map(one => (one ? null : [502, '']))), doing('sleep', 'wake', 'reopen', 'run out', 'run out', 'expire', 'late'),
     async (storageMs, thereMs, backMs, fails, busy, steps) => {
@@ -845,10 +891,7 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
       await pass(160_000)
       check()
       expect(achat.state).toBe('works')
-      server.expireAll()
-      const last = wakeWorker()
-      await pass(20_000)
-      expect([last.hasRead, last.why], 'the service worker isn’t stuck').toEqual([true, undefined])
+      expect(await nextPushes(server, wakeWorker), 'the service worker isn’t stuck').toBe('get through')
     },
   ))
 
@@ -878,10 +921,7 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
       await pass(450_000)
       expect(achat.state).toBe('works')
       isCalm = true
-      server.expireAll()
-      const last = wakeWorker()
-      await pass(20_000)
-      expect([last.hasRead, last.why], 'the service worker isn’t stuck').toEqual([true, undefined])
+      expect(await nextPushes(server, wakeWorker), 'the service worker isn’t stuck').toBe('get through')
     },
   ))
 })
