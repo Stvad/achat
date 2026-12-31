@@ -1,12 +1,7 @@
 // What the real engine says of who came and went, and of what was done to a chat. The words and the line are in src/app/Happened.test.tsx.
-import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it, onTestFinished} from 'vitest'
-// @ts-expect-error A script without types.
-import * as fixture from '../scripts/browser/fixture.mjs'
 import {people, soon} from './achat.ts'
-import {encryption} from './shared.ts'
-
-const {device} = fixture as {device(homeserver: string, user: string, options: {register: true}): Promise<MatrixClient>}
+import {device, encryption} from './shared.ts'
 
 it('says who came, went and was made to go, what the chat is called, and that it’s encrypted, and none of it is news', async () => {
   const {alice, bob, homeserver, open} = await people()

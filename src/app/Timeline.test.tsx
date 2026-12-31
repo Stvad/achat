@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
+import {roomHref} from './route'
 import {TOP_GAP_PX} from './steadyScroll'
 import {Timeline} from './Timeline'
 
@@ -23,6 +24,8 @@ let [markedUnread, isLive] = [false, true]
 let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
+let roomBefore: string | null
+let isCutOff = false
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
   messages = now
@@ -39,8 +42,8 @@ const chat = standIn({
   messages: () => messages,
   happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
-  replaced: {before: () => null},
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
+  replaced: {before: () => roomBefore},
+  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => isCutOff, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
 })
 
@@ -57,7 +60,8 @@ beforeEach(() => {
   messages = lines(0, 500)
   happenings = []
   missed = null
-  ;[markedUnread, isLive] = [false, true]
+  roomBefore = null
+  ;[markedUnread, isLive, isCutOff] = [false, true, false]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -364,4 +368,23 @@ describe('while a finger or the mouse is down', () => {
     expect(rows().at(-1)!.getAttribute('data-event')).toBe('$500')
     expect(markRead).toHaveBeenCalled()
   })
+})
+
+it('leads from the start of a conversation to the room that it took the place of', async () => {
+  messages = lines(0, 3)
+  await open()
+  const start = () => page.querySelector('.edge')!
+  expect([start().textContent, start().querySelector('a')]).toEqual(['Start of the conversation', null])
+  roomBefore = '!old'
+  await load(lines(0, 3))
+  expect([start().textContent, start().querySelector('a')?.getAttribute('href')]).toEqual(['Older messages are in the room before this one', roomHref('!old')])
+})
+
+it('says that the beginning of a thread can’t be seen, where the server doesn’t show it', async () => {
+  messages = lines(0, 2)
+  await open()
+  expect(page.textContent).toContain('Start of the conversation')
+  isCutOff = true
+  await load(lines(0, 3))
+  expect(page.textContent).toContain('You can’t see how this thread began')
 })
