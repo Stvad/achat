@@ -30,7 +30,8 @@ globalThis.setImmediate = (act, ...given) => {
 const ends = []
 const endAll = () => ends.splice(0).forEach(end => end())
 const later = ms => new Promise(resolve => setTimeout(resolve, ms))
-const never = new Promise(() => {})
+/** A new one each time: a promise keeps all who wait for it in memory. */
+const never = () => new Promise(() => {})
 
 /** As scripts/browser/authServer.mjs, with the rules of matrix.org's login server. */
 const loginServer = () => {
@@ -109,7 +110,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     const unlessOver = async work => {
       const done = await work
       await me.awake
-      return me.isOver ? never : done
+      return me.isOver ? never() : done
     }
     const request = (name, ...rest) => new Promise((resolve, reject) => {
       if (locks.hang) return
@@ -154,7 +155,7 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         },
       },
       fetch: async (input, {body, signal = input.signal} = {}) => {
-        if (me.isOver) return never
+        if (me.isOver) return never()
         if (String(input).endsWith('/auth_metadata')) return unlessOver(Response.json({token_endpoint: 'https://auth.x/token'}))
         await me.awake
         if (input.url?.startsWith('https://hs.x/')) return unlessOver(new Response(null, {status: await use(input.headers.get('authorization').slice(7)) ? 200 : 401}))
@@ -170,8 +171,16 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
         })
         return unlessOver(Promise.race([answer, new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)))]))
       },
-      // The real one goes by the real time.
-      AbortSignal: {any: signals => AbortSignal.any(signals), timeout: ms => {
+      // Of the real ones, `timeout` goes by the real time, and Node never lets go of what `any` gives out.
+      AbortSignal: {any: signals => {
+        const either = new AbortController()
+        for (const signal of signals) {
+          const end = () => either.abort(signal.reason)
+          if (signal.aborted) end()
+          else signal.addEventListener('abort', end)
+        }
+        return either.signal
+      }, timeout: ms => {
         const ending = new AbortController()
         setTimeout(() => ending.abort(new DOMException('late', 'TimeoutError')), ms)
         return ending.signal
@@ -252,16 +261,16 @@ const device = async ({tokens, before, server, storageMs = () => 0, thereMs = ()
     })()
     return achat
   }
-  /** `hasRead` if it could ask the homeserver, and `hasRenewed` if it was given another login for that. `besideEngine` if it may go on beside
-   *  one, as after an open achat hasn't got a key itself (`openText` in public/sw.js). */
+  /** `hasRead` if it could ask the homeserver, `hasRenewed` if it was given another login for that, and `hasTriedAll` if none of those worked.
+   *  `besideEngine` if it may go on beside one, as after an open achat hasn't got a key itself (`openText` in public/sw.js). */
   const wakeWorker = ({besideEngine = true} = {}) => {
     const {load, end, unlessOver} = start('worker')
     const {borrowLogin, renewLogin} = load(LOGIN)
-    const worker = {end, hasRead: false, hasRenewed: false, why: undefined}
+    const worker = {end, hasRead: false, hasRenewed: false, hasTriedAll: false, why: undefined}
     void (async () => {
       let login = await borrowLogin({besideEngine})
       for (let tries = 0; !login.why && !await unlessOver(use(login.token)); tries++) { // as in public/sw/fetchKey.js
-        if (tries === 2) return
+        if (tries === 2) return void (worker.hasTriedAll = true)
         login = await renewLogin(login)
         worker.hasRenewed ||= !!login.isRenewed
       }
@@ -840,7 +849,8 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
   const pushes = ['push', 'push', 'push', 'push', 'stop']
   const doing = (...all) => fc.array(fc.record({does: fc.constantFrom(...pushes, ...all), ms: fc.oneof(fc.nat(200), fc.nat(4000), fc.nat(14_000), fc.nat(120_000))}), {minLength: 1, maxLength: 16})
 
-  /** Whether one of the next three finds a login that works, and otherwise why not. Only achat's own renewal at that time excuses one that gives up, as below. */
+  /** Whether one of the next three finds a login that works, and otherwise why not. One that gives up is excused only if none of the logins it got
+   *  worked, and achat renewed at that time, as below. */
   const nextPushes = async (server, {wakeWorker, renewals, byWorker}) => {
     const byAchat = () => renewals.length - byWorker.length
     for (let tries = 0; tries < 3; tries++) {
@@ -850,6 +860,7 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
       await pass(20_000)
       if (worker.hasRead) return 'get through'
       if (worker.why) return worker.why
+      if (!worker.hasTriedAll) return 'one hangs or fails'
       if (byAchat() === sofar) return 'one gives up, though achat has renewed nothing'
     }
     return 'all give up'
@@ -862,7 +873,7 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
     server.expireAll()
     const [achat, worker] = [all.openAchat(), all.wakeWorker()]
     await pass(20_000)
-    expect([achat.state, worker.hasRead, all.tooSoon]).toEqual(['works', false, []])
+    expect([achat.state, worker.hasRead, worker.hasTriedAll, all.tooSoon]).toEqual(['works', false, true, []])
     expect(await nextPushes(server, all)).toBe('get through')
     expect(achat.state).toBe('works')
   })
