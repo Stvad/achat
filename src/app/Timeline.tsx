@@ -12,7 +12,7 @@ import {MessageList} from './MessageList'
 import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
-import {placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
+import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
 import {GO_TO_NEWEST} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
@@ -301,7 +301,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   /** Not during a tap. All of it can come at once afterwards, as after being away. */
   const isAllDrawn = messages === loaded
   const steady = useSteadyScroll(scroller, part, !isOld, isAway || !isAllDrawn)
-  const {away, lost, goToBottom, settle} = steady
+  const {away, lost, goToBottom, settle, look} = steady
   const {canGoBack, leaveFor, goBack, forgetReached} = useWaysBack(steady, part)
   const {jump, failed, callOff, notFound, cameFrom, goToFound} = useJumping(roomId, scroller, part, steady, leaveFor, drawBackTo)
   // Until it's at its message, an older place is at its first one, where nobody has asked for more.
@@ -400,17 +400,19 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     <div className="timeline-frame">
       <div className="timeline" ref={scroller} onScroll={onScroll} onPointerDown={onAct} onWheel={onAct} onKeyDown={onAct} data-opening={settled ? undefined : ''} data-away={(settled && away) || undefined}>
         <ol>
-          <li ref={top} className="edge">
-            {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
-          </li>
-          <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
-          <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={line} />
-          {isOld && (
-            <li ref={bottom} className="edge">
-              {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
-                : <button className="chip" disabled={isGoing} onClick={() => void goOn(last)}>Go on to the newest messages</button>}
+          <BeforeDrawing look={look}>
+            <li ref={top} className="edge">
+              {pages.failed ? <button className="chip" onClick={pages.retry}>Couldn’t load older messages. Retrying…</button> : older || rest.length > 0 ? 'Loading…' : isCutOff ? 'You can’t see how this thread began' : chat.threads.here ? 'Start of the thread' : before ? <a href={roomHref(before)}>Older messages are in the room before this one</a> : 'Start of the conversation'}
             </li>
-          )}
+            <Undrawn messages={useDeferredValue(rest, [])} onFound={goToFound} />
+            <MessageList roomId={roomId} messages={part} rest={rest} unreadFrom={line} />
+            {isOld && (
+              <li ref={bottom} className="edge">
+                {newerPages.failed ? <button className="chip" onClick={newerPages.retry}>Couldn’t load newer messages. Retrying…</button> : newer ? 'Loading…'
+                  : <button className="chip" disabled={isGoing} onClick={() => void goOn(last)}>Go on to the newest messages</button>}
+              </li>
+            )}
+          </BeforeDrawing>
         </ol>
       </div>
       {settled && <TimelineButtons roomId={roomId} messages={messages} seen={seen} away={away} canGoBack={canGoBack || cameFrom !== undefined} ways={ways} />}

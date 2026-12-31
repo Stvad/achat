@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client'
 import fc from 'fast-check'
 import {describe, expect, it, vi} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {useSteadyScroll} from './steadyScroll'
+import {BeforeDrawing, useSteadyScroll} from './steadyScroll'
 
 // A browser tells of a scroll a moment later. Whatever is drawn in between must leave the view where it would
 // be if the browser had told at once.
@@ -67,7 +67,7 @@ const after = async (steps: readonly Step[], {atOnce, follows, lines = false, en
       scroller.current = found
       if (found && !element) layOut(element = found, rounds)
     }
-    return <div ref={place}><ol>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</ol></div>
+    return <div ref={place}><ol><BeforeDrawing look={steady.look}>{rows.flatMap(({id, height}) => [...(id === line ? [<li key="line" className="unread-line" data-height={LINE} />] : []), <li key={id} {...(lines ? {className: 'happened'} : {className: 'message', 'data-event': `$${id}`})} data-height={height} />])}{endsWithLine && <li key="end" className="happened" data-height={100} />}</BeforeDrawing></ol></div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const draw = (next: Row[]) => act(async () => root.render(<Rows rows={rows = next} isAway={isAway} line={line} />))
@@ -235,6 +235,13 @@ it('goes by a message that’s still on the screen when the line comes above it 
   const start: Step[] = [{act: 'goTo', id: 20}, {act: 'scroll', by: 90}]
   const {topOf20} = await after(start, {atOnce: true})
   expect(await after([...start, {act: 'line', above: 20}], {atOnce: false})).toMatchObject({topOf20})
+})
+it.each([
+  ['above a message that left the screen by that', 230, 2, 20], ['between that and what’s on the screen now', 223, 3, 25],
+  ['below, where the screen was', -300, 3, 19], ['between what’s on the screen now and where it was', -300, 3, 17],
+])('keeps the place when somebody scrolls farther than the screen is high, just before the line comes %s', async (_, by, times, above) => {
+  const steps: Step[] = [{act: 'goTo', id: 20}, {act: 'tell'}, ...Array.from({length: times}, () => ({act: 'scroll', by}) as const), {act: 'line', above}]
+  expect(await after(steps, {atOnce: false, follows: false})).toEqual(await after(steps, {atOnce: true, follows: false}))
 })
 it('lets an iPhone move the whole page to make room for its keyboard', async () => {
   const start: Step[] = [{act: 'scroll', by: -300}, {act: 'tell'}]

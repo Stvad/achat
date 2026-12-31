@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
+import {Component, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject} from 'react'
 
 const NEAR_BOTTOM_PX = 80
 /** Enough to see that something comes before, below the day that stays at the top. */
@@ -57,6 +57,16 @@ interface Goal {
 const belowOf = ({scrollHeight, clientHeight, scrollTop}: Element) => scrollHeight - clientHeight - scrollTop
 const lastRow = (el: Element) => el.firstElementChild!.lastElementChild
 const areGone = (rows: readonly HTMLElement[]) => rows.length > 0 && rows.every(row => !row.isConnected)
+
+/** Around what's drawn in the conversation: calls `look` right before that changes, which no hook can. */
+export class BeforeDrawing extends Component<{look: () => void; children: ReactNode}> {
+  getSnapshotBeforeUpdate() {
+    this.props.look()
+    return null
+  }
+  componentDidUpdate() {} // React wants one with the other
+  render() { return this.props.children }
+}
 
 /** Follows new messages at the bottom. Anywhere else, keeps what's being read in place when messages
  *  are added above or below it, images above finish loading, or a notice above it all comes or goes.
@@ -126,6 +136,15 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     return true
   }, [scroller, isLost, remember, stopHere])
 
+  /** What was on the screen before the last drawing, if somebody had scrolled there and the event was still to come. */
+  const seen = useRef<{top: number; rows: readonly Held[]} | null>(null)
+  /** For `BeforeDrawing`. After it, nobody can know what was on the screen: a line can have come between that and what's held. */
+  const look = useCallback(() => {
+    const el = scroller.current
+    const isElsewhere = el && rested.current && Math.abs(el.scrollTop - rested.current.top) >= 1
+    seen.current = isElsewhere ? {top: el.scrollTop, rows: here()} : null
+  }, [scroller, here])
+
   /** Counts a scroll whose event is still to come, or what's drawn before it would undo the scroll. */
   const catchUp = useCallback(() => {
     if (!rested.current || isLost()) return false
@@ -137,6 +156,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (Math.abs(up) < 1 || (up > 0 && (belowOf(el) < 1 || Math.abs(up - upToEnd) < 1))) return false
     goal.current = stop.current = null
     atBottom.current = follows && rested.current.below + up < NEAR_BOTTOM_PX
+    if (seen.current?.top === el.scrollTop && seen.current.rows.length) {
+      held.current = [...seen.current.rows]
+      return true
+    }
     const moved = held.current.map(({element, top}) => ({element, top: top + up}))
     // What has left the screen by that isn't the measure any more.
     const inSight = moved.filter(({element, top}) => top + element.getBoundingClientRect().height > topOf(el))
@@ -234,5 +257,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     remember()
   }, [isLost, remember])
 
-  return {atBottom, away, lost, isLost, isStopped, settle, onScroll, goTo, goToBottom, goOn, here}
+  return {atBottom, away, lost, isLost, isStopped, settle, look, onScroll, goTo, goToBottom, goOn, here}
 }
