@@ -16,6 +16,7 @@ it('says who came and went, each once', () => {
   expect(say('joined', [ann, me])).toBe('[Ann] and you joined')
   expect(say('left', [ann, bea, ann, cem])).toBe('[Ann], [Bea] and [Cem] left')
   expect(say('left', [me])).toBe('You left')
+  expect(say('unclear', [ann])).toBe('[Ann] may have joined or left, but the details are gone')
 })
 
 it('says who made somebody go', () => {
