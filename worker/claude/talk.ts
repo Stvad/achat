@@ -7,7 +7,7 @@ import {mention, say, tellAsker, type Desk} from './desk'
 import {messageAbout} from './early'
 import {withoutInvisible} from './request'
 import {showSoFar} from './screenshots'
-import type {Run} from './runs'
+import {BY_A_FRIEND, type Run} from './runs'
 import {endsInQuestion, inWords, quote, readable} from './words'
 
 const MINUTE = 60 * 1000
@@ -208,8 +208,8 @@ export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat, is_aside: isAside} of await desk.runs.lost(desk.now - SILENCE)) {
     // Another session gets that, the next time we look.
     if (fromAchat) await desk.proposals.repairLost(Number(event.slice('repair-'.length)))
-    // Who only talked along expects nothing. The next session there gets it.
-    else if (!isAside) await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
+    // Who only talked along expects nothing. The next session there gets it. But whoever could have started one may wait for this one.
+    else if (!isAside || (text.startsWith(BY_A_FRIEND) && /claude/i.test(text))) await say(desk, thread, `lost-${event}`, `“${line(isAside ? text.slice(BY_A_FRIEND.length) : text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }
