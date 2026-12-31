@@ -1,10 +1,12 @@
-# The browser tests every few hours
+# The browser tests every hour
 
 > **Status:** current, 2026-12-31. Why: [#808](https://github.com/Stvad/achat/issues/808).
 
-`browser-round.yml` runs all browser tests every three hours, if `main` has changed since the round before: once as they are, and once with the server's answers held back, in another way each time (`LATE=<number>`). It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
+`browser-round.yml` runs all browser tests every hour, if `main` has changed since the round before: once as they are, and once with the server's answers held back, in another way each time (`LATE=<number>`). It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
 
 What fails is tried three more times on the same commit. Each scenario that failed gets an issue with the label `browser round`, or a comment if one is open for it: whether it failed each time again or only now and then, and the command that repeats it. So leave the name in the quotes “…” of its title as it is, and close it once it's settled. The page of the run has the same, and the log of its part ends with what happened, by seconds. The run is green also when tests failed, because the issue says so already. It's red only if the round itself went wrong. Then the same commit gets another.
+
+A round that wrote a new issue also starts a Claude session in the cloud, which reads the open ones and offers a pull request. It's the one that looks into the nightly random tests ([fuzzing.md](fuzzing.md#when-one-fails)). What fails again while its issue is open starts none.
 
 ## When it found something
 
