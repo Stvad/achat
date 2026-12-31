@@ -50,3 +50,12 @@ it.each(['Decline', 'Join'])('answers only one invitation when “%s” is tappe
   await tap()
   expect(answered()).toBe(2)
 })
+
+it('says who invited, and shortens what they chose, so that the rooms stay in sight', async () => {
+  const from = {id: '@bea:x', name: 'Bea', me: false, picture: null}
+  const chat = standIn({spaces: {invitations: () => [{id: '!one', name: 'x'.repeat(4000)}]}, joining: {invitation: async () => ({from, known: false, reason: 'y'.repeat(4000)})}})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Settled><Invited /></Settled></AppProvider>))
+  expect(page.textContent).toContain(`Bea (@bea:x) invited you to the space “${'x'.repeat(60)}…”`)
+  expect(page.textContent).toContain('You have no conversation with them')
+  expect(page.querySelector('q')!.textContent).toBe(`${'y'.repeat(200)}…`)
+})
