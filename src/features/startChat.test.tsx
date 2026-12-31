@@ -162,3 +162,22 @@ it('says why a group couldn’t be made, and keeps its name and who should be in
   expect(page.querySelector('[role=alert]')!.textContent).toBe('Their server doesn’t answer.')
   expect([name.value, named(page, `${QUIET} is in it. Leave out`)]).toEqual(['Film night', expect.anything()])
 })
+
+it('neither picks somebody nor makes the group when Enter is pressed while it’s being filled in', async () => {
+  const group = vi.fn<ChatApi['joining']['group']>(async () => '!made')
+  const {page} = await open('new-group', {people: strangers, joining: {addressIn, group}})
+  const [name, box] = page.querySelectorAll('input')
+  await type(name, 'Film night')
+  await type(box, KIM.id)
+  const isLetThrough = (input: Element) => input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))
+  expect([isLetThrough(name!), isLetThrough(box!)], 'or a browser would send the form').toEqual([false, false])
+  expect(page.querySelector('.picked')).toBeNull()
+  expect(group).not.toHaveBeenCalled()
+})
+
+it('leads from a link to a space that somebody is in to the list, because there’s no conversation', async () => {
+  location.hash = '#/screen/join'
+  const look = async () => ({id: '!village', name: 'Village', topic: '', picture: null, people: 1, encrypted: false, space: true, access: 'joined' as const})
+  await open('join', {joining: {addressIn, look}}, 'https://matrix.to/#/!village')
+  expect(location.hash).toBe('#/')
+})

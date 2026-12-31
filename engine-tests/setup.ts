@@ -8,8 +8,11 @@ declare module 'vitest' {
   export interface ProvidedContext {homeserver: string; bundles: Bundles}
 }
 
+/** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
+const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
+
 export default async (project: TestProject) => {
-  const [{url, stop}, bundles] = await Promise.all([startHomeserver(), makeBundles()])
+  const [{url, stop}, bundles] = await Promise.all([startHomeserver(AS_A_BRIDGES), makeBundles()])
   project.provide('homeserver', url)
   project.provide('bundles', bundles)
   return stop

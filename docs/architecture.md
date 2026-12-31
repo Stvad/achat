@@ -234,11 +234,16 @@ Files wait in `src/features/media/staging.ts`, with all there is to find out bef
 
 A server makes a room first and invites last. If somebody's server doesn't answer then, the room stays, with nobody else in it. `src/chat/unstarted.ts` deals with it, for chats and groups:
 
-- **Trying again goes on in that room**, also after achat was closed, unless something was written there, or somebody who was tried isn't wanted any more: the server may still be inviting them. Each try is noted on the device before the request is sent, and signing out deletes the notes.
+- **Trying again goes on in that room**, also at once and after achat was closed, unless something was written there before anybody else was invited, or somebody who was tried isn't wanted any more: the server may still be inviting them. Each try is noted on the device before the request is sent, and signing out deletes the notes.
+- **Which rooms there are comes from the server then** (`src/engine/joinedRooms.ts`), because the list hears of a new room only with the next sync. If the server doesn't say, no other room is made.
+- **If only the answer got lost**, and the other person is invited or there already, it's their chat, whatever was written in it. A chat with one person stays noted for a month also when it worked: if the connection goes right after it was made, the engine can't list it as one with them, and doesn't say so.
 - **It isn't in the list, and achat leaves it 10 minutes after the last try**, or when it's next opened after that. Not sooner: Synapse goes on inviting for some minutes when nobody waits for its answer any more.
 - **Only if the server confirms that it's a leftover**: this account made it at the time of a noted try, for the same person or with the same name, nobody else was ever in it or invited, and there's no message in it. Anything else, or no answer, keeps the room.
 - **Never one that was opened on this device**, for good: there may be a draft in it, or a message that wasn't sent. After some restarts the engine doesn't say that one waits.
-- Other apps, and achat on another device, show the room until it's left.
+- Other apps, and achat on another device, show the room until it's left. Trying again there makes another.
+- **There can still be two** if the first request reaches the server only after the second try has asked it, if the clocks of the server and the device are more than a minute apart, or if both people begin a chat with each other at the same time.
+
+Before “Send a message” makes a new chat, achat waits up to four seconds for the server's news if it was just opened or cut off. They may have begun one meanwhile, or this person on another device. A chat that's in the list opens at once.
 
 ## Rooms that were replaced
 
@@ -367,7 +372,7 @@ A browser gives an app one subscription, so everything that sends notifications 
 
 ### Reminders
 
-A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`), with the beginning of the message and, for a photo, a tiny picture (`src/chat/reminderPictures.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`), with the beginning of the message and, for a photo, a tiny picture (`src/chat/reminderPictures.ts`). Without a connection there's a copy (`src/engine/listCopies.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
 
 The notification says who wrote the message and how it begins. For that, the page leaves both readable on the device, in the database that notifications go by (`rememberReminders`). The service worker looks at the person's choice again before it shows them, and in the engine's database whether the message was deleted (`wasDeleted` in `public/sw/decrypt.js`). When they're kept, and until when, is in [decision 11](decisions/0011-reminders.md#what-the-notification-says).
 

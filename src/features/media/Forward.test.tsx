@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider, composersOf} from '@/app/context'
+import {AppProvider, composersOf, ThreadProvider} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -59,6 +59,16 @@ it('puts the picture in the conversation picked, without the sender’s words, a
   expect([file.name, file.type, file.size, caption]).toEqual(['lake.jpg', 'image/jpeg', 1, ''])
   expect(location.hash).toBe('#/room/b')
   expect(chat.attachments.send).not.toHaveBeenCalled()
+})
+
+it.each([['a picture', picture], ['a text', {...text, body: 'one'}]])('puts %s from a thread in the other conversation itself', async (_, message) => {
+  const thread = {...chat}
+  Object.assign(chat.threads, {in: () => thread})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><ThreadProvider roomId="a" threadId="$t"><Forward roomId="a" argument="$1" /></ThreadProvider></AppProvider>))
+  await change([message as Message])
+  await pickB()
+  await act(async () => media.resolve(new Blob(['x'], {type: 'image/jpeg'})))
+  expect([stagingOf(chat).of('b').items.length, composersOf(chat).read('b').text]).toEqual(message.kind === 'm.image' ? [1, ''] : [0, '> one\n'])
 })
 
 it('passes a document on under a name that shows what kind of file it is', async () => {

@@ -784,6 +784,8 @@ export interface ChatApi {
   reminders: {
     /** Soonest first. Null while they can't be read, for example before the history is unlocked. */
     list(): readonly Reminder[] | null
+    /** Whether that's only what this device had last, because the server couldn't be asked since achat started. */
+    isCopy(): boolean
     /** Tells copies of the list apart that are kept elsewhere: which list, the same on all devices, and a
      *  number that goes up with every change. Null while there's no list. */
     version(): {id: string; revision: number} | null
