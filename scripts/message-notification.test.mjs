@@ -394,6 +394,22 @@ it('shows a notification without the picture if that can’t be read', async () 
   expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
 })
 
+it('shows the picture also if the storage takes a while to wake up', async () => {
+  const icon = 'data:image/webp;base64,AAAA'
+  const made = device({pictures: {[GROUP]: icon}})
+  const {keptForNotifications: kept} = made.self
+  const awake = new Promise(resolve => setTimeout(resolve, 2000))
+  for (const does of ['known', 'open']) {
+    const act = kept[does]
+    kept[does] = async () => {
+      await awake
+      return act()
+    }
+  }
+  await made.push(text('Hi'), 5000)
+  expect(made.history).toEqual([expect.objectContaining({title: 'Dinner', body: 'Bob: Hi', icon})])
+})
+
 it('leaves a notification there if it can’t be read afterwards whether it still may be', async () => {
   let made
   made = device({before: async () => made.breakAt('/show')})
