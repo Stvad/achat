@@ -217,11 +217,21 @@ export const openKept = (): Promise<Kept> => shared().make()
 export const lookAtKept = (): Promise<Pick<Kept, 'match'>> => shared().open()
 export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
-/** What the service worker noted about notifications (public/sw/notes.js). */
-const NOTES = ['/taps', '/texts', '/pushes']
+/** What the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms. */
+const OF_ONE_PERSON = ['/taps', '/texts', '/pushes', '/rooms']
+/** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
+ *  that must not pass for either, or what's there would be deleted. */
+const readKept = async (cache: Kept, path: string): Promise<unknown> => {
+  const text = await (await cache.match(path))?.text()
+  try {
+    return text === undefined ? undefined : JSON.parse(text)
+  } catch {
+    return null
+  }
+}
 const isSomebodyElses = async (cache: Kept, me: string): Promise<boolean> => {
-  const before = await (await cache.match('/me'))?.json() as {id?: string} | undefined
-  return before !== undefined && before.id !== me
+  const before = await readKept(cache, '/me') as {id?: string} | null | undefined
+  return before !== undefined && before?.id !== me
 }
 
 let turn: Promise<unknown> = Promise.resolve()
@@ -230,11 +240,11 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me:
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
-    // Somebody else can sign in after the server ended a login, which erases nothing. The notes are the last person's.
-    if (await isSomebodyElses(cache, me).catch(() => true)) await Promise.all(NOTES.map(path => cache.delete(path)))
+    // Somebody else can sign in after the server ended a login, which erases nothing. The notes and rooms are the last person's.
+    if (await isSomebodyElses(cache, me)) await Promise.all(OF_ONE_PERSON.map(path => cache.delete(path)))
     await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
-      const kept = await cache.match('/rooms').then(kept => kept?.json()).catch(() => {}) as Record<string, {looks?: object} | undefined> | undefined
+      const kept = await readKept(cache, '/rooms') as Record<string, {looks?: object} | undefined> | null | undefined
       return Object.fromEntries(Object.entries(kept ?? {}).map(([id, room]) => [id, room?.looks]))
     })
     await cache.put('/rooms', Response.json(Object.fromEntries(rooms.map(({id, name, personId, encrypted, look, looks, counts}) =>

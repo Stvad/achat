@@ -35,8 +35,9 @@ const sleep = async ({page, answers}) => {
   await until('the engine to sleep', () => isAsleep)
   return wakeUp
 }
-/** In a page beside it: whether the engine's keys can be read. Not while it sleeps in the middle of writing them. */
+/** In a page beside it: whether the engine's keys can be read, and its login. Not while it sleeps in the middle of writing them, or with the lock for the login. */
 const canReadKeys = () => Promise.race([new Promise(resolve => setTimeout(resolve, 2000, false)), (async () => {
+  if ((await navigator.locks.query()).held.some(({name}) => name === 'achat-login')) return false
   const answer = request => new Promise(resolve => { request.onsuccess = () => resolve(request.result) })
   const database = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto')).name))
   const reading = answer(database.transaction('core').objectStore('core').get('account'))
@@ -72,7 +73,7 @@ export const run = async world => {
   /** Opens achat. It has to get the newest key by itself, still with the login it had. Not by what the list shows: that can miss a key (#721). */
   const opens = async () => {
     await page.goto(app)
-    await page.getByRole('link', {name: /Secret plans/}).waitFor().catch(async error => { throw new Error(`${error.message}\n${auth.log.slice(-25).join('\n')}\nOn the device: ${await beside.evaluate(onDisk).then(({now, before}) => `${auth.nameOf(now)}, and ${auth.nameOf(before?.refresh_token)} before ${auth.nameOf(before?.of)}`)}`) })
+    await page.getByRole('link', {name: /Secret plans/}).waitFor().catch(async error => { throw new Error(`${error.message}\nOn the device: ${await beside.evaluate(onDisk).then(({now, before}) => `${auth.nameOf(now)}, and ${auth.nameOf(before?.refresh_token)} before ${auth.nameOf(before?.of)}`)}`) })
     await untilKnown(beside, 'achat to have the newest key', newest, {mayBeUnsure: true})
     assert.equal(auth.refusals, 0, 'a login that was already used was used again')
   }
