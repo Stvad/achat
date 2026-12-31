@@ -1,6 +1,6 @@
 // The header of a chat: it says so when the chat isn't encrypted, and otherwise nothing about that.
 import assert from 'node:assert/strict'
-import {encryption, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {encryption, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 const LONG = 'Everybody who helps with the garden behind the old school on weekends'
 
@@ -9,7 +9,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const {room_id: openId} = await bob.createRoom({name: LONG, invite: [me]})
   await alice.joinRoom(openId)
   const {event_id: rootId} = await (await plainText(bob, openId, 'who brings the rake?')).json()
-  await sendInThread(bob, openId, rootId, 'I do')
+  const {event_id: replyId} = await sendInThread(bob, openId, rootId, 'I do')
   await page.goto(app)
   await signIn()
   await unlock()
@@ -31,6 +31,8 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
     assert.ok(await isWhole(warning, header), `at ${width} px a long name must leave the warning whole`)
     assert.ok((await header.getByRole('link', {name: LONG}).boundingBox()).width > 60, `at ${width} px the name must still be there`)
     assert.ok(await isWhole(threads, header), `at ${width} px a long name must leave the way to the threads whole`)
+    const [icon, name] = await Promise.all([threads, header.locator('.name')].map(each => each.boundingBox()))
+    assert.ok(icon.y < name.y + name.height && name.y < icon.y + icon.height, `at ${width} px it must be in the same row as the name`)
   }
   // As the controls of an extension, which can be of any width.
   await threads.evaluate(link => { for (let i = 0; i < 3; i++) link.after(Object.assign(document.createElement('span'), {id: 'more', className: 'chip', textContent: 'By an extension'})) })
@@ -51,6 +53,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   const above = thread.locator('header')
   assert.ok(await isWhole(above.getByText('Not encrypted'), above))
   await shot('thread')
+  await until('the reply to count as read', async () => (await receiptsIn(alice, openId))[replyId]?.['m.read']?.[me]?.thread_id === rootId)
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()
   step('a thread that covers the chat says it too')
 

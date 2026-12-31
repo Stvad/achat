@@ -29,32 +29,25 @@ const inHeader = async ({news = [], unread = news.length, failed = false, mayBeF
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Threads roomId={ROOM} /></AppProvider>))
   const link = page.querySelector('a')
-  const seen = link && {label: link.getAttribute('aria-label'), href: link.getAttribute('href'), sign: link.querySelector('.badge')}
+  const seen = link && {label: link.getAttribute('aria-label'), href: link.getAttribute('href'), sign: [link.querySelector('.badge')].map(badge => badge && [badge.className.replace('badge', '').trim(), badge.textContent])[0]}
   await act(async () => root.unmount())
   return seen
 }
 
 it.each([
-  ['all threads if nothing is new', {}, 'Threads', panelHref(ROOM, 'threads')],
-  ['the only thread with something new', {news: ['$a']}, 'Thread, 1 new', threadHref(ROOM, '$a')],
-  ['all of them if there are more', {news: ['$a', '$b']}, 'Threads, 2 new', panelHref(ROOM, 'threads')],
-  ['all of them if that one is open already', {news: ['$a'], at: threadHref(ROOM, '$a')}, 'Threads, 1 new', panelHref(ROOM, 'threads')],
-  ['it without a number if some may be steps', {news: ['$a'], mayBeFewer: true}, 'Thread, new', threadHref(ROOM, '$a')],
-  ['all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, 'Threads, something wasn’t sent', panelHref(ROOM, 'threads')],
-  ['all of them if one has a draft', {draft: true}, 'Threads, with a draft', panelHref(ROOM, 'threads')],
-])('the header leads to %s', async (_, state: State, label, href) => {
-  expect(await inHeader(state)).toMatchObject({label, href})
-})
-
-it.each([
-  ['no sign if nothing is new', {}, undefined],
-  ['how many are new', {news: ['$a'], unread: 3}, '3'],
-  ['many in a short form', {news: ['$a'], unread: 100}, '99+'],
-  ['no number if some may be steps', {news: ['$a'], unread: 3, mayBeFewer: true}, ''],
-  ['how many are new, before a draft', {news: ['$a'], draft: true}, '1'],
-  ['that something wasn’t sent, before what’s new', {news: ['$a'], failed: true}, '!'],
-])('the icon in the header has %s', async (_, state: State, sign) => {
-  expect((await inHeader(state))?.sign?.textContent).toBe(sign)
+  ['all threads if nothing is new', {}, 'Threads', panelHref(ROOM, 'threads'), null],
+  ['all threads if one is open and nothing is new', {at: threadHref(ROOM, '$a')}, 'Threads', panelHref(ROOM, 'threads'), null],
+  ['the only thread with something new', {news: ['$a'], unread: 3}, 'Thread, 3 new', threadHref(ROOM, '$a'), ['', '3']],
+  ['all of them if there are more', {news: ['$a', '$b']}, 'Threads, 2 new', panelHref(ROOM, 'threads'), ['', '2']],
+  ['all of them if that one is open already', {news: ['$a'], at: threadHref(ROOM, '$a')}, 'Threads, 1 new', panelHref(ROOM, 'threads'), ['', '1']],
+  ['it with a dot if some may be steps', {news: ['$a'], mayBeFewer: true}, 'Thread, new', threadHref(ROOM, '$a'), ['dot', '']],
+  ['all of them if one has a draft', {draft: true}, 'Threads, with a draft', panelHref(ROOM, 'threads'), ['draft-badge', '']],
+  ['what’s new before a draft', {news: ['$a'], draft: true}, 'Thread, 1 new', threadHref(ROOM, '$a'), ['', '1']],
+  ['all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true, draft: true}, 'Threads, something wasn’t sent', panelHref(ROOM, 'threads'), ['not-sent-badge', '!']],
+  ['it with 99 as the highest number', {news: ['$a'], unread: 99}, 'Thread, 99 new', threadHref(ROOM, '$a'), ['', '99']],
+  ['it with a sign for more than that', {news: ['$a'], unread: 100}, 'Thread, 100 new', threadHref(ROOM, '$a'), ['', '99+']],
+])('the icon in the header leads to %s', async (_, state: State, label, href, sign) => {
+  expect(await inHeader(state)).toEqual({label, href, sign})
 })
 
 it('isn’t there for an invitation', async () => {
