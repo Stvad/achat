@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {ActionList} from './ActionSheet'
+import {pressAt} from './settled.testing'
 
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => void vi.unstubAllGlobals())
@@ -19,4 +20,17 @@ it('is done after an action that worked, and says why one didn’t', async () =>
   await act(async () => last.click())
   expect([page.querySelector('[role=alert]'), done.mock.calls.length]).toEqual([null, 1])
   await act(async () => root.unmount())
+})
+
+it('takes the second half of a double click from what the sheet was over, and nothing after a key', async () => {
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<ActionList actions={[{id: 'write', label: 'Write', run: () => {}}]} />))
+  const goesOn = (at: number, detail: number) => {
+    page.querySelector('button')!.dispatchEvent(pressAt('click', at, {detail}))
+    return document.body.dispatchEvent(pressAt('mousedown', at + 100)) // or the focus would go
+  }
+  expect([goesOn(1000, 1), goesOn(9000, 0)]).toEqual([false, true])
+  await act(async () => root.unmount())
+  page.remove()
 })
