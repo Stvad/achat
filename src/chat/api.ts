@@ -1,6 +1,7 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
+import type {QuotedPicture} from './quotedPictures'
 import type {Shared} from './shared'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
@@ -10,6 +11,7 @@ export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
+export type {QuotedPicture} from './quotedPictures'
 export type {SharedItem, SharedKind} from './shared'
 export type {UploadNote, UploadTry} from './uploadNotes'
 
@@ -136,6 +138,8 @@ export interface Quote {
   id: string
   senderName: string | null
   text: string
+  /** For `attachments.tiny` and `attachments.blur`, if it's a photo, a video or a sticker. Null if its sender hid it, or if there's nothing small to show. */
+  picture: QuotedPicture | null
   /** `unknown` until `replies.load` has fetched and checked it. `gone`: deleted, or nothing that can be shown. */
   state: 'unknown' | 'known' | 'gone'
   /** Show it with the quote: the server can make a reply quote a message it made up. */
