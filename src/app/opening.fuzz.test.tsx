@@ -17,7 +17,7 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 
 const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(300, LANDING_MS, PATIENCE_MS)}),
-  fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'touch', 'read', 'move', 'clear', 'doubt', 'arrive', 'arriveNothing', 'fallBehind')}),
+  {weight: 3, arbitrary: fc.record({act: fc.constantFrom('find', 'find', 'nothingNew', 'fail', 'draw', 'startOver', 'refuse', 'letIn', 'touch', 'read', 'move', 'clear', 'clear', 'doubt', 'arrive', 'arrive', 'arriveNothing', 'come', 'come', 'fallBehind')})},
 )
 
 fuzz('opens without hiding, pulling away or counting as read what it shouldn’t', 400, fc.asyncProperty(fc.boolean(), fc.boolean(), fc.boolean(), fc.array(step, {maxLength: 12}), async (isBehind, late, drawnAtFirst, steps) => {
@@ -55,6 +55,11 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   const answer = (settle: () => void) => act(async () => { if (!answered) settle(); answered = true })
   /** As long as something is missing, "everything is read" is about what's stored. */
   let [storedIsRead, failed] = [false, false]
+  /** What was missing can be here before the word that this is all. */
+  let hasCome = false
+  /** How many there were when somebody last went to the end or sent something. */
+  let vouchedFor: number | null = null
+  const come = () => { messages = [...messages, {eventId: `$${messages.length}`, mine: false}] }
   const nothingNew = () => {
     if (behind) storedIsRead = true
     else reason ||= !ended
@@ -76,9 +81,11 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         behind = isMissing = false
         if (now.act === 'arriveNothing') reason ||= storedIsRead && !ended
         else {
-          reason = ended = false
-          messages = [...messages, {eventId: `$${messages.length}`, mine: false}]
+          if (!hasCome) come()
+          reason = vouchedFor === messages.length
+          ended = false
         }
+        hasCome = false
         if (now.act === 'arrive' || (!ended && (!answered || failed))) {
           // It searches again.
           search = Promise.withResolvers()
@@ -86,6 +93,12 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
           answered = false
         }
         await act(async () => missed!.resolve(now.act === 'arrive'))
+        if (vouchedFor === messages.length) expect(opening.sure, 'all of it was there').toBe(true)
+      } else if (now.act === 'come') {
+        if (!behind) continue
+        come()
+        hasCome = true
+        await show()
       } else if (now.act === 'fallBehind') {
         if (behind) continue
         behind = isMissing = true
@@ -105,7 +118,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
           dispatchEvent(new Event('pointerdown'))
           if (now.act === 'read') opening.vouch()
         })
-        if (now.act === 'read') reason ||= wasShown
+        if (now.act === 'read' && wasShown) [reason, vouchedFor] = [true, messages.length]
       } else if (!wasShown) continue // the others need something on screen
       else if (now.act === 'move') {
         busy = true
@@ -113,8 +126,8 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
       } else {
         ended = true
         reason = now.act === 'clear'
-        const {[now.act]: end} = opening
-        await act(async () => end())
+        vouchedFor = reason ? messages.length : null
+        await act(async () => (now.act === 'clear' ? opening.clear(true) : opening.doubt()))
       }
       if (behind) expect(opening.sure, 'more may come').toBe(false)
       if (opening.sure) expect(reason, `after ${now.act}`).toBe(true)
