@@ -2,6 +2,7 @@
 import '../../public/sw/kept.js'
 import {
   askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  notificationsThere,
 } from './pushSubscription'
 import {isApple} from './pushTrouble'
 
@@ -320,14 +321,34 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
 
 /** Whether the browser ended the service worker while it was taking this one down (public/sw/onScreen.js). */
 export const isLeaving = (data: unknown): boolean => (data as {isLeaving?: unknown} | null)?.isLeaving === true
-/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
- *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+const roomOf = (tag: string) => tag.split(' ')[0]
+/** What a notification is about, for `areRead` in src/chat/api.ts. */
+interface Messages {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}
+/**
+ * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. What's gone doesn't come back, so for messages
+ * that takes more than a number, which can be too low: they `areRead` for certain. Reactions go by what's `unreadReactions`, and with `before` only
+ * where something was unread by then: the app may not have heard yet of what others announce.
+ *
+ * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
+ */
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
-  // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
+  const known = new Set(rooms.map(({id}) => id))
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
-  await closeNotifications((tag, data) => isAboutMessages(tag) && (isRead(tag) || isLeaving(data)))
+  /** In a room that somebody has left, nobody can read it any more. */
+  const needsProof = (tag: string) => !REACTIONS.test(tag) && known.has(roomOf(tag))
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !unsure.has(roomOf(tag))
+  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null} | null}] : []))
+  const leaving = there.filter(isLeaving)
+  const read = there.filter(({tag}) => isRead(tag))
+  const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
+  // Not with a message that has come since.
+  const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
+  await Promise.all([close([...leaving, ...certain]), ...toProve.map(async one => {
+    const eventIds = (one.ids ?? [one.arrived]).filter(id => typeof id === 'string')
+    if (await areRead({roomId: roomOf(one.tag), threadId: one.threadId, eventIds}).catch(() => false)) await close([one])
+  })])
+  return toProve.length > 0
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)

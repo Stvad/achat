@@ -704,7 +704,7 @@ const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt, reacti
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
  *  src/features/messagePush.ts). Another version of achat may have kept something else, and that must not keep a message from being shown. */
 const knownIn = (counts, threadId) => {
-  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads && (counts.threads[threadId] ?? {left: 0, heard: []})
+  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads?.[threadId]
   return Array.isArray(known?.heard) ? known : {heard: []}
 }
 /** How many messages of a notification aren't read. The app's number can lack its newest one, or include others whose own push comes yet:
@@ -878,10 +878,9 @@ const miscounted = async ({isSure, reading}, done) => {
     if (!data?.had || done.has(tag) || coming.has(tag) || isBeingRead(data, reading)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
-    const count = unreadOf(data, known, isSure)
-    // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) await takeDown(tag, data.arrived)
-    // What says too much by now isn't shown again. The app takes it down.
+    // Right after a start, the app hears of what's new in threads only one after the other.
+    const count = unreadOf(data, known, isSure && data.threadId === null)
+    // What says too much by now isn't shown again. The app takes it down, as it does with what was read.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }

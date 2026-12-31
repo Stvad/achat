@@ -173,6 +173,8 @@ export const startGate = async homeserver => {
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
+    lookupsHeld: null,
     /** The requests that have no answer yet. */
     unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
@@ -190,7 +192,7 @@ export const startGate = async homeserver => {
     /** Only those of these rooms, if there are any here. */
     heldRooms: [],
     /** Lets one page of history through, then keeps the next ones until the returned function is called. A browser has only six connections
-     *  to a server without HTTP/2, as here, and two of them wait for news (`hasShortSyncs`). The engine asks for the history of all rooms, some twice, so
+     *  to a server without HTTP/2, as here, and two of them wait for news, unless `hasShortSyncs`. The engine asks for the history of all rooms, some twice, so
      *  where there's more than one room, name those that matter. Otherwise nothing else gets through until there's news. */
     holdSecondPage: (...rooms) => {
       gate.pagesAsked = 0
@@ -233,6 +235,7 @@ export const startGate = async homeserver => {
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
       if (++gate.pagesAsked > 1 && gate.held) {
