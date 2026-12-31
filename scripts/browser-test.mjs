@@ -23,6 +23,7 @@ import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
+import {startRecording} from './browser/touched.mjs'
 
 const {values: {only, part, times, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, again: {type: 'string'}, shots: {type: 'string'},
@@ -105,8 +106,9 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
+  const recording = process.env.TOUCHED && browserName === 'chromium' ? startRecording() : null
   const world = await setUp({openBrowser: openBrowser(browserName, profile, channel), browserName, scenario, homeserver: homeserver.url, shots,
-    prepare: context => prepare?.(context, {browserName})})
+    prepare: async context => { recording?.watch(context); await prepare?.(context, {browserName}) }})
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
@@ -118,6 +120,7 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     await world.shot('failure')?.catch(() => {})
     return messageOf(error)
   } finally {
+    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
     await world.finish()
     await closeBrowser(world.context)
     rmSync(profile, {recursive: true, force: true})
