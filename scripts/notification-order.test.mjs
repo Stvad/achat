@@ -175,8 +175,8 @@ describe('when the browser takes long', () => {
     expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
   })
 
-  it.each([true, false])('has nothing on the screen after signing out while an older one takes long (one after the other: %s)', async keepsOrder => {
-    const phone = phoneOn({keepsOrder, before: () => after(showing.shift() ?? 0)()})
+  it('shows no text, and none without its data, after signing out while an older one takes long', async () => {
+    const phone = slowPhone()
     showing = [8000]
     const pushes = [phone.push({eventId: '$one', ...text('one')})]
     await wait(100)
@@ -186,10 +186,20 @@ describe('when the browser takes long', () => {
     const closed = phone.act(() => closeNotifications(tag => tag.startsWith('!')))
     await wait(40_000)
     await Promise.all([...pushes, closed])
-    for (const [tag, one] of phone.screen) {
-      expect(one.body).toMatch(/^(New message|2 new messages)$/) // every push has one
-      expect(phone.shown.get(tag)).toBe(one)
-    }
+    expect(onScreen(phone)).toEqual([['achat', 'New message']]) // every push has one
+    expect(phone.shown.get(GROUP)).toBe(phone.screen.get(GROUP))
+  })
+
+  it.each([7400, 7550, 12_000])('takes down two empty ones of which the first takes %d ms', async ms => {
+    const phone = slowPhone()
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    showing = [ms]
+    const reads = [phone.read([room(0)])]
+    await wait(2500)
+    reads.push(phone.read([room(0)]))
+    await wait(40_000)
+    await Promise.all(reads)
+    expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
   })
 
   it('doesn’t take one that’s leaving for the message that it replaced', async () => {
