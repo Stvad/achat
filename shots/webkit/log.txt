@@ -1,62 +1,39 @@
-(node:4962) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:5152) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-[webkit] video-size: a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what
-[webkit] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 407 KB | Original, 2.4 MB | 2216 ms in webkit
-[webkit] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 724 KB | Original, 3.7 MB | 1678 ms in webkit
-[webkit] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
-[webkit] video-size: it can go as it is, without the place
-[webkit] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 528 KB | Original, 2.6 MB | 1436 ms in webkit
-[webkit] media: someone can be tagged in a caption
+[webkit] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 407 KB | Original, 2.4 MB | 1583 ms in webkit
+[webkit] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 724 KB | Original, 3.7 MB | 1422 ms in webkit
 [webkit] photo-size: a photo gets smaller by itself with all its pixels, the right way up, and says when but not where it was taken
-[webkit] media: a picture has its space before it’s there
-[webkit] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
-[webkit] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 608 KB | Original, 4.4 MB | 3268 ms in webkit
-[webkit] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
-[webkit] media: pictures can be pasted and dropped, and nothing goes out without asking
-[webkit] video-size: one that achat was closed over is there again, and is made smaller then
-[webkit] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 240 KB | Original, 1.9 MB | 2020 ms in webkit
-[webkit] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
-[webkit] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 545 KB | Original, 5.0 MB | 2226 ms in webkit
-[webkit] media: on a computer, what’s typed after pasting a picture is its caption
-[webkit] video-size: what’s chosen in Settings counts for the next video
-browser-test: webkit video-size passed (37.4s)
-[webkit] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 340 KB | Original, 4.2 MB | 2306 ms in webkit
-[webkit] media: a photo goes without the place it was taken, unless this chat keeps it
-[webkit] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 671 KB | Original, 23.0 MB | 2559 ms in webkit
-[webkit] media: a PNG goes without a place that is compressed
-[webkit] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
-[webkit] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.9 MB | Smaller, 488 KB | Original, 6.5 MB | 2124 ms in webkit
-[webkit] forward: a picture can be forwarded from its menu, and going back leads to where it was
-[webkit] forward: and from the viewer, where cancelling sends nothing
-[webkit] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
-[webkit] forward: a forwarded photo gets the same question about its place
-[webkit] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 357 KB | Original, 7.4 MB | 1839 ms in webkit
-[webkit] photo-measure: parts: {"decode":256,"draw":521,"glance at the bitmap":109,"glance at the canvas":513,"glance, medium":30,"encode":179,"half":1,"encode half":202}
-[webkit] photo-measure: wide: ["display-p3",true,true,[234,51,35,255]]
-browser-test: webkit photo-measure passed (54.6s)
-[webkit] forward: one from a thread goes to the other conversation itself, and going back leads to the thread
-[webkit] media: a picture stays open while it’s sent
-[webkit] media: an upload shows how far it is, and can be cancelled
-[webkit] media: a video shows its first frame, and plays
-[webkit] forward: a text goes in the text box of the other conversation, as a quote
-browser-test: webkit forward passed (19.7s)
-[webkit] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
-browser-test: webkit media passed (59.3s)
-[webkit] share: can’t be shared to, so there’s nothing to test
-browser-test: webkit share passed (2.0s)
-[webkit] drafts: after a reload, a reply is still there with what it answers
-[webkit] photo-size FAILED locator.waitFor: Timeout 40000ms exceeded.
-Call log:
-  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible
+[webkit] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 528 KB | Original, 2.6 MB | 1254 ms in webkit
+[webkit] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 608 KB | Original, 4.4 MB | 2091 ms in webkit
+[webkit] photo-size: it can go smaller still or as it is, with the place where the chat keeps that
+[webkit] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 240 KB | Original, 1.9 MB | 1299 ms in webkit
+[webkit] photo-size: one that was made smaller already loses nothing when it’s sent on
+[webkit] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 545 KB | Original, 5.0 MB | 2056 ms in webkit
+[webkit] photo-size FAILED AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
 
-    at choose (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:76:47)
-    at async run (/home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:95:3)
-    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
-    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
-  log: [
-    "  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: /^Smaller/ }) to be visible"
-  ],
-  name: 'TimeoutError'
+  [
++   'screen.jpg',
++   87145,
++   'image/jpeg'
+-   'screen.png',
+-   999352,
+-   'image/png'
+  ]
+
+    at run (file:///home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:117:10)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:96:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:57:12)
+    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:115:12)
+    at async Promise.all (index 0)
+    at async runCrowd (file:///home/runner/work/achat/achat/scripts/crowd.mjs:44:3)
+    at async file:///home/runner/work/achat/achat/scripts/browser-test.mjs:121:17 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
 } 
 The page said:
 
@@ -68,48 +45,1009 @@ Today
 “bob-webkit-photo-size” joined
 bob-webkit-photo-size
 written before achat existed
-10:11 AM
+10:16 AM
 ⋯
-10:11 AM
+10:16 AM
+⋯
+10:16 AM
+⋯
+10:16 AM
+⋯
+10:16 AM
+⋯
+Cancel
+Sending…
 ⋯
 +
-×
-Smaller, 465 KB ▾
-Include location in this chat
 
-Cancel
-Send
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!Tkc0iXHSCiEwBzSgPZZENBkTRugytW9WBOsqfE8
-WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Failed to load resource: the server responded with a status of 404 (Not Found)
-Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.
-Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.
-[webkit] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
-[webkit] drafts: what was typed is the caption of files added after it, and back in the text box without them
-[webkit] drafts: files that were picked are still there, with their caption
-[webkit] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
-[webkit] drafts: this build can’t record, so recordings aren’t tested here
-[webkit] drafts: on a device that is full, text says that it isn’t kept, until it is
-[webkit] drafts: files that wait in a thread show outside it, after a reload too, until they’re gone
-[webkit] drafts: a thread keeps what’s half written in it apart from its room
-[webkit] drafts: a draft goes along to another tab and back
-[webkit] drafts: half-filled forms are still there, and so is a time for a reminder
-[webkit] drafts: after the server signed this device out, the draft is there on signing in again
-[webkit] drafts: signing out says that it deletes drafts, and does
-browser-test: webkit drafts passed (57.7s)
+What happened, by seconds:
+   4.340 alice JAN: → #1 GET v3/room_keys/version
+   4.341 bob YKM: → #4 GET v3/room_keys/version
+   4.342 alice JAN: → #5 GET versions
+   4.343 bob YKM: → #8 GET versions
+   4.366 alice JAN: ← #5 200 after 24 ms
+   4.367 test: waits for first sync
+   4.367 alice JAN: → #15 GET v3/pushrules/
+   4.367 alice JAN: → #16 GET v3/capabilities
+   4.367 alice JAN: → #17 GET v1/rtc/transports
+   4.370 alice JAN: ← #1 404 after 30 ms M_NOT_FOUND No backup found
+   4.370 bob YKM: ← #4 404 after 29 ms M_NOT_FOUND No backup found
+   4.370 bob YKM: ← #8 200 after 27 ms
+   4.370 test: waits for first sync
+   4.371 bob YKM: → #18 GET v3/pushrules/
+   4.371 bob YKM: → #19 GET v3/capabilities
+   4.371 bob YKM: → #20 GET v1/rtc/transports
+   4.374 bob YKM: ← #19 200 after 3 ms
+   4.375 bob YKM: ← #20 200 after 4 ms
+   4.379 alice JAN: ← #17 200 after 12 ms
+   4.380 alice JAN: ← #16 200 after 13 ms
+   4.381 bob YKM: ← #18 200 after 10 ms
+   4.382 bob YKM: → #21 POST v3/user/@bob-webkit-photo-size:localhost/filter
+   4.384 alice JAN: ← #15 200 after 17 ms
+   4.384 alice JAN: → #24 POST v3/user/@alice-webkit-photo-size:localhost/filter
+   4.391 bob YKM: ← #21 200 after 9 ms
+   4.392 bob YKM: → #25 GET v3/sync
+   4.394 alice JAN: ← #24 200 after 10 ms
+   4.394 alice JAN: → #28 GET v3/sync
+   4.416 bob YKM: ← #25 200 after 24 ms account: m.push_rules, m.presence
+   4.426 bob YKM: → #29 GET v3/sync
+   4.426 bob YKM: → #30 POST v3/keys/upload
+   4.440 alice JAN: ← #28 200 after 46 ms account: m.push_rules, m.presence
+   4.446 alice JAN: → #35 GET v3/sync
+   4.446 alice JAN: → #36 POST v3/keys/upload
+   4.447 bob YKM: ← #29 200 after 21 ms devices of @bob-webkit-photo-size
+   4.449 bob YKM: → #37 GET v3/sync
+   4.450 bob YKM: ← #30 200 after 24 ms
+   4.453 bob YKM: → #38 POST v3/keys/query
+   4.468 alice JAN: ← #35 200 after 22 ms devices of @alice-webkit-photo-size
+   4.471 alice JAN: → #41 GET v3/sync
+   4.476 test: has seen first sync
+   4.476 test: has seen first sync
+   4.478 alice JAN: → #44 POST v3/keys/device_signing/upload
+   4.478 bob YKM: → #45 POST v3/keys/device_signing/upload
+   4.478 bob YKM: ← #38 200 after 25 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.481 bob YKM: → #46 POST v3/keys/query
+   4.487 alice JAN: ← #36 200 after 41 ms
+   4.489 alice JAN: → #49 POST v3/keys/query
+   4.496 bob YKM: ← #46 200 after 15 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.498 alice JAN: ← #49 200 after 9 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.498 alice JAN: → #50 POST v3/keys/query
+   4.508 alice JAN: ← #50 200 after 10 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.527 bob YKM: ← #45 200 after 49 ms
+   4.531 bob YKM: → #53 POST v3/keys/signatures/upload
+   4.531 bob YKM: → #54 GET v3/room_keys/version
+   4.538 alice JAN: ← #44 200 after 60 ms
+   4.539 alice JAN: → #60 POST v3/keys/signatures/upload
+   4.539 alice JAN: → #61 GET v3/room_keys/version
+   4.540 bob YKM: ← #37 200 after 91 ms devices of @bob-webkit-photo-size
+   4.543 bob YKM: → #62 GET v3/sync
+   4.543 bob YKM: → #63 POST v3/keys/query
+   4.548 bob YKM: ← #54 404 after 17 ms M_NOT_FOUND No backup found
+   4.548 alice JAN: ← #41 200 after 77 ms devices of @alice-webkit-photo-size
+   4.551 alice JAN: → #66 GET v3/sync
+   4.551 alice JAN: → #67 POST v3/keys/query
+   4.559 alice JAN: ← #61 404 after 20 ms M_NOT_FOUND No backup found
+   4.559 bob YKM: ← #62 200 after 16 ms devices of @bob-webkit-photo-size
+   4.562 bob YKM: → #71 GET v3/sync
+   4.562 bob YKM: ← #53 200 after 31 ms
+   4.567 bob YKM: ← #63 200 after 24 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.569 bob YKM: → #72 POST v3/keys/query
+   4.573 alice JAN: ← #66 200 after 22 ms devices of @alice-webkit-photo-size
+   4.575 alice JAN: → #74 GET v3/sync
+   4.576 alice JAN: ← #60 200 after 37 ms
+   4.579 bob YKM: ← #71 200 after 17 ms devices of @bob-webkit-photo-size
+   4.582 bob YKM: → #76 GET v3/sync
+   4.582 alice JAN: ← #67 200 after 31 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.583 alice JAN: → #77 POST v3/keys/query
+   4.586 bob YKM: → #78 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.secret_storage.key.t5Dk6W0biw4QPTfHIEcKW6eVeNOtiAZh
+   4.587 alice JAN: ← #74 200 after 11 ms devices of @alice-webkit-photo-size
+   4.589 alice JAN: → #79 GET v3/sync
+   4.592 bob YKM: ← #72 200 after 23 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.593 bob YKM: → #81 POST v3/keys/query
+   4.599 alice JAN: ← #77 200 after 16 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.600 alice JAN: → #87 POST v3/keys/query
+   4.601 alice JAN: → #88 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C
+   4.601 bob YKM: ← #81 200 after 8 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.602 bob YKM: ← #78 200 after 16 ms
+   4.604 bob YKM: ← #76 200 after 22 ms account: m.secret_storage.key.t5Dk6W0biw4QPTfHIEcKW6eVeNOtiAZh
+   4.607 bob YKM: → #89 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+   4.607 bob YKM: → #90 GET v3/sync
+   4.610 alice JAN: ← #87 200 after 10 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.613 alice JAN: ← #88 200 after 12 ms
+   4.618 bob YKM: ← #89 200 after 11 ms
+   4.621 alice JAN: ← #79 200 after 32 ms account: m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C
+   4.623 alice JAN: → #95 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+   4.624 alice JAN: → #96 GET v3/sync
+   4.624 bob YKM: ← #90 200 after 17 ms account: m.secret_storage.default_key
+   4.627 bob YKM: → #97 GET v3/sync
+   4.631 bob YKM: → #99 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.cross_signing.master
+   4.635 alice JAN: ← #95 200 after 12 ms
+   4.638 bob YKM: ← #99 200 after 7 ms
+   4.643 alice JAN: ← #96 200 after 19 ms account: m.secret_storage.default_key
+   4.645 alice JAN: → #102 GET v3/sync
+   4.646 bob YKM: ← #97 200 after 19 ms account: m.cross_signing.master
+   4.648 bob YKM: → #103 GET v3/sync
+   4.652 alice JAN: → #106 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.master
+   4.652 bob YKM: → #107 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.cross_signing.user_signing
+   4.659 alice JAN: ← #106 200 after 7 ms
+   4.660 bob YKM: ← #107 200 after 8 ms
+   4.666 alice JAN: ← #102 200 after 21 ms account: m.cross_signing.master
+   4.668 alice JAN: → #110 GET v3/sync
+   4.669 bob YKM: ← #103 200 after 21 ms account: m.cross_signing.user_signing
+   4.671 bob YKM: → #111 GET v3/sync
+   4.675 bob YKM: → #114 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.cross_signing.self_signing
+   4.675 alice JAN: → #115 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.user_signing
+   4.682 bob YKM: ← #114 200 after 7 ms
+   4.683 alice JAN: ← #115 200 after 8 ms
+   4.689 bob YKM: ← #111 200 after 18 ms account: m.cross_signing.self_signing
+   4.692 bob YKM: → #118 GET v3/room_keys/version
+   4.692 bob YKM: → #119 GET v3/sync
+   4.692 alice JAN: ← #110 200 after 24 ms account: m.cross_signing.user_signing
+   4.694 alice JAN: → #120 GET v3/sync
+   4.698 alice JAN: → #123 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.self_signing
+   4.701 bob YKM: ← #118 404 after 9 ms M_NOT_FOUND No backup found
+   4.703 bob YKM: → #125 POST v3/room_keys/version
+   4.705 alice JAN: ← #123 200 after 7 ms
+   4.707 bob YKM: ← #125 200 after 4 ms
+   4.712 alice JAN: ← #120 200 after 18 ms account: m.cross_signing.self_signing
+   4.714 alice JAN: → #127 GET v3/room_keys/version
+   4.715 alice JAN: → #128 GET v3/sync
+   4.718 bob YKM: → #131 PUT v3/user/@bob-webkit-photo-size:localhost/account_data/m.megolm_backup.v1
+   4.721 alice JAN: ← #127 404 after 7 ms M_NOT_FOUND No backup found
+   4.722 alice JAN: → #133 POST v3/room_keys/version
+   4.725 bob YKM: ← #131 200 after 7 ms
+   4.726 alice JAN: ← #133 200 after 4 ms
+   4.727 alice JAN: → #135 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/m.megolm_backup.v1
+   4.730 bob YKM: ← #119 200 after 38 ms account: m.megolm_backup.v1
+   4.732 bob YKM: → #137 GET v3/sync
+   4.736 alice JAN: ← #135 200 after 9 ms
+   4.736 alice JAN: ← #128 200 after 21 ms account: m.megolm_backup.v1
+   4.739 alice JAN: → #139 POST v3/createRoom
+   4.739 alice JAN: → #140 GET v3/sync
+   4.828 alice JAN: ← #140 200 after 89 ms devices of @alice-webkit-photo-size; !vb0MJNT: m.room.create $vb0MJ ×2, m.room.member $eiw_Y ×2
+   4.845 alice JAN: → #143 GET v3/sync
+   4.845 alice JAN: → #144 POST v3/keys/query
+   4.854 alice JAN: ← #144 200 after 9 ms @alice-webkit-photo-size has JANDXRFQUG
+   4.866 alice JAN: ← #143 200 after 21 ms !vb0MJNT: m.room.power_levels $-lh5T ×2, m.room.join_rules $VeWt7 ×2, m.room.history_visibility $OFjBR ×2, m.room.guest_access $cqbVN ×2, m.room.encryption $wim9Y ×2, m.room.name $A09GF ×2
+   4.872 alice JAN: → #147 GET v3/sync
+   4.888 alice JAN: ← #139 200 after 149 ms
+   4.889 bob YKM: → #149 POST v3/join/!vb0MJNTs…
+   4.896 bob YKM: ← #137 200 after 164 ms !vb0MJNT: m.room.name, m.room.encryption, m.room.join_rules, m.room.create, m.room.member ×2
+   4.910 bob YKM: → #151 GET v3/sync
+   4.915 alice JAN: ← #147 200 after 43 ms devices of @bob-webkit-photo-size; account: m.presence; !vb0MJNT: m.room.member $dccOK ×2
+   4.919 alice JAN: → #153 GET v3/sync
+   4.919 alice JAN: → #154 POST v3/keys/query
+   4.930 alice JAN: ← #154 200 after 11 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.938 bob YKM: ← #149 200 after 49 ms
+   4.938 test: waits for Bob to see Alice
+   4.950 alice JAN: ← #153 200 after 31 ms devices of @bob-webkit-photo-size; account: m.presence; !vb0MJNT: m.room.member $jQbVv ×2
+   4.953 alice JAN: → #157 GET v3/sync
+   4.953 alice JAN: → #158 POST v3/keys/query
+   4.959 alice JAN: ← #158 200 after 6 ms @bob-webkit-photo-size has YKMRKLTSZJ
+   4.964 bob YKM: ← #151 200 after 54 ms devices of @bob-webkit-photo-size, @alice-webkit-photo-size; account: m.presence; !vb0MJNT: m.room.create $vb0MJ ×2, m.room.member $eiw_Y ×2, m.room.power_levels $-lh5T ×2, m.room.join_rules $VeWt7 ×2, m.room.history_visibility $OFjBR ×2, m.room.guest_access $cqbVN ×2, m.room.encryption $wim9Y ×2, m.room.name $A09GF ×2, m.room.member $dccOK, m.room.member $jQbVv ×2
+   4.969 bob YKM: → #161 GET v3/sync
+   4.969 bob YKM: → #162 POST v3/keys/query
+   4.974 bob YKM: ← #162 200 after 5 ms @alice-webkit-photo-size has JANDXRFQUG; @bob-webkit-photo-size has YKMRKLTSZJ
+   5.038 test: has seen Bob to see Alice
+   5.040 bob YKM: → #165 POST v3/keys/claim
+   5.042 bob YKM: ← #165 200 after 2 ms
+   5.055 bob YKM: → #166 PUT v3/sendToDevice/m.room.encrypted/7d843bb264fd409f9455a5c5464542a7
+   5.058 bob YKM: → #168 PUT v3/room_keys/keys
+   5.065 bob YKM: ← #166 200 after 10 ms
+   5.068 bob YKM: → #170 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/m1798712166265.0
+   5.069 alice JAN: ← #157 200 after 116 ms account: m.room.encrypted
+   5.080 alice JAN: → #171 GET v3/sync
+   5.080 alice JAN: → #172 POST v3/keys/upload
+   5.082 alice JAN: → #174 PUT v3/room_keys/keys
+   5.083 bob YKM: ← #168 200 after 25 ms
+   5.092 alice JAN: ← #172 200 after 12 ms
+   5.101 alice JAN: ← #174 200 after 19 ms
+   5.113 bob YKM: ← #170 200 after 44 ms
+   5.113 test: waits for Alice’s first device to read it
+   5.117 bob YKM: ← #161 200 after 147 ms !vb0MJNT: m.room.encrypted $9IP8C
+   5.122 bob YKM: → #179 GET v3/sync
+   5.123 alice JAN: ← #171 200 after 43 ms !vb0MJNT: m.room.encrypted $9IP8C
+   5.127 alice JAN: → #180 GET v3/sync
+   5.213 test: has seen Alice’s first device to read it
+   5.213 test: waits for the key backup
+   5.215 test: has seen the key backup
+  10.140 our Worker: → #183 GET /
+  10.149 page: pagehide
+  10.149 page: visibilitychange hidden
+  10.151 our Worker: ← #183 200 after 11 ms
+  10.159 page: on the screen: + “achat”
+  10.162 page: error Viewport argument key "interactive-widget" not recognized and ignored.
+  10.351 page: on the screen: + “Starting…”
+  10.352 page: pageshow
+  11.148 page: on the screen: + “achatServerContinue” − “Starting…”
+  11.210 our Worker: → #186 GET /
+  11.214 our Worker: ← #186 200 after 4 ms
+  11.257 page: focusin input “”
+  11.270 page: beforeinput input “”
+  11.486 page: pointerdown button.primary “Continue”
+  11.486 page: focusin button.primary “Continue”
+  11.490 page: click button.primary “Continue”
+  11.490 page: submit form “achatServerContinue”
+  11.491 page: on the screen: + “One moment…”
+  11.496 nobody: → #187 GET v1/auth_metadata
+  11.512 nobody: ← #187 404 after 16 ms M_UNRECOGNIZED Unrecognized request
+  11.519 nobody: → #188 GET v3/login
+  11.528 nobody: ← #188 200 after 9 ms
+  11.531 page: focusin input “”
+  11.532 page: on the screen: + “Username” “Password” “Sign in”
+  11.557 page: beforeinput input “”
+  11.575 page: focusin input “”
+  11.579 page: beforeinput input “”
+  11.626 page: pointerdown button.primary “Sign in”
+  11.627 page: focusin button.primary “Sign in”
+  11.629 page: click button.primary “Sign in”
+  11.629 page: submit form “achatServerUsernamePasswordSign in”
+  11.633 page: on the screen: + “One moment…”
+  11.985 nobody: → #198 GET versions
+  11.989 nobody: ← #198 200 after 4 ms
+  11.995 nobody: → #199 GET versions
+  11.997 nobody: ← #199 200 after 2 ms
+  12.002 nobody: → #200 POST v3/login
+  12.013 alice JAN: ← #180 200 after 6886 ms devices of @alice-webkit-photo-size
+  12.015 alice JAN: → #201 GET v3/sync
+  12.016 alice JAN: → #202 POST v3/keys/query
+  12.019 nobody: ← #200 200 after 17 ms
+  12.019 bob YKM: ← #179 200 after 6897 ms devices of @alice-webkit-photo-size
+  12.022 bob YKM: → #203 GET v3/sync
+  12.023 bob YKM: → #204 POST v3/keys/query
+  12.023 alice JAN: ← #202 200 after 8 ms @alice-webkit-photo-size has JANDXRFQUG
+  12.031 bob YKM: ← #204 200 after 8 ms @alice-webkit-photo-size has JANDXRFQUG
+  12.055 device 1: → #209 GET versions
+  12.060 device 1: ← #209 200 after 5 ms
+  12.081 device 1: → #215 GET versions
+  12.092 device 1: ← #215 200 after 11 ms
+  12.106 device 1: → #219 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.106 device 1: → #220 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.109 device 1: → #221 POST v3/keys/query
+  12.110 device 1: → #222 GET v3/user/@alice-webkit-photo-size:localhost/account_data/moe.sable.dehydrated_device
+  12.117 nobody: → #223 GET v1/auth_metadata
+  12.122 device 1: ← #219 200 after 16 ms
+  12.122 device 1: ← #220 200 after 16 ms
+  12.122 device 1: ← #222 404 after 12 ms M_NOT_FOUND Account data not found
+  12.123 device 1: → #224 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.push_rules
+  12.124 page: error Refused to connect to http://localhost/.well-known/matrix/client because it does not appear in the connect-src directive of the Content Security Policy.
+  12.125 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: error sending request
+  12.125 page: warning WARN matrix_sdk::client: Fetching the well-known from the server name didn't work, using the homeserver url instead
+  12.125 device 1: → #225 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.profile_overrides
+  12.125 device 1: → #226 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.key_backup
+  12.125 device 1: → #227 GET v3/joined_rooms
+  12.126 device 1: ← #221 200 after 17 ms @alice-webkit-photo-size has JANDXRFQUG
+  12.131 nobody: → #228 GET /.well-known/matrix/client
+  12.140 device 1: ← #224 200 after 17 ms
+  12.140 nobody: ← #223 404 after 23 ms M_UNRECOGNIZED Unrecognized request
+  12.150 nobody: ← #228 404 after 19 ms M_NOT_FOUND .well-known not available
+  12.150 device 1: ← #225 404 after 25 ms M_NOT_FOUND Account data not found
+  12.150 page: on the screen: + “achatLoading your rooms…Pick a room.” − “achatServerUsernamePasswordOne moment…”
+  12.151 device 1: ← #226 404 after 26 ms M_NOT_FOUND Account data not found
+  12.155 device 1: ← #227 200 after 30 ms
+  12.182 device 1: → #235 POST org.matrix.simplified_msc3575/sync
+  12.185 our Worker: → #236 GET /claude/workshop
+  12.186 our Worker: ← #236 200 after 1 ms
+  12.189 page: on the screen: + “achat” − “achat”
+  12.192 device 1: → #238 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  12.196 page: warning WARN matrix_sdk::client: Failed to fetch client well-known: the server returned an error: [404 / M_NOT_FOUND] .well-known not available
+  12.196 device 1: → #240 GET v1/media/config
+  12.208 device 1: ← #238 404 after 16 ms M_NOT_FOUND Account data not found
+  12.209 device 1: ← #240 200 after 13 ms
+  12.213 device 1: ← #235 200 after 31 ms !vb0MJNT: m.room.create $vb0MJ ×2, m.room.encryption $wim9Y ×2, m.room.histor … s $-lh5T ×2, m.room.guest_access $cqbVN, m.room.member $dccOK, m.room.encrypted $9IP8C, ; account: m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C, m.secret_storage.default_key, m.cross_signing.master, m.cross_signing.user_signing, m.cross_signing.self_signing, m.megolm_backup.v1, m.push_rules
+  12.222 device 1: → #241 GET v3/pushrules/
+  12.222 device 1: → #242 POST org.matrix.simplified_msc3575/sync
+  12.223 page: warning WARN matrix_sdk_crypto::identities::manager: Our own device might have been deleted user_id="@alice-webkit-photo-size:localhost" device_id="GRONETFOJT" curve25519_key="curve25519:MMuc9f2l7hv/pnpTKSmzbH5Zp0oOvN41/PXYFC+ihWw" ed25519_key="ed25519:SjatoDx7tMWmFx/sgdA3PsOjZkcz79sUZB7UdDP1/XI"
+  12.227 device 1: ← #241 200 after 5 ms
+  12.228 device 1: ← #242 200 after 6 ms no events
+  12.244 device 1: → #245 GET v3/user/@alice-webkit-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+  12.247 device 1: ← #245 404 after 3 ms M_NOT_FOUND Account data not found
+  12.314 device 1: → #256 GET v3/user/@alice-webkit-photo-size:localhost/account_data/moe.sable.dm_notification_default
+  12.315 device 1: → #257 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.invitations
+  12.317 device 1: → #259 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.left_rooms
+  12.324 device 1: ← #256 404 after 10 ms M_NOT_FOUND Account data not found
+  12.324 device 1: ← #257 404 after 9 ms M_NOT_FOUND Account data not found
+  12.324 device 1: ← #259 404 after 7 ms M_NOT_FOUND Account data not found
+  12.325 page: warning WARN matrix_sdk_base::room::room_info: Unable to get the room version rules, defaulting to rules for room version 11
+  12.327 device 1: → #260 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.recent_emoji
+  12.329 device 1: → #261 POST v3/keys/upload
+  12.329 device 1: → #262 POST v3/keys/query
+  12.337 device 1: ← #260 404 after 10 ms M_NOT_FOUND Account data not found
+  12.349 device 1: ← #262 200 after 20 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  12.350 bob YKM: ← #203 200 after 328 ms devices of @alice-webkit-photo-size
+  12.356 bob YKM: → #264 GET v3/sync
+  12.357 bob YKM: → #265 POST v3/keys/query
+  12.357 alice JAN: ← #201 200 after 342 ms devices of @alice-webkit-photo-size
+  12.363 alice JAN: → #266 GET v3/sync
+  12.363 alice JAN: → #267 POST v3/keys/query
+  12.364 device 1: → #268 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.364 device 1: → #269 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.364 device 1: → #270 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.365 device 1: → #271 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.365 device 1: ← #261 200 after 36 ms
+  12.380 device 1: ← #268 404 after 16 ms M_NOT_FOUND Account data not found
+  12.381 device 1: ← #269 404 after 17 ms M_NOT_FOUND Account data not found
+  12.381 bob YKM: ← #265 200 after 24 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  12.384 device 1: ← #271 404 after 19 ms M_NOT_FOUND Account data not found
+  12.384 device 1: ← #270 404 after 20 ms M_NOT_FOUND Account data not found
+  12.385 alice JAN: ← #267 200 after 22 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  12.394 device 1: → #275 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.396 device 1: ← #275 200 after 2 ms
+  12.405 page: on the screen: + “Unlock your encrypted history on this device.Use another dev”
+  12.418 device 1: → #280 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.419 device 1: ← #280 404 after 1 ms M_NOT_FOUND Account data not found
+  12.420 device 1: → #281 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.423 device 1: ← #281 404 after 3 ms M_NOT_FOUND Account data not found
+  12.436 device 1: → #282 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.439 device 1: ← #282 200 after 3 ms
+  12.444 device 1: → #285 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.445 device 1: → #286 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.447 device 1: → #287 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.448 device 1: → #288 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.451 device 1: ← #285 404 after 7 ms M_NOT_FOUND Account data not found
+  12.452 device 1: ← #286 404 after 7 ms M_NOT_FOUND Account data not found
+  12.455 device 1: ← #287 404 after 8 ms M_NOT_FOUND Account data not found
+  12.455 device 1: ← #288 404 after 7 ms M_NOT_FOUND Account data not found
+  12.479 device 1: → #293 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.480 device 1: → #294 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.487 device 1: ← #293 404 after 8 ms M_NOT_FOUND Account data not found
+  12.487 device 1: ← #294 404 after 7 ms M_NOT_FOUND Account data not found
+  12.497 device 1: → #299 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.499 device 1: → #300 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.500 device 1: ← #299 404 after 3 ms M_NOT_FOUND Account data not found
+  12.503 device 1: ← #300 404 after 4 ms M_NOT_FOUND Account data not found
+  12.510 device 1: → #301 POST v3/keys/upload
+  12.512 device 1: → #302 POST v3/keys/query
+  12.517 device 1: ← #302 200 after 5 ms @bob-webkit-photo-size has YKMRKLTSZJ
+  12.517 device 1: → #303 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.519 device 1: ← #303 404 after 2 ms M_NOT_FOUND Account data not found
+  12.519 device 1: → #304 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.521 device 1: ← #304 404 after 2 ms M_NOT_FOUND Account data not found
+  12.525 device 1: ← #301 200 after 14 ms
+  12.552 device 1: → #311 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.552 device 1: → #312 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.555 device 1: ← #311 404 after 3 ms M_NOT_FOUND Account data not found
+  12.556 device 1: ← #312 404 after 4 ms M_NOT_FOUND Account data not found
+  12.573 device 1: → #316 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.575 device 1: → #317 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.576 device 1: → #318 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.576 device 1: → #319 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.579 device 1: ← #316 404 after 6 ms M_NOT_FOUND Account data not found
+  12.580 device 1: ← #317 404 after 6 ms M_NOT_FOUND Account data not found
+  12.580 device 1: → #321 POST org.matrix.simplified_msc3575/sync
+  12.586 device 1: ← #319 404 after 10 ms M_NOT_FOUND Account data not found
+  12.587 device 1: ← #318 404 after 11 ms M_NOT_FOUND Account data not found
+  12.589 device 1: ← #321 200 after 9 ms devices of @alice-webkit-photo-size
+  12.598 device 1: → #322 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.601 device 1: ← #322 200 after 3 ms
+  12.618 page: on the screen: + “Search” “Show only” “SPSecret plans⋯” − “Loading your rooms…”
+  12.641 device 1: → #327 POST v3/keys/query
+  12.645 device 1: ← #327 200 after 4 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  12.652 device 1: → #330 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.653 device 1: → #331 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.658 device 1: ← #330 404 after 6 ms M_NOT_FOUND Account data not found
+  12.658 device 1: ← #331 404 after 5 ms M_NOT_FOUND Account data not found
+  12.659 device 1: → #332 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.push_rules
+  12.663 device 1: ← #332 200 after 4 ms
+  12.676 device 1: → #335 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  12.679 device 1: ← #335 200 after 3 ms
+  12.701 device 1: → #337 POST org.matrix.simplified_msc3575/sync
+  12.707 device 1: → #338 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.707 device 1: → #339 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.713 device 1: ← #338 404 after 6 ms M_NOT_FOUND Account data not found
+  12.713 device 1: ← #339 404 after 6 ms M_NOT_FOUND Account data not found
+  12.723 device 1: → #340 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  12.724 device 1: → #341 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  12.727 device 1: ← #340 404 after 4 ms M_NOT_FOUND Account data not found
+  12.727 device 1: ← #341 404 after 3 ms M_NOT_FOUND Account data not found
+  12.746 device 1: → #342 POST org.matrix.simplified_msc3575/sync
+  12.748 device 1: → #343 GET v3/rooms/!vb0MJNTs…/context/$9IP8CbYy…
+  12.751 device 1: ← #342 200 after 5 ms no events
+  12.755 device 1: ← #343 200 after 7 ms
+  12.759 device 1: → #344 POST org.matrix.simplified_msc3575/sync
+  12.815 page: on the screen: + “10:16 AM” “1 unread”
+  12.940 test: waits for Bob’s app to hear of this device
+  12.940 test: has seen Bob’s app to hear of this device
+  13.142 page: pointerdown button.chip “Enter recovery key”
+  13.143 page: focusin button.chip “Enter recovery key”
+  13.144 page: click button.chip “Enter recovery key”
+  13.145 page: focusin input “”
+  13.145 page: on the screen: + “Recovery key or passphraseI can’t find itUnlock” − “Unlock your encrypted history on this device.Use another dev”
+  13.161 page: beforeinput input “”
+  14.062 page: pointerdown button.primary “Unlock”
+  14.062 page: focusin button.primary “Unlock”
+  14.065 page: click button.primary “Unlock”
+  14.067 page: submit form.banner “Recovery key or passphraseI can’t find itUnlock”
+  14.068 page: on the screen: + “Unlocking…”
+  14.071 device 1: → #347 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.073 device 1: ← #347 200 after 2 ms
+  14.080 device 1: → #348 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C
+  14.082 device 1: ← #348 200 after 2 ms
+  14.086 device 1: → #350 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.087 device 1: ← #350 200 after 1 ms
+  14.089 device 1: → #352 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C
+  14.092 device 1: ← #352 200 after 3 ms
+  14.097 device 1: → #355 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.master
+  14.099 device 1: ← #355 200 after 2 ms
+  14.101 device 1: → #356 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.self_signing
+  14.103 device 1: ← #356 200 after 2 ms
+  14.105 device 1: → #358 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.cross_signing.user_signing
+  14.107 device 1: ← #358 200 after 2 ms
+  14.110 device 1: → #360 POST v3/keys/query
+  14.112 device 1: ← #360 200 after 2 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  14.119 device 1: → #362 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.120 device 1: ← #362 200 after 1 ms
+  14.134 device 1: → #365 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.135 device 1: → #366 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.138 device 1: ← #366 404 after 3 ms M_NOT_FOUND Account data not found
+  14.138 device 1: ← #365 404 after 4 ms M_NOT_FOUND Account data not found
+  14.144 device 1: → #368 POST v3/keys/signatures/upload
+  14.156 device 1: → #372 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.156 device 1: → #373 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.160 device 1: → #374 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.162 device 1: ← #372 404 after 6 ms M_NOT_FOUND Account data not found
+  14.164 device 1: ← #373 404 after 8 ms M_NOT_FOUND Account data not found
+  14.164 device 1: → #376 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.167 device 1: ← #374 404 after 7 ms M_NOT_FOUND Account data not found
+  14.168 device 1: ← #368 200 after 24 ms
+  14.169 device 1: ← #376 404 after 5 ms M_NOT_FOUND Account data not found
+  14.175 bob YKM: ← #264 200 after 1819 ms devices of @alice-webkit-photo-size
+  14.178 bob YKM: → #380 GET v3/sync
+  14.178 bob YKM: → #381 POST v3/keys/query
+  14.183 device 1: ← #337 200 after 1481 ms devices of @alice-webkit-photo-size
+  14.183 alice JAN: ← #266 200 after 1820 ms devices of @alice-webkit-photo-size
+  14.186 alice JAN: → #384 GET v3/sync
+  14.186 alice JAN: → #385 POST v3/keys/query
+  14.189 device 1: → #386 POST v3/keys/query
+  14.190 bob YKM: ← #381 200 after 12 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  14.196 device 1: ← #386 200 after 7 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  14.196 alice JAN: ← #385 200 after 10 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  14.206 device 1: → #388 POST v3/keys/query
+  14.210 device 1: ← #388 200 after 4 ms @alice-webkit-photo-size has GRONETFOJT, JANDXRFQUG
+  14.216 device 1: → #391 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.218 device 1: ← #391 200 after 2 ms
+  14.221 device 1: → #393 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.key_backup
+  14.221 device 1: → #394 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.223 device 1: ← #394 200 after 2 ms
+  14.224 device 1: ← #393 404 after 3 ms M_NOT_FOUND Account data not found
+  14.225 device 1: → #395 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.225 device 1: → #396 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.226 device 1: → #397 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.key_backup
+  14.227 device 1: → #398 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  14.229 device 1: ← #395 404 after 4 ms M_NOT_FOUND Account data not found
+  14.230 device 1: ← #397 404 after 4 ms M_NOT_FOUND Account data not found
+  14.230 device 1: ← #396 404 after 5 ms M_NOT_FOUND Account data not found
+  14.233 device 1: → #403 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  14.236 device 1: ← #398 404 after 9 ms M_NOT_FOUND Account data not found
+  14.238 device 1: ← #403 404 after 5 ms M_NOT_FOUND Account data not found
+  14.247 device 1: → #411 GET v3/user/@alice-webkit-photo-size:localhost/account_data/org.matrix.msc3814
+  14.253 device 1: ← #411 404 after 6 ms M_NOT_FOUND Account data not found
+  14.256 device 1: → #413 POST org.matrix.simplified_msc3575/sync
+  14.257 device 1: → #414 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.megolm_backup.v1
+  14.259 device 1: → #415 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.260 device 1: ← #414 200 after 3 ms
+  14.261 device 1: → #417 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.264 device 1: ← #415 404 after 5 ms M_NOT_FOUND Account data not found
+  14.265 device 1: ← #417 404 after 4 ms M_NOT_FOUND Account data not found
+  14.267 device 1: → #418 GET v3/room_keys/version
+  14.270 device 1: → #419 POST v3/keys/claim
+  14.270 device 1: ← #418 200 after 3 ms
+  14.272 device 1: ← #419 200 after 2 ms
+  14.275 device 1: → #420 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.276 device 1: → #421 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.280 device 1: ← #421 404 after 4 ms M_NOT_FOUND Account data not found
+  14.283 device 1: ← #420 404 after 8 ms M_NOT_FOUND Account data not found
+  14.294 device 1: → #428 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.294 device 1: → #429 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.297 device 1: → #430 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.key_backup
+  14.299 device 1: ← #430 404 after 2 ms M_NOT_FOUND Account data not found
+  14.300 device 1: ← #429 200 after 6 ms
+  14.300 device 1: ← #428 200 after 7 ms
+  14.301 device 1: → #432 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.301 device 1: → #433 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.308 device 1: → #437 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  14.308 device 1: → #438 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.default_key
+  14.312 device 1: ← #433 404 after 11 ms M_NOT_FOUND Account data not found
+  14.312 device 1: ← #432 404 after 11 ms M_NOT_FOUND Account data not found
+  14.313 device 1: ← #438 200 after 5 ms
+  14.313 device 1: → #439 PUT v3/sendToDevice/m.room.encrypted/0b34e90cf94641a68cfd4aae4742d82d
+  14.315 device 1: ← #437 404 after 7 ms M_NOT_FOUND Account data not found
+  14.320 device 1: → #443 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.secret_storage.key.DOXe9oonVZjG1ZYnbhmDEy2p279RgF0C
+  14.321 device 1: → #444 GET v3/room_keys/version
+  14.322 device 1: → #445 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.329 device 1: ← #443 200 after 9 ms
+  14.330 device 1: → #447 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.331 device 1: ← #445 404 after 9 ms M_NOT_FOUND Account data not found
+  14.348 device 1: → #451 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.348 device 1: ← #444 200 after 27 ms
+  14.349 device 1: ← #439 200 after 36 ms
+  14.349 device 1: ← #447 404 after 19 ms M_NOT_FOUND Account data not found
+  14.349 alice JAN: ← #384 200 after 163 ms account: m.room.encrypted
+  14.360 alice JAN: → #453 GET v3/sync
+  14.360 alice JAN: → #454 POST v3/keys/upload
+  14.367 device 1: → #456 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.367 device 1: → #457 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  14.368 device 1: ← #451 404 after 20 ms M_NOT_FOUND Account data not found
+  14.368 device 1: → #459 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.372 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="iden … I08qXvpeQsmRIWFNrHZhKoyU") session_id="qp0XT+kgM0Qse1G4uIi8BI3mfmO9uoDqMThEZ2o0dGk" session_id="qp0XT+kgM0Qse1G4uIi8BI3mfmO9uoDqMThEZ2o0dGk" message_index=0 message_index=0}: matrix_sdk_crypto::machine: Failed to decrypt a room event: Can't find the room key to decrypt the event, withheld code: None (×5)
+  14.372 page: warning WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event despite receiving a room key or request to redecrypt (×2)
+  14.373 device 1: ← #456 404 after 6 ms M_NOT_FOUND Account data not found
+  14.374 device 1: ← #459 404 after 6 ms M_NOT_FOUND Account data not found
+  14.374 device 1: → #461 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.375 device 1: ← #457 404 after 8 ms M_NOT_FOUND Account data not found
+  14.377 device 1: ← #461 404 after 3 ms M_NOT_FOUND Account data not found
+  14.377 alice JAN: ← #454 200 after 17 ms
+  14.380 device 1: → #464 PUT v3/sendToDevice/m.room.encrypted/8cdefe9364a54e3cb2b96a654181fa68
+  14.382 device 1: → #466 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  14.391 device 1: ← #466 404 after 9 ms M_NOT_FOUND Account data not found
+  14.393 device 1: ← #464 200 after 13 ms
+  14.394 alice JAN: ← #453 200 after 34 ms account: m.room.encrypted
+  14.399 alice JAN: → #469 GET v3/sync
+  14.399 device 1: → #470 PUT v3/user/@alice-webkit-photo-size:localhost/account_data/dev.zirco.msc4483.account_data.key
+  14.407 device 1: ← #470 200 after 8 ms
+  14.410 alice JAN: ← #469 200 after 11 ms account: dev.zirco.msc4483.account_data.key
+  14.413 alice JAN: → #474 GET v3/sync
+  14.414 device 1: ← #344 200 after 1655 ms account: dev.zirco.msc4483.account_data.key
+  14.415 device 1: → #475 GET v3/user/@alice-webkit-photo-size:localhost/account_data/moe.sable.dehydrated_device
+  14.415 device 1: → #476 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.profile_overrides
+  14.418 device 1: → #480 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.megolm_backup.v1
+  14.420 device 1: → #482 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.reminders
+  14.420 device 1: → #483 GET v3/user/@alice-webkit-photo-size:localhost/account_data/dev.achat.extensions
+  14.423 device 1: ← #475 404 after 9 ms M_NOT_FOUND Account data not found
+  14.423 device 1: ← #476 404 after 8 ms M_NOT_FOUND Account data not found
+  14.424 device 1: ← #482 404 after 4 ms M_NOT_FOUND Account data not found
+  14.425 device 1: ← #480 200 after 7 ms
+  14.425 device 1: ← #483 404 after 5 ms M_NOT_FOUND Account data not found
+  14.430 device 1: → #485 GET v3/room_keys/version
+  14.431 device 1: → #488 GET v3/user/@alice-webkit-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+  14.433 device 1: ← #488 404 after 2 ms M_NOT_FOUND Account data not found
+  14.435 device 1: → #490 POST org.matrix.simplified_msc3575/sync
+  14.435 device 1: → #491 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.profile_overrides
+  14.437 device 1: ← #485 200 after 7 ms
+  14.439 device 1: ← #491 404 after 4 ms M_NOT_FOUND Account data not found
+  14.441 device 1: → #492 GET v3/room_keys/version
+  14.442 device 1: → #493 GET v3/user/@alice-webkit-photo-size:localhost/account_data/org.matrix.msc4529.profile_overrides
+  14.443 device 1: ← #492 200 after 2 ms
+  14.444 device 1: ← #493 404 after 2 ms M_NOT_FOUND Account data not found
+  14.449 device 1: → #496 GET v3/room_keys/keys/!vb0MJNTs…/qp0XT+kgM0Qse1G4uIi8BI3mfmO9uoDqMThEZ2o0dGk
+  14.449 device 1: → #497 GET v3/room_keys/version
+  14.451 device 1: ← #496 200 after 2 ms
+  14.452 device 1: ← #497 200 after 3 ms
+  14.467 device 1: → #499 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.key_backup
+  14.469 device 1: ← #499 404 after 2 ms M_NOT_FOUND Account data not found
+  14.476 device 1: → #501 GET v3/user/@alice-webkit-photo-size:localhost/account_data/m.org.matrix.custom.backup_disabled
+  14.477 device 1: ← #501 404 after 1 ms M_NOT_FOUND Account data not found
+  14.483 page: on the screen: + “Unlock”
+  14.485 page: on the screen: − “Recovery key or passphraseI can’t find itUnlock”
+  14.541 page: on the screen: + “written before achat existed”
+  14.813 page: on the screen: + “(1) achat” − “achat”
+  14.908 page: pointerdown span.room-name “Secret plans”
+  14.908 page: focusin a “SPSecret plans10:16 AMwritten before achat existed1”
+  14.910 page: click span.room-name “Secret plans”
+  14.910 page: popstate #/room/!vb0MJNTsYLJJfpK0UV_H-PIXWYQyKqDGicum1q6URjI
+  14.911 page: hashchange #/room/!vb0MJNTsYLJJfpK0UV_H-PIXWYQyKqDGicum1q6URjI
+  14.939 page: on the screen: + “‹Secret plansLoading…Loading messages…+CancelSendSend” − “Pick a room.”
+  14.944 device 1: → #504 GET v3/rooms/!vb0MJNTs…/state/m.room.pinned_events/
+  14.948 device 1: → #505 GET v3/rooms/!vb0MJNTs…/state
+  14.955 device 1: → #508 GET v3/rooms/!vb0MJNTs…/members
+  14.961 device 1: ← #504 404 after 17 ms M_NOT_FOUND Event not found.
+  14.961 device 1: ← #505 200 after 13 ms
+  14.964 device 1: ← #508 200 after 9 ms
+  16.209 device 1: ← #490 cut off after 1774 ms
+  16.219 device 1: → #513 POST org.matrix.simplified_msc3575/sync
+  16.232 device 1: ← #513 200 after 13 ms no events
+  16.243 device 1: → #514 GET v3/rooms/!vb0MJNTs…/messages
+  16.252 device 1: → #515 GET v1/rooms/!vb0MJNTs…/threads
+  16.273 device 1: ← #514 200 after 30 ms
+  16.273 device 1: ← #515 200 after 21 ms
+  16.283 device 1: → #516 POST org.matrix.simplified_msc3575/sync
+  16.385 page: on the screen: + “Start of the conversation” “Today” ““bob-webkit-photo-size” joined” “New messages” “bob-webkit-photo-sizewritten before achat existed10:16 AM⋯” − “Loading messages…”
+  16.389 page: pointerdown button.icon-button “Photos, files and more”
+  16.391 page: focusin button.icon-button “Photos, files and more”
+  16.391 page: click button.icon-button “Photos, files and more”
+  16.394 page: focusin button.plus-item “Photos and videos”
+  16.394 page: on the screen: + “Send”
+  16.397 page: toggle dialog.sheet “Send”
+  16.410 device 1: → #517 POST v3/rooms/!vb0MJNTs…/receipt/m.read/$9IP8CbYy…
+  16.422 device 1: ← #517 200 after 12 ms
+  16.429 device 1: ← #516 200 after 146 ms !vb0MJNT: m.receipt
+  16.430 alice JAN: ← #474 200 after 2017 ms !vb0MJNT: m.receipt
+  16.437 alice JAN: → #518 GET v3/sync
+  16.438 bob YKM: ← #380 200 after 2259 ms !vb0MJNT: m.receipt
+  16.442 bob YKM: → #519 GET v3/sync
+  16.443 device 1: → #520 POST v3/rooms/!vb0MJNTs…/read_markers
+  16.444 device 1: → #521 POST v3/rooms/!vb0MJNTs…/read_markers
+  16.444 device 1: → #522 POST v3/rooms/!vb0MJNTs…/read_markers
+  16.444 device 1: → #523 POST org.matrix.simplified_msc3575/sync
+  16.450 page: pointerdown button.plus-item “File”
+  16.451 page: focusin button.plus-item “File”
+  16.453 page: click button.plus-item “File”
+  16.455 page: focusin button.icon-button “Photos, files and more”
+  16.455 page: click input “”
+  16.455 page: toggle dialog.sheet “Send”
+  16.455 page: close dialog.sheet “Send”
+  16.459 page: on the screen: − “Send”
+  16.463 device 1: ← #521 200 after 19 ms
+  16.463 device 1: ← #520 200 after 20 ms
+  16.463 device 1: ← #522 200 after 19 ms
+  16.464 device 1: ← #523 200 after 20 ms !vb0MJNT: m.fully_read
+  16.465 alice JAN: ← #518 200 after 28 ms !vb0MJNT: m.fully_read
+  16.471 alice JAN: → #524 GET v3/sync
+  16.501 device 1: → #525 POST org.matrix.simplified_msc3575/sync
+  16.661 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  16.662 page: focusin button.primary “Send”
+  16.662 page: on the screen: + “×”
+  16.679 page: on the screen: + “achat” − “(1) achat” “1 unread”
+  16.681 page: toggle dialog.sheet “Send files”
+  17.879 page: on the screen: + “Checking…”
+  18.286 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  18.342 page: on the screen: + “Include location in this chat”
+  18.343 page: on the screen: − “Checking…”
+  18.388 page: on the screen: + “body {}” − “body {}”
+  18.460 page: pointerdown button.primary “Send”
+  18.461 page: click button.primary “Send”
+  18.463 page: on the screen: + “Sending…”
+  18.465 test: waits for Bob to get the photo
+  19.281 page: focusin button.icon-button “Photos, files and more”
+  19.281 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: High quality, 1.3 MB”
+  19.281 page: toggle dialog.sheet “Send files”
+  19.281 page: close dialog.sheet “Send files”
+  19.302 page: on the screen: + “Yours, being sent” “You: Photo”
+  19.316 page: on the screen: + “CancelSending…⋯” − “New messages”
+  19.404 device 1: → #539 POST v3/upload
+  19.411 device 1: ← #539 200 after 7 ms
+  19.479 device 1: → #540 POST v1/create
+  19.482 device 1: ← #540 200 after 3 ms
+  19.542 device 1: → #541 PUT v3/upload/localhost/uyWciMzupESbUhuJtHgNivmP
+  19.555 device 1: → #542 GET v3/rooms/!vb0MJNTs…/members
+  19.562 device 1: ← #542 200 after 7 ms
+  19.565 device 1: ← #541 200 after 23 ms
+  19.580 device 1: → #543 POST v3/keys/claim
+  19.582 device 1: ← #543 200 after 2 ms
+  19.616 device 1: → #544 PUT v3/sendToDevice/m.room.encrypted/1e527a1a923a40ce858520afa35c79f6
+  19.621 device 1: ← #544 200 after 5 ms
+  19.624 alice JAN: ← #524 200 after 3153 ms account: m.room.encrypted
+  19.629 alice JAN: → #545 GET v3/sync
+  19.630 alice JAN: → #546 PUT v3/room_keys/keys
+  19.631 bob YKM: ← #519 200 after 3189 ms account: m.room.encrypted
+  19.635 bob YKM: → #547 GET v3/sync
+  19.635 bob YKM: → #548 POST v3/keys/upload
+  19.635 device 1: → #549 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/b5a0da01533c47ba944f2a07dc0b1c84
+  19.636 bob YKM: → #550 PUT v3/room_keys/keys
+  19.647 alice JAN: ← #546 200 after 17 ms
+  19.648 bob YKM: ← #548 200 after 13 ms
+  19.651 bob YKM: ← #550 200 after 15 ms
+  19.667 device 1: ← #549 200 after 32 ms
+  19.674 bob YKM: ← #547 200 after 39 ms !vb0MJNT: m.room.encrypted $QVT75
+  19.679 bob YKM: → #551 GET v3/sync
+  19.680 alice JAN: ← #545 200 after 51 ms !vb0MJNT: m.room.encrypted $QVT75
+  19.685 alice JAN: → #552 GET v3/sync
+  19.685 device 1: ← #525 200 after 3184 ms !vb0MJNT: m.room.encrypted $QVT75
+  19.715 page: on the screen: + “10:16 AM” − “Cancel”
+  19.734 device 1: → #553 POST org.matrix.simplified_msc3575/sync
+  19.771 test: has seen Bob to get the photo
+  19.772 device 1: → #554 GET v3/rooms/!vb0MJNTs…/messages
+  19.779 device 1: ← #554 200 after 7 ms
+  20.438 test: step done: a photo gets smaller by itself with all its pixels, the right way up, and says when but not where it was taken
+  20.442 page: on the screen: − “Yours, being sent”
+  20.451 device 1: → #556 POST v3/rooms/!vb0MJNTs…/read_markers
+  20.459 device 1: ← #556 200 after 8 ms
+  20.462 device 1: ← #553 200 after 728 ms !vb0MJNT: m.fully_read
+  20.464 alice JAN: ← #552 200 after 779 ms !vb0MJNT: m.fully_read
+  20.468 alice JAN: → #557 GET v3/sync
+  20.472 page: pointerdown button.icon-button “Photos, files and more”
+  20.473 page: click button.icon-button “Photos, files and more”
+  20.475 page: focusin button.plus-item “Photos and videos”
+  20.475 page: on the screen: + “Send”
+  20.476 page: toggle dialog.sheet “Send”
+  20.481 device 1: → #558 POST org.matrix.simplified_msc3575/sync
+  20.518 page: pointerdown button.plus-item “File”
+  20.519 page: focusin button.plus-item “File”
+  20.519 page: click button.plus-item “File”
+  20.520 page: focusin button.icon-button “Photos, files and more”
+  20.520 page: click input “”
+  20.521 page: toggle dialog.sheet “Send”
+  20.521 page: close dialog.sheet “Send”
+  20.521 page: on the screen: − “Send”
+  20.663 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  20.665 page: focusin button.primary “Send”
+  20.665 page: on the screen: + “×”
+  20.688 page: toggle dialog.sheet “Send files”
+  22.414 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  22.417 page: on the screen: + “Checking…”
+  22.462 page: on the screen: + “Include location in this chat”
+  22.463 page: on the screen: − “Checking…”
+  22.532 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.533 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.534 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.535 page: focusin button “High quality, 1.3 MB”
+  22.535 page: on the screen: + “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  22.536 page: toggle dialog.sheet “Size of the photo”
+  22.538 page: on the screen: + “body {}” − “body {}”
+  22.583 page: keydown Escape button “High quality, 1.3 MB”
+  22.585 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.587 page: toggle dialog.sheet “Size of the photo”
+  22.587 page: close dialog.sheet “Size of the photo”
+  22.587 page: on the screen: − “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  22.613 page: pointerdown input “”
+  22.613 page: focusin input “”
+  22.614 page: click input “”
+  22.617 device 1: → #559 PUT v3/user/@alice-webkit-photo-size:localhost/rooms/!vb0MJNTs…/account_data/dev.achat.photo_location
+  22.623 device 1: ← #559 200 after 6 ms
+  22.627 alice JAN: ← #557 200 after 2159 ms !vb0MJNT: dev.achat.photo_location
+  22.631 alice JAN: → #560 GET v3/sync
+  22.631 device 1: ← #558 200 after 2150 ms !vb0MJNT: dev.achat.photo_location
+  22.641 device 1: → #561 POST org.matrix.simplified_msc3575/sync
+  22.645 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.645 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.646 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.647 page: focusin button “High quality, 1.3 MB”
+  22.647 page: on the screen: + “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  22.647 page: toggle dialog.sheet “Size of the photo”
+  22.693 page: pointerdown button “Smaller, 465 KB”
+  22.694 page: focusin button “Smaller, 465 KB”
+  22.694 page: click button “Smaller, 465 KB”
+  22.695 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  22.696 page: on the screen: + “Smaller, 465 KB”
+  22.697 page: toggle dialog.sheet “Size of the photo”
+  22.697 page: close dialog.sheet “Size of the photo”
+  22.697 page: on the screen: − “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  22.700 test: waits for the choice
+  22.708 test: has seen the choice
+  22.742 page: pointerdown button.primary “Send”
+  22.743 page: focusin button.primary “Send”
+  22.743 page: click button.primary “Send”
+  22.744 page: on the screen: + “Sending…”
+  22.745 test: waits for Bob to get the photo
+  22.916 device 1: → #562 GET v3/rooms/!vb0MJNTs…/messages
+  22.923 page: focusin button.icon-button “Photos, files and more”
+  22.923 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: Smaller, 465 KB”
+  22.924 device 1: ← #562 200 after 8 ms
+  22.928 page: toggle dialog.sheet “Send files”
+  22.928 page: close dialog.sheet “Send files”
+  22.942 page: on the screen: + “Yours, being sent”
+  22.954 page: on the screen: + “CancelSending…⋯”
+  22.997 device 1: → #563 POST v3/upload
+  23.002 device 1: ← #563 200 after 5 ms
+  23.031 device 1: → #564 POST v3/upload
+  23.036 device 1: ← #564 200 after 5 ms
+  23.073 device 1: → #565 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/1f0939d4d3bb4b4093aa34afa5c54be9
+  23.090 device 1: ← #565 200 after 17 ms
+  23.096 device 1: ← #561 200 after 455 ms !vb0MJNT: m.room.encrypted $2uf6g
+  23.097 bob YKM: ← #551 200 after 3418 ms !vb0MJNT: m.room.encrypted $2uf6g
+  23.104 bob YKM: → #566 GET v3/sync
+  23.105 alice JAN: ← #560 200 after 474 ms !vb0MJNT: m.room.encrypted $2uf6g
+  23.109 alice JAN: → #567 GET v3/sync
+  23.135 device 1: → #568 POST org.matrix.simplified_msc3575/sync
+  23.146 test: has seen Bob to get the photo
+  23.152 page: on the screen: + “10:16 AM” − “Cancel”
+  23.349 page: on the screen: − “Yours, being sent”
+  23.352 page: pointerdown button.icon-button “Photos, files and more”
+  23.353 page: click button.icon-button “Photos, files and more”
+  23.355 page: focusin button.plus-item “Photos and videos”
+  23.355 page: on the screen: + “Send”
+  23.355 page: toggle dialog.sheet “Send”
+  23.398 page: pointerdown button.plus-item “File”
+  23.399 page: focusin button.plus-item “File”
+  23.399 page: click button.plus-item “File”
+  23.400 page: focusin button.icon-button “Photos, files and more”
+  23.400 page: click input “”
+  23.401 page: toggle dialog.sheet “Send”
+  23.401 page: close dialog.sheet “Send”
+  23.401 page: on the screen: − “Send”
+  23.525 page: focusin button.staged-remove “Remove IMG_1.jpeg”
+  23.525 page: focusin button.primary “Send”
+  23.526 page: on the screen: + “×”
+  23.537 page: toggle dialog.sheet “Send files”
+  25.022 page: on the screen: + “Checking…”
+  25.342 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  25.386 page: on the screen: + “Include location in this chat”
+  25.387 page: on the screen: − “Checking…”
+  25.390 device 1: → #569 POST v3/rooms/!vb0MJNTs…/read_markers
+  25.398 device 1: ← #569 200 after 8 ms
+  25.400 device 1: ← #568 200 after 2265 ms !vb0MJNT: m.fully_read
+  25.401 alice JAN: ← #567 200 after 2291 ms !vb0MJNT: m.fully_read
+  25.404 alice JAN: → #570 GET v3/sync
+  25.407 device 1: → #571 POST org.matrix.simplified_msc3575/sync
+  25.459 page: pointerdown input “”
+  25.460 page: focusin input “”
+  25.461 page: click input “”
+  25.462 device 1: → #572 PUT v3/user/@alice-webkit-photo-size:localhost/rooms/!vb0MJNTs…/account_data/dev.achat.photo_location
+  25.466 device 1: ← #572 200 after 4 ms
+  25.470 device 1: ← #571 200 after 63 ms !vb0MJNT: dev.achat.photo_location
+  25.470 alice JAN: ← #570 200 after 66 ms !vb0MJNT: dev.achat.photo_location
+  25.473 alice JAN: → #573 GET v3/sync
+  25.479 device 1: → #574 POST org.matrix.simplified_msc3575/sync
+  25.491 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  25.491 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  25.492 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  25.493 page: focusin button “High quality, 1.3 MB”
+  25.493 page: on the screen: + “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  25.493 page: toggle dialog.sheet “Size of the photo”
+  25.523 page: pointerdown button “Original, 2.9 MB”
+  25.523 page: focusin button “Original, 2.9 MB”
+  25.524 page: click button “Original, 2.9 MB”
+  25.525 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  25.525 page: on the screen: + “Original, 2.9 MB”
+  25.526 page: toggle dialog.sheet “Size of the photo”
+  25.526 page: close dialog.sheet “Size of the photo”
+  25.526 page: on the screen: − “High quality, 1.3 MBSmaller, 465 KBOriginal, 2.9 MB”
+  25.530 test: waits for the choice
+  25.532 test: has seen the choice
+  25.632 page: pointerdown button.primary “Send”
+  25.633 page: focusin button.primary “Send”
+  25.633 page: click button.primary “Send”
+  25.634 page: on the screen: + “Sending…”
+  25.636 test: waits for Bob to get the photo
+  26.306 page: focusin button.icon-button “Photos, files and more”
+  26.307 page: on the screen: + “Send” − “×” “Include location in this chat” “Size of the photo: Original, 2.9 MB”
+  26.309 page: toggle dialog.sheet “Send files”
+  26.309 page: close dialog.sheet “Send files”
+  26.334 page: on the screen: + “Yours, being sent” “CancelSending…⋯”
+  26.376 device 1: → #575 POST v3/upload
+  26.381 device 1: ← #575 200 after 5 ms
+  26.478 device 1: → #576 POST v1/create
+  26.483 device 1: ← #576 200 after 5 ms
+  26.517 device 1: → #577 PUT v3/upload/localhost/YIamrlWCdRiiWNmzfpoyykAN
+  26.537 device 1: ← #577 200 after 20 ms
+  26.562 device 1: → #578 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/fcd84ae328e845e59c278926ee24694c
+  26.579 device 1: ← #578 200 after 17 ms
+  26.588 device 1: ← #574 200 after 1109 ms !vb0MJNT: m.room.encrypted $06e2N
+  26.594 bob YKM: ← #566 200 after 3486 ms !vb0MJNT: m.room.encrypted $06e2N
+  26.605 bob YKM: → #579 GET v3/sync
+  26.609 alice JAN: ← #573 200 after 1135 ms !vb0MJNT: m.room.encrypted $06e2N
+  26.617 alice JAN: → #580 GET v3/sync
+  26.639 test: has seen Bob to get the photo
+  26.663 device 1: → #581 POST org.matrix.simplified_msc3575/sync
+  26.667 test: step done: it can go smaller still or as it is, with the place where the chat keeps that
+  26.723 page: pointerdown button.icon-button “Photos, files and more”
+  26.725 page: click button.icon-button “Photos, files and more”
+  26.727 page: focusin button.plus-item “Photos and videos”
+  26.727 page: on the screen: + “Send”
+  26.727 page: toggle dialog.sheet “Send”
+  26.799 page: on the screen: + “10:16 AM” − “Yours, being sent” “Cancel”
+  26.866 page: pointerdown button.plus-item “File”
+  26.866 page: focusin button.plus-item “File”
+  26.867 page: click button.plus-item “File”
+  26.869 page: focusin button.icon-button “Photos, files and more”
+  26.869 page: click input “”
+  26.869 page: toggle dialog.sheet “Send”
+  26.869 page: close dialog.sheet “Send”
+  26.871 page: on the screen: − “Send”
+  27.061 page: focusin button.staged-remove “Remove IMG_1.jpg”
+  27.062 page: focusin button.primary “Send”
+  27.062 page: on the screen: + “×”
+  27.102 page: toggle dialog.sheet “Send files”
+  28.565 page: on the screen: + “Size of the photo: High quality, 1.3 MB”
+  28.570 page: on the screen: + “Checking…”
+  28.601 page: on the screen: − “Checking…”
+  28.612 device 1: → #582 POST v3/rooms/!vb0MJNTs…/read_markers
+  28.621 device 1: ← #582 200 after 9 ms
+  28.623 device 1: ← #581 200 after 1960 ms !vb0MJNT: m.fully_read
+  28.625 alice JAN: ← #580 200 after 2008 ms !vb0MJNT: m.fully_read
+  28.628 alice JAN: → #583 GET v3/sync
+  28.632 device 1: → #584 POST org.matrix.simplified_msc3575/sync
+  28.700 page: pointerdown button.staged-option “Size of the photo: High quality, 1.3 MB”
+  28.701 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  28.701 page: click button.staged-option “Size of the photo: High quality, 1.3 MB”
+  28.703 page: focusin button “High quality, 1.3 MB”
+  28.703 page: on the screen: + “High quality, 1.3 MBSmaller, 466 KBOriginal, 1.3 MB”
+  28.704 page: toggle dialog.sheet “Size of the photo”
+  28.732 page: pointerdown button “Original, 1.3 MB”
+  28.732 page: focusin button “Original, 1.3 MB”
+  28.733 page: click button “Original, 1.3 MB”
+  28.733 page: focusin button.staged-option “Size of the photo: High quality, 1.3 MB”
+  28.734 page: on the screen: + “Original, 1.3 MB”
+  28.735 page: toggle dialog.sheet “Size of the photo”
+  28.735 page: close dialog.sheet “Size of the photo”
+  28.735 page: on the screen: − “High quality, 1.3 MBSmaller, 466 KBOriginal, 1.3 MB”
+  28.738 test: waits for the choice
+  28.740 test: has seen the choice
+  28.764 page: pointerdown button.staged-option “Size of the photo: Original, 1.3 MB”
+  28.765 page: click button.staged-option “Size of the photo: Original, 1.3 MB”
+  28.766 page: focusin button “High quality, 1.3 MB”
+  28.766 page: on the screen: + “High quality, 1.3 MBSmaller, 466 KBOriginal, 1.3 MB”
+  28.766 page: toggle dialog.sheet “Size of the photo”
+  28.797 page: pointerdown button “High quality, 1.3 MB”
+  28.798 page: click button “High quality, 1.3 MB”
+  28.798 page: focusin button.staged-option “Size of the photo: Original, 1.3 MB”
+  28.799 page: on the screen: + “High quality, 1.3 MB”
+  28.800 page: toggle dialog.sheet “Size of the photo”
+  28.800 page: close dialog.sheet “Size of the photo”
+  28.801 page: on the screen: − “High quality, 1.3 MBSmaller, 466 KBOriginal, 1.3 MB”
+  28.809 test: waits for the choice
+  28.814 test: has seen the choice
+  28.846 page: pointerdown button.primary “Send”
+  28.847 page: focusin button.primary “Send”
+  28.848 page: click button.primary “Send”
+  28.848 page: on the screen: + “Sending…”
+  28.851 test: waits for Bob to get the photo
+  29.520 page: focusin button.icon-button “Photos, files and more”
+  29.520 page: on the screen: + “Send” − “×” “Size of the photo: High quality, 1.3 MB”
+  29.521 page: toggle dialog.sheet “Send files”
+  29.521 page: close dialog.sheet “Send files”
+  29.535 page: on the screen: + “Yours, being sent”
+  29.548 page: on the screen: + “CancelSending…⋯”
+  29.568 device 1: → #585 POST v3/upload
+  29.588 device 1: ← #585 200 after 20 ms
+  29.670 device 1: → #586 POST v1/create
+  29.676 device 1: ← #586 200 after 6 ms
+  29.767 device 1: → #587 PUT v3/upload/localhost/IewmOIUlbWqXGZrKrnQTtrvq
+  29.778 device 1: ← #587 200 after 11 ms
+  29.818 device 1: → #588 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/e460ca80b70f420f955306d48a4e4dc9
+  29.871 device 1: ← #588 200 after 54 ms
+  29.877 bob YKM: ← #579 200 after 3272 ms !vb0MJNT: m.room.encrypted $r_aV7
+  29.887 bob YKM: → #589 GET v3/sync
+  29.887 device 1: ← #584 200 after 1255 ms !vb0MJNT: m.room.encrypted $r_aV7
+  29.888 alice JAN: ← #583 200 after 1260 ms !vb0MJNT: m.room.encrypted $r_aV7
+  29.901 alice JAN: → #590 GET v3/sync
+  29.924 device 1: → #591 POST org.matrix.simplified_msc3575/sync
+  29.948 page: on the screen: + “10:16 AM” − “Cancel”
+  29.955 test: has seen Bob to get the photo
+  29.968 test: step done: one that was made smaller already loses nothing when it’s sent on
+  29.971 page: on the screen: + “body {}” − “body {}”
+  29.973 page: error Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy. (×3)
+  30.153 page: on the screen: − “Yours, being sent”
+  30.240 page: pointerdown button.icon-button “Photos, files and more”
+  30.243 page: click button.icon-button “Photos, files and more”
+  30.244 page: focusin button.plus-item “Photos and videos”
+  30.245 page: on the screen: + “Send”
+  30.255 page: toggle dialog.sheet “Send”
+  30.311 page: pointerdown button.plus-item “File”
+  30.311 page: focusin button.plus-item “File”
+  30.312 page: click button.plus-item “File”
+  30.314 page: focusin button.icon-button “Photos, files and more”
+  30.314 page: click input “”
+  30.315 page: toggle dialog.sheet “Send”
+  30.315 page: close dialog.sheet “Send”
+  30.315 page: on the screen: − “Send”
+  30.379 page: focusin button.staged-remove “Remove screen.png”
+  30.380 page: focusin button.primary “Send”
+  30.380 page: on the screen: + “×”
+  30.392 page: toggle dialog.sheet “Send files”
+  30.561 page: on the screen: + “Size of the photo: High quality, 87 KB”
+  30.586 page: pointerdown button.primary “Send”
+  30.587 page: click button.primary “Send”
+  30.587 page: on the screen: + “Sending…”
+  30.589 test: waits for Bob to get the photo
+  30.649 device 1: → #592 POST v3/rooms/!vb0MJNTs…/read_markers
+  30.685 device 1: ← #592 200 after 36 ms
+  30.686 alice JAN: ← #590 200 after 785 ms !vb0MJNT: m.fully_read
+  30.697 alice JAN: → #593 GET v3/sync
+  30.698 device 1: ← #591 200 after 774 ms !vb0MJNT: m.fully_read
+  30.701 page: focusin button.icon-button “Photos, files and more”
+  30.702 page: on the screen: + “Send” − “×” “Size of the photo: High quality, 87 KB”
+  30.704 page: toggle dialog.sheet “Send files”
+  30.704 page: close dialog.sheet “Send files”
+  30.737 page: on the screen: + “CancelSending…⋯”
+  30.747 device 1: → #594 POST v3/upload
+  30.753 device 1: ← #594 200 after 5 ms
+  30.754 device 1: → #595 POST org.matrix.simplified_msc3575/sync
+  30.801 device 1: → #596 PUT v3/rooms/!vb0MJNTs…/send/m.room.encrypted/6e8156f0a00c43f588ca0adfe0733fe6
+  30.823 device 1: ← #596 200 after 22 ms
+  30.826 device 1: ← #595 200 after 72 ms !vb0MJNT: m.room.encrypted $wmwR7
+  30.828 bob YKM: ← #589 200 after 941 ms !vb0MJNT: m.room.encrypted $wmwR7
+  30.833 bob YKM: → #597 GET v3/sync
+  30.834 alice JAN: ← #593 200 after 137 ms !vb0MJNT: m.room.encrypted $wmwR7
+  30.837 alice JAN: → #598 GET v3/sync
+  30.855 device 1: → #599 POST org.matrix.simplified_msc3575/sync
+  30.902 test: has seen Bob to get the photo
+  30.908 test: failed: Expected values to be strictly deep-equal: + actual - expected [ + 'screen.jpg', + 87145, + 'image/jpeg' - 'screen.png', - 999352, - 'image/png' ]
+[webkit] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 340 KB | Original, 4.2 MB | 1555 ms in webkit
+[webkit] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 671 KB | Original, 23.0 MB | 1775 ms in webkit
+[webkit] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.9 MB | Smaller, 488 KB | Original, 6.5 MB | 1801 ms in webkit
+[webkit] photo-measure: Samsung SM-N950F (Note 8).jpg: High quality, 1.1 MB | Smaller, 357 KB | Original, 7.4 MB | 1601 ms in webkit
+[webkit] photo-measure: parts: {"decode":151,"draw":633,"glance at the bitmap":75,"glance at the canvas":273,"glance, medium":21,"encode":134,"half":0,"encode half":123}
+[webkit] photo-measure: Apple iPhone 5.jpg: off by 0.0 and 0.9
+[webkit] photo-measure: Apple iPhone 6 plus.jpg: off by 0.0 and 1.8
+[webkit] photo-measure: Apple iPhone 6.jpg: off by 0.0 and 1.4
+[webkit] photo-measure: Google Pixel 2.jpg: off by 0.0 and 2.7
+[webkit] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: off by 0.0 and 0.2
+[webkit] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: off by 0.3 and 0.9
+[webkit] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: off by 0.0 and 1.5
+[webkit] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: off by 0.0 and 2.4
+[webkit] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: off by 0.7 and 1.6
+[webkit] photo-measure: Samsung SM-N950F (Note 8).jpg: off by 0.0 and 1.4
+[webkit] photo-measure: wide: {"itself":"255,0,0","canvas":"255,0,0","bitmap":"234,51,35","plain":"234,51,35","image":"234,51,35","bitmapOfImage":"234,51,35"}
+browser-test: webkit photo-measure passed (54.4s)
 browser-test: FAIL
