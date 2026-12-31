@@ -1,21 +1,19 @@
 // Somebody makes a recovery key, loses one, or has none any more. How it's shown and saved is in src/app/recovery/*.test.tsx.
 import {expect, it, vi} from 'vitest'
 import {decodeRecoveryKey} from '../src/engine/recoveryKey.ts'
-import {approved, isUpload, keysOf, newcomer, reads, seesAsVerified, type Started, untilOffered} from './accounts.ts'
-import {people, soon} from './achat.ts'
+import {approved, isUpload, keysOf, newAccount, newcomer} from './accounts.ts'
+import {people, type Phone, reads, soon, type Started} from './achat.ts'
 import {answerOf} from './databases.ts'
-import {encryption, untilHeard} from './shared.ts'
+import {encryption, seesAsVerified, untilHeard} from './shared.ts'
 
 const DOESNT_FIT = 'doesn’t match this account'
 const UNSAVED = 'achat.recovery-key-unsaved'
 
 /** Carol, who has only ever used achat, and Bob, who shares a room with her. */
 const carolAndBob = async () => {
-  const carol = await newcomer()
+  const carol = await newAccount()
+  const {phone, open, achat} = carol
   const bob = await (await newcomer()).element()
-  const {phone, open} = carol.device()
-  const achat = await open()
-  await untilOffered(achat)
   const {room_id: roomId} = await bob.createRoom({name: 'Old times', invite: [carol.id], initial_state: [encryption]})
   await achat.untilItHas(roomId)
   await achat.chat.joining.join({address: roomId, via: []})
@@ -62,7 +60,7 @@ const read = (value: unknown, within: readonly object[] = []): string => {
   const more = value instanceof Error ? [value.message, value.stack, value.cause] : value instanceof Map || value instanceof Set ? [...value] : []
   return [...Object.values(value), ...more].map(item => read(item, [...within, value])).join('\n')
 }
-const storedOn = async ({databases, localStorage, sessionStorage}: Awaited<ReturnType<typeof carolAndBob>>['phone']) => {
+const storedOn = async ({databases, localStorage, sessionStorage}: Phone) => {
   const texts = [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]
   for (const {name} of await databases.databases()) {
     const database = await answerOf(databases.open(name!))

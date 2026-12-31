@@ -2,36 +2,32 @@
 // is left without a way to get them. What it says meanwhile is in src/features/devices.
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
-import {deafen} from './accounts.ts'
-import {type Achat, people, soon} from './achat.ts'
-import {bothSayTheyMatch, type Device, DONE, emojiIn, FOREIGN_BACKUP, nowOf, pause, requestsTo, seesAsVerified, seesEmojiOf, stepIn, untilIt, untilTheySeeTheSame} from './comparing.ts'
-import {post, untilHeard} from './shared.ts'
+import {type Achat, pause, people, reads, soon} from './achat.ts'
+import {bothSayTheyMatch, DONE, isSigned, nowOf, requestsTo, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
+import {deafen, holdBack} from './network.ts'
+import {FOREIGN_BACKUP, post, untilHeard, untilKnowsDevice, verificationStep} from './shared.ts'
 
 const at = (achat: Achat) => ({achat, id: achat.me.session.device_id, verification: achat.chat.verification})
 const status = async ({engine, recovery}: Achat) => recovery.toEncryptionStatus(await engine.rpc.encryption.status())
-const readsHistory = async ({chat, untilItHas}: Achat, roomId: string) => {
-  await untilItHas(roomId)
-  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain('written before achat existed'))
-}
+const readsHistory = (achat: Achat, roomId: string) => reads(achat, roomId, 'written before achat existed')
 
 /** A new device of Alice's, without any keys, beside her other app. That one knows it: from a device that it hasn't heard of yet it drops every
  *  question, and a person doesn't ask that soon. */
-const newcomer = async () => {
+const withNewDevice = async () => {
   const all = await people()
   const {phone: device, open} = all.another()
   const fresh = at(await open())
   await soon(() => expect(fresh.verification.canJoin()).toBe(true))
-  const id = all.alice.getUserId()!
-  await untilHeard(all.alice, 'the other app to know the new device', async () => (await all.alice.getCrypto()!.getUserDeviceInfo([id])).get(id)?.has(fresh.id))
+  await untilKnowsDevice(all.alice, all.alice.getUserId()!, fresh.id)
   return {...all, device, fresh}
 }
 /** The engine drops a question from a device that it hasn't heard of yet (#921). */
 const knows = ({engine}: Achat, userId: string, deviceId: string) =>
   soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).devices.map(({device_id}) => device_id)).toContain(deviceId))
 
-/** The same, and her phone, which has the keys. */
-const phoneAndNewcomer = async () => {
-  const all = await newcomer()
+/** A new device of Alice's, and her phone, which has the keys. */
+const phoneAndNewDevice = async () => {
+  const all = await withNewDevice()
   const {alice, phone, fresh} = all
   const old = at(await all.open())
   await old.achat.unlock()
@@ -69,7 +65,7 @@ const phoneAndNewcomer = async () => {
     expectNothingGiven: async () => {
       await pause(300)
       expect(keysSent, 'keys sent').toBe(0)
-      expect(await seesAsVerified(alice, alice.getUserId()!, fresh.id), 'signed').toBe(false)
+      expect(await isSigned(alice, alice.getUserId()!, fresh.id), 'signed').toBe(false)
       expect(fresh.verification.canJoin(), 'it can ask again').toBe(true)
     },
   }
@@ -83,7 +79,7 @@ const hears = ({engine}: Achat, from: string) => {
 }
 
 it('doesn’t answer another account, also not while a request is expected', async () => {
-  const {bob, alice, old, fresh} = await phoneAndNewcomer()
+  const {bob, alice, old, fresh} = await phoneAndNewDevice()
   const [id, crypto] = [alice.getUserId()!, bob.getCrypto()!]
   await crypto.getUserDeviceInfo([id], true)
   const ask = async ({achat, id: device}: typeof old) => {
@@ -103,7 +99,7 @@ it('doesn’t answer another account, also not while a request is expected', asy
 })
 
 it('gives nothing to a device that was declined', async () => {
-  const {old, fresh, ask, expectNothingGiven} = await phoneAndNewcomer()
+  const {old, fresh, ask, expectNothingGiven} = await phoneAndNewDevice()
   await ask()
   old.verification.decline()
   await untilIt(fresh.verification, {step: 'waiting', asked: false})
@@ -112,7 +108,7 @@ it('gives nothing to a device that was declined', async () => {
 })
 
 it('gives nothing when the emoji differ, whatever the other side says, and warns on both', async () => {
-  const {old, fresh, ask, compare, newOneSaysTheyMatch, expectNothingGiven} = await phoneAndNewcomer()
+  const {old, fresh, ask, compare, newOneSaysTheyMatch, expectNothingGiven} = await phoneAndNewDevice()
   await ask()
   await compare()
   await newOneSaysTheyMatch()
@@ -122,7 +118,7 @@ it('gives nothing when the emoji differ, whatever the other side says, and warns
 })
 
 it('gives nothing when it’s called off after the other side said that they match', async () => {
-  const {old, fresh, ask, compare, newOneSaysTheyMatch, expectNothingGiven} = await phoneAndNewcomer()
+  const {old, fresh, ask, compare, newOneSaysTheyMatch, expectNothingGiven} = await phoneAndNewDevice()
   await ask()
   await compare()
   await newOneSaysTheyMatch()
@@ -132,12 +128,11 @@ it('gives nothing when it’s called off after the other side said that they mat
 })
 
 it('gives nothing when it takes too long after this side said that they match', async () => {
-  const {alice, fresh, expectNothingGiven} = await phoneAndNewcomer()
+  const {alice, fresh, expectNothingGiven} = await phoneAndNewDevice()
   const asked = requestsTo(alice)
   await fresh.verification.join()
   const request = await asked.nth(0)
-  await request.accept()
-  await seesEmojiOf(fresh.verification, await emojiIn(request))
+  await takeUp(request, fresh.verification)
   await fresh.verification.match()
   await request.cancel({code: 'm.timeout', reason: 'The verification process timed out.'})
   await untilIt(fresh.verification, {step: 'ended', why: 'failed'})
@@ -145,11 +140,11 @@ it('gives nothing when it takes too long after this side said that they match', 
 })
 
 it('gets the keys from its second comparison if the end of the first one never came', async () => {
-  const {roomId, phone, old, fresh, rowOf, keysSent, ask, compare} = await phoneAndNewcomer()
+  const {roomId, phone, old, fresh, rowOf, keysSent, ask, compare} = await phoneAndNewDevice()
   const {between} = phone.network
   await ask()
   await compare()
-  phone.network.between = async (request, send) => (stepIn(request) === 'done' ? Response.json({}) : between!(request, send))
+  phone.network.between = async (request, send) => (verificationStep(request.url) === 'done' ? Response.json({}) : between!(request, send))
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
   await untilIt(old.verification, DONE)
   await untilIt(fresh.verification, {step: 'matched', isSlow: true, isKeyless: true})
@@ -165,12 +160,12 @@ it('gets the keys from its second comparison if the end of the first one never c
 })
 
 it('sends its confirmation before the end, however slow that is to go out', async () => {
-  const {roomId, phone, old, fresh, ask, compare} = await phoneAndNewcomer()
+  const {roomId, phone, old, fresh, ask, compare} = await phoneAndNewDevice()
   await ask()
   await compare()
   const sent: string[] = []
   phone.network.between = async (request, send) => {
-    const step = stepIn(request)
+    const step = verificationStep(request.url)
     if (step === 'mac') await pause(1000) // the other's is here long before that, and then this one wants to send the end
     if (step) sent.push(step)
     return send(request)
@@ -181,21 +176,17 @@ it('sends its confirmation before the end, however slow that is to go out', asyn
 })
 
 it('can start again after another app sent its last two messages in the wrong order, and gets the keys', async () => {
-  const {alice, roomId, fresh} = await newcomer()
+  const {alice, roomId, fresh} = await withNewDevice()
   const asked = requestsTo(alice)
   const {http} = alice
   const compare = async (nth: number) => {
     await fresh.verification.join()
-    const request = await asked.nth(nth)
-    await request.accept()
-    const sas = await emojiIn(request)
-    await seesEmojiOf(fresh.verification, sas)
-    return sas
+    return takeUp(await asked.nth(nth), fresh.verification)
   }
   const first = await compare(0)
   const [send, confirmed, ended] = [http.authedRequest, Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   http.authedRequest = (async (...sent: Parameters<typeof send>) => {
-    const step = stepIn({url: sent[1]})
+    const step = verificationStep(sent[1])
     if (step === 'mac') {
       confirmed.resolve()
       await ended.promise
@@ -216,63 +207,48 @@ it('can start again after another app sent its last two messages in the wrong or
 })
 
 it('verifies the other device all the same if it’s called off once both said that they match, which gives it the keys', async () => {
-  const {alice, roomId, phone, old, fresh, rowOf, ask, compare} = await phoneAndNewcomer()
+  const {alice, roomId, phone, old, fresh, rowOf, ask, compare} = await phoneAndNewDevice()
   await ask()
   await compare()
-  const [signing, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-  phone.network.between = async (request, send) => {
-    if (/\/keys\/signatures\/upload/.test(request.url)) {
-      signing.resolve()
-      await goOn.promise
-    }
-    return send(request)
-  }
+  const signing = holdBack(phone, ({url}) => url.includes('/keys/signatures/upload'))
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
-  await signing.promise
+  await signing.asked
   expect(nowOf(old.verification)).toEqual({step: 'matched', isSlow: false})
   old.verification.stop()
-  expect(await seesAsVerified(alice, alice.getUserId()!, fresh.id)).toBe(false)
-  goOn.resolve()
-  await untilHeard(alice, 'the signature', () => seesAsVerified(alice, alice.getUserId()!, fresh.id))
+  expect(await isSigned(alice, alice.getUserId()!, fresh.id)).toBe(false)
+  signing.release()
+  await untilHeard(alice, 'the signature', () => isSigned(alice, alice.getUserId()!, fresh.id))
   await soon(async () => expect((await rowOf())?.verified).toBe(true))
   await untilIt(fresh.verification, DONE)
   await readsHistory(fresh.achat, roomId)
 })
 
 it('still gets to compare when both ask at the same moment', async () => {
-  const {phone, device, old, fresh} = await phoneAndNewcomer()
+  const {phone, device, old, fresh} = await phoneAndNewDevice()
   let asked = 0
-  const count: NonNullable<Device['network']['between']> = async (request, send) => {
-    if (stepIn(request) === 'request') asked++
+  const both = [phone, device].map(one => deafen(one, async (request, send) => {
+    if (verificationStep(request.url) === 'request') asked++
     return send(request)
-  }
-  const both = [phone, device].map(one => ({one, hearAgain: deafen(one, count)}))
+  }))
   await Promise.all([fresh.verification.join(), old.verification.start(fresh.id)])
   expect(asked).toBe(2)
-  for (const {one, hearAgain} of both) {
-    hearAgain()
-    one.network.between = count
-  }
+  both.forEach(hearAgain => hearAgain())
   await untilTheySeeTheSame(old.verification, fresh.verification)
   expect(asked, 'only one of them asks again').toBe(3)
   await bothSayTheyMatch(old.verification, fresh.verification)
 })
 
 it('knows that it isn’t connected to the backup if the other device had no key for that', async () => {
-  const {alice, bob, homeserver, roomId, fresh} = await newcomer()
+  const {alice, bob, homeserver, roomId, fresh} = await withNewDevice()
   await post(`${homeserver}/_matrix/client/v3/room_keys/version`, alice.getAccessToken(), FOREIGN_BACKUP)
   const asked = requestsTo(alice)
   await fresh.verification.join()
-  const request = await asked.nth(0)
-  await request.accept()
-  const sas = await emojiIn(request)
-  await seesEmojiOf(fresh.verification, sas)
+  const sas = await takeUp(await asked.nth(0), fresh.verification)
   await Promise.all([fresh.verification.match(), sas.confirm()])
   await untilIt(fresh.verification, DONE)
   await soon(async () => expect(await status(fresh.achat)).toBe('unopened'))
-  await fresh.achat.untilItHas(roomId)
   await fresh.achat.untilBobKnowsIt()
   await bob.sendTextMessage(roomId, 'new messages work')
-  await soon(() => expect(fresh.achat.chat.messages(roomId).map(({body}) => body)).toContain('new messages work'))
+  await reads(fresh.achat, roomId, 'new messages work')
   expect([fresh.verification.canJoin(), await status(fresh.achat)]).toEqual([false, 'unopened'])
 })

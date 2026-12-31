@@ -1,7 +1,8 @@
 // The keys an account has survive whatever the server and other devices do meanwhile.
 import {expect, it} from 'vitest'
-import {approved, deafen, isUpload, keysOf, newcomer, NOTHING, stateOf, untilOffered} from './accounts.ts'
+import {approved, isUpload, keysOf, newAccount, newcomer, NOTHING, replaceIdentity, stateOf} from './accounts.ts'
 import {soon} from './achat.ts'
+import {deafen} from './network.ts'
 import {PASSWORD} from './shared.ts'
 
 const HAS_KEYS = 'already has encryption keys'
@@ -9,9 +10,7 @@ const HAS_KEYS = 'already has encryption keys'
 it.each([
   ['its backup', /\/room_keys\/version$/], ['its recovery key', /\/m\.secret_storage\.default_key$/], ['its identity', /\/keys\/query$/],
 ])('makes no keys while the server can’t say what the account has: %s', async (_, unclear) => {
-  const {phone, open} = (await newcomer()).device()
-  const achat = await open()
-  await untilOffered(achat)
+  const {phone, achat} = await newAccount()
   phone.network.between = async (request, send) => unclear.test(request.url) ? Response.json({}, {status: 500}) : send(request)
   await expect(achat.recovery.createRecoveryKey(achat.me)).rejects.toThrow()
   phone.network.between = null
@@ -20,13 +19,9 @@ it.each([
 })
 
 it('leaves keys alone that another app made and this one hasn’t heard of, even where the server would replace them, and takes that app’s recovery key', async () => {
-  const dan = await newcomer()
-  const {phone, open} = dan.device()
-  const achat = await open()
-  const state = stateOf(achat)
-  await untilOffered(achat)
-  const hearAgain = deafen(phone, async (request, send) => send(isUpload(request) ? await approved(request, dan.user) : request))
-  const {key} = await dan.setUpElsewhere()
+  const {user, phone, achat, state, setUpElsewhere} = await newAccount()
+  const hearAgain = deafen(phone, async (request, send) => send(isUpload(request) ? await approved(request, user) : request))
+  const {key} = await setUpElsewhere()
   const theirs = await keysOf(achat)
   expect(state(), 'or it has heard of them').toBe('new')
   await expect(achat.recovery.createRecoveryKey(achat.me)).rejects.toThrow(HAS_KEYS)
@@ -46,10 +41,7 @@ it('makes no recovery key for an identity that another app has replaced, before 
   await soon(() => expect(state()).toBe('ready'))
   const before = await keysOf(achat)
   deafen(phone)
-  await client.getCrypto()!.bootstrapCrossSigning({
-    setupNewCrossSigning: true,
-    authUploadDeviceSigningKeys: async request => { await request({type: 'm.login.password', identifier: {type: 'm.id.user', user: dan.user}, password: PASSWORD}) },
-  })
+  await replaceIdentity(client, dan.user)
   const replaced = await keysOf(achat)
   expect(replaced.identity).not.toBe(before.identity)
   expect(replaced, 'only the identity, so the backup doesn’t give it away').toEqual({...before, identity: replaced.identity})
@@ -59,13 +51,10 @@ it('makes no recovery key for an identity that another app has replaced, before 
 })
 
 it('leaves keys alone that appear between its look and its own', async () => {
-  const eve = await newcomer()
-  const {phone, open} = eve.device()
-  const achat = await open()
-  await untilOffered(achat)
+  const {phone, achat, setUpElsewhere} = await newAccount()
   let made: Promise<{key: string; theirs: object}> | undefined
   phone.network.between = async (request, send) => {
-    if (isUpload(request)) await (made ??= eve.setUpElsewhere().then(async ({key}) => ({key, theirs: await keysOf(achat)})))
+    if (isUpload(request)) await (made ??= setUpElsewhere().then(async ({key}) => ({key, theirs: await keysOf(achat)})))
     return send(request)
   }
   await expect(achat.recovery.createRecoveryKey(achat.me)).rejects.toThrow(HAS_KEYS)

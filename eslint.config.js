@@ -27,7 +27,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
+    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs', 'engine-tests/**/*.ts'],
     plugins: {tests: {rules: {...noWaiting.rules, ...wholeChat.rules}}},
     rules: {'tests/no-waiting': 'error', 'tests/whole-chat': 'error'},
     linterOptions: {reportUnusedDisableDirectives: 'error'},

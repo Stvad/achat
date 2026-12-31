@@ -3,10 +3,11 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
-import {deafen} from './accounts.ts'
-import {type Achat, deviceOf, people, soon} from './achat.ts'
-import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, pause, requestsTo, seesEmojiOf, untilIt, untilTheySeeTheSame, verify} from './comparing.ts'
-import {device, encryption, PASSWORD, until} from './shared.ts'
+import {replaceIdentity} from './accounts.ts'
+import {type Achat, deviceOf, pause, people, soon} from './achat.ts'
+import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, requestsTo, seesEmojiOf, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
+import {deafen, holdBack} from './network.ts'
+import {device, encryption, until, verify} from './shared.ts'
 
 const aliceWithKeys = async () => {
   const all = await people()
@@ -23,11 +24,6 @@ const directChat = async (alice: MatrixClient, bob: MatrixClient) => {
   for (const [client, other] of [[alice, bob], [bob, alice]] as const) await client.setAccountData('m.direct' as never, {[other.getUserId()!]: [id]} as never)
   return id
 }
-/** Bob starts over with a new identity, as somebody does who has lost their recovery key. */
-const startOver = (bob: MatrixClient, user: string) => bob.getCrypto()!.bootstrapCrossSigning({
-  setupNewCrossSigning: true,
-  authUploadDeviceSigningKeys: send => send({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD} as never) as never,
-})
 const timesIn = (client: MatrixClient, roomId: string, body: string) => client.getRoom(roomId)!.getLiveTimeline().getEvents().filter(event => event.getContent().body === body).length
 
 it('verifies nobody without the account’s own keys', async () => {
@@ -45,10 +41,7 @@ it('verifies each other in a chat of the two, once both have said that the emoji
   await untilIt(verifyPerson, {step: 'waiting', asked: true})
   const invitation = await until('Bob to be invited', () => bob.getRooms().find(room => room.getMyMembership() === 'invite'))
   await bob.joinRoom(invitation.roomId)
-  const request = await asked.nth(0)
-  await request.accept()
-  const his = await emojiIn(request)
-  await seesEmojiOf(verifyPerson, his)
+  const his = await takeUp(await asked.nth(0), verifyPerson)
   await verifyPerson.match()
   await pause(300)
   expect([nowOf(verifyPerson), await trust()], 'one alone verifies nobody').toEqual([{step: 'matched', isSlow: false}, 'unverified'])
@@ -102,7 +95,7 @@ it('sends nothing to somebody with a new identity until the person decides, also
   await verify(alice, bob)
   await achat.untilItHas(roomId)
   await soon(async () => expect(await trust()).toBe('verified'))
-  await startOver(bob, friend)
+  await replaceIdentity(bob, friend)
   // Asked past achat, which may not have looked again by then.
   await soon(async () => expect((await achat.engine.rpc.encryption.userSecurity({user_id: bobId})).verification_violation).toBe(true))
   const refusesIn = ({chat}: Achat) => expect(chat.sendText(roomId, {body: 'still here'})).rejects.toThrow('isn’t who you verified any more')
@@ -127,7 +120,7 @@ it('takes up the question of somebody with a new identity, and goes on warning o
   await verify(alice, bob)
   const id = await directChat(alice, bob)
   await soon(async () => expect(await trust()).toBe('verified'))
-  await startOver(bob, friend)
+  await replaceIdentity(bob, friend)
   await soon(async () => expect(await trust()).toBe('changed'))
   const request = await bob.getCrypto()!.requestVerificationDM(aliceId, id)
   await soon(() => expect(verifyPerson.asked()?.personId).toBe(bobId))
@@ -211,22 +204,17 @@ const sentWhileHeStartsOver = async (body: string) => {
   await achat.untilItHas(room)
   await achat.chat.sendText(room, {body: 'to the Bob I know'})
   await until('Bob to read it', () => timesIn(bob, room, 'to the Bob I know'))
-  const [asked, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   let sent = 0
-  phone.network.between = async (request, send) => {
+  const look = holdBack(phone, ({url}) => url.includes('/keys/query'), async (request, send) => {
     if (/\/send\/m\.room\.encrypted\//.test(request.url)) sent++
-    if (/\/keys\/query/.test(request.url)) {
-      asked.resolve()
-      await answer.promise
-    }
     return send(request)
-  }
-  await startOver(bob, friend)
-  await asked.promise
+  })
+  await replaceIdentity(bob, friend)
+  await look.asked
   await achat.chat.sendText(room, {body})
   const statusIn = ({chat}: Achat) => chat.messages(room).find(message => message.body === body)?.status
   await soon(() => expect(statusIn(achat)).toBe('sending'))
-  answer.resolve()
+  look.release()
   await soon(() => expect(statusIn(achat)).toBe('waiting'))
   return {...all, room, statusIn, sent: () => sent}
 }

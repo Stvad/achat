@@ -2,22 +2,10 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {CryptoEvent, type ShowSasCallbacks, type VerificationRequest, type Verifier} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect} from 'vitest'
-// @ts-expect-error A script without types.
-import * as fixture from '../scripts/browser/fixture.mjs'
-// @ts-expect-error A script without types.
-import * as newcomer from '../scripts/browser/newcomer.mjs'
-import {type Achat, type deviceOf, soon} from './achat.ts'
+import {type Achat, soon} from './achat.ts'
 import {untilHeard} from './shared.ts'
 
-export const {verify} = fixture as {
-  /** On Alice's other app, without comparing anything. */
-  verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
-}
-export const {FOREIGN_BACKUP} = newcomer as {FOREIGN_BACKUP: object}
-
 export type Side = Achat['chat']['verification'] | Achat['chat']['verifyPerson']
-export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-export type Device = ReturnType<typeof deviceOf>['phone']
 
 /** Where a comparison is on one side, its own devices' and another person's told in the same way. */
 export const nowOf = (side: Side) => {
@@ -43,9 +31,6 @@ export const bothSayTheyMatch = async (...sides: Side[]) => {
   await Promise.all(sides.map(side => untilIt(side, DONE)))
 }
 
-/** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
-export const stepIn = ({url}: {url: string}) => /\/sendToDevice\/m\.key\.verification\.(\w+)/.exec(url)?.[1]
-
 /** Until achat has somebody's keys from the server. Before that it can't ask them anything, and says so. */
 export const hasKeysOf = ({engine}: Pick<Achat, 'engine'>, userId: string) =>
   soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).verification).not.toBe('unknown'))
@@ -68,8 +53,15 @@ export const emojiIn = (request: VerificationRequest): Promise<ShowSasCallbacks>
     return verifier?.getShowSasCallbacks() ?? Promise.reject(new Error('It shows no emoji yet'))
   })
 }
-/** Whether another app counts someone's device as verified by its owner. */
-export const seesAsVerified = async (client: MatrixClient, userId: string, deviceId: string) => {
+/** The other app takes the question up, and its emoji are the ones that achat shows. */
+export const takeUp = async (request: VerificationRequest, side: Side) => {
+  await request.accept()
+  const sas = await emojiIn(request)
+  await seesEmojiOf(side, sas)
+  return sas
+}
+/** Whether the owner has signed that device, by what the server says now. Another app that has only what it heard: `seesAsVerified` (shared.ts). */
+export const isSigned = async (client: MatrixClient, userId: string, deviceId: string) => {
   await client.getCrypto()!.getUserDeviceInfo([userId], true)
   return !!(await client.getCrypto()!.getDeviceVerificationStatus(userId, deviceId))?.signedByOwner
 }

@@ -1,20 +1,10 @@
 // For the tests about an account's keys: somebody who has only ever used achat, what the server has of theirs, and what comes in between.
-// @ts-expect-error A script without types.
-import * as scripts from '../scripts/browser/newcomer.mjs'
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, inject, onTestFinished} from 'vitest'
-import {deviceOf, newName, soon} from './achat.ts'
-import {device, PASSWORD, setUpRecovery} from './shared.ts'
+import {deviceOf, newName, soon, type Started} from './achat.ts'
+import {device, keysOnServer, PASSWORD, register, setUpRecovery} from './shared.ts'
 
-type Phone = ReturnType<typeof deviceOf>['phone']
-export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
-interface Keys {identity: string | undefined; backup: string | undefined; recoveryKey: string | undefined}
-export const {FOREIGN_BACKUP, seesAsVerified} = scripts as {FOREIGN_BACKUP: object; seesAsVerified(client: MatrixClient, id: string, deviceId: string): Promise<boolean>}
-const {keysOnServer, register} = scripts as {
-  keysOnServer(homeserver: string, id: string, token: string | null): Promise<Keys>
-  register(homeserver: string, user: string): Promise<{user: string; id: string}>
-}
-export const NOTHING: Keys = {identity: undefined, backup: undefined, recoveryKey: undefined}
+export const NOTHING = {identity: undefined, backup: undefined, recoveryKey: undefined}
 
 /** The public keys, the backup and the recovery key that the server has of whoever's token that is. */
 export const keysOf = async ({me: {engine, session}}: Started) => keysOnServer(session.homeserver, session.user_id, await engine.rpc.session.accessToken())
@@ -42,38 +32,28 @@ export const stateOf = ({recovery, me}: Started) => {
   return () => state
 }
 
-/** Until a screen offers to make a recovery key, and somebody could tap it. */
+/** Until a screen offers to make a recovery key, and somebody could tap it. Gives what the account is from then on, as `stateOf` does. */
 export const untilOffered = async (achat: Started) => {
   const state = stateOf(achat)
   await soon(() => expect(state()).toBe('new'))
   await achat.untilServerKnowsIt()
+  return state
 }
-/** Opens the room, and waits until it says that. */
-export const reads = async ({chat, untilItHas}: Started, roomId: string, text: string) => {
-  await untilItHas(roomId)
-  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain(text))
+/** A newcomer who has just opened achat on a phone. */
+export const newAccount = async () => {
+  const person = await newcomer()
+  const {phone, open} = person.device()
+  const achat = await open()
+  return {...person, phone, open, achat, state: await untilOffered(achat)}
 }
 
-const isSync = ({url}: Request) => new URL(url).pathname.endsWith('/sync')
 /** An identity on its way to the server, which would take the place of the one there. */
 export const isUpload = ({method, url}: Request) => method === 'POST' && url.endsWith('/keys/device_signing/upload')
+const byPassword = (user: string) => ({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD})
 /** The same request with the person's password, as if they had just approved it on the server's page. */
-export const approved = async (request: Request, user: string) =>
-  new Request(request, {body: JSON.stringify({...await request.json() as object, auth: {type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD}})})
-
-/** From now on nothing comes by itself, though all else works, until the returned function is called. `rule` sees the rest. */
-export const deafen = ({network}: Phone, rule: NonNullable<Phone['network']['between']> = (request, send) => send(request)) => {
-  const {promise, resolve} = Promise.withResolvers<void>()
-  network.between = async (request, send) => {
-    if (!isSync(request)) return rule(request, send)
-    await promise
-    return send(request)
-  }
-  // Ends the one that waits at the server.
-  network.setOnline(false)
-  network.setOnline(true)
-  return () => {
-    network.between = null
-    resolve()
-  }
-}
+export const approved = async (request: Request, user: string) => new Request(request, {body: JSON.stringify({...await request.json() as object, auth: byPassword(user)})})
+/** In another app, somebody replaces their identity, as when they have lost their recovery key. */
+export const replaceIdentity = (client: MatrixClient, user: string) => client.getCrypto()!.bootstrapCrossSigning({
+  setupNewCrossSigning: true,
+  authUploadDeviceSigningKeys: async request => { await request(byPassword(user)) },
+})

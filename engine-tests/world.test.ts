@@ -1,12 +1,10 @@
 // Whether what stands in for a browser is as strict as one.
 import {expect, inject, it, onTestFinished} from 'vitest'
-import {people, soon} from './achat.ts'
+import {pause, people, soon} from './achat.ts'
 import {answerOf} from './databases.ts'
 import {plainText} from './shared.ts'
 import {createDatabases, openDatabases} from './storage.ts'
 import {createDevice} from './world.ts'
-
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- to see that something doesn't happen
 
 it('hears nothing without a connection, also not from a request that was under way', async () => {
   const {bob, roomId, open, phone} = await people()

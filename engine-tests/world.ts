@@ -42,15 +42,7 @@ export const createDevice = (bundles: Bundles) => {
       if (!connection) throw new TypeError('Failed to fetch')
       ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
       const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      if (request.url.includes('/sync?')) {
-        const {conn_id: connection, extensions} = JSON.parse(await request.clone().text()) as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
-        note(`device ${device}`, `asks for ${connection} from ${new URL(request.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
-      }
-      return notingRequests(note, `device ${device}`, async () => {
-        const answer = await fetch(request, {signal})
-        if (request.url.includes('/sync?')) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
-        return answer
-      })(request.url, {method: request.method})
+      return notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)

@@ -13,9 +13,9 @@
 
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
-- `another()` is one more device of hers, and `deviceOf(friend)` one of Bob's. `comparing.ts` has what it takes to compare emoji, also with the other app.
-- `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request, and can hold it back, change it or refuse it.
-- `another()` is a second device of hers. `newcomer()` (`accounts.ts`) is somebody whose account has no keys yet, `deviceOf(user)` a device of anybody's, and `phone.databases` what a device has stored.
+- `another()` is one more device of hers, `deviceOf(user)` one of anybody's, such as Bob's, and `phone.databases` what a device has stored.
+- `comparing.ts` has what it takes to compare emoji, also with the other app, and `accounts.ts` people whose account has no keys yet.
+- `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request, and can hold it back, change it or refuse it. `network.ts` does the usual: `holdBack` for some requests, and `deafen` for what comes by itself.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.

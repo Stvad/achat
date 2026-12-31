@@ -1,9 +1,9 @@
 // A backup that the recovery key doesn't open: because another app made a new one and kept its key, or only because a request failed. It may hold the only copy of
 // some keys, so nothing may delete it, and nothing but the person may decide on a new one.
 import {expect, it} from 'vitest'
-import {FOREIGN_BACKUP, reads, stateOf} from './accounts.ts'
-import {people, soon} from './achat.ts'
-import {keysInBackup} from './shared.ts'
+import {stateOf} from './accounts.ts'
+import {people, reads, soon} from './achat.ts'
+import {FOREIGN_BACKUP, keysInBackup} from './shared.ts'
 
 const backups = async () => {
   const all = await people()

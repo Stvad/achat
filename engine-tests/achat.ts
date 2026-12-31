@@ -1,6 +1,6 @@
 // What the tests here share: people on a homeserver, and achat on a device of Alice's.
 import {afterEach, beforeEach, expect, inject, onTestFinished, vi} from 'vitest'
-import {encryption, PASSWORD, post, setUpPeople, untilHeard} from './shared.ts'
+import {encryption, PASSWORD, post, setUpPeople, untilHeard, untilKnowsDevice} from './shared.ts'
 import {createDevice} from './world.ts'
 
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
@@ -19,6 +19,9 @@ afterEach(() => {
 
 /** Waits for what comes by itself, once the server and the engine are through with it. */
 export const soon = <T>(check: () => T | Promise<T>): Promise<T> => Promise.race([vi.waitFor(check, {timeout: 30_000, interval: 20}), crashed.promise])
+
+/** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
+export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
 
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
@@ -67,6 +70,14 @@ export const deviceOf = (user: string) => {
   }
   return {phone, open}
 }
+export type Phone = ReturnType<typeof deviceOf>['phone']
+export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
+
+/** Opens the room, and waits until it says that. */
+export const reads = async ({chat, untilItHas}: Pick<Started, 'chat' | 'untilItHas'>, roomId: string, text: string) => {
+  await untilItHas(roomId)
+  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain(text))
+}
 
 let tests = 0
 /** A name that nobody else on the server has. */
@@ -91,7 +102,7 @@ export const people = async () => {
         /** What he sends before that isn't encrypted for this device. */
         untilBobKnowsIt: async () => {
           await achat.untilServerKnowsIt()
-          await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id))
+          await untilKnowsDevice(bob, me.session.user_id, me.session.device_id)
         },
         unlock: () => achat.unlockWith(all.recoveryKey),
       }

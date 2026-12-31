@@ -1,14 +1,12 @@
 // A recovery key whose making stopped in the middle must not be a dead end.
 import {expect, it} from 'vitest'
-import {deafen, isUpload, keysOf, newcomer, stateOf, untilOffered} from './accounts.ts'
+import {isUpload, keysOf, newAccount, newcomer, stateOf, untilOffered} from './accounts.ts'
 import {soon} from './achat.ts'
+import {deafen} from './network.ts'
 import {PASSWORD} from './shared.ts'
 
 it.each(['the server fails', 'the system ends achat'])('goes on with the same identity when %s after that was made', async how => {
-  const fay = await newcomer()
-  const {phone, open} = fay.device()
-  const achat = await open()
-  await untilOffered(achat)
+  const {phone, open, achat} = await newAccount()
   const isStuck = Promise.withResolvers<void>()
   phone.network.between = async (request, send) => {
     if (request.method !== 'POST' || !/\/room_keys\/version$/.test(request.url)) return send(request)
@@ -35,13 +33,11 @@ it.each(['the server fails', 'the system ends achat'])('goes on with the same id
 
 it.each([['which it hasn’t heard', 'ready', 'replaceRecoveryKey'], ['which it learns at its next start', 'unfinished', 'createRecoveryKey']] as const)(
   'makes a backup again after another app turned it off and so deleted it, %s', async (_, expected, act) => {
-    const fay = await newcomer()
-    const {phone, open} = fay.device()
-    let achat = await open()
-    await untilOffered(achat)
+    const {phone, open, element: openElement, achat: first} = await newAccount()
+    let achat = first
     await achat.recovery.confirmKeySaved(achat.me, await achat.recovery.createRecoveryKey(achat.me))
     const {identity} = await keysOf(achat)
-    const element = await fay.element()
+    const element = await openElement()
     if (expected === 'ready') deafen(phone)
     else await achat.stop()
     await element.getCrypto()!.disableKeyStorage()
@@ -54,12 +50,8 @@ it.each([['which it hasn’t heard', 'ready', 'replaceRecoveryKey'], ['which it 
   })
 
 it('gets out of a set-up that nobody has the keys of, because the server took them and its answer got lost, by starting over', async () => {
-  const gil = await newcomer()
-  const {phone, open} = gil.device()
-  const achat = await open()
+  const {phone, device, achat, state} = await newAccount()
   const {recovery, me} = achat
-  const state = stateOf(achat)
-  await untilOffered(achat)
   phone.network.between = async (request, send) => {
     const answer = await send(request)
     if (isUpload(request)) throw new TypeError('Failed to fetch')
@@ -76,7 +68,7 @@ it('gets out of a set-up that nobody has the keys of, because the server took th
   const key = await recovery.finishStartingOver(me, PASSWORD)
   await recovery.confirmKeySaved(me, key)
   expect((await keysOf(achat)).identity).not.toBe(orphan.identity)
-  const fresh = await gil.device().open()
+  const fresh = await device().open()
   expect(await fresh.unlockWith(key)).toBe('opened')
 })
 

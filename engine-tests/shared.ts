@@ -3,6 +3,8 @@ import type {MatrixClient, MatrixEvent} from 'matrix-js-sdk'
 // @ts-expect-error A script without types.
 import * as fixture from '../scripts/browser/fixture.mjs'
 // @ts-expect-error A script without types.
+import * as newcomer from '../scripts/browser/newcomer.mjs'
+// @ts-expect-error A script without types.
 import * as timeline from '../scripts/browser/timeline.mjs'
 
 type Note = (who: string, text: string) => void
@@ -13,8 +15,19 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
   startTimeline(): {note: Note; during<T>(work: () => T): T; read(): string}
 }
 
+interface Keys {identity: string | undefined; backup: string | undefined; recoveryKey: string | undefined}
+export const {FOREIGN_BACKUP, keysOnServer, register, seesAsVerified, verificationStep} = newcomer as {
+  FOREIGN_BACKUP: object
+  keysOnServer(homeserver: string, id: string, token: string | null): Promise<Keys>
+  register(homeserver: string, user: string): Promise<{user: string; id: string}>
+  /** By what that app has heard by itself. */
+  seesAsVerified(client: MatrixClient, id: string, deviceId: string): Promise<boolean>
+  /** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
+  verificationStep(url: string): string | undefined
+}
+
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted} = fixture as {
+export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
@@ -29,4 +42,7 @@ export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, p
   /** What a message has as its `file`. */
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
+  untilKnowsDevice(client: MatrixClient, id: string, deviceId: string): Promise<void>
+  /** On Alice's other app, without comparing anything. */
+  verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
 }
