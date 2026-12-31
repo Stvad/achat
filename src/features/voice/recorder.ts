@@ -1,6 +1,7 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Message} from '@/chat/api'
 import {toBars} from './bars'
+import {createMeter, orMeasured} from './loudness'
 import type {Microphone} from './microphone'
 import {webmToOgg} from './oggOpus'
 
@@ -83,12 +84,8 @@ export const captureMicrophone = async (): Promise<Capture> => {
   const release = [() => stream.getTracks().forEach(track => track.stop())]
   const releaseAll = () => release.splice(0).forEach(act => act())
   try {
-    const context = new AudioContext()
-    release.push(() => void context.close())
-    context.resume().catch(() => {}) // closed before it got going
-    const analyser = context.createAnalyser()
-    context.createMediaStreamSource(stream).connect(analyser)
-    const samples = new Float32Array(analyser.fftSize)
+    const meter = createMeter(stream)
+    release.push(meter.stop)
     // A phone that turns its screen off stops recording.
     const awake = navigator.wakeLock?.request('screen').catch(() => null)
     release.push(() => void awake?.then(lock => lock?.release()))
@@ -98,10 +95,7 @@ export const captureMicrophone = async (): Promise<Capture> => {
     const stopped = new Promise<void>(resolve => recorder.addEventListener('stop', () => resolve(), {once: true}))
     recorder.start(PIECE_MS)
     return {
-      level: () => {
-        analyser.getFloatTimeDomainData(samples)
-        return Math.min(1, 4 * Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length))
-      },
+      level: meter.level,
       stop: async () => {
         if (recorder.state !== 'inactive') recorder.stop()
         await Promise.race([stopped, new Promise(resolve => setTimeout(resolve, STOP_MS))])
@@ -244,7 +238,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     try {
       const webm = await (await taken.capture.stop()).arrayBuffer()
       if (!webm.byteLength) forget(roomId, taken.kept)
-      state = review(webm, taken.levels, taken.kept)
+      state = review(webm, await orMeasured(taken.levels, webm), taken.kept)
     } catch (error) {
       letGo(taken.kept)
       state = {phase: 'none', error: explain(error)}

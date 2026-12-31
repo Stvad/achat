@@ -174,6 +174,19 @@ it('keeps a recording it can’t repackage as it is, but not one with nothing in
   expect(recorder.of('!b')).toEqual({phase: 'none', error: 'Nothing was recorded.'})
 })
 
+it('takes the wave from the recorded sound if none was measured while recording', async () => {
+  const {recorder, microphone, sent} = setUp()
+  microphone.level = () => 0
+  vi.stubGlobal('OfflineAudioContext', class {
+    decodeAudioData = async () => ({getChannelData: () => Float32Array.from({length: 300}, (_, i) => [.05, .1, .2][Math.floor(i / 100)])})
+  })
+  await recorder.start('!a')
+  vi.advanceTimersByTime(300)
+  await recorder.send('!a')
+  expect(sent.mock.calls[0][1].voice!.waveform.map(level => +level.toFixed(2))).toEqual([.25, .5, 1])
+  vi.unstubAllGlobals()
+})
+
 it('turns the microphone off when recording fails to start', async () => {
   const track = {stop: vi.fn()}
   vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
