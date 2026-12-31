@@ -51,7 +51,7 @@ export const answerOnce = ({roomId, trustIssue}: Pick<Arrival, 'roomId' | 'trust
       throw error
     }
   }
-  return text => answer(text).catch((error: unknown) => {
+  return (text: unknown) => answer(text).catch((error: unknown) => {
     console.warn('An extension’s answer wasn’t sent', error) // most of them don't look at that themselves
     throw error
   })
