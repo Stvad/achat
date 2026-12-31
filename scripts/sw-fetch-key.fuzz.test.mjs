@@ -119,11 +119,11 @@ it.each([
 
 it.each([
   ['can’t be read as long as a page sleeps that is writing it', () => new Promise(() => {})], ['can’t be read', async () => { throw new DOMException('', 'TimeoutError') }],
-])('says that it’s switched off also while the login %s', async (_, borrowLogin) => {
-  const phoneHere = await phone({isNewChain: true})
-  phoneHere.borrowLogin.mockImplementation(borrowLogin)
-  phoneHere.server.isOn = () => Response.json({on: false})
-  expect((await phoneHere.read()).why).toBe('switched off')
+])('says that it’s switched off also while the login %s', async (_, login) => {
+  const {read, server, borrowLogin} = await phone({isNewChain: true})
+  borrowLogin.mockImplementation(login)
+  server.isOn = () => Response.json({on: false})
+  expect((await read()).why).toBe('switched off')
 })
 
 it('asks nothing more from when it’s switched off, also where it was on before', async () => {
