@@ -299,14 +299,14 @@ describe('what Settings hears about the notes', () => {
     return answers[0]
   }
 
-  it('says since when this service worker is the one here, and that it can keep notes, and leaves nothing of the try', async () => {
+  it('says since when this service worker is the one here, and that it can keep notes, also if several lists ask at once', async () => {
     const phone = start()
     const before = Date.now()
     await phone.fire('activate', {})
     const answer = await asked(phone)
     expect(answer).toEqual({since: expect.any(Number), ms: expect.any(Number)})
     expect(answer.since).toBeGreaterThanOrEqual(before)
-    expect([...phone.stored.keys()]).not.toContain('/tried')
+    expect((await Promise.all([asked(phone), asked(phone), asked(phone)])).filter(({failure}) => failure)).toEqual([])
   })
 
   it('says why nothing can be kept', async () => {
@@ -314,11 +314,16 @@ describe('what Settings hears about the notes', () => {
     phone.stored.set = () => { throw new DOMException('Full', 'QuotaExceededError') }
     await phone.fire('activate', {})
     expect(await asked(phone)).toMatchObject({since: undefined, failure: 'QuotaExceededError'})
+    phone.stored.set = () => { throw new Error('The browser’s storage doesn’t answer.') }
+    expect(await asked(phone), 'achat’s own words, where a name says nothing').toMatchObject({failure: 'The browser’s storage doesn’t answer.'})
   })
 
   it('notices if the browser says it kept something, and didn’t', async () => {
     const phone = start()
+    const set = phone.stored.set.bind(phone.stored)
     phone.stored.set = () => phone.stored
+    expect(await asked(phone)).toMatchObject({failure: 'not kept'})
+    set('/tried', Response.json({at: Date.now() - 1})) // from a time when it still did
     expect(await asked(phone)).toMatchObject({failure: 'not kept'})
   })
 })

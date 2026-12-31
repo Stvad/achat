@@ -27,7 +27,7 @@ export const aboutNotesKeeper = async (): Promise<string | undefined> => {
   const {since, ms, failure} = answer
   return [
     since !== undefined && `What shows notifications here is from ${new Date(since).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}. The one before may have noted less.`,
-    failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now: ${failure}, after ${ms} ms.`,
+    failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now (${ms} ms): ${failure.replace(/\.$/, '')}.`,
     waits,
   ].filter(Boolean).join(' ')
 }

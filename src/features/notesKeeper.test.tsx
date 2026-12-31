@@ -50,7 +50,7 @@ it('says that a newer service worker waits, whether the one that is there answer
 })
 
 it('says why no notes can be kept', async () => {
-  expect(await open(LastPushes, {answer: port => port.postMessage({ms: 7, failure: 'QuotaExceededError'})})).toContain('It can’t keep notes now: QuotaExceededError, after 7 ms')
+  expect(await open(LastPushes, {answer: port => port.postMessage({ms: 7, failure: 'QuotaExceededError'})})).toContain('It can’t keep notes now (7 ms): QuotaExceededError.')
 })
 
 it('says on an iPad why there are no taps, and elsewhere only that there are none', async () => {

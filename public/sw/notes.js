@@ -36,10 +36,10 @@
   const sayHowNotesGo = async (port, cache, since) => {
     const from = Date.now()
     const failure = await within(10 * KEEP_MS, cache.then(async kept => {
-      await kept.put('/tried', Response.json({}))
-      if (!await kept.match('/tried')) return 'not kept'
-      await kept.delete('/tried')
-    }).catch(error => error?.name ?? 'unknown error'), 'no answer')
+      await kept.put('/tried', Response.json({at: from}))
+      const {at} = await read(kept, '/tried') ?? {}
+      if (!(at >= from)) return 'not kept' // later if another list has asked, too
+    }).catch(({name, message}) => (name === 'Error' ? message : name)), 'no answer')
     port?.postMessage({since: await within(KEEP_MS, since), ms: Date.now() - from, ...(failure && {failure})})
   }
 
