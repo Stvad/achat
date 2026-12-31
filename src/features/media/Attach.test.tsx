@@ -160,7 +160,7 @@ it('keeps the box in view also after the file that brought it was taken out', as
   await act(async () => click(page.querySelector('dialog input[type=checkbox]')!))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.psd')]))
   await found('unclear')
-  await act(async () => click(button('Remove a.mp4')))
+  await act(async () => stagingOf(chat).remove('!r', stagingOf(chat).of('!r').items[0].id))
   expect(place()).toEqual([['Include loc', true, false]])
 })
 

@@ -170,7 +170,11 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   const looks = new Map<number, {done: Promise<void>; stop: AbortController}>()
   const look = (roomId: string, id: number, file: File | Promise<File>, stop = new AbortController()) => {
     const {signal} = stop
-    const place = file instanceof File ? attachments.location.look(file, signal) : file.then(file => attachments.location.look(file, signal))
+    const placeOf = (file: File) => attachments.location.look(file, signal).catch(() => {
+      signal.throwIfAborted()
+      return attachments.location.look(file, signal) // looks at the same file are one, and whoever ends it ends it for all
+    })
+    const place = file instanceof File ? placeOf(file) : file.then(placeOf)
     /** Another look has begun since, because something else is to go out. */
     const isOld = () => looks.has(id) && looks.get(id)!.stop !== stop
     const done = Promise.all([limits.get(id), place.then(place => { if (!isOld()) update(roomId, id, {place}) })])
@@ -431,7 +435,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const videos = items.filter(({video}) => video)
       if (size === before || (sending && !checking)) return
       videos.forEach(({id}) => setTries(roomId, id, 0))
-      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
+      show(roomId, {size, error: '', items: items.map(item => (item.video ? {...item, isChecked: false, evenWithPlace: false, isStuck: false, refused: null, place: 'none', video: {...item.video, done: null, smaller: null, failed: false}} : item))})
       videos.forEach(item => prepare(roomId, item))
     },
     setPhotoSize: (roomId, photoSize) => {
@@ -461,7 +465,8 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       const own = isKnown ? before.ids : ids
       const mine = Symbol('sending')
       sendings.set(roomId, mine)
-      change(roomId, {sending: true, checking: true, going: ids, behind: null, error: ''})
+      const isYes = chosen.every(({place, evenWithPlace}) => place !== 'unclear' || evenWithPlace) // one box for all of them
+      change(roomId, {items: isYes ? chosen : chosen.map(item => ({...item, evenWithPlace: false})), sending: true, checking: true, going: ids, behind: null, error: ''})
       /** Those that nobody has taken out since. */
       const left = () => of(roomId).items.filter(({id}) => ids.includes(id))
       try {
@@ -506,6 +511,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
         change(roomId, {error: (error as Error).message})
       }
       change(roomId, {sending: false, checking: false, going: [], ...of(roomId).behind !== 'away' && {behind: null}})
+      if (of(roomId).keepsPlaces) void settlePlaces(roomId) // a no from another device can be why a file is left
     },
   }
 }
