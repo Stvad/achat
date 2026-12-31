@@ -97,7 +97,7 @@ it('has the right place at once after the next start, also before it’s known w
   await settle()
   own.servers = null
   const {show} = begin()
-  expect(show()).toEqual(['', 100])
+  expect([show(), show()], 'however often it’s asked').toEqual([['', 100], ['', 100]])
   own.servers = [OWN]
   show()
   await settle()

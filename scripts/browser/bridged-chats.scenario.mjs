@@ -63,7 +63,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   await shot('settings')
   for (const roomId of [withFay, withMax, group]) await until('the bridge’s chats to be accepted', () => isIn(roomId))
   await page.goto(`${app}/#/`)
-  const row = name => page.locator('.room-list a, nav a').filter({has: page.locator('.room-name', {hasText: name})})
+  const row = name => page.locator('nav a').filter({has: page.locator('.room-name', {hasText: name})})
   await until('only the request to ask', async () => await page.getByText('You’re invited').count() === 1)
   await page.locator(`a[href="#/room/${encodeURIComponent(request)}"]`).click()
   await page.getByRole('main').getByRole('button', {name: 'Accept'}).click()
@@ -97,25 +97,31 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   await row('Chess club').getByText('You’re invited').waitFor()
   await mine('POST', `join/${encodeURIComponent(club)}`, {})
   await row('Uma').getByText('from last month').waitFor()
-  // Not `allInnerTexts`: a row that hasn't been drawn yet has none (`content-visibility`), so right after a start no name would be found.
+  // Not innerText: a row that hasn't been drawn yet has none (`content-visibility`).
   const place = async name => (await page.locator('.room-name').allTextContents()).findIndex(text => text.includes(name))
   await until('the club above and Uma below', async () => await place('Chess club') === 0 && await place('Uma') > await place('Hiking'))
   assert.equal(await row('Chess club').getByText('from the founders').count(), 0)
-  // Every order of the list since the start, because looking from here is often too late.
-  await page.addInitScript(() => {
-    const orders = window.testOrders = []
-    const watching = new MutationObserver(() => {
-      const rows = [...document.querySelectorAll('.room-name')].map(name => name.closest('a').textContent)
-      if (rows.length) orders.push(rows)
+  // Every order of the two since the start, because looking from here is often too late.
+  const both = [group, late].map(roomId => `.rooms a[href="#/room/${encodeURIComponent(roomId)}"]`).join()
+  await page.addInitScript(both => {
+    window.testOrders = []
+    new MutationObserver((_, watching) => {
+      const rows = [...document.querySelectorAll(both)].map(row => row.textContent)
+      // The engine can list a room before it knows its newest event.
+      if (rows.length === 2 && rows.some(row => row.includes('who brings the map?'))) window.testOrders.push(rows)
       if (rows.some(row => row.includes('from last month'))) watching.disconnect()
-    })
-    watching.observe(document, {childList: true, subtree: true, characterData: true})
-  })
+    }).observe(document, {childList: true, subtree: true, characterData: true})
+  }, both)
+  // Which bridges are her own is known only after the list was there, as with a slow connection.
+  const {promise: listed, resolve: answer} = Promise.withResolvers()
+  gate.meddle = async ({path}) => { if (path.endsWith('/account_data/dev.achat.invitations')) await listed }
   await page.reload()
+  await page.waitForFunction(() => window.testOrders?.length > 0)
+  answer()
   await row('Uma').getByText('from last month').waitFor()
-  // The engine can list a room before it knows its newest event.
-  const orders = (await page.evaluate(() => window.testOrders)).map(rows => [rows.findIndex(text => text.includes('who brings the map?')), rows.findIndex(text => text.includes('Uma') && !text.includes('Hiking'))]).filter(places => !places.includes(-1))
-  assert.ok(orders.length > 0 && orders.every(([hiking, uma]) => uma > hiking), `at once after a start, before anything is looked up: ${JSON.stringify(orders)}`)
+  gate.meddle = null
+  const orders = await page.evaluate(() => window.testOrders)
+  assert.ok(orders.every(([first]) => first.includes('who brings the map?')), `Hiking above Uma at every moment since the start: ${JSON.stringify(orders)}`)
   await until('the club to be above again', async () => await place('Chess club') === 0)
   await shot('joined-late')
   step('a chat that was full before she joined goes by its last message, but another room by her joining')
@@ -134,6 +140,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   assert.deepEqual([lists[fay.id], lists[max.id]], [[withFay], [withMax]])
   assert.deepEqual([withFay, group, request].filter(roomId => Object.values(lists).flat().includes(roomId)), [withFay], 'neither the group nor the request')
   assert.deepEqual([await modeOf(withFay), await modeOf(withMax), await modeOf(group), await modeOf(request)], ['all', 'mentions', null, null])
+  assert.deepEqual([await place('Chess club'), await row('Chess club').getByText('from the founders').count(), await place('Uma') > await place('Hiking')], [0, 0, true], 'still in their places long after everything was looked up')
   step('once nothing came for a while, also while achat was closed, it’s a direct chat that notifies, unless Alice had chosen something for it')
 
   await page.getByRole('button', {name: 'People', exact: true}).click()

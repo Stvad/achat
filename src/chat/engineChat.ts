@@ -114,7 +114,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const summary = remembered(toRoom)
   const roomsChanged = (messagesIn?: string) => {
     shownRooms = null
-    void changed(messagesIn)
+    return changed(messagesIn)
   }
 
   let wasLive = true
@@ -368,7 +368,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     listeners.add(listener)
     return () => void listeners.delete(listener)
   }
-  const {noteLeft, ...invitations} = createInvitations(core, {isLive: live.isLive, subscribe, join: joinIf})
+  // `joinedLate` goes by the servers in there.
+  const {noteLeft, ...invitations} = createInvitations({...core, changed: roomsChanged}, {isLive: live.isLive, subscribe, join: joinIf})
   const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
