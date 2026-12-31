@@ -62,6 +62,15 @@ describe('an answer to the last question', () => {
     }
   })
 
+  it('isn’t one if somebody writes @Claude on a voice message, which means something new', async () => {
+    const voice = {msgtype: 'm.audio', url: 'mxc://x/voice', 'org.matrix.msc3245.voice': {}}
+    await endWith(QUESTION)
+    const {id} = await add(OWNER, 'Voice message.ogg', voice)
+    await world.edit(OWNER, id, {...voice, filename: 'Voice message.ogg', body: '@Claude never mind, show the year'})
+    expect(world.briefs[1]).toMatchObject({request: '(transcript) @Claude never mind, show the year'})
+    expect(world.briefs[1]).not.toHaveProperty('answers_question')
+  })
+
   it('may be written as an answer to that message, or to the one that says that the session has ended', async () => {
     for (const which of ['question', 'end']) {
       await enter()

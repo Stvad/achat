@@ -20,7 +20,7 @@ const IS_ABOUT = new RegExp(String.raw`^(?:(?:[^,.?!]{1,40},\s+)?${GOES_ON}|(?:a
 /** Other things of that name. */
 const IS_OTHER = /^(?:Code|Opus|Sonnet|Haiku|Pro|Max|AI|Desktop)\b/
 
-const PRAISE = 'thanks|thank|cheers|great|good|nice|perfect|awesome|cool|wow|lovely|amazing|excellent|brilliant|beautiful|gorgeous|funny|hilarious|impressed|happy|welcome|sorry|love|loves|like (?:it|this|that)|the best|a star|see you|keep it up|well done|much better|works? (?:well|fine|now)|you were right|mind(?! the)|worries|worry'
+const PRAISE = 'cheers|great|good|nice|perfect|awesome|cool|wow|lovely|amazing|excellent|brilliant|beautiful|gorgeous|funny|hilarious|impressed|happy|welcome|sorry|love|loves|like (?:it|this|that)|the best|a star|see you|keep it up|well done|much better|works? (?:well|fine|now)|you were right|mind(?! the)|worries|worry'
 /** In what somebody wants or misses, also if there's praise in it. */
 const WANTS = String.raw`\?|n['’]t\b(?! worry)|['’]d\b|\b(?:not|no(?! worries)|nothing|never(?! mind)|too(?= \w)|but|if|more|only|again|please|can|could|should|would|want|need|make|change|add|fix|find|show|wrong|missing|broken|slow|gone|lost|stuck|weird)\b`
 const IS_THANKS = new RegExp(String.raw`^(?!.*(?:${WANTS}))(?:(?:that|this|it|you|the|my|i|we|no|never|don|so|well|oh|now|ha\w*|very|really|all|\w+['’]\w+)\b.*\s)?(?:${PRAISE})\b|^(?:(?:okay|oh|ah|well|now),? )*(?:thanks|thank you)\b(?!.*(?:\?|\bplease|\bbut|\bcan you|\bcould you))`, 'i')

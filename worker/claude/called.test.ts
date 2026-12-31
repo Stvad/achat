@@ -37,7 +37,7 @@ describe('is a call', () => {
     'Claude, when somebody replies to me I want to see it straight away, even if the room is muted.',
     "Claude, whenever I open a link it takes me out of the app, and I don't want that.", 'Claude, why is the text so small?', 'Claude, you forgot the dates.',
     "Claude, you said you'd fix the badge, so please do that now.", 'Claude. I still want bigger text.',
-    'Claude, no, left.',
+    'Claude, no, left.', 'Claude, the send button is hidden behind the keyboard, thanks.', 'Claude, the photos are blurry on my phone, thanks.',
   ])('“%s”, after a pause', heard => expect(afterName(heard)).not.toBeNull())
 
   it.each([
