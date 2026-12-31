@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {CodePart} from '@/app/extensionPoints'
 import type {Told} from './colourWorker'
-import {createColours, LONGEST, MOST_MS} from './colours'
+import {createColours, KEPT, LONGEST, MOST_MS} from './colours'
 
 const PARTS: CodePart[] = [{start: 0, end: 1, colour: 'number'}]
 const createWorker = () => {
@@ -80,6 +80,41 @@ it('waits for a slow connection, and tries again when there was none', async () 
   workers[1].tell('ready')
   workers[1].tell(PARTS)
   expect(await again).toBe(PARTS)
+})
+
+it('asks again for the same code in another language, and for what it no longer remembers', async () => {
+  const answer = async (code: string, language: string) => {
+    const found = find(code, language)
+    await settle()
+    workers[0].tell('ready')
+    workers[0].tell(PARTS)
+    await found
+  }
+  await answer('1', 'js')
+  await answer('1', 'python')
+  expect(workers[0].postMessage).toHaveBeenLastCalledWith({code: '1', language: 'python'})
+  for (let i = 0; i < KEPT; i++) await answer(`${i} more`, 'js')
+  await answer('1', 'js')
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(KEPT + 3)
+})
+
+it('gives the next worker all of its time when the one before broke', async () => {
+  const one = find('1', 'js')
+  const failed = expect(one).rejects.toThrow('offline')
+  await settle()
+  workers[0].tell('ready')
+  await vi.advanceTimersByTimeAsync(MOST_MS / 2)
+  workers[0].fail()
+  await failed
+  const two = find('2', 'js')
+  await settle()
+  await vi.advanceTimersByTimeAsync(MOST_MS)
+  workers[1].tell('ready')
+  workers[1].tell(PARTS)
+  await two
+  void find('3', 'js')
+  await settle()
+  expect(workers).toHaveLength(2)
 })
 
 it('leaves very long code alone', async () => {

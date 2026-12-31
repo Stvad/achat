@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import {codeColoursFacet, type CodeColours, type CodePart} from '@/app/extensionPoints'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {MOST} from './Coloured'
 import {Formatted} from './Formatted'
 
 let page: HTMLElement
@@ -48,6 +49,17 @@ it('leaves out what can’t be: outside of the code, over another, or no whole n
     .toBe('<pre><code><span class="code-string">12</span>3</code></pre>')
 })
 
+it('never cuts an emoji in two', async () => {
+  expect(await draw(block('a\u{1F389}b'), says([0, 2, 'number'], [2, 4, 'string'], [3, 4, 'name']))).toBe('<pre><code>a\u{1F389}<span class="code-name">b</span></code></pre>')
+})
+
+it('colours only so many stretches, and keeps the words after them', async () => {
+  const code = '1 '.repeat(MOST + 5)
+  await draw(block(code), says(...Array.from({length: MOST + 5}, (_, i): [number, number, 'number'] => [i * 2, i * 2 + 1, 'number'])))
+  expect(page.querySelectorAll('span')).toHaveLength(MOST)
+  expect(page.textContent).toBe(code)
+})
+
 it('asks the last one first, and goes on if it has nothing or fails', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const first = says([0, 1, 'number'])
@@ -67,4 +79,17 @@ it('never puts the colours of the code before on what it was changed to', async 
   expect(page.innerHTML).toBe('<pre><code>a</code></pre>')
   await act(async () => answer!([{start: 0, end: 1, colour: 'name'}]))
   expect(page.innerHTML).toContain('<span class="code-name">a</span>')
+})
+
+it('takes no answer that comes after that for newer code, or for another language', async () => {
+  const answers: ((parts: readonly CodePart[]) => void)[] = []
+  const runtime = resolveFacetRuntimeSync([codeColoursFacet.of({id: 'x', find: () => new Promise(resolve => { answers.push(resolve) })})])
+  const show = (html: string) => act(async () => root.render(<AppProvider chat={standIn({people: {me: '@me:x'}})} runtime={runtime}><Formatted roomId="!r" html={html} /></AppProvider>))
+  await show(block('1'))
+  await show(block('2'))
+  await act(async () => answers[1]([{start: 0, end: 1, colour: 'number'}]))
+  await act(async () => answers[0]([{start: 0, end: 1, colour: 'name'}]))
+  expect(page.innerHTML).toContain('<span class="code-number">2</span>')
+  await show(block('2', 'language-python'))
+  expect(page.innerHTML).toBe('<pre><code>2</code></pre>')
 })

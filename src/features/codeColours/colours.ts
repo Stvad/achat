@@ -3,14 +3,15 @@ import type {Asked, Told} from './colourWorker'
 
 /** Far more than it takes for code that somebody wrote, also on a slow phone. */
 export const MOST_MS = 2000
-/** Longer code stays plain. Each colour is an element of its own. */
-export const LONGEST = 20_000
-const KEPT = 200
+/** Longer code stays plain. The worst takes four times as long for twice the length. */
+export const LONGEST = 10_000
+/** Blocks whose colours are remembered. */
+export const KEPT = 100
 
 type Work = Pick<Worker, 'postMessage' | 'terminate' | 'onmessage' | 'onerror'>
 const startWorker = (): Work => new Worker(new URL('./colourWorker.ts', import.meta.url), {type: 'module'})
 
-/** Works out colours in a worker, one block after the other. Somebody can write code for which highlight.js takes minutes, and
+/** Works out colours in a worker, one block after the other. Somebody can write code for which highlight.js takes seconds, and
  *  nothing but ending the worker stops it. */
 export const createColours = (start: () => Work = startWorker): CodeColours['find'] => {
   let running: {work: Work; isReady: boolean} | null = null

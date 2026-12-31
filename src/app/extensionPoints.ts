@@ -97,7 +97,8 @@ export interface CodePart {
 export interface CodeColours {
   id: string
   /** What isn't in the answer stays plain. `language` is what the sender called it, such as `js`. Without a name for it, nobody is
-   *  asked. With no parts, the next one is: the one contributed last comes first. */
+   *  asked. With no parts, the next one is: the one contributed last comes first.
+   *  So to keep a language plain, `change` the one that colours it. */
   find(code: string, language: string): Promise<readonly CodePart[]>
 }
 const codePart = shape<CodePart>({start: number, end: number, colour: word('comment', 'keyword', 'string', 'number', 'name', 'type', 'added', 'removed')})

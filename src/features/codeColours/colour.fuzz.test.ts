@@ -5,10 +5,10 @@ import {fuzz} from '@/fuzz.testing'
 import {usable} from '../text/Coloured'
 import {colour} from './colour'
 
-const language = fc.constantFrom('js', 'tsx', 'python', 'html', 'css', 'json', 'bash', 'diff', 'markdown', 'sql', 'php', 'cpp', 'yaml')
+const language = fc.constantFrom('js', 'tsx', 'python', 'html', 'css', 'scss', 'ruby', 'perl', 'json', 'bash', 'diff', 'markdown', 'sql', 'php', 'cpp', 'yaml')
 // Left out: \r and \0, which a parser of HTML changes
 const piece = fc.oneof(
-  fc.constantFrom('<', '>', '&', '&amp;', '"', '\'', '`', '${', '}', '//', '/*', '*/', '\n', '<script>', '</script>', '<span class="hljs-string">', '</span>', '#', '-', '+', 'const ', 'class A', ' 1 ', '\u{1F389}'),
+  fc.constantFrom('<', '>', '&', '&amp;', '"', '\'', '`', '${', '}', '//', '/*', '*/', '\n', '<script>', '</script>', '<span class="hljs-string">', '</span>', '#', '-', '+', 'const ', 'class A', ' 1 ', '\u{1F389}', '\\\u{1F389}', '$\u{1F389}'),
   fc.string({maxLength: 5}),
 )
 const code = fc.array(piece, {maxLength: 25}).map(all => all.join(''))
@@ -31,7 +31,8 @@ const numbersIn = (html: string) => {
 
 fuzz('each colour is on the characters that highlight.js means', 300, fc.property(language, code, (language, code) => {
   const parts = colour(code, language)
-  expect(usable(parts, code)).toEqual(parts)
+  const isWhole = (at: number) => !/^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(code.slice(Math.max(0, at - 1), at + 1))
+  expect(usable(parts, code)).toEqual(parts.filter(({start, end}) => isWhole(start) && isWhole(end)))
   const {found, length} = numbersIn(hljs.highlight(code, {language, ignoreIllegals: true}).value)
   expect(length).toBe(code.length)
   const isNumber = (at: number) => parts.some(({start, end, colour}) => colour === 'number' && start <= at && at < end)

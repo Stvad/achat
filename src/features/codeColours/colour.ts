@@ -1,5 +1,10 @@
 import hljs from 'highlight.js/lib/common'
+import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import powershell from 'highlight.js/lib/languages/powershell'
 import type {CodeColour, CodePart} from '@/app/extensionPoints'
+
+hljs.registerLanguage('dockerfile', dockerfile)
+hljs.registerLanguage('powershell', powershell)
 
 /** By what highlight.js calls it. What isn't here looks like what it's in. */
 const COLOURS: Partial<Record<string, CodeColour | 'plain'>> = {

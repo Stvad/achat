@@ -165,9 +165,11 @@ const run = async () => {
     const policy = (await fetch(`${url}/assets/${name}`)).headers.get('content-security-policy')
     assert.match(policy, /default-src 'none'.*, connect-src 'self'$/, `${name} must reach nothing but this address`)
   }
-  const videoWorkers = readdirSync('dist/assets').filter(name => name.startsWith('smallerWorker-'))
-  assert.equal(videoWorkers.length, 1, 'and so does the one for videos')
-  assert.match((await fetch(`${url}/assets/${videoWorkers[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
+  for (const start of ['smallerWorker-', 'colourWorker-']) {
+    const found = readdirSync('dist/assets').filter(name => name.startsWith(start))
+    assert.equal(found.length, 1, `and so does the one for ${start}`)
+    assert.match((await fetch(`${url}/assets/${found[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
+  }
   assert.deepEqual(await (await fetch(`${url}/push/key`)).json(), {publicKey: vapidPublicKey(vapid)})
   step('the app is still served with its security headers, beside the Worker')
 
