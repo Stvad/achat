@@ -451,6 +451,18 @@ describe('without a connection', () => {
       expect(ids(reminders)).toEqual(['two'])
     })
 
+    it('anew when syncing comes back once more, while the question before still waits', async () => {
+      const {reminders, engine, server, emit} = await setUpCounted({isUnreachable: true, copy: OLD, sync: 'offline'})
+      const {sealedData} = engine.rpc.account
+      engine.rpc.account.sealedData = () => new Promise(() => {})
+      emit(live)
+      engine.rpc.account.sealedData = sealedData
+      Object.assign(server, {isUnreachable: false, sync: 'live'})
+      emit(live)
+      await vi.advanceTimersByTimeAsync(0)
+      expect([ids(reminders), reminders.isCopy()]).toEqual([['two'], false])
+    })
+
     it('for news that it couldn’t get, as soon as syncing works', async () => {
       const {reminders, server, emit} = await setUpCounted({content: OLD})
       expect(ids(reminders)).toEqual(['one'])
