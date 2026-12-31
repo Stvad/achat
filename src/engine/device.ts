@@ -26,7 +26,10 @@ const inTime = <T>(work: Promise<T>): Promise<T> =>
 /** What else to forget, kept outside the engine. Each gets a chance, but can't hold up the rest. After anything it
  *  waited for, it must ask `wanted` before it takes away what a login has: this tab may have been frozen, and what's
  *  there now is the next one's. */
-type AlsoForget = ((wanted: () => boolean) => Promise<void>)[]
+type Forget = (wanted: () => boolean) => Promise<void>
+/** `atOnce` can't wait until the server and the engine have answered, or somebody may close achat before that. It's
+ *  forgotten once more at the end, because something can have been written since. */
+export interface AlsoForget {atOnce: Forget[]; atTheEnd: Forget[]}
 
 export const isErasing = (): boolean => localStorage.getItem(ERASING_KEY) !== null
 
@@ -58,7 +61,7 @@ const isNoted = (note: string | null): boolean => note === null || localStorage.
 type IsMine = () => Promise<boolean>
 
 /** Only while its note is there: after a tab was frozen, the data may be a new login's. */
-const erase = async (alsoForget: AlsoForget, note: string | null, isMine: IsMine): Promise<void> => {
+const erase = async (alsoForget: Forget[], note: string | null, isMine: IsMine): Promise<void> => {
   const wanted = () => isNoted(note)
   // What was too slow to wait for still has to finish.
   let finishedHere = false
@@ -90,27 +93,25 @@ const eraseWhile = async (wanted: () => boolean, alsoForget: (() => Promise<void
   throw isAll && isEmptied ? new NothingLeft(failure.message) : failure
 }
 
-/** What must go right away, and not only once the server and the engine have answered, or somebody closes achat before that. Returns it for `erase`,
- *  which waits for its end. It forgets the same things once more: something can have been written since. */
-const forgetNow = (atOnce: AlsoForget, note: string | null): AlsoForget =>
-  atOnce.map(forget => forget(() => isNoted(note))).map(work => {
-    work.catch(() => {}) // `erase` says so
-    return () => work
-  })
+/** Returns what waits for its end. That never fails: `erase` does the same again, and says so if it can't. */
+const forgetNow = (atOnce: Forget[], note: string | null): Forget => {
+  const begun = Promise.allSettled(atOnce.map(forget => forget(() => isNoted(note))))
+  return async () => void await begun
+}
 
 /** Ends the engine and deletes every login, message and key on this device. Rejects if some may be
- *  left: a new page, where nothing has them open, must then call `finishErasing`. `atOnce` is what of `alsoForget` can't wait. */
-export const wipe = async (engine: Engine, alsoForget: AlsoForget, isMine: IsMine, atOnce: AlsoForget): Promise<void> => {
+ *  left: a new page, where nothing has them open, must then call `finishErasing`. */
+export const wipe = async (engine: Engine, {atOnce, atTheEnd}: AlsoForget, isMine: IsMine): Promise<void> => {
   const note = noteErasing()
   const begun = forgetNow(atOnce, note)
   await engine.stop()
-  await erase([...alsoForget, ...begun], note, isMine)
+  await erase([...atOnce, ...atTheEnd, begun], note, isMine)
 }
 
 /** Must come before the engine starts: a login made while this is unfinished would be erased too. */
-export const finishErasing = async (alsoForget: AlsoForget, isMine: IsMine): Promise<void> => {
+export const finishErasing = async ({atOnce, atTheEnd}: AlsoForget, isMine: IsMine): Promise<void> => {
   const note = localStorage.getItem(ERASING_KEY)
-  if (note !== null) await erase(alsoForget, note, isMine)
+  if (note !== null) await erase([...atOnce, ...atTheEnd], note, isMine)
 }
 
 /** Whose messages and keys from other logins are on this device, the same person's included. Erasing takes
@@ -148,7 +149,7 @@ export const afterSignOut = async ({rpc}: Engine, userId: string): Promise<After
 }
 
 /** Ends every session on the server where possible, then wipes this device's local data. */
-export const signOut = async (engine: Engine, alsoForget: AlsoForget, isMine: IsMine, atOnce: AlsoForget): Promise<void> => {
+export const signOut = async (engine: Engine, {atOnce, atTheEnd}: AlsoForget, isMine: IsMine): Promise<void> => {
   const note = noteErasing() // already here, in case the page closes before the server answers
   const begun = forgetNow(atOnce, note)
   const {session} = engine.rpc
@@ -157,5 +158,5 @@ export const signOut = async (engine: Engine, alsoForget: AlsoForget, isMine: Is
   // Signing in again as someone else leaves the earlier account behind.
   for (const {account_id} of await inTime(session.listAccounts()).catch(() => [])) await inTime(session.removeAccount({account_id})).catch(failed)
   await engine.stop()
-  await erase([...alsoForget, ...begun], note, isMine)
+  await erase([...atOnce, ...atTheEnd, begun], note, isMine)
 }

@@ -137,11 +137,19 @@ it('leaves nothing behind when signing out, even offline', async () => {
   expect(told.at(-1)).toEqual({path: '/push/reminders/forget', body: {list: LIST, endpoint: SUBSCRIPTION.endpoint}})
 })
 
+it('tells the server at sign-out right away, whatever still waits for its turn', async () => {
+  await sync(planned(reminder('one')))
+  told = []
+  void (await import('@/features/pushSubscription')).exclusively(() => new Promise(() => {}))
+  void forgetReminderPushes(() => true)
+  await vi.waitFor(() => expect(told.map(({path}) => path)).toEqual(['/push/reminders/forget']))
+})
+
 it('also ends what a change still running told the server while signing out', async () => {
   const saving = sync(planned(reminder('one')))
   await vi.waitFor(() => expect(stored.has('achat.reminder-push')).toBe(true))
   await Promise.all([forgetReminderPushes(() => true), saving])
-  expect(told.map(({path}) => path)).toEqual(['/push/reminders/sync', '/push/reminders/forget'])
+  expect(told.at(-1)!.path).toBe('/push/reminders/forget')
   expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
 })
 

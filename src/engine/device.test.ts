@@ -35,9 +35,9 @@ const never = () => new Promise(() => {})
 type Forget = ((wanted: () => boolean) => Promise<void>)[]
 /** By default no other tab has taken over. */
 const alone = async () => true
-const wipe = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.wipe(engine, forget, isMine, atOnce)
-const signOut = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.signOut(engine, forget, isMine, atOnce)
-const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing(forget, isMine)
+const wipe = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.wipe(engine, {atOnce, atTheEnd: forget}, isMine)
+const signOut = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.signOut(engine, {atOnce, atTheEnd: forget}, isMine)
+const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing({atOnce: [], atTheEnd: forget}, isMine)
 
 // In Safari the note is kept by the process that also has the databases, and goes when that ends.
 it.each(['ending the engine', 'deleting'])('doesn’t take a note that got lost while %s for the end of erasing', async when => {
@@ -243,16 +243,16 @@ it.each(['signing out', 'erasing'])('has what can’t wait forgotten at once whe
   expect(done).toEqual(['at once: true'])
   answered.resolve()
   await ended
-  expect(done).toEqual(['at once: true', 'the server or the engine', 'the rest'])
+  expect(done).toEqual(['at once: true', 'the server or the engine', 'at once: true', 'the rest'])
 })
 
 it('isn’t done before what it began at once is over', async () => {
   databasesNamed()
   const over = Promise.withResolvers<void>()
-  let isDone = false
-  const ended = signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, [() => over.promise]).then(() => { isDone = true })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  expect([isDone, isErasing()]).toEqual([false, true])
+  const runs = [over.promise, Promise.resolve()]
+  const ended = signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, [() => runs.shift()!])
+  await new Promise(resolve => setTimeout(resolve))
+  expect(isErasing()).toBe(true)
   over.resolve()
   await ended
   expect(isErasing()).toBe(false)

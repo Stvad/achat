@@ -76,21 +76,32 @@ export const subscribeToState = (listener: () => void): (() => void) => {
   return () => listeners.delete(listener)
 }
 
-const connect = async (registrar: Registrar): Promise<void> => {
+/** Goes up when this tab forgets all this. */
+let forgotten = 0
+/** In its turn. It stops once somebody has signed out since: the choice is gone then, and it would leave the default one. */
+const connectInTurn = (registrar: Registrar, isWanted = () => true): Promise<void> => {
+  const before = forgotten
+  const isOver = () => forgotten !== before || !isWanted()
+  return exclusively(() => connect(registrar, isOver))
+}
+const connect = async (registrar: Registrar, isOver: () => boolean): Promise<void> => {
   const manager = await pushManager()
   const before = load()?.registered
   let subscription = await manager.getSubscription()
   // The server forgets a device once the push service says its subscription is dead. Registering
   // the same one again would never deliver anything.
   const wasRejected = before?.session === registrar.session && !(await registrar.isRegistered(before.key))
+  if (isOver()) return
   if (subscription && wasRejected) {
     await subscription.unsubscribe()
     subscription = null
   }
   const {endpoint, keys} = (subscription ?? await newSubscription(manager)).toJSON()
   const key = keys!.p256dh
+  if (isOver()) return
   // First, because without it the service worker shows only that something came.
   await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
+  if (isOver()) return
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
   holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
@@ -99,7 +110,7 @@ const connect = async (registrar: Registrar): Promise<void> => {
 
 export const turnOnMessagePush = async (registrar: Registrar): Promise<void> => {
   await askPermission()
-  await exclusively(() => connect(registrar))
+  await connectInTurn(registrar)
 }
 
 export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
@@ -116,9 +127,7 @@ export const showInNotifications = async (registrar: Registrar, show: Shown): Pr
   save({...load(), wanted: true, show})
   await rememberShown()
   await closeNotifications(isAboutMessages) // they may say more than is wanted now
-  await exclusively(async () => {
-    if (load()?.wanted) await connect(registrar) // not after signing out meanwhile
-  })
+  await connectInTurn(registrar, () => load()?.wanted === true) // it can be turned off meanwhile
 }
 
 /** Only this device goes by it, so the homeserver needn't know. */
@@ -138,7 +147,7 @@ export const keepMessagePushWorking = (registrar: Registrar): (() => void) => {
   const check = () => {
     failed = false
     if (readState().kind !== 'on') return
-    exclusively(() => connect(registrar)).catch(async error => {
+    connectInTurn(registrar).catch(async error => {
       failed = true
       console.warn('Notifications could not be renewed', error)
       // Offline is not broken: the subscription is still there and the next start tries again.
@@ -325,6 +334,7 @@ export const forgetNotifications = async (wanted: () => boolean): Promise<void> 
     localStorage.removeItem(STORAGE_KEY)
     setState(readState())
   }
+  forgotten++
   forget()
   const results = await Promise.allSettled([
     wipe(wanted),

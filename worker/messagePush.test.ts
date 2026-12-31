@@ -196,6 +196,54 @@ describe('message notifications', () => {
     expect(withContents, 'the next start tells it').toBe(false)
   })
 
+  it.each(['waits for its turn', 'asks whether this device is known', 'gets a new subscription', 'keeps what may be shown', 'tells the homeserver'])('leaves nothing after signing out while the registration %s', async when => {
+    await messages.turnOnMessagePush(registrar)
+    await messages.showInNotifications(registrar, 'name')
+    const [reached, goOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const at = async (step: string) => {
+      if (step !== when) return
+      reached.resolve()
+      await goOn.promise
+    }
+    let isOut = false
+    const late: string[] = []
+    const note = (what: string) => { if (isOut) late.push(what) }
+    vi.stubGlobal('keptForNotifications', {forget: async () => true, make: async () => ({put: async (_: string, answer: Response) => {
+      note(await answer.text())
+      await at('keeps what may be shown')
+    }})})
+    if (when === 'waits for its turn') void (await import('@/features/pushSubscription')).exclusively(() => at(when))
+    if (when === 'gets a new subscription') subscription = null
+    const subscribe = pushManager.subscribe
+    pushManager.subscribe = async () => {
+      await at('gets a new subscription')
+      return subscribe()
+    }
+    const stop = messages.keepMessagePushWorking({...registrar, isRegistered: async () => {
+      await at('asks whether this device is known')
+      return true
+    }, register: async () => {
+      note('registered')
+      await at('tells the homeserver')
+    }})
+    await reached.promise
+    const forgotten = messages.forgetNotifications(() => true)
+    isOut = true
+    goOn.resolve()
+    await forgotten
+    stop()
+    pushManager.subscribe = subscribe
+    expect([late, stored.has('achat.notifications'), subscription]).toEqual([[], false, null])
+  })
+
+  it('isn’t turned on again by a choice that waited for its turn', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const off = messages.turnOffMessagePush(registrar)
+    const chosen = messages.showInNotifications(registrar, 'name')
+    await Promise.all([off, chosen])
+    expect([server.size, subscription]).toEqual([0, null])
+  })
+
   it('ends the subscription at sign-out even if the server never hears of it', async () => {
     const forget = vi.fn(async () => {})
     vi.stubGlobal('keptForNotifications', {forget})
