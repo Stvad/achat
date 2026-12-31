@@ -24,6 +24,7 @@ const start = answers => {
     const path = pathOf(request)
     asked.push(path)
     if (!answers[path]) return new Promise(() => {})
+    await new Promise(resolve => setTimeout(resolve, answers[path].afterMs ?? 0))
     return new Response(new ReadableStream({start: body => answers[path](text => body.enqueue(new TextEncoder().encode(text)), () => body.close())}), {headers: {'content-type': path === '/' ? 'text/html' : 'text/javascript'}})
   }
   const self = {addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'}, clients: {matchAll: async () => []}}
@@ -78,6 +79,22 @@ it('goes on waiting for a slow one, however long it takes', async () => {
   await vi.advanceTimersByTimeAsync(2 * MINUTE)
   expect(page['wait 0']).toBeGreaterThan(14 * MINUTE)
   expect(stored.has('/')).toBe(true)
+})
+
+it.each([
+  ['opens it', 1, ({ask}) => ask('/', 'navigate')], ['asks for the newest', 1, ({tell}) => tell('keep-newest')],
+  ['has started without it', 2, ({tell}) => tell({started: '/assets/index-1.js', engine: 'e1'})], // to see whether that's the one that runs, then to keep it
+])('goes on waiting for a slow page of achat too, when somebody %s', async (_, times, begin) => {
+  const over = begin(start({'/': slowly(10, 45_000)}))
+  await vi.advanceTimersByTimeAsync(20 * MINUTE)
+  expect(over.at ?? over['wait 0']).toBeGreaterThan(times * 6.5 * MINUTE)
+})
+
+it('counts it, too, when a server that was slow to answer begins to', async () => {
+  const late = Object.assign((send, end) => void setTimeout(() => whole('code')(send, end), 50_000), {afterMs: 50_000})
+  const file = start({'/assets/index-1.js': late}).ask('/assets/index-1.js')
+  await vi.advanceTimersByTimeAsync(3 * MINUTE)
+  expect(file['wait 0']).toBeGreaterThan(1.5 * MINUTE)
 })
 
 it('keeps what comes after all, once nobody waits for it any more', async () => {

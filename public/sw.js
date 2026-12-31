@@ -59,7 +59,7 @@ const keepWhole = async (response, start) => {
     const before = await keptText('/')
     if (start < newestKept) return
     // Or it's what is out since an engine was taken back. What the server answers now is.
-    if (mayBeOlder(text, start)) return await keepWhole(await fetch('/', {cache: 'no-store'}), ++starts)
+    if (mayBeOlder(text, start)) return await keepWhole(await download('/', {cache: 'no-store'}), ++starts)
     newestKept = start
     if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
@@ -122,7 +122,7 @@ const settle = async (entry, engine) => {
   let own = newest.includes(entry) ? await keptPage(NEWEST) : null
   if (!own && !kept.includes(entry)) {
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
-    const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
+    const page = await download('/', {cache: 'no-cache'}).catch(() => null)
     if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
@@ -141,7 +141,7 @@ const settle = async (entry, engine) => {
   // Looks no further for an older one: the browser can stop this at any time, and then that would open.
   if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
-    const next = own ?? await fetch('/', {cache: 'no-cache'})
+    const next = own ?? await download('/', {cache: 'no-cache'})
     const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
     const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
@@ -162,7 +162,7 @@ const settle = async (entry, engine) => {
 }
 
 const page = event => {
-  const fresh = fetch(event.request)
+  const fresh = download(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
     visit()
@@ -230,15 +230,7 @@ const load = path => {
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const both = {visit: visits, heardAt: Date.now()}
-  const heard = () => {
-    both.heardAt = Date.now()
-    pieces++
-  }
-  const answer = fetch(path, {cache: 'no-cache'}).then(response => {
-    heard()
-    follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
-    return response
-  })
+  const answer = download(path, {cache: 'no-cache'}, () => { both.heardAt = Date.now() })
   const kept = answer.then(async response => {
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
     // Unless an earlier download has ended after all: this one can still break off.
@@ -260,6 +252,17 @@ const load = path => {
 
 /** One more with each piece that any download brings. */
 let pieces = 0
+/** All that comes from achat's server for opening achat comes through here, or `untilQuiet` wouldn't know of it. */
+const download = async (request, options, heard = () => {}) => {
+  const hear = () => {
+    heard()
+    pieces++
+  }
+  const response = await fetch(request, options)
+  hear()
+  follow(response.clone(), hear).catch(() => {}) // whoever waits for the answer hears that it broke off
+  return response
+}
 /** So often is looked, and after so many looks in a row without a piece nothing more is expected. Looks, not time: while the device sleeps there are none. */
 const [LOOK_MS, QUIET_LOOKS] = [10_000, 6]
 const untilQuiet = async () => {
@@ -321,7 +324,7 @@ const noteNoRoom = async path => {
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
   visit()
-  const response = await fetch('/', {cache: 'no-store'})
+  const response = await download('/', {cache: 'no-store'})
   const copy = response.clone()
   await keepWhole(response, ++starts).catch(async error => {
     console.warn('The newest version isn’t kept', error)
