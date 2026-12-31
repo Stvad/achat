@@ -117,6 +117,15 @@ it.each([
   expect(asked).toEqual([])
 })
 
+it.each([
+  ['can’t be read as long as a page sleeps that is writing it', () => new Promise(() => {})], ['can’t be read', async () => { throw new DOMException('', 'TimeoutError') }],
+])('says that it’s switched off also while the login %s', async (_, borrowLogin) => {
+  const phoneHere = await phone({isNewChain: true})
+  phoneHere.borrowLogin.mockImplementation(borrowLogin)
+  phoneHere.server.isOn = () => Response.json({on: false})
+  expect((await phoneHere.read()).why).toBe('switched off')
+})
+
 it('asks nothing more from when it’s switched off, also where it was on before', async () => {
   const {read, asked, server} = await phone({isNewChain: true})
   expect((await read()).why).toBeUndefined()
