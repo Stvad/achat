@@ -1,5 +1,5 @@
 import type {ChatCore} from './core'
-import {forgetKeptIds} from './keptIds'
+import {forgetKeptIds, readIds} from './keptIds'
 import {inTime} from './people'
 
 const KIND = 'achat.ignored'
@@ -17,18 +17,11 @@ const oneOf = (ids: readonly string[]): IsIgnored => {
  *  it's null for a moment, and then as if everybody were ignored. Another function each time that changes. */
 export const createIgnored = (core: ChatCore): (() => IsIgnored | null) => {
   const key = `${KIND} ${core.userId}`
-  const kept = (): readonly string[] | null => {
-    try {
-      const ids: unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
-      return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : null
-    } catch {
-      return null
-    }
-  }
   const keep = (ids: readonly string[]) => {
     try {
       localStorage.setItem(key, JSON.stringify(ids)) // also that it's nobody
     } catch (error) {
+      localStorage.removeItem(key) // rather nothing than what was true before
       console.warn('Who is ignored isn’t kept', error)
     }
   }
@@ -56,7 +49,7 @@ export const createIgnored = (core: ChatCore): (() => IsIgnored | null) => {
   }))
   return () => {
     if (!asked) {
-      const before = kept()
+      const before = readIds(key)
       now = before && oneOf(before)
       ask()
     }
