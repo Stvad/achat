@@ -1,5 +1,5 @@
 // What these tests take from the browser scenarios, with types.
-import type {MatrixClient} from 'matrix-js-sdk'
+import type {MatrixClient, MatrixEvent} from 'matrix-js-sdk'
 // @ts-expect-error A script without types.
 import * as fixture from '../scripts/browser/fixture.mjs'
 // @ts-expect-error A script without types.
@@ -14,15 +14,21 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 }
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted} = fixture as {
+export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
+  device(homeserver: string, user: string): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
+  eventsIn(client: MatrixClient, roomId: string): MatrixEvent[]
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
+  post(url: string, token: string | null, body?: object): Promise<Response>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
+  setUpRecovery(client: MatrixClient, user: string): Promise<string>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
+  /** `alice` compares emoji with `bob`, in short. */
+  verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
 }
