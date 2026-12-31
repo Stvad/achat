@@ -26,7 +26,7 @@ it('says which devices the server knows, and why it refused', () => {
   expect(broughtBy('/_matrix/client/v3/devices', '{"errcode":"M_FORBIDDEN","error":"No"}')).toBe('M_FORBIDDEN No')
 })
 
-it.each(['', 'null', '[]', '7', '{"rooms":null}', '{"extensions":{"e2ee":null}}', '<html>'])('takes any answer: %s', body => {
+it.each(['', 'null', '[]', '7', '{"rooms":null}', '{"extensions":{"e2ee":null}}', '{"device_keys":{"@a:b":null}}', '{"rooms":[{"type":"x","content":1,"event_id":7}]}', '<html>'])('takes any answer: %s', body => {
   expect(() => [SLIDING, '/_matrix/client/v3/keys/query', '/x'].map(path => broughtBy(path, body))).not.toThrow()
 })
 
@@ -44,9 +44,9 @@ it('keeps the scenarios beside each other apart, and what came first above', asy
 
 it('leaves out what was long before, and the middle of a long line', () => {
   const {note, read} = startTimeline()
-  for (let i = 0; i < 9; i++) note('page', `line ${i}`)
+  for (let i = 0; i < 9; i++) note('page', `line ${i}`, Date.now() - (i < 7 ? 60_000 : 0))
   note('page', `BEGINNING${'x'.repeat(5000)}END`)
-  const lines = read(3).split('\n')
+  const lines = read(30_000).split('\n')
   expect(lines).toHaveLength(4)
   expect(lines[0]).toBe('(7 lines before that)')
   expect(lines[2]).toMatch(/line 8$/)
@@ -111,8 +111,8 @@ it('shows what was never answered, however long ago it was asked', async () => {
   const url = 'https://x.example/_matrix/client/v3/rooms/!abcdefghijkl:localhost/members'
   await notingRequests(note, 'bob', async () => new Response('{}'))(url)
   void notingRequests(note, 'bob', () => new Promise(() => {}))(url)
-  for (let i = 0; i < 9; i++) note('page', `line ${i}`)
-  expect(read(2)).toMatch(/^ +[\d.]+ bob: → #\d+ GET v3\/rooms\/!abcdefgh…\/members \(never answered\)\n\(10 lines before that\)\n.*line 7\n.*line 8$/)
+  note('page', 'now', Date.now() + 60_000)
+  expect(read(-30_000)).toMatch(/^ +[\d.]+ bob: → #\d+ GET v3\/rooms\/!abcdefgh…\/members \(never answered\)\n\(3 lines before that\)\n.*page: now$/)
 })
 
 it('says whose a request is only if it says so itself, why it was refused, and nothing of what browsers ask by themselves', () => atGate((_, response) => response.writeHead(403).end('{"errcode":"M_FORBIDDEN","error":"No"}'), async (gate, read) => {
@@ -124,3 +124,18 @@ it('says whose a request is only if it says so itself, why it was refused, and n
   expect(read()).toMatch(/device 1: ← #\d+ 403 after \d+ ms M_FORBIDDEN No\n/)
   expect(read()).not.toContain('OPTIONS')
 }))
+
+it('says once what the engine complains of, and how often', () => {
+  const {note, read} = startTimeline()
+  const complaint = i => note('page', `warning WARN {session="${i}"}: can’t decrypt an event because the key for it isn’t here, and nobody has it`)
+  ;[1, 2].forEach(complaint)
+  note('page', 'click')
+  complaint(3)
+  expect(read()).toMatch(/^.*page: click\n.*session="3".*has it \(×3\)$/)
+})
+
+it('takes any address', async () => {
+  const {note, read} = startTimeline()
+  await notingRequests(note, 'bob', async () => new Response('{}'))('https://x.example/_matrix/%E0')
+  expect(read()).toMatch(/GET .*%E0/)
+})
