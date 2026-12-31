@@ -33,3 +33,24 @@ it('gets the picture of a quoted photo, whether its message is loaded or not', a
   await soon(() => expect(quoteIn('at once')?.picture).toBeTruthy())
   expect(await seen('at once')).toBe('small')
 })
+
+it('loses the picture once its sender hides the photo, although the message isn’t loaded', async () => {
+  const {alice, bob, newRoom, open} = await people()
+  const {id: room, say} = await newRoom('Old photos')
+  const file = await uploadEncrypted(bob, new TextEncoder().encode('small'))
+  const content = {msgtype: 'm.image', file, info: {mimetype: 'image/png', size: 40_000}}
+  const photo = await say('lake.png', content)
+  await Promise.all(Array.from({length: 60}, (_, i) => say(`filler ${i}`)))
+  await say('much later', {'m.relates_to': {'m.in_reply_to': {event_id: photo}}})
+  await keysInBackup(alice, 2)
+  const {chat, unlock, untilItHas, untilBobKnowsIt} = await open()
+  await untilItHas(room)
+  await unlock()
+  await untilBobKnowsIt()
+  const quote = () => chat.messages(room).find(({body}) => body === 'much later')?.replyTo ?? null
+  await soon(() => expect(quote()).not.toBeNull())
+  await chat.replies.load({roomId: room, replyTo: quote(), linked: []})
+  await soon(() => expect(quote()?.picture).toBeTruthy())
+  await say('* lake.png', {'m.new_content': {...content, body: 'lake.png', 'page.codeberg.everypizza.msc4193.spoiler': true}, 'm.relates_to': {rel_type: 'm.replace', event_id: photo}})
+  await soon(() => expect(quote()).toMatchObject({state: 'known', text: 'Photo', picture: null}))
+})
