@@ -5,7 +5,7 @@ import {readRoute} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
-  clearReactions, clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showUnreadCount,
+  clearReactions, clearReadNotifications, closeWhatSaysTooMuch, countAgain, declineMessagePush, keepMessagePushWorking, messagePushState, openKept, rememberRooms, showInNotifications, shownInNotifications, showOnlyCertain, showsOnlyCertain, showUnreadCount,
   subscribeToState, turnOnMessagePush, unreadPlaces, type Shown,
 } from './messagePush'
 import {createCounts} from './notificationCounts'
@@ -98,6 +98,7 @@ const useMessagePush = () => {
     turnOn: () => void attempt(() => turnOnMessagePush(notifications)),
     turnOff: () => void attempt(() => turnOffNotifications(chat)),
     show: (what: Shown) => void attempt(() => showInNotifications(notifications, what)),
+    showCertain: (only: boolean) => void attempt(() => showOnlyCertain(only)),
   }
 }
 
@@ -134,7 +135,7 @@ const Notice = () => {
 
 const CHOICES: Record<Shown, string> = {message: 'Name and message', name: 'Only who and where', nothing: 'Only that something came'}
 
-const WhatTheyShow = ({busy, choose}: {busy: boolean; choose: (what: Shown) => void}) => (
+const WhatTheyShow = ({busy, choose, chooseCertain}: {busy: boolean; choose: (what: Shown) => void; chooseCertain: (only: boolean) => void}) => (
   <fieldset className="notification-choices" disabled={busy}>
     <legend>What they show</legend>
     {Object.entries(CHOICES).map(([what, label]) => (
@@ -144,11 +145,18 @@ const WhatTheyShow = ({busy, choose}: {busy: boolean; choose: (what: Shown) => v
       </label>
     ))}
     <p className="quiet">Anyone who sees this device’s screen may read them, also while it’s locked.</p>
+    {shownInNotifications() === 'message' && <>
+      <label>
+        <input type="checkbox" checked={showsOnlyCertain()} onChange={event => chooseCertain(event.target.checked)} />
+        Show the text only if it’s certain who wrote it
+      </label>
+      <p className="quiet">Then chats from a bridge, such as Messenger, only say “New message”. Chats without encryption show it either way.</p>
+    </>}
   </fieldset>
 )
 
 const Notifications = () => {
-  const {state: {kind}, busy, failure, turnOn, turnOff, show} = useMessagePush()
+  const {state: {kind}, busy, failure, turnOn, turnOff, show, showCertain} = useMessagePush()
   if (kind === 'unsupported') return null
   return (
     <SettingsSection title="Notifications">
@@ -159,7 +167,7 @@ const Notifications = () => {
           {kind !== 'off' && <button className="secondary" onClick={turnOff}>Turn off</button>}
         </span>
       )}
-      {kind === 'on' && <WhatTheyShow busy={busy} choose={show} />}
+      {kind === 'on' && <WhatTheyShow busy={busy} choose={show} chooseCertain={showCertain} />}
       <AboutReactions />
       {kind === 'on' && <><MissingTexts /><LastPushes /><LastTaps /></>}
       <PushFailure failure={failure} />

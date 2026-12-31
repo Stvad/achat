@@ -41,7 +41,7 @@ export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
   return until(what, async () => {
     last = await beside.evaluate(async given => {
       const why = []
-      const read = await self.decryptMessage(given, (...said) => why.push(...said)).catch(error => { why.push(String(error)) })
+      const read = await self.decryptMessage({...given, onlyCertain: true}, (...said) => why.push(...said)).catch(error => { why.push(String(error)) })
       return {isThere: !!read, why}
     }, message)
     return last.isThere || (mayBeUnsure && last.why.includes('not sure'))

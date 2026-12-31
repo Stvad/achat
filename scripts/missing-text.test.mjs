@@ -89,10 +89,19 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(phone.now(SECRET)[1]).toBe(SAID)
     expect(phone.history.map(({silent, renotify}) => ({silent, renotify}))).toEqual([{silent: false, renotify: true}, {silent: true, renotify: false}])
     expect(phone.history[1].actions).toEqual(phone.history[0].actions)
-    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', canWait: true, besideEngine: false})
+    expect(phone.self.fetchKey).toHaveBeenCalledWith({roomId: SECRET, sessionId: 'the key', sender: '@bob:x', onlyCertain: false, canWait: true, besideEngine: false})
     expect(last(phone)).toMatchObject({why: 'no key', later: 900, isFilled: true, fetched: {ms: 900, isRenewed: true}})
     expect(phone.kept['/texts']).toMatchObject({shown: 0, filled: 1})
     expect(JSON.stringify(phone.kept['/texts'])).not.toMatch(/Dinner|Bob|the key/)
+  })
+
+  it('puts in no text that isn’t surely certain once the person has chosen that meanwhile', async () => {
+    const [phone, before] = [closed(), closed()]
+    before.kept['/show'] = {show: 'message', onlyCertain: true}
+    await Promise.all([phone.push(encrypted), before.push(encrypted)])
+    phone.kept['/show'] = {show: 'message', onlyCertain: true}
+    await vi.advanceTimersByTimeAsync(1500)
+    expect([phone, before].map(one => one.now(SECRET)[1])).toEqual([NEW, SAID])
   })
 
   it('leaves the address that a tap opens', async () => {

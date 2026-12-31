@@ -42,7 +42,7 @@ const swapIdentity = async ({user, before}) => {
 }
 
 export const run = async world => {
-  const {page, context, app, alice, bob, answers, step} = world
+  const {page, context, app, bob, answers, step} = world
   // It asks the server each time, also for a key that it has just had.
   serveWorker(answers, {changes: [['fetchKey', 'return last ? findKey(', 'return false ? findKey(']]})
   const auth = await signInWithTokens(world)
@@ -55,16 +55,20 @@ export const run = async world => {
 
   const one = await say('one')
   await say('two')
-  const said = await read({...one, sender: alice.getUserId()})
-  assert.equal(said.text, undefined, 'Bob’s message as if Alice had written it')
-  assert.equal((await read(one)).text, 'one')
-  step(`with another sender: ${said.why}`)
+  // As from a bridge, whose bot encrypts for others: Bob's key, and the homeserver says that somebody else wrote it.
+  const brought = {...one, sender: '@fay:bridge.example.org'}
+  const [said, saidCertain] = [await read(brought), await read({...brought, onlyCertain: true})]
+  assert.equal(said.text, 'one')
+  assert.equal(saidCertain.text, undefined, 'Bob’s message as if somebody else had written it')
+  assert.equal((await read({...one, onlyCertain: true})).text, 'one')
+  step(`with another sender: the text, and with only what’s certain: ${saidCertain.why}`)
 
   const real = await beside.evaluate(swapIdentity, {user: bob.getUserId()})
-  assert.equal((await read(one)).why, 'not sure')
-  await beside.evaluate(swapIdentity, {user: bob.getUserId(), before: real})
+  assert.equal((await read({...one, onlyCertain: true})).why, 'not sure')
   assert.equal((await read(one)).text, 'one')
-  step('no text from a device that its owner’s identity hasn’t signed')
+  await beside.evaluate(swapIdentity, {user: bob.getUserId(), before: real})
+  assert.equal((await read({...one, onlyCertain: true})).text, 'one')
+  step('with only what’s certain, no text from a device that its owner’s identity hasn’t signed')
 
   // Not known here where exactly the server's newest is, and a position after that deletes nothing.
   for (let by = 1; by <= 8; by++) {
