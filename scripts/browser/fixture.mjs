@@ -26,6 +26,8 @@ export default ({messageActionsFacet, roomStatusFacet, change, React: {createEle
 ]`
 export const PASSWORD = 'test-password'
 
+/** What can't get better by waiting: a check that asserts something, two of what there should be one of, and a page that's gone. */
+const isForGood = error => error.code === 'ERR_ASSERTION' || /strict mode violation|has been closed/.test(error.message)
 /** A check that fails says "not yet", as when a client hasn't heard of the room that it's asked about. If it stays so, that's in the error. */
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
@@ -38,6 +40,7 @@ export const until = async (what, check, ms = 10_000) => {
       last = undefined
       return value
     } catch (error) {
+      if (isForGood(error)) throw error
       last = error
     }
   }
@@ -86,12 +89,17 @@ export const devicesKnownTo = async (client, id) => [...(await client.getCrypto(
 export const untilHeard = (client, what, check, ms) => {
   let wakeAt = Date.now() + 2000
   return until(what, async () => {
-    const value = await check()
-    if (value || Date.now() < wakeAt) return value
+    const looked = await Promise.try(check).then(value => ({value}), error => ({error}))
+    const answer = () => {
+      if (looked.error) throw looked.error
+      return looked.value
+    }
+    if (looked.value || Date.now() < wakeAt) return answer()
     wakeAt = Date.now() + 2000
     await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
       method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
     }).catch(() => {}) // the wait goes on, and says what it waited for
+    return answer()
   }, ms)
 }
 

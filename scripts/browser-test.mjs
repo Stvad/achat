@@ -29,6 +29,7 @@ const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 const [nth, parts] = part.split('/').map(Number)
+if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
 // The longest first, so they aren't left for the end, nor all in one part.
 const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading', 'core', 'search']

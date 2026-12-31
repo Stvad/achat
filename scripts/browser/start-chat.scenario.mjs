@@ -116,10 +116,13 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('button', {name: new RegExp(bobId)}).click()
   await page.getByRole('button', {name: `${bobId.slice(1).split(':')[0]} is in it. Leave out`}).waitFor()
   await shot('new-group')
+  let asked
+  gate.meddle = async ({method, path, body}) => { if (method === 'POST' && /\/createRoom/.test(path)) asked = JSON.parse(body) }
   await page.getByRole('button', {name: 'Create group'}).click()
   await page.getByRole('heading', {name: 'Film night'}).waitFor()
   const film = (await until('Bob to be invited to the group', () => bob.getRooms().find(room => room.name === 'Film night'))).roomId
-  await until('it to be encrypted, as a group is unless told otherwise', async () => (await mine(film)).hasEncryptionStateEvent())
+  gate.meddle = null
+  assert.ok(asked.initial_state?.some(({type}) => type === 'm.room.encryption'), 'a group is encrypted from its first moment unless told otherwise')
   await bob.joinRoom(film)
   step('a new group is encrypted')
 
