@@ -29,11 +29,12 @@ fuzz('a list of members is never older than what a sync has said', 200, fc.async
     controller.close()
   }}))
   let told = new Map(onServer)
+  let news = Promise.withResolvers<void>()
   const server = (async (input, init) => {
     const url = String(input instanceof Request ? input.url : input)
     if (url.endsWith('/sync')) {
       const {back, body} = JSON.parse(init!.body as string) as (typeof syncs)[number]
-      while (!isOver && ROOMS.every(room => told.get(room) === onServer.get(room))) await sleep(10)
+      while (!isOver && ROOMS.every(room => told.get(room) === onServer.get(room))) await news.promise
       const rooms = Object.fromEntries(ROOMS.filter(room => told.get(room) !== onServer.get(room)).map(room => [room, {timeline: [{type: 'm.room.member'}], is: onServer.get(room)}]))
       told = new Map(onServer)
       await sleep(back)
@@ -55,8 +56,11 @@ fuzz('a list of members is never older than what a sync has said', 200, fc.async
   })()
   for (const event of story) {
     await vi.advanceTimersByTimeAsync(event.after)
-    if (event.kind === 'change') onServer.set(event.room, onServer.get(event.room)! + 1)
-    else {
+    if (event.kind === 'change') {
+      onServer.set(event.room, onServer.get(event.room)! + 1)
+      news.resolve()
+      news = Promise.withResolvers()
+    } else {
       open++
       void ask(`https://x.example/rooms/${encodeURIComponent(event.room)}/members`, {method: 'POST', body: JSON.stringify(event)}).then(async answer => {
         if (Number(await answer.text()) < heard.get(event.room)!) older.push(event.room)
@@ -66,6 +70,7 @@ fuzz('a list of members is never older than what a sync has said', 200, fc.async
   }
   await vi.advanceTimersByTimeAsync(100_000)
   isOver = true
+  news.resolve()
   await vi.advanceTimersByTimeAsync(100)
   expect({open, older}).toEqual({open: 0, older: []})
 }))
