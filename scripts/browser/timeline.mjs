@@ -3,20 +3,19 @@
 // (#808), and only the order shows that.
 import {AsyncLocalStorage} from 'node:async_hooks'
 
-const KEPT = 5000
 const SHOWN = 300
 const [BEGINNING, END] = [100, 300]
 const current = new AsyncLocalStorage()
+const repeating = new AsyncLocalStorage()
 
 /** The engine's lines say what's wrong at their end. */
 const shorten = text => text.length > BEGINNING + END ? `${text.slice(0, BEGINNING)} … ${text.slice(-END)}` : text
 
 export const startTimeline = () => {
   const start = Date.now()
-  let kept = []
+  const kept = []
   const note = (who, text, at = Date.now()) => {
     kept.push({who, text: shorten(String(text).replace(/\s+/g, ' ').trim()), at})
-    if (kept.length > KEPT * 2) kept = kept.slice(-KEPT)
   }
   return {
     note,
@@ -25,14 +24,21 @@ export const startTimeline = () => {
     /** In the order in which it happened: what a page notes arrives a little late. */
     read: (most = SHOWN) => {
       const all = kept.toSorted((a, b) => a.at - b.at)
-      const shown = all.slice(-most).map(({who, text, at}) => `${((at - start) / 1000).toFixed(3).padStart(8)} ${who}: ${text}`)
-      return [...(all.length > most ? [`(${all.length - most} more before that)`] : []), ...shown].join('\n')
+      const before = Math.max(0, all.length - most)
+      const answered = new Set(all.map(({text}) => /^← (#\d+)/.exec(text)?.[1]))
+      // A request that nobody has answered for long is worth more than how many lines ago it was.
+      const isOpen = ({text}) => { const [, nth] = /^→ (#\d+)/.exec(text) ?? []; return nth && !answered.has(nth) }
+      const inWords = ({who, text, at}) => `${((at - start) / 1000).toFixed(3).padStart(8)} ${who}: ${text}`
+      return [...all.slice(0, before).filter(isOpen).map(one => `${inWords(one)} (never answered)`), ...(before ? [`(${before} lines before that)`] : []), ...all.slice(before).map(inWords)].join('\n')
     },
   }
 }
 
 /** Notes for the scenario that this is called from. Take it at the start: what the network or a browser calls later belongs to none. */
 export const noteHere = () => current.getStore() ?? (() => {})
+
+/** For what is asked over and over until it says yes: what a client of ours asks for that isn't noted, or nothing else would be left. */
+export const unnoted = look => repeating.run(true, look)
 
 const nameOf = id => id.split(':')[0].slice(0, 8)
 const counted = all => Object.entries(Object.groupBy(all, one => one)).map(([one, {length}]) => length > 1 ? `${one} ×${length}` : one).join(', ')
@@ -42,7 +48,11 @@ const eventsIn = (value, room = '') => {
   if (Array.isArray(value)) return value.flatMap(one => eventsIn(one, room))
   if (!value || typeof value !== 'object') return []
   if (typeof value.type === 'string' && 'content' in value) return [{room, what: value.event_id ? `${value.type} ${value.event_id.slice(0, 6)}` : value.type}]
-  return Object.entries(value).flatMap(([key, inside]) => eventsIn(inside, key.startsWith('!') ? nameOf(key) : room))
+  return Object.entries(value).flatMap(([key, inside]) => {
+    if (!key.startsWith('!')) return eventsIn(inside, room)
+    const all = eventsIn(inside, nameOf(key))
+    return all.length ? all : [{room: nameOf(key), what: Object.keys(inside ?? {}).join(' ')}] // such as another count of what's unread
+  })
 }
 
 /** What an answer of the server brought, in a line. `path` is without its query. */
@@ -54,56 +64,68 @@ export const broughtBy = (path, body) => {
   if (!path.endsWith('/sync')) return ''
   const changed = (answer?.device_lists ?? answer?.extensions?.e2ee?.device_lists)?.changed ?? []
   const inRooms = Object.entries(Object.groupBy(eventsIn(answer), ({room}) => room)).map(([room, all]) => `${room || 'account'}: ${counted(all.map(({what}) => what))}`)
-  return [...(changed.length ? [`devices of ${changed.map(who => who.split(':')[0]).join(', ')}`] : []), ...inRooms].join('; ') || 'nothing new'
+  return [...(changed.length ? [`devices of ${changed.map(who => who.split(':')[0]).join(', ')}`] : []), ...inRooms].join('; ') || 'no events'
 }
 
-const isTelling = path => /\/(sync|keys\/query)$/.test(path)
+const isTelling = url => /\/(sync|keys\/query)(\?|$)/.test(url)
 const inShort = url => decodeURIComponent(new URL(url, 'http://x').pathname).replace(/^\/_matrix\/(client|media)\/(unstable\/)?/, '').replace(/([!$][^/:]{8})[^/]*/g, '$1…')
 
 let requests = 0
-/** Notes a request that reached a server of ours, and when all of its answer was sent. Gives where to put the parts of the answer. */
-export const noteRequest = (note, who, incoming, response) => {
-  if (incoming.method === 'OPTIONS') return () => {}
-  const [path] = incoming.url.split('?')
-  const [nth, asked, parts] = [++requests, Date.now(), []]
-  note(who, `→ #${nth} ${incoming.method} ${inShort(incoming.url)}`)
-  response.once('close', () => {
-    const brought = parts.length ? broughtBy(path, Buffer.concat(parts).toString()) : ''
-    note(who, `← #${nth} ${response.writableFinished ? response.statusCode : 'cut off'} after ${Date.now() - asked} ms ${brought}`)
-  })
-  return part => { if (isTelling(path) || response.statusCode >= 400) parts.push(part) }
+/** Notes a request, and gives what notes how it ended. */
+const noteAsked = (note, who, method, url) => {
+  const [nth, at, path] = [++requests, Date.now(), new URL(url, 'http://x').pathname]
+  note(who, `→ #${nth} ${method} ${inShort(url)}`)
+  return {
+    ended: (how, body = '') => note(who, `← #${nth} ${how} after ${Date.now() - at} ms ${broughtBy(path, body)}`),
+    say: text => note(who, `  #${nth} ${text}`),
+  }
 }
 
-/** Sends a client's requests, and notes them. */
+/** Notes a request that reached a server of ours, and when all of its answer was sent, whoever gave it. Gives what notes more about it. */
+export const noteRequest = (note, who, incoming, response) => {
+  if (incoming.method === 'OPTIONS') return () => {}
+  const {ended, say} = noteAsked(note, who, incoming.method, incoming.url)
+  const parts = []
+  for (const name of ['write', 'end']) {
+    const send = response[name]
+    response[name] = function (part, ...more) {
+      if (part && typeof part !== 'function' && (isTelling(incoming.url) || response.statusCode >= 400)) parts.push(Buffer.from(part))
+      return send.call(this, part, ...more)
+    }
+  }
+  response.once('close', () => ended(response.writableFinished ? response.statusCode : 'cut off', Buffer.concat(parts).toString()))
+  return say
+}
+
+/** Sends a client's requests with `send`, and notes them. */
 export const notingRequests = (note, who, send = fetch) => async (url, options) => {
-  const path = new URL(url).pathname
-  const [nth, asked] = [++requests, Date.now()]
-  const after = text => note(who, `← #${nth} ${text}`)
-  note(who, `→ #${nth} ${options?.method ?? 'GET'} ${inShort(url)}`)
+  if (repeating.getStore()) return send(url, options)
+  const {ended} = noteAsked(note, who, options?.method ?? 'GET', url)
   try {
     const response = await send(url, options)
-    const brought = isTelling(path) || !response.ok ? broughtBy(path, await response.clone().text()) : ''
-    after(`${response.status} after ${Date.now() - asked} ms ${brought}`)
+    ended(response.status, isTelling(url) || !response.ok ? await response.clone().text() : '')
     return response
   } catch (error) {
-    after(`failed after ${Date.now() - asked} ms: ${error.message} ${error.cause?.message ?? ''}`)
+    ended(`failed: ${error.message} ${error.cause?.message ?? ''}`)
     throw error
   }
 }
 
 /** Runs in the page. */
-const watchPage = () => {
+export const watchPage = () => {
   if (window !== top) return
-  const tell = (text, at = Date.now()) => window.noteForTimeline?.(text, at)
+  // Some scenarios put a clock of their own in their place later.
+  const [now, sinceStart] = [Date.now.bind(Date), performance.now.bind(performance)]
+  const tell = (text, at = now()) => window.noteForTimeline?.(text, at)
   const wordsOf = node => (node.nodeType === Node.ELEMENT_NODE && node.getAttribute('aria-label') || node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
   const called = target => target instanceof Element ? `${target.localName}${typeof target.className === 'string' && target.className ? `.${target.className.split(' ')[0]}` : ''} “${wordsOf(target)}”` : ''
   for (const type of ['pointerdown', 'click', 'keydown', 'beforeinput', 'focusin', 'close', 'toggle', 'submit', 'hashchange', 'popstate', 'resize', 'online', 'offline', 'pageshow', 'pagehide', 'visibilitychange']) {
     addEventListener(type, event => {
-      const ago = Math.round(performance.now() - event.timeStamp)
-      const late = ago > 20 ? ago : 0
+      const ago = Math.round(sinceStart() - event.timeStamp)
+      const late = ago > 20 && ago < 60_000 ? ago : 0 // or it's another clock
       const detail = {keydown: event.key, hashchange: location.hash, popstate: location.hash, resize: `${innerWidth}×${innerHeight}`, visibilitychange: document.visibilityState}[type] ?? ''
       // `timeStamp` is when it happened, and the page may hear of it later.
-      tell(`${type} ${detail} ${called(event.target)}${late ? ` (heard ${late} ms later)` : ''}`, Date.now() - late)
+      tell(`${type} ${detail} ${called(event.target)}${late ? ` (heard ${late} ms later)` : ''}`, now() - late)
     }, {capture: true, passive: true})
   }
   const SOME = 6

@@ -103,6 +103,7 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return true
   } catch (error) {
+    timeline.note('test', `failed: ${error.message}`)
     console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read()}`)
     await world.shot('failure')?.catch(() => {})
     return false
