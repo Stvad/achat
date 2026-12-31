@@ -340,7 +340,7 @@ const run = async () => {
   assert.equal(fires[3].brief.request, '@Claude make it pink')
   step('the owner’s invite lets an unlisted member start the same scheduled task')
 
-  // The edit looks as achat sends it: scripts/browser/spoken-name.scenario.mjs.
+  // The edit looks as achat sends it: engine-tests/transcript.test.ts.
   const speak = more => send(owner, {msgtype: 'm.audio', body: 'Voice message.ogg', url: uploaded.content_uri, 'org.matrix.msc3245.voice': {}, ...more})
   const transcribe = (voice, body) => {
     const content = {msgtype: 'm.audio', filename: 'Voice message.ogg', url: uploaded.content_uri, 'org.matrix.msc3245.voice': {}}

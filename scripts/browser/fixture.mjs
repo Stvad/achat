@@ -7,6 +7,7 @@ import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+import {lateHere, lateRequests} from './lateness.mjs'
 import {notePageErrors} from './problems.mjs'
 import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
 
@@ -14,8 +15,8 @@ import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './ti
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
 
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
-/** CI machines are slow, and every scenario loads the whole engine. */
-export const PATIENCE = process.env.CI ? 4 : 1
+/** CI machines are slow, and every scenario loads the whole engine. With `LATE`, answers are held back as well. */
+export const PATIENCE = process.env.CI || process.env.LATE ? 4 : 1
 /** An extension as they were before all actions were in one list. */
 export const OLD_EXTENSION = `/** @name From before */
 export default ({messageActionsFacet, roomStatusFacet, change, React: {createElement: h}}) => [
@@ -25,17 +26,31 @@ export default ({messageActionsFacet, roomStatusFacet, change, React: {createEle
 ]`
 export const PASSWORD = 'test-password'
 
+/** What can't get better by waiting: a check that asserts something, two of what there should be one of, and a page that's gone. */
+const isForGood = error => error.code === 'ERR_ASSERTION' || /strict mode violation|has been closed/.test(error.message)
+/** A check that fails says "not yet", as when a client hasn't heard of the room that it's asked about. If it stays so, that's in the error. */
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
   const note = noteHere()
   note('test', `waits for ${what}`)
+  let last
+  const look = async () => {
+    try {
+      const value = await check()
+      last = undefined
+      return value
+    } catch (error) {
+      if (isForGood(error)) throw error
+      last = error
+    }
+  }
   for (let looks = 0; ; looks++) {
-    const value = await (looks ? unnoted(check) : check())
+    const value = await (looks ? unnoted(look) : look())
     if (value) {
       note('test', `has seen ${what}`)
       return value
     }
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`, {cause: last})
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
@@ -67,18 +82,34 @@ export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {
   }).catch(error => { throw new Error(`${error.message}: ${last ? last.why.join(', ') : 'the page didn’t answer'}`) })
 }
 
+/** What a client knows of someone's devices. */
+export const devicesKnownTo = async (client, id) => [...(await client.getCrypto().getUserDeviceInfo([id])).get(id)?.keys() ?? []]
 /** Waits until `client` has heard of someone's new device, keys or signature, or of a message from device to device.
  *  Synapse can forget to tell it, when somebody else's were being written meanwhile, until anything else happens to it (#201). */
 export const untilHeard = (client, what, check, ms) => {
   let wakeAt = Date.now() + 2000
   return until(what, async () => {
-    const value = await check()
-    if (value || Date.now() < wakeAt) return value
+    const looked = await Promise.try(check).then(value => ({value}), error => ({error}))
+    const answer = () => {
+      if (looked.error) throw looked.error
+      return looked.value
+    }
+    if (looked.value || Date.now() < wakeAt) return answer()
     wakeAt = Date.now() + 2000
     await fetch(`${client.baseUrl}/_matrix/client/v3/user/${encodeURIComponent(client.getUserId())}/account_data/test.wake`, {
       method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({at: wakeAt}), signal: AbortSignal.timeout(2000),
     }).catch(() => {}) // the wait goes on, and says what it waited for
+    return answer()
   }, ms)
+}
+
+/** Waits until `client` knows somebody's device. What it sends before that isn't encrypted for the device, so it could never be read there. */
+export const untilKnowsDevice = async (client, id, deviceId) => {
+  const known = () => devicesKnownTo(client, id)
+  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId)).catch(async error => {
+    const keys = await client.downloadKeysForUsers([id]).then(({device_keys: of}) => Object.keys(of?.[id] ?? {}), ({message}) => message)
+    throw new Error(`${error.message}: ${deviceId}. It has ${await known()} and is ${client.getSyncState()}. The server has keys of ${keys}.`)
+  })
 }
 
 // Serves dist/ with the production headers, so a CSP that breaks the app fails here. The only
@@ -134,22 +165,34 @@ const asCloudflare = (response, status) => response.writeHead(status, {'content-
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const note = noteHere()
+  const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
-  const gate = {url: `http://localhost:${port}`, token: '', /** Of each device, in the order in which they came. */ tokens: [], pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  const keysTold = new Map()
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** The requests that have no answer yet. */
+    unanswered: new Set(),
     /** Gets what a sync brings, to change in place before the page hears of it. */
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
     renamed: [],
+    /** Of each login that came by here, the first one first. */
+    tokens: [],
+    /** The ids of all devices that the server has told a login the keys of. */
+    toldOf: token => keysTold.get(token) ?? new Set(),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
     meddle: null,
-    /** Lets one page of history through, then keeps the next ones until the returned function is called. */
-    holdSecondPage: () => {
+    /** Only those of these rooms, if there are any here. */
+    heldRooms: [],
+    /** Lets one page of history through, then keeps the next ones until the returned function is called. A browser has only six connections
+     *  to a server without HTTP/2, as here, and two of them wait for news. The engine asks for the history of all rooms, some twice, so
+     *  where there's more than one room, name those that matter. Otherwise nothing else gets through until there's news. */
+    holdSecondPage: (...rooms) => {
       gate.pagesAsked = 0
+      gate.heldRooms = rooms
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
@@ -157,7 +200,14 @@ export const startGate = async homeserver => {
     const token = own ?? gate.token
     gate.token = token
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
-    const say = noteRequest(note, own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody', incoming, response)
+    const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
+    const say = noteRequest(note, who, incoming, response)
+    if (incoming.method !== 'OPTIONS') {
+      gate.unanswered.add(incoming)
+      response.once('close', () => gate.unanswered.delete(incoming))
+    }
+    await late(who, 'request', incoming.method, incoming.url)
+    if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
     if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
@@ -181,8 +231,12 @@ export const startGate = async homeserver => {
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
     if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
-    if (/\/messages\?/.test(incoming.url)) {
-      if (++gate.pagesAsked > 1) await gate.held
+    const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
+    if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
+      if (++gate.pagesAsked > 1 && gate.held) {
+        note(who, `${incoming.method} of a page of ${decodeURIComponent(historyOf).slice(0, 9)}… is held, and keeps a connection`)
+        await gate.held
+      }
     }
     const isMedia = /\/media\//.test(incoming.url)
     const gone = Symbol('the page closed meanwhile')
@@ -199,6 +253,7 @@ export const startGate = async homeserver => {
       return
     }
     const outgoing = forward(new URL(incoming.url, homeserver), {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
+      await late(who, 'answer', incoming.method, incoming.url)
       if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
@@ -212,6 +267,14 @@ export const startGate = async homeserver => {
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
+      if (/\/keys\/query$/.test(incoming.url) && answer.statusCode === 200) {
+        const parts = []
+        answer.on('data', part => parts.push(part))
+        response.once('finish', () => {
+          const ids = Object.values(JSON.parse(Buffer.concat(parts)).device_keys ?? {}).flatMap(Object.keys)
+          keysTold.set(token, new Set([...gate.toldOf(token), ...ids]))
+        })
+      }
       answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
@@ -253,15 +316,46 @@ export const fillSignIn = async (page, server, user) => {
 
 export const post = (url, token, body = {}) => fetch(url, {method: 'POST', headers: token ? {Authorization: `Bearer ${token}`} : {}, body: JSON.stringify(body)})
 
+/** Nobody writes in a room that their app doesn't have yet. The SDK would, and not encrypted, if it has the room without all of its state: the server can
+ *  tell of a new room while it's still being made. */
+const waitForNewRooms = client => {
+  for (const name of ['createRoom', 'joinRoom']) {
+    const ask = client[name].bind(client)
+    client[name] = async (...given) => {
+      const answer = await ask(...given)
+      const id = answer.room_id ?? answer.roomId
+      const isEncrypted = await client.getStateEvent(id, 'm.room.encryption', '').then(() => true, error => {
+        if (error.errcode === 'M_NOT_FOUND') return false
+        throw error
+      })
+      await until(`${client.getUserId()} to have the new room`, async () => client.getRoom(id)?.getMyMembership() === 'join' && (!isEncrypted || await client.getCrypto().isEncryptionEnabledInRoom(id)))
+      return answer
+    }
+  }
+}
+
+/** Element's library can send the end of a comparison of emoji before its confirmation, which the other side then waits for in vain. That's
+ *  what `verify-lost-element` is about, and it does it by itself. Everywhere else they go out one after the other, as from achat. */
+const inOrder = send => {
+  let last = Promise.resolve()
+  return (url, options) => {
+    if (!/\/(send|sendToDevice)\/m\.key\.verification\.(mac|done)\//.test(url)) return send(url, options)
+    const answer = last.then(() => send(url, options))
+    last = answer.catch(() => {})
+    return answer
+  }
+}
+
 /** `named` is what other devices call it. `fetchFn` sends its requests. */
 export const device = async (homeserver, user, {register = false, named, fetchFn} = {}) => {
   let secret
+  const [who] = user.split('-')
   const anonymous = sdk.createClient({baseUrl: homeserver, logger: silent})
   const login = register
     ? await anonymous.registerRequest({username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}, initial_device_display_name: named})
     : await anonymous.loginRequest({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD, initial_device_display_name: named})
   const client = sdk.createClient({
-    baseUrl: homeserver, fetchFn: notingRequests(noteHere(), `${user.split('-')[0]} ${login.device_id.slice(0, 3)}`, fetchFn), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
+    baseUrl: homeserver, fetchFn: inOrder(lateRequests(lateHere(), who, notingRequests(noteHere(), `${who} ${login.device_id.slice(0, 3)}`, fetchFn))), userId: login.user_id, deviceId: login.device_id, accessToken: login.access_token,
     logger: silent,
     cryptoCallbacks: {
       cacheSecretStorageKey: (id, _info, key) => (secret = [id, key]),
@@ -274,6 +368,13 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   filter.setTimelineLimit(100)
   await client.startClient({filter})
   await until('first sync', () => client.isInitialSyncComplete())
+  // The SDK doesn't wait for that. A server that doesn't have them yet drops the signature that a person puts on them next, and says so
+  // only in its answer, which the SDK ignores. Then everything from this device has a warning for ever.
+  await until('the server to have its keys', async () => {
+    const answer = await post(`${homeserver}/_matrix/client/v3/keys/query`, login.access_token, {device_keys: {[login.user_id]: []}})
+    return login.device_id in (await answer.json()).device_keys[login.user_id]
+  })
+  waitForNewRooms(client)
   return client
 }
 
@@ -310,6 +411,8 @@ export const setUpRecovery = async (client, user) => {
   await crypto.bootstrapCrossSigning({
     authUploadDeviceSigningKeys: request => request({type: 'm.login.password', identifier: {type: 'm.id.user', user}, password: PASSWORD}),
   })
+  // It sends its own keys along with each message, as it knows them, and to others it's not signed until then.
+  await untilHeard(client, 'the app to hear that its device is signed', async () => (await crypto.getDeviceVerificationStatus(client.getUserId(), client.getDeviceId()))?.signedByOwner)
   const key = await crypto.createRecoveryKeyFromPassphrase()
   await crypto.bootstrapSecretStorage({createSecretStorageKey: async () => key, setupNewKeyBackup: true})
   return key.encodedPrivateKey
@@ -355,6 +458,13 @@ export const uploadEncrypted = async (client, bytes) => {
   const base64 = data => Buffer.from(data).toString('base64').replace(/=+$/, '')
   const {content_uri: url} = await client.uploadContent(new Blob([encrypted]), {type: 'application/octet-stream'})
   return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
+}
+
+/** The other way round, from what a message has as its `file`. */
+export const decrypted = async (client, {url, key, iv}) => {
+  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
+  const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
+  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
@@ -458,15 +568,11 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const signIn = async () => {
     await fillSignIn(page, gate.url, me)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
+    const deviceId = await deviceIdOf(homeserver, gate.token)
     // What he sends before that isn't encrypted for this device, so it could never read it.
-    const [aliceId, deviceId] = [alice.getUserId(), await deviceIdOf(homeserver, gate.token)]
-    const known = async () => [...(await bob.getCrypto().getUserDeviceInfo([aliceId])).get(aliceId)?.keys() ?? []]
-    await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await known()).includes(deviceId)).catch(async error => {
-      const inTime = AbortSignal.timeout(5000)
-      const keys = await fetch(`${homeserver}/_matrix/client/v3/keys/query`, {method: 'POST', signal: inTime, headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify({device_keys: {[aliceId]: []}})})
-        .then(async answer => answer.ok ? Object.keys((await answer.json()).device_keys?.[aliceId] ?? {}) : answer.status).catch(({message}) => message)
-      throw new Error(`${error.message}: ${deviceId}. His app has ${await known()} and is ${bob.getSyncState()}. The server has keys of ${keys}.`)
-    })
+    await untilKnowsDevice(bob, alice.getUserId(), deviceId)
+    // It drops what this device asks it before that, as another achat does. Then a person can ask again.
+    await untilKnowsDevice(alice, alice.getUserId(), deviceId)
   }
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
@@ -613,6 +719,21 @@ export const hold = (gate, name) => {
   }
 }
 
+/** From here on the engine in the page hears nothing of what others do, unless it asks because of something the person does. After each sync it can
+ *  ask for people's keys, and be told of newer ones than those the sync was about: so until it waits for both of its syncs, and for no keys. */
+export const hearNothing = async gate => {
+  const hearAgain = hold(gate, 'syncsHeld')
+  const count = path => [...gate.unanswered].filter(({url}) => path.test(url)).length
+  await until('achat to have heard everything so far', () => count(/\/sync\?/) === 2 && !count(/\/keys\/query/))
+  return hearAgain
+}
+
+/** Leaves achat, as somebody does who closes it. Its engine still saves things for a moment after that. While it's there, it always asks for news. */
+export const leaveAchat = async (page, gate) => {
+  await page.goto('about:blank')
+  await until('the engine to have ended', () => !gate.unanswered.size)
+}
+
 /** Presses long on something, as on a phone, and gives the menu that opens. */
 export const pressLong = async (page, element) => {
   // One that closes only once the server has answered would be taken for the new one.
@@ -661,6 +782,6 @@ export const addExtension = async (page, app, code) => {
   await mine.getByLabel('Its code').fill(code)
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await mine.getByRole('status').getByText('On.', {exact: true}).first().waitFor() // those of conversations are listed below
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }

@@ -9,6 +9,7 @@ import {features} from '@/features'
 import {AppProvider} from './context'
 import {createExtensions} from './extensions/running'
 import {Settings} from './Settings'
+import {signingKeys} from '@/engine/status.testing'
 
 const speech = vi.hoisted(() => ({whyNot: Promise.withResolvers<null>(), downloaded: Promise.withResolvers<string>()}))
 vi.mock('@/features/transcription/parakeet', () => ({
@@ -55,7 +56,7 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     devices: {list: () => devices.promise, watch: () => () => {}},
     ownProfile: {current: () => you, saving: () => saving, load: () => profile.promise},
   })
-  const encryption = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
+  const encryption = {verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true, account_data_key: true}
   const runtime = resolveAppRuntimeSync(features, {overrides: new Map()})
   await act(async () => root.render(
     <AppProvider chat={chat} runtime={runtime} extensions={createExtensions({runtime, userId: '@me:x'})}><Settings me={me} onSignOut={() => {}} /></AppProvider>))
@@ -93,4 +94,6 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     saving = {now: true, error: ''}
     changed()
   }, ['Saving…', 'For reminders, this device needs your recovery key once.', 'Remove the download'])
+  await pressWhile(() => engineListeners.forEach(listener => listener({type: 'encryption_status', status: {...encryption, backup_unlocked: false}})), ['This device isn’t connected to the backup of your messages.'])
+  expect(page.textContent).not.toContain('Recovery is on.')
 })

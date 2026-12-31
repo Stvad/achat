@@ -8,11 +8,12 @@ import {serverOf} from './address'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
-import {isHeic, measure, showable, THUMBNAIL_PX, UNMEASURED} from './measure'
+import {measure, THUMBNAIL_PX, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
-import {takeOutLocation, withPlaceOf} from './placeInFile'
+import {takeOutLocation} from './placeInFile'
 import {inTime} from './people'
 import {answerTo} from './replies'
+import {isHeic, showable, smallerPhotos, type SmallerPhotos} from './smallerPhotos'
 
 /** What comes with a file, checked: the sender wrote it, so any of it may be missing or untrue. */
 export interface Attachment {
@@ -56,11 +57,15 @@ export interface Attachments {
   refusal(file: File): Promise<string | null>
   /** The most bytes that the server takes in a file. Null if nobody knows. Never rejects. */
   limit(): Promise<number | null>
+  /** src/chat/smallerPhotos.ts */
+  smallerPhotos: SmallerPhotos
   /** Resolves once it's in line to be sent. From then on the message itself says how it's going. Refuses
    *  a file whose place is `unclear`, unless the room keeps places or `evenWithPlace` is set. */
   send(roomId: string, attachment: OutgoingAttachment): Promise<void>
   /** A picture of a photo or video that's quick to load. Null if a video came without one. */
   preview(message: FileOf): Promise<Blob | null>
+  /** The same for a tiny one beside words. Null also if only the whole of a large file would do. */
+  tiny(file: FileOf): Promise<Blob | null>
   /** A few coloured smudges to show until the picture is there. */
   blur(message: Pick<FileOf, 'attachment'>): ImageData | null
 }
@@ -71,6 +76,8 @@ const MAX_WAVEFORM = 1024
 /** Synapse has none larger than 800 × 600 unless it's told to, and that's 450 × 600 for a tall one: too little to be sharp. A file up to
  *  this size comes whole instead. */
 const LIGHT_FILE = 500_000
+/** Three times the size shown, for sharp screens (`src/features/media/media.css`). */
+const TINY_PX = 128
 /** The engine has them already, unless the chat was never open. */
 const MEMBERS_MS = 3000
 const BLUR_PX = 32
@@ -123,6 +130,19 @@ export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: ()
   }
 }
 
+/** The engine gives an address, or for what's encrypted `{"file": …}`, as in the message. */
+export const isEncryptedSource = (source: string): boolean => source.startsWith('{')
+const isLight = ({attachment}: Pick<FileOf, 'attachment'>): boolean => (attachment?.size ?? Infinity) <= LIGHT_FILE
+
+/** What to fetch for a tiny picture. Null if only the whole of a large file would do. */
+export const sourceOfTiny = (file: FileOf): string | null => {
+  const {kind, content: {source, thumbnail}} = file
+  if (typeof thumbnail === 'string') return thumbnail
+  if (kind === 'm.video' || typeof source !== 'string') return null
+  // Nobody says how large a sticker is, and none is.
+  return kind === 'm.sticker' || isLight(file) || !isEncryptedSource(source) ? source : null
+}
+
 export const createAttachments = (core: ChatCore, handingOver: (roomId: string, file: File, cover: number | null, readyMs: number) => () => void = () => () => {}): Attachments => {
   const {engine} = core
   let limit: Promise<number | null> | undefined
@@ -146,6 +166,7 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
     location,
     refusal: async file => (isHeic(file) ? null : tooLarge(file, await uploadLimit())), // that one gets smaller on the way
     limit: uploadLimit,
+    smallerPhotos,
     send: async (roomId, {file: chosen, caption, mentions, evenWithPlace, spoiler, voice, replyTo, threadId}) => {
       const began = performance.now()
       const redrawn = await showable(chosen)
@@ -157,11 +178,9 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       }
       refuseTooLarge(redrawn) // before looking through it, which can take long. A PNG just over the limit could still shrink
       const keepsPlace = await location.isKept(roomId) // asked last: drawing takes a while
-      const {file, unclear} = redrawn !== chosen // then it says nothing any more
-        ? {file: keepsPlace ? await withPlaceOf(chosen, redrawn) : redrawn, unclear: false}
-        : keepsPlace ? {file: chosen, unclear: false} : await takeOutLocation(chosen)
+      const {file, unclear} = keepsPlace ? {file: redrawn, unclear: false} : await takeOutLocation(redrawn)
       if (unclear && !evenWithPlace) throw new Error(`${chosen.name} may say where it was taken, and achat can’t take that out.`)
-      refuseTooLarge(file) // a photo with its place, or a PNG, can have grown
+      refuseTooLarge(file) // a PNG can have grown
       const {thumbnail, ...measured} = voice ? {...UNMEASURED, duration_ms: Math.round(voice.durationMs)} : await measure(file)
       const words = toOutgoing({body: caption ?? '', mentions})
       const itMayFollow = await mayFollow(roomId, file)
@@ -181,8 +200,14 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
-      const isLight = (message.attachment?.size ?? Infinity) <= LIGHT_FILE
-      return waitForFile(engine, message, undefined, animated || isLight ? 0 : THUMBNAIL_PX)
+      return waitForFile(engine, message, undefined, animated || isLight(message) ? 0 : THUMBNAIL_PX)
+    },
+    tiny: async file => {
+      const source = sourceOfTiny(file)
+      if (source === null) return null
+      // Asked for as `preview` does it, so that the engine has it already where the message itself was shown.
+      if (source === file.content.thumbnail) return new Blob([await engine.media(source)], {type: 'image/jpeg'})
+      return waitForFile(engine, file, undefined, isEncryptedSource(source) || isLight(file) ? 0 : TINY_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null

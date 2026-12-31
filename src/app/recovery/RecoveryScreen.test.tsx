@@ -8,6 +8,7 @@ import {mayInterrupt} from '../stayOpen'
 import {typeInto} from '../typing.testing'
 import {watchForKeys} from './keptFrom.testing'
 import {RecoveryScreen} from './RecoveryScreen'
+import {signingKeys} from '@/engine/status.testing'
 
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
@@ -27,7 +28,7 @@ it('doesn’t offer to start over while a key is still being made, and lets noth
   let answer = () => {}
   const {me} = account.device(call => (call === 'upload the identity answered' ? new Promise(resolve => { answer = resolve }) : Promise.resolve()))
   let tell: (event: CoreEvent) => void = () => {}
-  const say = (verification: string) => tell({type: 'encryption_status', status: {verification, recovery: 'disabled', cross_signing_ready: false}} as CoreEvent)
+  const say = (verification: string) => tell({type: 'encryption_status', status: {verification, recovery: 'disabled', signing_keys: signingKeys(false)}} as CoreEvent)
   Object.assign(me.engine, {onEvent: (listener: typeof tell) => { tell = listener; return () => {} }})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -56,7 +57,7 @@ it.each([
 ])('tells %s what fits, and offers once to start over', async (_, verification, recovery, holdsKeys, advice) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const {me} = new Account().device()
-  const status = async () => ({verification, recovery, cross_signing_ready: holdsKeys, backup_unlocked: false})
+  const status = async () => ({verification, recovery, signing_keys: signingKeys(holdsKeys), backup_unlocked: false})
   Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -77,7 +78,7 @@ it('offers once to start over when a new key failed because the backup was lost 
   await account.setUpElsewhere()
   const {me} = account.device()
   const listeners: ((event: CoreEvent) => void)[] = []
-  const say = (backup: boolean) => act(async () => listeners.forEach(tell => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent)))
+  const say = (backup: boolean) => act(async () => listeners.forEach(tell => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', signing_keys: signingKeys(true), backup_unlocked: backup}} as CoreEvent)))
   Object.assign(me.engine, {onEvent: (listener: (typeof listeners)[0]) => { listeners.push(listener); return () => {} }})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)

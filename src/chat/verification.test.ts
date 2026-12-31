@@ -2,13 +2,13 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createVerification} from './verification'
+import {signingKeys} from '@/engine/status.testing'
 
 const ME = '@me:x'
-const HOLDS = {verification: 'verified', cross_signing_ready: true}
-const NEEDS = {verification: 'unverified', cross_signing_ready: false}
-const NO_KEYS = {master: false, self_signing: false, user_signing: false}
+const HOLDS = {verification: 'verified', signing_keys: signingKeys(true)}
+const NEEDS = {verification: 'unverified', signing_keys: signingKeys(false)}
 /** It counts as verified, and its keys haven't come. */
-const SIGNED = {verification: 'verified', cross_signing_ready: false, backup_unlocked: false, account_data_key: false, signing_keys: NO_KEYS}
+const SIGNED = {verification: 'verified', signing_keys: signingKeys(false), backup_unlocked: false, account_data_key: false}
 const EMOJI = {phase: 'compare', emojis: [{symbol: '🐶', description: 'Dog'}], decimals: [1, 2, 3]}
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
@@ -326,7 +326,7 @@ it('lets nothing take the place of emoji that are on the screen', async () => {
 })
 
 it('accepts nothing on a device that has the keys but isn’t verified', async () => {
-  const {verification, calls, hearRequest} = await device({verification: 'unverified', cross_signing_ready: true})
+  const {verification, calls, hearRequest} = await device({verification: 'unverified', signing_keys: signingKeys(true)})
   await hearRequest('theirs')
   expect([verification.asked(), verification.canJoin()]).toEqual([null, false])
   await expect(verification.join()).rejects.toThrow('already has')
@@ -564,7 +564,7 @@ it('waits no longer once the keys have come another way, and calls off what’s 
   expect(calls.at(-1)).toBe('cancel mine1')
 })
 
-const PART = {...SIGNED, signing_keys: {...NO_KEYS, self_signing: true}}
+const PART = {...SIGNED, signing_keys: {...signingKeys(false), self_signing: true}}
 it.each(['while it waits', 'after it gave up'])('is done once all keys have come, also if they come one by one: %s', async when => {
   const {verification, emit} = await matched(NEEDS)
   emit({type: 'encryption_status', status: SIGNED})
@@ -634,7 +634,7 @@ it('still warns that the emoji differ on a device that another one has verified'
 })
 
 it.each([
-  ['one of the signing keys', {signing_keys: {...NO_KEYS, self_signing: true}}],
+  ['one of the signing keys', {signing_keys: {...signingKeys(false), self_signing: true}}],
   ['the key of the backup', {backup_unlocked: true}],
   ['the key for reminders', {account_data_key: true}],
 ])('accepts nothing on a verified device that has %s to give away', async (_, has) => {

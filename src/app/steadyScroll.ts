@@ -256,6 +256,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (isLost()) {
       // It still has to go back there first, and then it's like anywhere else. A line for what happened can have outlived the list.
       held.current = held.current.filter(({element}) => !element.isConnected)
+      if (!held.current.length) setLost(null) // nothing left to go back to
       atBottom.current = false
     }
     stop.current = null

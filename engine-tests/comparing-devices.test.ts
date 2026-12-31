@@ -25,6 +25,10 @@ const newcomer = async () => {
   await untilHeard(all.alice, 'the other app to know the new device', async () => (await all.alice.getCrypto()!.getUserDeviceInfo([id])).get(id)?.has(fresh.id))
   return {...all, device, fresh}
 }
+/** The engine drops a question from a device that it hasn't heard of yet (#921). */
+const knows = ({engine}: Achat, userId: string, deviceId: string) =>
+  soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).devices.map(({device_id}) => device_id)).toContain(deviceId))
+
 /** The same, and her phone, which has the keys. */
 const phoneAndNewcomer = async () => {
   const all = await newcomer()
@@ -42,6 +46,7 @@ const phoneAndNewcomer = async () => {
   }
   const rowOf = async () => (await old.achat.chat.devices.list()).devices.find(({id}) => id === fresh.id)
   await untilHeard(alice, 'the phone to know the new device', async () => (await rowOf())?.canVerify)
+  await knows(fresh.achat, alice.getUserId()!, old.id)
   return {
     ...all, old, rowOf,
     keysSent: () => keysSent,
@@ -70,7 +75,6 @@ const phoneAndNewcomer = async () => {
   }
 }
 
-/** Waits until the engine there has heard a request of someone else's. */
 /** Until it hears a request of somebody's. Begin it before that. */
 const hears = ({engine}: Achat, from: string) => {
   let isHeard = false
@@ -83,8 +87,7 @@ it('doesn’t answer another account, also not while a request is expected', asy
   const [id, crypto] = [alice.getUserId()!, bob.getCrypto()!]
   await crypto.getUserDeviceInfo([id], true)
   const ask = async ({achat, id: device}: typeof old) => {
-    // The engine drops what comes from a device that it hasn't heard of yet.
-    await soon(async () => expect((await achat.engine.rpc.encryption.userSecurity({user_id: bob.getUserId()!})).devices.map(({device_id}) => device_id)).toContain(bob.getDeviceId()))
+    await knows(achat, bob.getUserId()!, bob.getDeviceId()!)
     const heard = hears(achat, bob.getUserId()!)
     const request = await crypto.requestDeviceVerification(id, device)
     await heard()

@@ -5,15 +5,16 @@ import type {Me} from '@/engine/recovery'
 import {noteUnsavedKey} from '@/engine/unsavedKey'
 import {recoveryHref} from '../route'
 import {RecoverySetting} from './RecoverySetting'
+import {signingKeys} from '@/engine/status.testing'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
 })
 
-const READY = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, account_data_key: true}
+const READY = {verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true, account_data_key: true}
 it.each([
-  ['a new account', {verification: 'unknown', recovery: 'disabled', cross_signing_ready: false}, false, 'Recovery is off.', 'Set up'],
+  ['a new account', {verification: 'unknown', recovery: 'disabled', signing_keys: signingKeys(false)}, false, 'Recovery is off.', 'Set up'],
   ['a key that isn’t saved', READY, true, 'Your recovery key isn’t saved yet.', 'Fix'],
   ['one that is', READY, false, 'Recovery is on.', 'Manage'],
 ])('says how it is with %s, and leads on', async (_, status, isUnsaved, says, action) => {

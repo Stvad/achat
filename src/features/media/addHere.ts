@@ -45,11 +45,17 @@ export const carryFiles = async (from: TextBox, to: TextBox): Promise<void> => {
   const here = stagingOf(from.chat)
   await here.loaded
   here.stop(from.roomId) // a video can take minutes, and would go to where nobody reads any more
-  const {items, caption, mentions, sending} = here.of(from.roomId)
+  const {items, caption, mentions, sending, size, photoSize} = here.of(from.roomId)
   const files = items.filter(({id}) => !carried.has(id))
   if (sending || !files.length) return takeBack(from.chat, from.roomId, composersOf(to.chat), to.roomId)
   files.forEach(({id}) => carried.add(id))
-  const kept = stagingOf(to.chat).add(to.roomId, files.map(({file}) => file), {body: caption, mentions})
+  const there = stagingOf(to.chat)
+  const isFirst = !there.of(to.roomId).items.length
+  const kept = there.add(to.roomId, files.map(({file}) => file), {body: caption, mentions})
+  if (isFirst) {
+    there.setSize(to.roomId, size)
+    there.setPhotoSize(to.roomId, photoSize)
+  }
   here.setCaption(from.roomId, '')
   await kept
   files.forEach(({id}) => {

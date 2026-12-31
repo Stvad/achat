@@ -176,3 +176,28 @@ it('also says so if Settings was left with the comparison still open', async () 
   await draw(<YourDevices />)
   expect(page.textContent).toContain('The last comparison with it didn’t finish.')
 })
+
+it('compares with exactly the device that was picked, and calls it off however that’s left', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(() => {})
+  const [start, stop] = [vi.fn(async () => {}), vi.fn()]
+  const unverified = {...PHONE, verified: false, canVerify: true}
+  let now: Comparison = WAITING
+  const chat = standIn({
+    verification: {current: () => now, asked: () => null, start, stop, match: async () => {}, differ: async () => {}},
+    devices: {list: async () => ({hasKeys: true, page: null, devices: [HERE, unverified, {...unverified, id: 'NEW', name: 'New'}, {...PHONE, id: 'TV', name: 'TV', verified: null}]}), watch: () => () => {}},
+  })
+  const draw = () => act(async () => root.render(<AppProvider chat={{...chat}} runtime={resolveFacetRuntimeSync([])}><YourDevices /></AppProvider>))
+  await draw()
+  expect([...page.querySelectorAll('.devices > li')].filter(row => row.textContent!.includes('Not verified')).map(row => row.querySelector('b')!.textContent)).toEqual(['Phone', 'New'])
+  await act(async () => page.querySelector<HTMLElement>('[aria-label="Verify New"]')!.click())
+  expect([start.mock.calls, stop.mock.calls]).toEqual([[['NEW']], []])
+  const sheet = page.querySelector('dialog')!
+  expect(sheet.textContent).toContain('Waiting for “New”')
+  expect(sheet.textContent).toContain('If it’s not a device that you have with you, cancel this and sign it out.')
+  now = {step: 'ended', why: 'failed'}
+  await draw()
+  expect(sheet.textContent, 'it may be, by now').toContain('can still count as verified')
+  stop.mockClear() // for what was drawn anew
+  await act(async () => void sheet.dispatchEvent(new Event('close')))
+  expect(stop).toHaveBeenCalledOnce()
+})

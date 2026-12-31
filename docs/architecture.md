@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -291,6 +291,8 @@ The engine's list for a room does have the messages of its threads. achat takes 
 `useJump` and `messageHref` find out which thread a message is in, so quotes, search results, reminders and links to messages lead into it. A notification leads there too (`arrivedHref`). If the push doesn't say which thread it is, as with "Only that something came", the app finds out.
 
 “Copy link” gives a matrix.to address, which other Matrix apps understand too. Where a message links to others of the same room, they show under it (`Message.linked`), looked up and checked like what a reply quotes (`src/chat/replies.ts`). Of a link to another room nothing shows, because not everyone who reads it there may see that message. If the linked one isn't loaded, the app asks the server for it, which so learns that somebody linked to it.
+
+The quote of a photo, a video or a sticker has a small picture of it (`src/chat/quotedPictures.ts`), from the same answer as its words, and never one that its sender hid. That holds the key of the file, so a message that's kept on the device goes through `src/chat/withoutKeys.ts` first.
 
 What's pinned in a room (`src/chat/pins.ts`) is a list of ids that anyone with the right can write, and it's never encrypted. So each is shown as a quote, with its own warning, never as something achat vouches for. There can be thousands, and of messages that don't exist. So only the newest few are tried for the line under the header, the rest only when somebody scrolls to them in the list, a few at a time, and none again that turned out to be gone. Every change sends the whole list. The engine asks the server for it right before (`setPinned`), so only somebody else's change between those two requests can be lost. Going to a message counts what's above it as read, so a pin with unread messages above it isn't gone to (`src/app/carefulJump.ts`).
 

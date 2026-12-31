@@ -27,7 +27,7 @@ const quiet = (): ChatApi => ({
   media: none,
   arrivals: {watch: none},
   answers: {send: none, sentBy: none},
-  attachments: {location: {look: none, isKept: none, keep: none}, refusal: none, limit: none, send: none, preview: none, blur: none},
+  attachments: {location: {look: none, isKept: none, keep: none}, refusal: none, limit: none, smallerPhotos: none, send: none, preview: none, tiny: none, blur: none},
   shared: {list: none, trustIssue: none},
   values: {of: none, put: none},
   places: {of: none, send: none},

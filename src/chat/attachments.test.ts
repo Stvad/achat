@@ -203,7 +203,7 @@ it('sends a HEIC photo as a JPEG where that works, whatever it says about its pl
   expect((await sent(unclearHeic, {keep: true})).name).toBe('a.heic')
   vi.stubGlobal('createImageBitmap', async () => ({width: 4, height: 3, close: () => {}}))
   vi.stubGlobal('document', {createElement: () => ({
-    getContext: () => ({fillRect: () => {}, drawImage: () => {}}), toBlob: (done: (blob: Blob) => void) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)])),
+    getContext: () => ({fillRect: () => {}, drawImage: () => {}, getImageData: () => ({data: new Uint8ClampedArray(4)})}), toBlob: (done: (blob: Blob) => void) => done(new Blob([Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)])),
   })})
   expect((await sent(unclearHeic)).name).toBe('a.jpg')
   expect(await hasLocation(await sent(heic))).toBe(false)
@@ -255,6 +255,25 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
+})
+
+it('fetches something small for a tiny picture, or nothing', async () => {
+  const tiny = async (kind: string, content: object) => {
+    const {engine, attachments} = setUp()
+    const blob = await attachments.tiny({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView)} as Message)
+    return [blob?.type ?? null, ...engine.media.mock.calls.flat()]
+  }
+  const [encrypted, itsSmall] = ['{"file":{"url":"mxc://x/full"}}', '{"file":{"url":"mxc://x/small"}}']
+  expect(await tiny('m.image', {source: encrypted, thumbnail: itsSmall, size: 9e6}), 'as the chat asks for it, so that it’s there already').toEqual(['image/jpeg', itsSmall])
+  expect(await tiny('m.video', {source: encrypted, thumbnail: itsSmall, mime: 'video/mp4'})).toEqual(['image/jpeg', itsSmall])
+  expect(await tiny('m.image', {source: encrypted, size: 400_000, mime: 'image/png'})).toEqual(['image/png', encrypted, 0])
+  expect(await tiny('m.image', {source: encrypted, size: 600_000, mime: 'image/png'}), 'only the whole file would do').toEqual([null])
+  expect(await tiny('m.image', {source: encrypted, mime: 'image/png'}), 'nobody knows how large').toEqual([null])
+  expect(await tiny('m.sticker', {source: encrypted, mime: 'image/png'})).toEqual(['image/png', encrypted, 0])
+  expect(await tiny('m.image', {source: 'mxc://x/full', size: 9e6, mime: 'image/png'}), 'the server makes it smaller').toEqual(['image/png', 'mxc://x/full', 128])
+  expect(await tiny('m.image', {source: 'mxc://x/full', thumbnail: 'mxc://x/small', size: 9e6})).toEqual(['image/jpeg', 'mxc://x/small'])
+  expect(await tiny('m.image', {source: 'mxc://x/full', size: 400_000, mime: 'image/avif'}), 'the server can’t make every kind smaller').toEqual(['image/avif', 'mxc://x/full', 0])
+  expect(await tiny('m.video', {source: 'mxc://x/full', mime: 'video/mp4'})).toEqual([null])
 })
 
 it('fits a picture inside a square without enlarging or losing it', () => {
