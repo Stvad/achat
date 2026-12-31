@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {keptPaths, openSettings, pretendPush, signOut, until} from './fixture.mjs'
 
+export const everyFewHours = 'only notes about why a text was missing'
+
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
 

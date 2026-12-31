@@ -2,6 +2,9 @@
 // Whatever else can hold something unsent belongs here too.
 import assert from 'node:assert/strict'
 import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, pressThreads, signOut, until} from './fixture.mjs'
+
+export const everyFewHours = 'that text is there after a restart has fast tests (composers.test.ts), and so do files (drafts.test.ts)'
+
 export {prepare} from './voice-recording.scenario.mjs'
 
 export const run = async ({page: first, context, app, homeserver, gate, me, bob, roomId, signIn, unlock, step, shot: take}) => {

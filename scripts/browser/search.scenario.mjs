@@ -1,8 +1,9 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
+import {encryption, indexFilesWith, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
 
 export const failsLate = 'https://github.com/Stvad/achat/issues/881'
+export const everyFewHours = 'that signing out erases the index is in `core`, and that a hidden photo isn’t named has fast tests (search.test.ts)'
 
 export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -149,19 +150,7 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   assert.equal(await found.getByText('they-marry').count(), 0)
   step('a hidden photo is found by its name, without giving that away')
 
-  // Counts files in the browser's file storage that have a message's words in them.
-  const filesWith = word => page.evaluate(async wanted => {
-    const root = await navigator.storage.getDirectory?.().catch(() => null)
-    const texts = []
-    const read = async folder => {
-      for await (const entry of folder.values()) {
-        if (entry.kind === 'directory') await read(entry)
-        else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
-      }
-    }
-    if (root) await read(root)
-    return texts.filter(text => text.includes(wanted)).length
-  }, word)
+  const filesWith = word => indexFilesWith(page, word)
   if (!(await filesWith('paddle'))) {
     assert.equal(browserName, 'webkit', 'the index must be on disk, or signing out isn’t tested')
     return step('this browser keeps no index on disk in a test, so there is none to delete')

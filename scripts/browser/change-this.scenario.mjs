@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
 import {chooseFiles, menuOf, openRoom, until, untilPointing} from './fixture.mjs'
 
+export const everyFewHours = 'an extra that nobody depends on for hours, and what it sends has fast tests'
+
 const CODE = `/**
  * @name No reactions
  * @description Hides the reactions under messages.

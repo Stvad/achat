@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
 
+export const everyFewHours = 'looking at old photos and files: nothing gets lost'
+
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const send = (content, extra = {}) => bob.sendEvent(roomId, 'm.room.message', {...content, ...extra})
   const urls = []

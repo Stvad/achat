@@ -1,6 +1,6 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {assertStill, chooseFiles, encryption, inConversation, isBesideRooms, keptPaths, openSettings, PASSWORD, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
+import {PASSWORD, assertStill, chooseFiles, encryption, inConversation, indexFilesWith, isBesideRooms, keptPaths, openSettings, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -312,7 +312,10 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.evaluate(async () => (await self.keptForNotifications.make()).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
+  // WebKit may keep none on disk in a test. For Chromium it has to be there first, or nothing is tried.
+  if (browserName === 'chromium') await until('the search index to be on disk', () => indexFilesWith(page, 'existed').catch(() => 0), 30_000)
   await signOut(page)
+  assert.equal(await indexFilesWith(page, 'existed'), 0, 'no message may be left in the search index')
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name).filter(name => name !== 'kept-for-notifications')) // that one is emptied
   // The sign-in screen has a new engine ready, with an empty place for the next session.
   assert.deepEqual(await databases(), ['achat-session'])

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {onScreen, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
+export const everyFewHours = 'what counts as read has random tests (useSeen.fuzz.test.tsx)'
+
 const NEWS = 60
 const MENTIONS = [20, 35]
 /** Further down than two screens. */

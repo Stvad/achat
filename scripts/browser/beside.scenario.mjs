@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, plainText, pressThreads, until} from './fixture.mjs'
 
+export const everyFewHours = 'layout: a fault shows at once'
+
 const TYPING_IN = 'dev.achat.typing_in'
 
 export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
