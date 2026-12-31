@@ -45,9 +45,8 @@ const open = async ({refused = null, keeps = false, more = []}: {refused?: strin
 it('plays a chosen video only until it has a picture, jumps a little where it may not play, and shows its name and size if it can’t', async () => {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
   const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
-  const plays = [Promise.resolve(), Promise.reject(new DOMException('', 'NotAllowedError')), Promise.reject(new DOMException('', 'AbortError'))]
-  plays.forEach(play => void play.catch(() => {}))
-  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => plays.shift()!)
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValueOnce()
+    .mockRejectedValueOnce(new DOMException('', 'NotAllowedError')).mockRejectedValueOnce(new DOMException('', 'AbortError'))
   const pictures: (() => void)[] = []
   HTMLVideoElement.prototype.requestVideoFrameCallback = then => pictures.push(() => then(0, {} as VideoFrameCallbackMetadata))
   onTestFinished(() => {
@@ -59,10 +58,26 @@ it('plays a chosen video only until it has a picture, jumps a little where it ma
   const videos = [...page.querySelectorAll<HTMLVideoElement>('.staged-files video')]
   expect([play.mock.contexts, videos.map(({muted}) => muted), pause.mock.calls.length]).toEqual([videos, [true, true, true], 0])
   expect(videos.map(({currentTime}) => currentTime)).toEqual([0, 0.001, 0])
+  // Or an iPhone would open it over everything, and WebKit on Linux freeze (`leavePreviewsEmpty` in scripts/browser/fixture.mjs).
+  expect(videos.map(video => [video.hasAttribute('playsinline'), video.getAttribute('preload')])).toEqual(videos.map(() => [true, 'metadata']))
+  await act(async () => stagingOf(chat).setCaption('!r', 'by the lake'))
+  expect(play, 'not again with each letter').toHaveBeenCalledTimes(3)
   pictures[0]()
   expect(pause.mock.contexts).toEqual([videos[0]])
   await act(async () => void videos[2].dispatchEvent(new Event('error')))
   expect([page.querySelectorAll('.staged-files video').length, [...page.querySelectorAll('.staged-file')].at(-1)?.textContent]).toEqual([2, 'sea.mp41 B'])
+})
+
+it('shows the name and size of a chosen video once it’s clear that there’s nothing to see in it', async () => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
+  onTestFinished(() => void vi.restoreAllMocks())
+  const {chat} = await open()
+  await act(async () => void stagingOf(chat).add('!r', ['lake.mp4', 'talk.mp4'].map(name => new File(['x'], name, {type: 'video/mp4'}))))
+  const videos = [...page.querySelectorAll<HTMLVideoElement>('.staged-files video')]
+  Object.defineProperty(videos[0], 'videoWidth', {value: 320})
+  await act(async () => videos.forEach(video => video.dispatchEvent(new Event('loadedmetadata'))))
+  expect([...page.querySelectorAll('.staged-files video')]).toEqual([videos[0]])
+  expect([...page.querySelectorAll('.staged-file')].at(-1)?.textContent).toBe('talk.mp41 B')
 })
 
 it('leaves a chosen video alone in a browser that doesn’t tell when there’s a picture', async () => {
