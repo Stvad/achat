@@ -3,6 +3,8 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
+import {roomHref} from '@/app/route'
+import {typeInto} from '@/app/typing.testing'
 import {addressIn} from '@/chat/address'
 import type {ChatApi, Person} from '@/chat/api'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
@@ -50,16 +52,19 @@ const open = async (id: string, given: SomeChat, argument: string | null = null)
   return {page, root, box: () => page.querySelector('input'), button: () => page.querySelector<HTMLElement>('button.primary, .people button')}
 }
 
+/** Until achat has asked the server about it. */
+const type = (box: HTMLInputElement | null, text: string) => act(async () => {
+  typeInto(box!, text)
+  await vi.advanceTimersByTimeAsync(1000)
+})
+const named = (page: HTMLElement, name: string | RegExp) => [...page.querySelectorAll('button')].find(button => (button.getAttribute('aria-label') ?? button.textContent).match(name))
+
 it('says why a chat couldn’t be started, and keeps the address that was typed', async () => {
   const {page, root, box, button} = await open('new', {
     people: {known: async () => [], met: async () => [], lookUp: async () => { throw new Error('no answer') }},
     joining: {addressIn, direct: async () => { throw new Error('Their server doesn’t answer.') }},
   })
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box(), NOBODY)
-    box()!.dispatchEvent(new Event('input', {bubbles: true}))
-    await vi.advanceTimersByTimeAsync(1000)
-  })
+  await type(box(), NOBODY)
   await act(async () => button()!.click())
   expect(page.querySelector('[role=alert]')!.textContent).toBe('Their server doesn’t answer.')
   expect(box()!.value).toBe(NOBODY)
@@ -116,4 +121,61 @@ it.each([
   await act(async () => root.unmount())
   page.remove()
   elsewhere.remove()
+})
+
+const KIM: Person = {id: '@name:example.org', name: 'Kim', me: false, picture: null}
+/** What the server says of these two, and of anybody else that theirs is silent. */
+const lookUp = async (id: string) => {
+  if (id === KIM.id) return KIM
+  if (id === NOBODY) return null
+  throw new Error('Their server is quiet.')
+}
+const strangers = {known: async () => [], met: async () => [], lookUp}
+
+it('leads to the chat with the person who was chosen', async () => {
+  location.hash = '#/screen/new'
+  const {page, root, box, button} = await open('new', {people: strangers, joining: {addressIn, direct: async id => `!with ${id}`}})
+  await type(box(), KIM.id)
+  expect(page.querySelector('.name')!.textContent).toBe('Kim')
+  await act(async () => button()!.click())
+  expect(location.hash).toBe(roomHref(`!with ${KIM.id}`))
+  await act(async () => root.unmount())
+})
+
+it('looks for the address as it was corrected, after a link that led to nobody', async () => {
+  const {page, root, box} = await open('join', {joining: {addressIn}, people: {lookUp}}, `https://matrix.to/#/${NOBODY}`)
+  document.body.append(page) // or its form can't be sent
+  expect(named(page, 'Send a message')).toBeUndefined()
+  await type(box(), KIM.id)
+  await act(async () => named(page, 'Look')!.click())
+  expect([page.querySelector('h3')!.textContent, named(page, 'Send a message')]).toEqual(['Kim', expect.anything()])
+  expect(page.textContent).not.toContain('Nobody')
+  await act(async () => root.unmount())
+  page.remove()
+})
+
+it('says of a new group’s people, too, that nobody has an address, or that it can’t be known, and why the group couldn’t be made', async () => {
+  const QUIET = '@name:nowhere.example'
+  const group = vi.fn<ChatApi['joining']['group']>(async () => { throw new Error('Their server doesn’t answer.') })
+  const {page, root} = await open('new-group', {people: strangers, joining: {addressIn, group}})
+  document.body.append(page) // or its form can't be sent
+  const [name, box] = page.querySelectorAll('input')
+  /** Where the person would be, right under the box. */
+  const below = () => {
+    const all = [...box.parentElement!.children]
+    return all.slice(all.indexOf(box) + 1).map(({textContent}) => textContent).find(Boolean)
+  }
+  await type(name, 'Film night')
+  await type(box, NOBODY)
+  expect([below(), page.querySelectorAll('.person-row').length]).toEqual([`Nobody has the address ${NOBODY}. Check the spelling.`, 0])
+  await type(box, QUIET)
+  expect(below()).toBe('Their server is quiet.')
+  await act(async () => page.querySelector<HTMLElement>('.person-row')!.click())
+  expect(named(page, `${QUIET} is in it. Leave out`)).toBeDefined()
+  await act(async () => named(page, /^Create group/)!.click())
+  expect(group).toHaveBeenCalledExactlyOnceWith({name: 'Film night', people: [QUIET], encrypted: true})
+  expect(page.querySelector('[role=alert]')!.textContent).toBe('Their server doesn’t answer.')
+  expect(name.value, 'and all of it is still there').toBe('Film night')
+  await act(async () => root.unmount())
+  page.remove()
 })

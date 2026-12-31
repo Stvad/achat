@@ -108,10 +108,12 @@ const changeRooms = (rooms: typeof chat.rooms) => act(async () => {
   chat.count++
   chat.listeners.forEach(listener => listener())
 })
-const open = async (hash = '') => {
+/** `before` happens once achat's code is there, and before anything is drawn. */
+const open = async (hash = '', before = () => {}) => {
   location.hash = hash
   vi.resetModules() // As after closing the app: storage survives, what's in memory doesn't.
   const {App} = await import('./App')
+  before()
   await act(async () => root.render(<App callback={null} />))
   await vi.waitFor(async () => {
     await settle()
@@ -623,6 +625,18 @@ describe('without Settings open', () => {
     expect(banners()).toEqual([])
     await open('#/screen/settings')
     expect(section('Notifications')).toContain('home screen')
+  })
+
+  it('offers to be installed after the question about notifications, also if the browser was ready before anything was drawn', async () => {
+    const isReady = () => void dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt: async () => {}}))
+    await open('', isReady)
+    expect(banners()).toEqual([expect.stringContaining('Get notified')])
+    await press('Not now')
+    expect(banners()).toEqual([expect.stringContaining('Install achat?')])
+    await press('Not now')
+    expect(banners()).toEqual([])
+    await open('#/screen/settings', isReady)
+    expect([banners(), section('Install achat')]).toEqual([[], expect.stringContaining('opens from its own icon')])
   })
 
   it('says when the notification test lost its subscription', async () => {
