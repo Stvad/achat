@@ -177,7 +177,7 @@ export const createDevice = (bundles: Bundles) => {
     network,
     /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */
     putClockOn: (ms: number) => { ahead += ms },
-    /** What's on the device, for tests that look at it or damage it. */
+    /** What's on the device, for tests that look at it or damage it, or read it beside achat, as the service worker does. */
     databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
