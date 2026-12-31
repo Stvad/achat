@@ -32,25 +32,26 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
     await openRoom(page, name)
     await until('the chat', async () => (await happenedIn(page)).length > 0)
     let wanted = 0
+    const areThereOnce = async what => {
+      await until(`${what} to show in ${name}`, async () => (await calls()).length === wanted)
+      // Once this is here, too, a second copy would be. It also keeps the calls apart, which otherwise become one line.
+      const after = `after ${what}.`
+      await bob.sendTextMessage(roomId, after)
+      await page.locator('.message', {hasText: after}).waitFor()
+      const lines = await calls()
+      assert.equal(lines.length, wanted, after)
+      for (const line of lines) assert.match(line, /^“Bob” called at \d+:\d\d [AP]M\. achat can’t take calls yet$/, after)
+    }
     for (const [kind, call] of Object.entries(kinds)) {
       const {event_id: eventId} = await call(roomId)
       const served = await asServed(roomId, eventId)
       assert.equal(served.type, isEncrypted ? 'm.room.encrypted' : NOTICE)
       assert.equal(served.msc4354_sticky !== undefined, kind !== 'a usual one', `the server has to take ${kind} for that`)
       wanted++
-      const sent = Date.now()
-      await until(`${kind} to show in ${name}`, async () => (await calls()).length === wanted)
-      if (process.env.SHOW_TIMES) step(`${name} ${kind}: ${Date.now() - sent} ms`)
-      // Once this is here, too, a second copy would be. It also keeps the calls apart, which otherwise become one line.
-      const after = `after ${kind}`
-      await bob.sendTextMessage(roomId, after)
-      await page.locator('.message', {hasText: after}).waitFor()
-      const lines = await calls()
-      assert.equal(lines.length, wanted)
-      for (const line of lines) assert.match(line, /^“Bob” called at \d+:\d\d [AP]M\. achat can’t take calls yet$/)
+      await areThereOnce(kind)
     }
     await page.reload()
-    await until('the same after a reload', async () => (await calls()).length === wanted)
+    await areThereOnce('a reload')
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     step(`every kind of call shows at once and only once in ${isEncrypted ? 'an encrypted' : 'a'} chat`)
   }
