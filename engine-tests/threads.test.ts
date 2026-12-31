@@ -38,7 +38,7 @@ it('has what’s written in a thread there and not in the room, which says how m
   await sendInThread(bob, room, root, 'or dumplings')
   await bob.sendTextMessage(room, 'unrelated: it rains')
   await soon(() => expect(summary(root)).toMatchObject({replies: 2, unread: 2, last: {words: 'or dumplings', mine: false}, people: [{id: bob.getUserId()}]}))
-  expect(words(achat.chat).slice(-2)).toEqual(['where shall we eat?', 'unrelated: it rains'])
+  await soon(() => expect(words(achat.chat).slice(-2)).toEqual(['where shall we eat?', 'unrelated: it rains']))
   const thread = threadIn(root)
   await soon(() => expect(words(thread)).toEqual(['where shall we eat?', 'somewhere with noodles', 'or dumplings']))
   expect(thread.messages(room).map(({replyTo, thread: inside}) => [replyTo, inside]), 'inside, all that goes without saying').toEqual([[null, null], [null, null], [null, null]])

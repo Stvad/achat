@@ -31,12 +31,17 @@ it('counts a reply that can’t be read yet in its thread and not in the room, a
   await bob.getCrypto()!.forceDiscardSession(room)
   const {event_id: reply} = await bob.sendEvent(room, 'm.room.message' as never, {msgtype: 'm.text', body: 'I bring the salad', 'm.relates_to': {rel_type: 'm.thread', event_id: root}} as never)
   await soon(() => expect(inRoom()).toEqual(['who brings what?', 'undecryptable']))
-  await achat.chat.reading.markRead(room) // as its screen does, and with that it finds out where that belongs
+  /** As its screen does, which asks again when the server doesn't say in time where a message belongs. */
+  const readRoom = () => soon(() => achat.chat.reading.markRead(room))
+  await readRoom()
   await soon(() => expect([inRoom(), achat.chat.threads.settled()]).toEqual([['who brings what?'], true]))
+  const isAskedFor = () => asked.filter(url => url.endsWith(reply)).length
+  const askedByThen = isAskedFor()
+  expect(await receiptsIn(alice, room), 'nobody has read it in the room').not.toHaveProperty([reply])
   expect(news(), 'and maybe not one to count, because a program could have said it in passing').toEqual([1, true])
   const aside = await say('and who drives?')
   await soon(() => expect(achat.chat.messages(room)).toHaveLength(2))
-  await achat.chat.reading.markRead(room)
+  await readRoom()
   await soon(async () => expect(await receiptsIn(alice, room)).toHaveProperty([aside]))
   expect(await receiptsIn(alice, room), 'what would have been read by mistake has been by then').not.toHaveProperty([reply])
   await soon(() => expect(achat.chat.threads.settled()).toBe(true))
@@ -53,5 +58,5 @@ it('counts a reply that can’t be read yet in its thread and not in the room, a
   await thread().reading.markRead(room, thread().messages(room).at(-1))
   await soon(() => expect(news()).toEqual([0, false]))
   await soon(async () => expect((await receiptsIn(alice, room))[reply]?.['m.read']?.[alice.getUserId()!]?.thread_id).toBe(root))
-  expect(asked.filter(url => url.endsWith(reply)).length, `the server was asked for ${asked}`).toBeLessThanOrEqual(1)
+  expect(isAskedFor(), `once that's known, the server isn't asked again: ${asked}`).toBe(askedByThen)
 })

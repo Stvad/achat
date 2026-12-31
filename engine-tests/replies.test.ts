@@ -60,6 +60,8 @@ it('quotes a message that isn’t loaded as it was changed, and follows it when 
   hold(phone, ({url}) => /\/messages(\?|$)/.test(url)) // or older ones get loaded in the background, and the original with them
   const again = await open()
   await again.untilItHas(room)
+  // Its own key can come after one from the backup, which says less. What was quoted before that keeps the sign for it (#1025).
+  await soon(() => expect(again.chat.messages(room).find(({body}) => body === 'see you there')).toMatchObject({trustIssue: null}))
   const quote = await quoteIn(again, room, 'see you there')
   const isLoaded = () => again.chat.messages(room).some(({eventId}) => eventId === changed)
   await soon(() => expect(quote()).toMatchObject({state: 'known', text: 'dinner at eight', trustIssue: null}))

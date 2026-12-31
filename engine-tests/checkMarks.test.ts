@@ -121,8 +121,10 @@ it('changes the marks in an open chat as they read, says when that was, and noth
 
   const heart = await react(cabin, lamp)
   await marks({'And the lamp': true})
+  const reactions = () => achat.chat.messages(cabin).find(({eventId}) => eventId === lamp)!.reactions
+  await soon(() => expect(reactions()).toHaveLength(1))
   await bob.redactEvent(cabin, heart)
-  await soon(() => expect(achat.chat.messages(cabin).find(({eventId}) => eventId === lamp)!.reactions).toEqual([]))
+  await soon(() => expect(reactions()).toEqual([]))
   await marks({'And the lamp': true})
 })
 
@@ -136,6 +138,7 @@ it('shows in a group how far each one has read', async () => {
   await achat.untilItHas(group)
   const [anna, other] = [bob.getUserId()!, cleo.getUserId()!]
   const seen = (faces: Record<string, string[]>) => soon(() => expect(Object.fromEntries(achat.chat.messages(group).filter(({seenBy}) => seenBy.length).map(({body, seenBy}) => [body, seenBy.map(({id}) => id).toSorted()]))).toEqual(faces))
+  await soon(() => expect(achat.chat.messages(group).at(-1)?.eventId).toBe(plan))
   await seen({})
   await read(group, plan)
   await seen({'Friday at 8': [anna]})

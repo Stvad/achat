@@ -34,7 +34,11 @@ it('opens there again, on every device, until it’s read there or elsewhere, an
 
   const tablet = await start(another().open())
   await soon(async () => expect(await tablet.now()).toEqual([false, null]))
-  const position = await phone.chat.reading.position(room)
+  const position = await soon(async () => {
+    const now = await phone.chat.reading.position(room)
+    expect(now, 'its own receipt has come back').toContain(ids.at(-1))
+    return now
+  })
   await tablet.chat.marks.unread(room, ids[41])
   await soon(async () => expect(await phone.now()).toEqual([true, ids[41]]))
   expect(await phone.chat.reading.position(room), 'an open chat hears of it by that').not.toBe(position)

@@ -3,7 +3,7 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
-import {inTens, plainText, post, sendInThread} from './shared.ts'
+import {inTens, keysInBackup, plainText, post, sendInThread} from './shared.ts'
 
 const LATER = 40
 
@@ -35,6 +35,7 @@ it('says in the list who reacted with what to which message, from any app, also 
   const {event_id: reply} = await sendInThread(alice, lake, root, 'Carol does')
   await inTens(LATER, n => say(bob, `line ${n}.`))
   const sealed = (await alice.sendTextMessage(secret, 'nobody knows')).event_id
+  await keysInBackup(alice, 2)
   await readElsewhere(await say(bob, 'That’s all'))
   const achat = await open()
   const {chat} = achat
