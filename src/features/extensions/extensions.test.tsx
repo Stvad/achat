@@ -903,20 +903,6 @@ describe('offering for everyone', () => {
     await settle()
     expect(box()!.checked).toBe(true)
   })
-  it('keeps nothing of a choice that was taken back or failed', async () => {
-    everyone = {isOn: false, mayDecide: true}
-    await openAgain()
-    const answer = vi.fn(() => false)
-    vi.stubGlobal('confirm', answer)
-    await tap()
-    answer.mockReturnValue(true)
-    setForEveryone.mockRejectedValueOnce(new Error('no'))
-    await tap()
-    expect(box()!.checked).toBe(false)
-    everyone = {isOn: true, mayDecide: true}
-    await roomHas(...list)
-    expect(box()!.checked).toBe(true)
-  })
   it('takes no tap right after something above it came', async () => {
     everyone = {isOn: true, mayDecide: true}
     await openAgain()

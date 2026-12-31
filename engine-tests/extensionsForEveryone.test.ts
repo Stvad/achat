@@ -32,7 +32,7 @@ it('lets someone without a role, and only for that, until it’s taken back, and
   await expect(roomExtensions.setForEveryone(his, true)).rejects.toThrow()
 })
 
-it('says when to ask again: right after a room is there the engine doesn’t have its roles yet, and later another admin can change what everyone may do', async () => {
+it('says when to ask again: right after a room is there the engine doesn’t have its roles yet, and later what everyone may do can change elsewhere', async () => {
   const {alice, open, newRoom} = await people()
   const {id: club} = await newRoom('Garden club')
   const {chat, untilItHas} = await open()
