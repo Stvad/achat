@@ -323,7 +323,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isInUse = !isOld && settled && !jump && !failed && !covered
   const isLooking = isInUse && counts
   const ready = isLooking && sure
-  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
+  const {tracker: seen, update: lookAgain, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search})
   const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
