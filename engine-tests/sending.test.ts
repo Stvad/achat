@@ -130,3 +130,14 @@ it('has a chat at the top where somebody writes after a message that wasn’t se
   await bob.sendTextMessage(roomId, 'are you there?')
   await soon(() => expect(listed(chat)).toMatchObject([{...NOT_SENT, unread: 2}, {name: 'Lake'}]))
 })
+
+it('and also after a restart', async () => {
+  const {achat, start, bob, roomId, lake} = await refusedBelow()
+  await achat.stop()
+  const {chat} = await start()
+  await soon(() => expect(listed(chat)).toMatchObject([{name: 'Lake'}, NOT_SENT]))
+  await bob.sendTextMessage(roomId, 'are you there?')
+  await soon(() => expect(listed(chat)).toMatchObject([{...NOT_SENT, unread: 2}, {name: 'Lake'}]))
+  await lake.say('and so clear')
+  await soon(() => expect(listed(chat)).toMatchObject([{name: 'Lake'}, {...NOT_SENT, unread: 2}]))
+})

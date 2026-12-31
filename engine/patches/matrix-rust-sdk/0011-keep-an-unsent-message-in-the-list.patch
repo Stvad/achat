@@ -10,10 +10,10 @@ doesn't have that any more, the room shows something else, or nothing. What was 
 out: the queue still returns it, and removes it without a word if sending it fails. Rooms with another stored value cost
 nothing.
 
-What stays as it was: whatever comes after a message that couldn't be sent counts as that, too, at first. A room is
-sorted by the time of the message it shows, so one with an unsent message keeps its place. That ended with a restart, and
-now lasts until the message is sent or given up. If the app ended after a message was queued and before it was stored as
-the latest event, or if other news had taken its place before this patch, the room doesn't show it.
+What stays as it was: whatever comes after a message that couldn't be sent counts as that, too, at first. If the app
+ended after a message was queued and before it was stored as the latest event, or if other news had taken its place
+before this patch, the room doesn't show it. Whoever sorts rooms by the time of the latest event has to look further for
+these: achat goes by the newest message there (src/chat/unsentRooms.ts).
 
 The tests are in the module `tests_latest_event`, which needs `--lib` in place of `--test integration`. Ours; it can go
 once the library itself fills `BufferOfValuesForLocalEvents` at the start. Not reported there yet.
