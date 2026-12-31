@@ -204,7 +204,7 @@ describe('replacing the recovery key', () => {
     expect(changes(calls)).toEqual([])
   })
 
-  it.each([{verification: 'unverified'}, {signing_keys: signingKeys(false)}])('refuses on a device that holds only part of the identity: %o', async part => {
+  it.each([{verification: 'unverified'}, {signing_keys: {...signingKeys(true), user_signing: false}}])('refuses on a device that holds only part of the identity: %o', async part => {
     const {me, calls} = await completeAccount()
     const {encryption} = me.engine.rpc
     const status = await encryption.status()
