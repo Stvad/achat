@@ -117,6 +117,7 @@ it.each([
   'Claude, you said you\'d fix the badge, so please do that now.', 'Claude, I think the reactions should be sorted, like, most used first.', 'Claude, so Bob and I were talking, and we think the sidebar should just go away on small screens.',
   'Claude, in the list of rooms, sort by the newest message, not by name.', 'Claude before you do anything else, check whether the login still works.', 'Claude, never mind the colours, fix the scrolling first.',
   'Claude let\'s try the version with the round corners.', 'Claude a bit more space between the messages would be nice.', 'Claude any chance of getting a sleep timer for notifications?', 'Claude try again, but this time without touching the header.',
+  'Claude make the dates bold, thanks.', 'Claude I want the dates bold, thanks.', 'Hey Claude the search is slow.', 'Hey Claude fix the scrolling.', 'Hey Claude this looks wrong.',
   'Claude, I have a problem with the photos. When I send it, it is turned on the side.', 'Claude I made one mistake in the name of the room. Could you change it?', 'Claude I really like the new layout, but the names are so tiny. Can you bump them up a little?',
   'Claude Ann sent me a video and it just spins, and then nothing. Can you find out what\'s going on there?', 'Claude on my computer the window is very wide and the text is all in the left side. Please make it in the middle.', 'Claude, is it only me, or has the app gotten slower since this morning?',
 ])('takes “%s” for a request, which is a hard one', heard => expect(afterName(heard)).not.toBeNull())

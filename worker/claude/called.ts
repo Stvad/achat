@@ -2,7 +2,7 @@
 
 /** The others are what the model writes for it now and then, and nobody begins a sentence with them. The last two are “Claude, um”. */
 const NAMES = new Set(['claude', 'claud', 'klaude', 'klaud', 'cloude', 'clod', 'clote', 'clude', 'clawed', 'claudum', 'claudam'])
-/** It also writes these, which are words of their own. So they count only with a request, or after a greeting. */
+/** It also writes these, which are words of their own. So they count only with a request after a pause, or with “please” or “can you”. */
 const LIKE_IT = new Set(['cloud', 'clot'])
 const GREETINGS = 'hey|hi|hello|ok|okay|at'
 /** What it writes for “at”. */
@@ -33,14 +33,14 @@ const FILLER = /^(?:(?:um+|uh+|er+m?|so|well(?! done)|ok(?:ay)?|hey|listen|sorry
 const SUBJECT = String.raw`(?:the|my|our|a|this|that|these|those|there|we|i|you)`
 /** What can't go on after “Claude” when somebody talks about it: it “makes”, “adds” and “fixed the search”. Some of these words are things, too,
  *  so they need more after them: “Claude change was merged”. */
-const TELLS = new RegExp(String.raw`^(?:please|make|add|show|remove|turn|try|tell|give|take|find|write|bring|create|delete|keep|send|undo|revert|explain|remind|allow|do(?: not)?|don['’]t|have a look|let['’]s(?! (?:just )?(?:say|see|hope))`
+const TELLS = new RegExp(String.raw`^(?:please|make|add|show|remove|turn|try|tell|give|take|find|write|bring|create|delete|keep|send|undo|revert|explain|remind|allow|do(?: not)?|don['’]t(?! (?:worry|bother))|have a look|let['’]s(?! (?:just )?(?:say|see|hope))`
   + String.raw`|(?:fix|change|build|move|check|use|open|hide|rename|update|replace|sort|test|stop) (?:by|whether|if|the|a|an|my|our|this|that|these|those|it|all|every|some|any|more|how|why)`
   + String.raw`|look (?:at|into|for)|help (?:me|us)|forget (?:what|the|about))\b(?!['’-])|^stop[.!]?$`, 'i')
 const ASKS = new RegExp(String.raw`^(?:(?:can|could|would|will|did|have|are) you|(?:is|are) there (?:a|an|any|some)|(?:is|would) it (?:be )?(?:possible|okay|ok|hard|easy|(?:just|only) me|on purpose|normal)|any (?:chance|way)`
   + String.raw`|(?:do|should|could|can|would) ${SUBJECT}|(?:why|how|where|what(?! a\b)|when(?= (?:is|are|was|will|can|do|does|did)\b)))\b`, 'i')
 /** What somebody wants or misses. Not all that begins with “I”: “Claude I know was right”, “Claude, I love it”. */
-const LACKS = new RegExp(String.raw`^(?:(?:i|we) ${HEDGE}(?:think )?(?:(?:i|we) ${HEDGE})?(?:want|need|would|should|can['’]t|cannot|could(?:n['’]t)?|get|lost|miss|wish|wonder|hate)|(?:i|we)['’]d|i ${HEDGE}(?:keep|have no)|i was wondering|i['’]m (?:thinking|missing|not (?:getting|seeing))`
-  + String.raw`|i don['’]t (?:get|see|have|understand|want|like|know,? maybe)|i think (?!needs?|should|could)[^.]* (?:should|could|needs?)|you (?:said|forgot|broke|missed|should|could|can|need|didn['’]t))\b`, 'i')
+const LACKS = new RegExp(String.raw`^(?:(?:i|we) ${HEDGE}(?:think )?(?:(?:i|we) ${HEDGE})?(?:want|need|would|should|can['’]t(?! believe)|cannot|could(?:n['’]t)?|get|lost|miss|wish|wonder|hate)|(?:i|we)['’]d|i ${HEDGE}(?:keep|have no)|i was wondering|i['’]m (?:thinking|missing|not (?:getting|seeing))`
+  + String.raw`|i don['’]t (?:see|have|understand|like|know,? maybe)|i think (?!needs?|should|could)[^.]* (?:should|could|needs?)|you (?:said|forgot|broke|missed|should|could|can|need|didn['’]t))\b`, 'i')
 /** The beginning of a sentence of its own. “Claude that we had in spring” isn't one. */
 const BEGINS = /^(?:(?:the|my|our|this|these|those|there|it|nothing|something|some|every|all|a (?:bit|little)|that(?! (?:we|i|you|they)\b))(?:['’](?:s|re|ll|d))?)\s/i
 /** Goes on with a sentence about Claude, unless it's a question. */
@@ -67,16 +67,16 @@ const isToldSomething = (rest: string): boolean => {
   const [, pause, said] = /^(,?)\s+(.*)$/su.exec(rest) ?? []
   if (!said) return false // another sign ends the sentence, and the next one can be about anything
   const whole = said.replace(FILLER, '')
-  if (IS_NAMED.test(whole) || PEOPLE.test(whole) || IS_THANKS.test(whole)) return false
   if (TELLS.test(whole)) return true
-  if (wordsIn(whole) < 2) return false
+  if (wordsIn(whole) < 2 || IS_NAMED.test(whole) || PEOPLE.test(whole)) return false
   if (ASKS.test(whole) || LACKS.test(whole) || (IS_STORY.test(whole) && ASKS_LATER.test(whole))) return true
+  if (IS_THANKS.test(whole)) return false
   // What stands before a comma can be put in: “by the way, has finished”. Then the rest has to be a sentence, too.
   const [, first = '', after = ''] = /^([^,.;:!?]*),\s+(.*)$/su.exec(whole) ?? []
   if (LEADS_ON.test(first) || (pause && first && wordsIn(first) <= 5 && !VERB.test(first))) {
     const sentence = after.replace(FILLER, '')
     if (pause && wordsIn(first) > 5) return !GOES_ON.test(sentence)
-    return !IS_THANKS.test(sentence) && [TELLS, ASKS, LACKS, BEGINS, ...(LEADS_ON.test(first) ? [IS_THING] : [])].some(begins => begins.test(sentence))
+    return !IS_THANKS.test(sentence) && [TELLS, ASKS, LACKS, BEGINS, ...(LEADS_ON.test(first) ? [IS_THING] : [])].some(start => start.test(sentence))
   }
   // After a pause, nearly everything is said to it. A few words that begin with “I” often ask for nothing.
   return BEGINS.test(whole) || (!!pause && wordsIn(whole) > (/^(?:i|we|you|if)\b/i.test(whole) ? 6 : 2) && !GOES_ON.test(whole))
@@ -85,13 +85,12 @@ const isToldSomething = (rest: string): boolean => {
 /** Whether the word after the greeting is Claude being called, by what follows it. In doubt it isn't: then
  *  an answer with “@Claude” still does it, but a session that nobody wanted has begun. */
 const isCalled = (greeting: string, name: string, rest: string): boolean => {
-  const [isName, isLikeIt] = [NAMES.has(name), LIKE_IT.has(name)]
-  if (isRequestAfterPause.test(rest) && !LIKE_AT.includes(greeting) && (isName || isLikeIt)) return true
-  if (LIKE_AT.includes(greeting)) return isName && isRequestAfterPause.test(rest)
-  if (isLikeIt) return isPolite.test(rest)
-  if (!isName) return false
-  if (greeting) return PAUSE.test(rest) || isRequest.test(rest) || isWish.test(rest)
-  return isPolite.test(rest) || isToldSomething(rest)
+  const isName = NAMES.has(name)
+  if (!isName && !LIKE_IT.has(name)) return false
+  if (isRequestAfterPause.test(rest)) return isName || !LIKE_AT.includes(greeting)
+  if (LIKE_AT.includes(greeting)) return false
+  if (isPolite.test(rest)) return true
+  return isName && ((!!greeting && (PAUSE.test(rest) || isRequest.test(rest) || isWish.test(rest))) || isToldSomething(rest))
 }
 
 /** What follows the name where somebody called Claude at the very start, or null if they didn't. */
