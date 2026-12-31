@@ -137,10 +137,8 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
       failures++
       throw error
     } finally {
-      if (mine === reads) {
-        if (needsKey && heard !== keyNews) void refresh()
-        else askAgainLater()
-      }
+      if (needsKey && heard !== keyNews) void refresh()
+      else askAgainLater()
     }
   }
   const refresh = () => read().then(() => {}, error => console.warn(`What’s kept as ${TYPE} couldn’t be read`, error))
