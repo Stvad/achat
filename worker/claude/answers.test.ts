@@ -414,7 +414,7 @@ describe('nothing starts', () => {
       await add(FRIEND, 'short')
       await add(FRIEND, 'or not?')
     })
-    expect(world.sent.slice(before)).toEqual([expect.objectContaining({body: expect.stringMatching(/^The owner has gone on with this.*start your own request/), content: expect.objectContaining({'m.mentions': {user_ids: [FRIEND]}})})])
+    expect(world.sent.slice(before)).toEqual([expect.objectContaining({body: expect.stringMatching(/^Nobody is at work in this thread.*To start it, write “@Claude/), content: expect.objectContaining({'m.mentions': {user_ids: [FRIEND]}})})])
   })
 
   it('for a friend who is no longer invited', async () => {
