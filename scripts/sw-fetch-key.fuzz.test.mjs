@@ -196,11 +196,35 @@ it('gives a key that somebody else has sent, such as a bridge’s bot, unless th
   expect((await read({sender: '@fay:x', roomId: '!other:x'})).why, 'not for another room').toBe('not there')
 })
 
-it('gives the sender’s own key however much that takes long others have sent', async () => {
-  const fromOthers = one => ({...forged(1999)(one), sender: '@else:x'})
-  const {read} = await phone({before: Array.from({length: 99}, () => fromOthers)})
-  expect((await read()).session).toBeDefined()
-  expect((await read({sender: '@fay:x'})).why).toBe('too slow')
+describe('whatever others send that takes long', () => {
+  const [MANY, OTHER] = [99, '@else:x']
+  /** From another device each `each` messages, or all from one. All have sessions here. */
+  const slow = (stores, count, sender = OTHER) => Array.from({length: count}, () => one => {
+    stores.session[`theirs\u001Done`] ??= Object.values(stores.session).at(-1)
+    const event = forged(1999)(one)
+    return {...event, sender, content: {...event.content, sender_key: 'theirs'}}
+  })
+  const flooded = async count => {
+    const before = []
+    const there = await phone({before})
+    before.push(...slow(there.stores, count))
+    return there
+  }
+
+  it('gives the sender’s own key, and that of somebody else, such as a bridge’s bot', async () => {
+    expect((await (await flooded(MANY)).read()).session).toBeDefined()
+    expect((await (await flooded(MANY)).read({sender: '@fay:x'})).session).toBeDefined()
+  })
+
+  it('asks the server again for a key that wasn’t there the last time', async () => {
+    const {read, asked, wanted} = await flooded(6)
+    expect((await read({sessionId: 'another key'})).why).toBe('only achat')
+    const answered = Date.now()
+    while (Date.now() === answered) await new Promise(setImmediate)
+    expect((await read({sessionId: 'yet another key'})).why).toBe('only achat')
+    expect(asked).toHaveLength(2)
+    expect((await read({sessionId: wanted.id})).session).toBeDefined()
+  })
 })
 
 it('gives no key whose name or signature is wrong', async () => {

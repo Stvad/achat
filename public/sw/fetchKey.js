@@ -8,8 +8,10 @@
 // sends nothing, so another device begins at most one new chain, and each message can be read from what's stored.
 {
   const [MAC, SKIP_AT_MOST] = [8, 2000]
-  /** For all messages of one search together. Whoever sent the message could have sent any number that take long, and others wait. */
+  /** For all messages of the sender in one search, and for those of each other device. Anybody could have sent any number that take long, and others wait. */
   const STEPS_AT_MOST = 10_000
+  /** What it costs to try one session, whatever comes of it. */
+  const SESSION_STEPS = 5
   const PAGE = 100 // Synapse gives no more
   /** For one message, with all that comes before it. Chrome ends a push after 90 seconds. */
   const WITHIN_MS = 25_000
@@ -81,6 +83,7 @@
     const {1: ratchet, 2: index, 4: ciphertext} = fieldsOf(signed.slice(1))
     if (!Number.isSafeInteger(index) || ratchet?.length !== 32 || !ciphertext?.length) return undefined
     for (const session of sessions) {
+      if (!((budget.steps -= SESSION_STEPS) >= 0)) throw new Error('Too much to do')
       const secret = await messageKey(session.pickle, ratchet, index, budget)
       if (!secret?.length) continue
       const keys = await hkdf(secret, new Uint8Array(32), 'OLM_KEYS', 80) // for AES, for the MAC, and an IV
@@ -157,35 +160,39 @@
   /** Looks for the key among `events`. Gives a session as the engine stores it, or `why` there's none. With `onlyCertain` only one that's
    *  surely the sender's. Otherwise anybody's: a session's id is the key that signs it, so nobody can give out another one under it. */
   const findKey = (signal, {store, userId, ed25519, events}, {roomId, sessionId, sender, onlyCertain = false}) => withKeys(store, async keysIn => {
-    const lookIn = async some => {
-      const budget = {steps: STEPS_AT_MOST}
-      /** Something that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
-      let isClosed = false
-      for (const {sender: from, content} of some) {
-        const {sender_key: device, ciphertext} = content
-        const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
-        if (typeof device !== 'string' || !message) continue
-        signal.throwIfAborted()
-        const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
-        const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
-        if (!(budget.steps >= 0)) return refuse('too slow')
-        isClosed ||= !told
-        if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) continue
-        const isMeant = told.sender === from && told.recipient === userId && told.recipient_keys?.ed25519 === ed25519
-        const session = isMeant && (!onlyCertain || await isTheirs(keysIn, sender, userId, told, device)) ? await megolmSession(told.content.session_key).catch(() => undefined) : undefined
-        if (session?.id === sessionId) return {session}
-        if (onlyCertain) return refuse('not sure')
-      }
-      return refuse(isClosed ? 'only achat' : 'not there')
+    /** Something that no session here opens, such as the first over a new one: that takes achat's own one-time keys. */
+    let isClosed = false
+    /** Undefined if it isn't in there. */
+    const lookIn = async ({sender: from, content: {sender_key: device, ciphertext}}, budget) => {
+      const message = Object.values(ciphertext ?? {})[0] // the server gives each device only its own
+      if (typeof device !== 'string' || !message) return undefined
+      signal.throwIfAborted()
+      const sessions = (await answer(keysIn('session').getAll(IDBKeyRange.bound(`${device}\u001D`, `${device}\u001E`)))).map(unpacked)
+      const told = await decrypt(message, sessions, budget).catch(() => undefined) // whatever somebody sent can't hide the one after it
+      if (!(budget.steps >= 0)) return refuse('too slow')
+      isClosed ||= !told
+      if (told?.type !== 'm.room_key' || told.content?.room_id !== roomId || told.content.session_id !== sessionId) return undefined
+      const isMeant = told.sender === from && told.recipient === userId && told.recipient_keys?.ed25519 === ed25519
+      const session = isMeant && (!onlyCertain || await isTheirs(keysIn, sender, userId, told, device)) ? await megolmSession(told.content.session_key).catch(() => undefined) : undefined
+      return session?.id === sessionId ? {session} : onlyCertain ? refuse('not sure') : undefined
     }
     const all = events.filter(({type, content}) => type === 'm.room.encrypted' && content?.algorithm === 'm.olm.v1.curve25519-aes-sha2')
-    // Theirs first, and by themselves: others could send any number that take long.
-    const theirs = await lookIn(all.filter(({sender: from}) => from === sender))
-    const found = theirs.session || onlyCertain ? theirs : await lookIn(all.filter(({sender: from}) => from !== sender))
-    if (found.session) return found
-    const why = theirs.why === 'not there' ? found.why : theirs.why
+    const own = {steps: STEPS_AT_MOST}
+    for (const event of all.filter(({sender: from}) => from === sender)) {
+      const found = await lookIn(event, own)
+      if (found) return found
+    }
+    // Anybody can send any number that take long. Each device can only use up its own share, so that it doesn't hide what others have sent.
+    const shares = new Map()
+    for (const event of onlyCertain ? [] : all.filter(({sender: from}) => from !== sender)) {
+      const {sender_key: device} = event.content
+      if (!shares.has(device)) shares.set(device, {steps: STEPS_AT_MOST})
+      if (!(shares.get(device).steps > 0)) continue
+      const found = await lookIn(event, shares.get(device))
+      if (found?.session) return found
+    }
     // The next ones could only be asked for from a later position, which would delete these.
-    return refuse(events.length >= PAGE && ['not there', 'only achat'].includes(why) ? 'too many' : why)
+    return refuse(events.length >= PAGE ? 'too many' : isClosed ? 'only achat' : 'not there')
   })
 
   const ask = async (signal, {homeserver, token}, since) => {

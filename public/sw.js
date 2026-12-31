@@ -602,8 +602,9 @@ const QUIET_MS = 60_000
 /** How many messages a notification knows to be in it. */
 const REMEMBERED = 50
 
-/** What the person chose to see. Undefined after signing out, or once notifications are off. */
-const chosen = () => stored(KEPT, '/show', 'show')
+/** What the person chose, `show` first of all. Nothing after signing out, or once notifications are off. Read in one go: a part that's missing
+ *  because reading it failed would count as another choice. */
+const chosen = async () => await self.notes.read(caches.open(KEPT), '/show').catch(() => undefined) ?? {}
 /** Whether it may say where something was said. */
 const isOpen = show => show === 'message' || show === 'name'
 /** From the least on. */
@@ -614,7 +615,7 @@ const leastOf = (show, most) =>
 /** What's known of a room, and what to show of it. `look` is how the person's own extensions want it (src/features/notificationLooks.ts).
  *  It's only data, which the app left here: whatever is wrong with it, achat's own notification comes. */
 const knownOf = async roomId => {
-  const [show, opensAddress, onlyCertain, known] = await Promise.all([chosen(), stored(KEPT, '/show', 'opensAddress'), stored(KEPT, '/show', 'onlyCertain'), stored(KEPT, '/rooms', roomId)])
+  const [{show, opensAddress, onlyCertain}, known] = await Promise.all([chosen(), stored(KEPT, '/rooms', roomId)])
   const room = known ?? {}
   return {room, show: leastOf(show, room.look?.show), opensAddress, onlyCertain: onlyCertain === true}
 }

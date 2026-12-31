@@ -26,9 +26,11 @@ That left out all chats from a bridge. Its bot encrypts with its own device what
 
 **What the default gives up.** Who wrote a message, only the homeserver says then. It could make up a message from anybody, with a key of its own, and a notification would show it.
 
-**What it doesn't.** Without the homeserver, nobody can do that. Others can send this device keys, but not put a message into a room that they aren't in, and what somebody in the room sends comes with their own name. Nor can they give out a false key in the place of a real one: a key's id is what signs it. Reasoned from the source, and tried only in parts.
+**What it doesn't.** Only those can do that who tell this device of the message: the homeserver, the sender's own if that's another one, and our Worker, which passes the push on. Others can send this device keys, but not put a message into a room that they aren't in, and what somebody in the room sends comes with their own name. Nor can they give out a false key in the place of a real one: a key's id is what signs it, and both readers compare that. Reasoned from the source, and tried only in parts.
 
-Since anybody's keys count, anybody could send some that take long to look through. So the sender's own come first, with their own limit.
+Since anybody's keys count, anybody could send some that take long to look through. So the sender's own come first, and each device can use up only its own share of the time.
+
+The choice is a new field in what achat leaves for the service worker. An achat from before it, open at the same time or after going back a version, leaves it out, and then the default counts again until somebody chooses anew.
 
 **Rejected: a rule for one's own bridge**, whose bot a person confirms once. It was built, and showed no more than this does. Verifying the bot, or [MSC4350](https://github.com/matrix-org/matrix-spec-proposals/pull/4350) once bridges have it, could make bridged chats certain later.
 

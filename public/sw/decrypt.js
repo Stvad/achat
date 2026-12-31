@@ -90,19 +90,21 @@
     return found
   }
 
+  const signerOf = ({pickle: {signing_key: key}}) => (typeof key === 'string' ? bytes(key) : Uint8Array.from(key))
+  const isSame = (one, other) => one.length === other.length && one.every((byte, i) => byte === other[i])
+
   const open = async (session, message) => {
     if (message[0] !== 3) throw new Error('Not a Megolm message')
-    const {initial_ratchet: ratchet, signing_key: signer} = session.pickle
     const signed = message.slice(0, -SIGNATURE)
-    const key = await crypto.subtle.importKey('raw', typeof signer === 'string' ? bytes(signer) : Uint8Array.from(signer), 'Ed25519', false, ['verify'])
+    const key = await crypto.subtle.importKey('raw', signerOf(session), 'Ed25519', false, ['verify'])
     if (!await crypto.subtle.verify('Ed25519', key, message.slice(-SIGNATURE), signed)) throw named('WrongSignature', 'Wrong signature')
 
     const {index, ciphertext} = readFields(signed.slice(1, -MAC))
-    const secret = await crypto.subtle.importKey('raw', await turnTo(ratchet, index), 'HKDF', false, ['deriveBits'])
+    const secret = await crypto.subtle.importKey('raw', await turnTo(session.pickle.initial_ratchet, index), 'HKDF', false, ['deriveBits'])
     const keys = new Uint8Array(await crypto.subtle.deriveBits(
       {name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('MEGOLM_KEYS')}, secret, 80 * 8)) // for AES, for the MAC, and an IV
     // The signature covers this as well, but not whether the ratchet belongs to it: one from the backup is signed by nobody.
-    if ((await hmac(keys.slice(32, 64), signed.slice(0, -MAC))).slice(0, MAC).some((byte, i) => byte !== signed.at(i - MAC))) throw named('WrongKey', 'Wrong key')
+    if (!isSame((await hmac(keys.slice(32, 64), signed.slice(0, -MAC))).slice(0, MAC), signed.slice(-MAC))) throw named('WrongKey', 'Wrong key')
     const aes = await crypto.subtle.importKey('raw', keys.slice(0, 32), 'AES-CBC', false, ['decrypt'])
     return asJson(await crypto.subtle.decrypt({name: 'AES-CBC', iv: keys.slice(64)}, aes, ciphertext))
   }
@@ -128,7 +130,8 @@
     }
     if (algorithm !== 'm.megolm.v1.aes-sha2') return refuse('error', 'AnotherEncryption')
     const session = await findSession(roomId, sessionId)
-    if (!session) return void say('no key')
+    // A session's id is the key that signs it. The engine doesn't compare them for one from the backup, and then a false one can be in its place.
+    if (!session || !isSame(signerOf(session), bytes(sessionId))) return void say('no key')
     if (session.room_id !== roomId) return refuse('error', 'AnotherRoom')
     const doubt = onlyCertain && doubtAbout(session, sender)
     if (doubt) return refuse('not sure', undefined, doubt)

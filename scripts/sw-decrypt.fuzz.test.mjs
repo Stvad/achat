@@ -40,7 +40,7 @@ const reader = session => {
     return made
   }
   const row = session && {pickled_session: base64(JSON.stringify(session))}
-  const store = {get: key => request(key === `${ROOM}\u001Dsession` ? row : undefined)}
+  const store = {get: key => request(key === `${ROOM}\u001D${signer}` ? row : undefined)}
   const indexedDB = {databases: async () => [{name: 'achat::matrix-sdk-crypto-meta'}, {name: 'achat::matrix-sdk-crypto'}],
     open: name => request({name, close() {}, transaction: () => ({objectStore: () => store})})}
   const self = {}
@@ -53,7 +53,7 @@ const session = (parts, counter, over = {}) => ({
 })
 const seed = [0, 1, 2, 3].map(part => new Uint8Array(32).fill(part + 1))
 const event = {type: 'm.room.message', room_id: ROOM, content: {msgtype: 'm.text', body: 'See you at 7 ✨'}}
-const wrapped = message => ({roomId: ROOM, sender: BOB, content: {algorithm: 'm.megolm.v1.aes-sha2', session_id: 'session', ciphertext: base64(message)}})
+const wrapped = message => ({roomId: ROOM, sender: BOB, content: {algorithm: 'm.megolm.v1.aes-sha2', session_id: signer, ciphertext: base64(message)}})
 
 fuzz('reads any message from the first it has the key for', 12, fc.asyncProperty(
   fc.oneof(fc.nat(600), fc.constantFrom(255, 256, 65_535, 65_536, 2 ** 24 - 1, 2 ** 31 - 2)), fc.nat(520), async (counter, further) => {
@@ -97,6 +97,14 @@ it.each([
     expect(await read({...how, as: {onlyCertain}, say})).toBeNull()
     expect(say.mock.calls).toEqual([['error', 'AnotherRoom']])
   }
+})
+
+it('takes a key under another one’s id for none, as anybody could put it into the backup, so that the right one is fetched', async () => {
+  const other = base64(crypto.getRandomValues(new Uint8Array(32)))
+  const say = vi.fn()
+  const falseOne = session(seed, 0, {pickle: {...session(seed, 0).pickle, signing_key: other}})
+  expect(await reader(falseOne)(wrapped(await encrypt(seed, 0, event)), say)).toBeUndefined()
+  expect(say.mock.calls).toEqual([['no key']])
 })
 
 it('refuses a key whose ratchet isn’t the message’s, as anybody could put it into the backup', async () => {
