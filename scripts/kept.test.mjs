@@ -243,6 +243,26 @@ it('lets nothing of what a version before has left count after signing out, also
   expect([await place.keys(), device.stored.size]).toEqual([[], 0])
 })
 
+it('empties it also if it’s asked twice at once, as signing out does', async () => {
+  await (await start().make()).put('/show', Response.json(1))
+  const [deleteDatabase, held] = [vi.fn(name => device.indexedDB.deleteDatabase(name)), []]
+  const page = start({indexedDB: {deleteDatabase, open: (...given) => {
+    const opening = {}
+    held.push(() => {
+      const real = device.indexedDB.open(...given)
+      real.onsuccess = () => opening.onsuccess(Object.assign(opening, {result: real.result}))
+    })
+    return opening
+  }}})
+  const first = page.forget()
+  await vi.waitFor(() => expect(held).toHaveLength(1))
+  const second = page.forget()
+  await vi.waitFor(() => expect(held).toHaveLength(2))
+  held.forEach(goOn => goOn())
+  await Promise.all([first, second])
+  expect([await left(), deleteDatabase.mock.calls]).toEqual([[], []])
+})
+
 it('takes nothing from the next login if it was held up', async () => {
   await (await start().make()).put('/show', Response.json('the next login'))
   await before({'/show': 'the next login'})
