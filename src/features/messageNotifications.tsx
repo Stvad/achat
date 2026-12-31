@@ -30,10 +30,11 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
+  const roomRead = () => (isLookedAt() ? readRoute(location.hash).roomId : null)
   /** Also whenever something changes: one can come just before achat was on the screen. */
   const onOpened = () => {
-    const {roomId} = readRoute(location.hash)
-    if (roomId !== null && isLookedAt()) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
+    const roomId = roomRead()
+    if (roomId !== null) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
   }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
@@ -53,7 +54,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
       return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
     }).then(async known => {
-      if (isLive) await countAgain(isSure)
+      if (isLive) await countAgain(isSure, roomRead())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       return closeWhatSaysTooMuch(known)
     }).catch(e => console.warn('Rooms not saved for notifications', e))

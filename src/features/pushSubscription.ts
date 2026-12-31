@@ -109,10 +109,37 @@ export const releaseSubscription = async (user: User, wanted = () => true): Prom
   if (wanted()) await subscription?.unsubscribe()
 }
 
-/** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. */
+/** For the service worker to hear of it, which may have to start first. An older version never answers. */
+const HEARD_MS = 3000
+/** It may be busy with a message, for a few seconds at most. */
+const DONE_MS = 10_000
+/** Has the service worker take them down (`takeDownAll` in public/sw.js). False if it doesn't say that it did. */
+const takeDown = (worker: ServiceWorker, which: readonly {tag: string; arrived: unknown}[]) => new Promise<boolean>(resolve => {
+  const {port1, port2} = new MessageChannel()
+  const end = (isDone: boolean) => {
+    clearTimeout(limit)
+    port1.close()
+    resolve(isDone)
+  }
+  let limit = setTimeout(end, HEARD_MS, false)
+  port1.onmessage = ({data}) => {
+    if (data === 'done') return end(true)
+    clearTimeout(limit)
+    limit = setTimeout(end, DONE_MS, false)
+  }
+  worker.postMessage({takeDown: which}, [port2])
+})
+
+/** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. It does that itself where it can:
+ *  only it knows which ones are just being shown, and Chrome on Android leaves those behind (public/sw/onScreen.js). */
 export const closeNotifications = async (matches: (tag: string, data: unknown) => boolean, wanted = () => true): Promise<void> => {
+  const registration = await navigator.serviceWorker?.getRegistration()
   // Safari on an iPhone has no `getNotifications` until the app is installed.
-  const shown = await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []
+  const shown = await registration?.getNotifications?.() ?? []
   if (!wanted()) return
-  shown.filter(({tag, data}) => matches(tag, data)).forEach(notification => notification.close())
+  const these = shown.filter(({tag, data}) => matches(tag, data))
+  if (!these.length) return
+  const which = these.map(({tag, data}) => ({tag, arrived: (data as {arrived?: unknown} | null)?.arrived}))
+  if (registration?.active && await takeDown(registration.active, which) || !wanted()) return
+  these.forEach(notification => notification.close())
 }

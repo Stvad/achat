@@ -161,7 +161,7 @@ it.each([
 it('leaves none behind while achat is on the screen, however late one is there', async () => {
   vi.useFakeTimers({now: 1_000_000})
   try {
-    const phone = slowPhone({slow: [3000, 0, 100], windows: [{visibilityState: 'visible', focused: true}]})
+    const phone = slowPhone({isChromium: false, slow: [3000, 0, 100], windows: [{visibilityState: 'visible', focused: true}]})
     for (const id of ['one', 'two']) void phone.push(encrypted(id))
     await vi.advanceTimersByTimeAsync(10_000)
     expect([...phone.shown.keys()]).toEqual([])
