@@ -98,6 +98,7 @@ export const run = async ({page, context, browserName, app, homeserver, gate, al
   // Last, because achat can forget what's new in a thread if it's closed right after starting (issue 638).
   await page.goto('about:blank')
   await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
+  expectedToShow = await worker.evaluate(() => self.shown) // corrected numbers were shown, too
   await push('$answer', 'You could.', null, {user_ids: [alice.getUserId()]})
   await untilShown()
   assert.deepEqual((await shown()).room, ['Lake house', 'You were mentioned\nBob: You could.'])
