@@ -25,11 +25,11 @@ const newcomer = async () => {
   await untilHeard(all.alice, 'the other app to know the new device', async () => (await all.alice.getCrypto()!.getUserDeviceInfo([id])).get(id)?.has(fresh.id))
   return {...all, device, fresh}
 }
-/** The same, and her phone, which has the keys. */
 /** The engine drops a question from a device that it hasn't heard of yet (#921). */
 const knows = ({engine}: Achat, userId: string, deviceId: string) =>
   soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).devices.map(({device_id}) => device_id)).toContain(deviceId))
 
+/** The same, and her phone, which has the keys. */
 const phoneAndNewcomer = async () => {
   const all = await newcomer()
   const {alice, phone, fresh} = all
