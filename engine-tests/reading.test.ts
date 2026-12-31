@@ -10,7 +10,7 @@ const reopened = async <T>(meanwhile: (lake: Awaited<ReturnType<typeof lakeHouse
   const lake = await lakeHouse()
   const {open, phone, room} = lake
   const before = await open()
-  await Promise.all([before.untilItHas(room), before.untilBobKnowsIt()])
+  await Promise.all([before.untilItHas(room), before.untilBobKnowsIt(), before.untilHerOtherAppKnowsIt()])
   await soon(() => expect(before.chat.live()).toBe(true))
   await before.stop()
   const happened = await meanwhile(lake)

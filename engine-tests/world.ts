@@ -63,7 +63,7 @@ export const createDevice = (bundles: Bundles) => {
       const send = async (asked: Request) => {
         const isSync = asked.url.includes('/sync?')
         if (isSync) {
-          const {conn_id: list, extensions} = JSON.parse(await asked.clone().text()) as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
+          const {conn_id: list, extensions} = JSON.parse(await asked.clone().text() || '{}') as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
           note(`device ${device}`, `asks for ${list} from ${new URL(asked.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
         }
         over.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch

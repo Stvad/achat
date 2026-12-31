@@ -57,7 +57,8 @@ it('shows what was typed last, before and after it’s sent, and never anything 
 })
 
 it('gives way to a later change from another device, also when nobody was looking', async () => {
-  const {achat: {edit, find, chat}, hold, bobHas, alice, roomId} = await dinner()
+  const {achat: {edit, find, chat, untilHerOtherAppKnowsIt}, hold, bobHas, alice, roomId} = await dinner()
+  await untilHerOtherAppKnowsIt()
   const letGo = hold(isSend)
   await edit('dinner at 7', 'dinner at 8')
   const eventId = find('dinner at 8')!.eventId!

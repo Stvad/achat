@@ -21,8 +21,8 @@ const setUp = async () => {
 
 it('tells of what waited for a connection and got into a closed room, until that’s settled', async () => {
   const {alice, bob, roomId, open, phone, close, bobReads} = await setUp()
-  const {chat, untilItHas, stop} = await open()
-  await untilItHas(roomId)
+  const {chat, untilItHas, untilHerOtherAppKnowsIt, stop} = await open()
+  await Promise.all([untilItHas(roomId), untilHerOtherAppKnowsIt()])
   await soon(() => expect(chat.messages(roomId).length).toBeGreaterThan(0))
   phone.network.setOnline(false)
   const words = ['see you at eight', 'bring the cake']

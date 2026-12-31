@@ -97,7 +97,7 @@ export const people = async () => {
       const {user_id, device_id} = achat.me.session
       const untilKnownTo = async (client: typeof bob) => {
         await achat.untilServerKnowsIt()
-        await untilKnowsDevice(client, user_id, device_id, 30_000)
+        await untilKnowsDevice(client, user_id, device_id, 20_000) // four times that on GitHub, and still less than a test may take
       }
       return {
         ...achat,
