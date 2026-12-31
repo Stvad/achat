@@ -21,7 +21,10 @@ it('measures the track itself where the browser allows it, all since the last ti
   const [close, cancel] = [vi.fn(), vi.fn()]
   vi.stubGlobal('MediaStreamTrackProcessor', class {
     readable = new ReadableStream({
-      start: controller => { give = value => controller.enqueue({numberOfFrames: 4, copyTo: (into: Float32Array) => into.fill(value), close}) },
+      start: controller => { give = value => controller.enqueue({numberOfFrames: 4, copyTo: (into: Float32Array, how: unknown) => {
+        expect(how).toEqual({planeIndex: 0, format: 'f32-planar'})
+        into.fill(value)
+      }, close}) },
       cancel,
     })
   })
@@ -31,7 +34,8 @@ it('measures the track itself where the browser allows it, all since the last ti
   give(.1)
   await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2))
   expect(meter.level()).toBeCloseTo(.4)
-  expect(meter.level(), 'nothing new').toBe(0)
+  expect([meter.level(), meter.level()].map(level => +level.toFixed(2)), 'the page may just be busy').toEqual([.4, .4])
+  expect([meter.level(), meter.level()], 'nothing comes any more').toEqual([0, 0])
   give(-1)
   await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(3))
   expect(meter.level()).toBe(1)
@@ -76,6 +80,8 @@ it('measures the recorded sound only if nothing was heard, and leaves the record
   expect(decode).not.toHaveBeenCalled()
   expect((await orMeasured([0, 0], recorded)).map(level => +level.toFixed(2))).toEqual([0, .4])
   expect(recorded.byteLength).toBe(8)
+  decoding(async () => ({getChannelData: () => Float32Array.from([2e-34, 2e-34])})) // Chrome's, of silence
+  expect(await orMeasured([0, 0], recorded)).toEqual([0, 0])
 })
 
 it('keeps the flat wave if the sound can’t be measured, takes too long, or is very long', async () => {

@@ -217,8 +217,8 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
   const loaded = drafts.files.all(PART).then(async all => {
     for (const {place: roomId, id: kept, pieces} of all) {
       const whole = pieces.filter(isPiece)
-      const levels = whole.flatMap(piece => piece.levels)
       const webm = await new Blob(whole.map(({sound}) => sound)).arrayBuffer()
+      const levels = await orMeasured(whole.flatMap(piece => piece.levels), webm)
       if (!webm.byteLength) forget(roomId, kept)
       // Someone who has just pressed the button must not send this one instead. It waits until achat opens again.
       else if (of(roomId).phase === 'none') set(roomId, review(webm, levels, kept, whole.length < pieces.length ? 'Part of this recording is missing, because it couldn’t be kept.' : undefined))

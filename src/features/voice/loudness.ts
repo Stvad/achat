@@ -1,7 +1,12 @@
 import {inTime} from '../extensions/inTime'
 
+/** Unpacked silence isn't quite 0, and a wave is drawn as high as its loudest part. */
+const SILENT = 1e-4
 /** 0 to 1. Speech rarely fills more than a quarter of what's possible. */
-const levelOf = (squares: number, count: number) => count ? Math.min(1, 4 * Math.sqrt(squares / count)) : 0
+const levelOf = (squares: number, count: number) => {
+  const level = count ? Math.min(1, 4 * Math.sqrt(squares / count)) : 0
+  return level < SILENT ? 0 : level
+}
 const squaresOf = (samples: Float32Array) => samples.reduce((sum, value) => sum + value * value, 0)
 
 export interface Meter {
@@ -14,10 +19,12 @@ export interface Meter {
 type TrackProcessor = new (from: {track: MediaStreamTrack}) => {readable: ReadableStream<AudioData>}
 const trackProcessor = () => (globalThis as {MediaStreamTrackProcessor?: TrackProcessor}).MediaStreamTrackProcessor
 
+/** While the page is busy, it's asked before the sound that waits has been read. */
+const MOST_MISSED = 2
 /** Reads what the recorder gets too. */
 const meterOfTrack = (track: MediaStreamTrack, Processor: TrackProcessor): Meter => {
   const reader = new Processor({track}).readable.getReader()
-  let [squares, count] = [0, 0]
+  let [squares, count, last, missed] = [0, 0, 0, 0]
   const read = async () => {
     for (;;) {
       const {value: sound, done} = await reader.read()
@@ -39,9 +46,10 @@ const meterOfTrack = (track: MediaStreamTrack, Processor: TrackProcessor): Meter
   })
   return {
     level: () => {
-      const level = levelOf(squares, count);
-      [squares, count] = [0, 0]
-      return level
+      if (!count && missed++ < MOST_MISSED) return last
+      last = levelOf(squares, count);
+      [squares, count, missed] = [0, 0, count ? 0 : missed]
+      return last
     },
     stop: cancel,
   }
