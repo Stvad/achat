@@ -47,6 +47,7 @@ input:not([type=file]), textarea { width: 100%; padding: .6rem .75rem; border: 1
 a.chip { text-decoration: none; }
 .chip.mine { border-color: var(--accent); }
 .icon-button { display: grid; border: 0; background: none; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 1.5rem; color: var(--accent); text-decoration: none; }
+.icon-button > .badge { position: absolute; min-width: 1.1rem; padding: 0 .25rem; font-size: .68rem; line-height: 1.1rem; }
 
 .gate { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1.5rem; }
 .gate form { display: grid; gap: 1rem; width: min(22rem, calc(100vw - 3rem)); }
@@ -73,7 +74,7 @@ label input { color: var(--ink); font-size: 1rem; }
 .bar h2 > small { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; }
 .back { display: none; position: relative; justify-content: start; margin: 0 .2rem 0 -.6rem; padding: 0 0 0 .6rem; }
 /* Over the header, between ‹ and the name, so that neither moves when it comes, grows or goes. */
-.back > .badge { position: absolute; left: 1.4rem; top: .85rem; min-width: 1.1rem; max-width: 2.1rem; overflow: hidden; white-space: nowrap; padding: 0 .25rem; font-size: .68rem; line-height: 1.1rem; }
+.back > .badge { left: 1.4rem; top: .85rem; max-width: 2.1rem; overflow: hidden; white-space: nowrap; }
 .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem 1rem; background: var(--mine); font-size: .9rem; }
 /* src/app/settled.tsx */
 .settled { display: contents; }

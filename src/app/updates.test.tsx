@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {noteStarted, useUpdate} from './updates'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {keepNewestWorker, noteStarted, useUpdate} from './updates'
 
 const Notice = () => useUpdate() ?? 'none'
 const byVite = () => dispatchEvent(new Event('vite:preloadError'))
@@ -65,4 +65,51 @@ it('tells the service worker which version has started', async () => {
   vi.stubGlobal('navigator', {serviceWorker: {ready: Promise.resolve({active})}})
   noteStarted()
   await vi.waitFor(() => expect(active.postMessage).toHaveBeenCalledExactlyOnceWith({started: '/assets/index-old.js', engine: 'e1'}))
+})
+
+describe('looking for a newer service worker', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const HOUR = 60 * 60_000
+  const comeBack = async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const show = (state: DocumentVisibilityState) => vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+
+  it('looks a while after the start, and on coming back, but at most once an hour', async () => {
+    const update = vi.fn(async () => ({}) as ServiceWorkerRegistration)
+    show('visible')
+    keepNewestWorker({update})
+    expect(update).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(update).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(HOUR - 1)
+    await comeBack()
+    expect(update).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await comeBack()
+    expect(update).toHaveBeenCalledTimes(2)
+  })
+
+  it('looks again on the next return if that failed', async () => {
+    const update = vi.fn(async (): Promise<ServiceWorkerRegistration> => { throw new TypeError('offline') })
+    show('visible')
+    keepNewestWorker({update})
+    await vi.advanceTimersByTimeAsync(20_000)
+    await comeBack()
+    expect(update).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks for nothing while nobody sees achat', async () => {
+    const update = vi.fn(async () => ({}) as ServiceWorkerRegistration)
+    show('hidden')
+    keepNewestWorker({update})
+    await vi.advanceTimersByTimeAsync(20_000)
+    await comeBack()
+    expect(update).not.toHaveBeenCalled()
+    show('visible')
+    await comeBack()
+    expect(update).toHaveBeenCalledTimes(1)
+  })
 })
