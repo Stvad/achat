@@ -12,10 +12,10 @@ import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
 import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
-import {GO_TO_NEWEST} from './shortcuts/focus'
+import {GO_TO_NEWEST, WENT_FAR} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
-import {furthest, readable, readingFrom} from './seen'
+import {furthest, isMoreBelow, readable, readingFrom} from './seen'
 import {useSeen, type SeenTracker} from './useSeen'
 import {useWaysBack} from './waysBack'
 
@@ -101,7 +101,8 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     waits.current = chat.messages(roomId) !== all
     if (waits.current) return
     const most = readable(all, seen.get())
-    if (atBottom.current && most === all.length) {
+    // The end is said to be there a little earlier, and one that's new can still be below.
+    if (atBottom.current && most === all.length && !isMoreBelow(all, seen.get())) {
       readTo.current = all.findLast(isSent)?.sentAt ?? null
       return void chat.reading.markRead(roomId).catch(() => setFailures(n => n + 1))
     }
@@ -113,13 +114,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
     readTo.current ??= readingFrom(seen.get())
     const before = readTo.current
     if (before === null) return
-    const edge = scroller.current!.getBoundingClientRect().bottom
-    const {rows, first: cutOff} = rowsAt(scroller.current!, edge)
-    const shown = rows.item(cutOff - 1)?.dataset.id
-    const inSight = all.findIndex(({id}) => id === shown) + 1
-    const reached = furthest(all, seen.get())
-    // Further down than one that's cut off: they've been there, and what held it back has been read since.
-    const message = all.slice(0, Math.min(most, reached > inSight + 1 ? reached : inSight)).findLast(isSent)
+    const message = all.slice(0, Math.min(most, furthest(all, seen.get()))).findLast(isSent)
     if (!message || message.sentAt <= before) return
     readTo.current = message.sentAt
     chat.reading.markRead(roomId, message).catch(() => {
@@ -344,7 +339,11 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   }
   const {leave, goOn, isGoing, toSent} = useWayToNewest(roomId)
   // What's sent shows only among the newest, so nobody wants to be led away from there any more.
-  useWhenSent(roomId, isOld ? wholeChat : chat, () => (isOld ? toSent() : callOff()))
+  useWhenSent(roomId, isOld ? wholeChat : chat, () => {
+    if (isOld) return toSent()
+    callOff()
+    finish()
+  })
   // Each says that the person has done something here.
   const goToNewest = useCallback(() => {
     if (isOld) return leave()
@@ -352,8 +351,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     vouch()
     goToBottom()
     finish()
-    readSoon() // at the end already, nothing scrolls
-  }, [isOld, leave, callOff, vouch, goToBottom, finish, readSoon])
+  }, [isOld, leave, callOff, vouch, goToBottom, finish])
   const jumpTo = useJump()
   const ways: TimelineWays = {
     goToNewest,
@@ -378,6 +376,13 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     el.addEventListener(GO_TO_NEWEST, goToNewest)
     return () => el.removeEventListener(GO_TO_NEWEST, goToNewest)
   }, [goToNewest])
+  const {leaps} = steady
+  useEffect(() => {
+    const el = scroller.current!
+    const leap = () => { leaps.current++ }
+    el.addEventListener(WENT_FAR, leap)
+    return () => el.removeEventListener(WENT_FAR, leap)
+  }, [leaps])
 
   const last = messages.at(-1)
   const newest = loaded.at(-1)
@@ -399,8 +404,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     clearLine()
     stay()
     goToBottom()
-    finish()
-  }, [isSentDrawn, goToBottom, clearLine, stay, finish])
+  }, [isSentDrawn, goToBottom, clearLine, stay])
 
   return (
     <div className="timeline-frame">

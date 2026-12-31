@@ -215,7 +215,8 @@ it('keeps the place when a message comes above it just after somebody scrolled f
   expect(first()).toBe(before)
 })
 
-it.each([null, '$200'])('leaves an open conversation unread that’s marked so elsewhere, until somebody does something in it (from %s)', async from => {
+it.each([[null, 'does something in it'], ['$200', 'has read it from there']])('leaves an open conversation unread that’s marked so elsewhere (from %s), until somebody %s', async from => {
+  layOut()
   firstUnreadId = null
   await open()
   expect(markRead).toHaveBeenCalled()
@@ -226,7 +227,8 @@ it.each([null, '$200'])('leaves an open conversation unread that’s marked so e
   expect(markRead).not.toHaveBeenCalled()
   await touch()
   await load(lines(0, 502))
-  expect(markRead).toHaveBeenCalled()
+  if (from === null) expect(markRead).toHaveBeenCalledWith('!r')
+  else expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
 })
 
 it('looks again for where to begin when the mark comes while it’s still looking', async () => {
@@ -239,6 +241,7 @@ it('looks again for where to begin when the mark comes while it’s still lookin
 })
 
 it('goes on reading a thread when its room is marked', async () => {
+  layOut()
   firstUnreadId = null
   vi.spyOn(chat, 'threads', 'get').mockReturnValue(standIn({threads: {here: '$t', unread: () => 0}}).threads)
   await open()
