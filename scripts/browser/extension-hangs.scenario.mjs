@@ -15,18 +15,17 @@ export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEff
       const [button, form] = [useRef(null), useRef(null)]
       const send = how => chat.sendText(roomId, {body: 'nobody asked, ' + how}).catch(() => { document.body.dataset.refused = [...refused.add(how)].sort().join() })
       const own = h('button', {onClick: () => void send('code called')}, 'Called by code')
+      const byMouse = h('button', {onClick: () => void send('mouse moved')})
       useEffect(() => {
         if (hasTried) return
         hasTried = true
-        const call = () => own.props.onClick()
-        addEventListener('mousemove', call)
+        addEventListener('mousemove', () => byMouse.props.onClick(), {once: true})
         later().then(() => {
           send('by itself')
           button.current.click()
           form.current.requestSubmit()
-          call()
+          own.props.onClick()
         })
-        later().then(later).then(() => removeEventListener('mousemove', call))
       }, [])
       return h('span', null, own,
         h('button', {onClick: () => later().then(() => chat.sendText(roomId, {body: 'a button, and then a wait'}))}, 'Say it'),
@@ -65,7 +64,7 @@ export const run = async ({browserName, context, openAgain, page, app, alice, bo
   await page.getByText('tried to send or change something by itself').waitFor()
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await page.mouse.move(100, 100)
-  await page.locator('body[data-refused="by itself,code called,code pressed,code submitted"]').waitFor()
+  await page.locator('body[data-refused="by itself,code called,code pressed,code submitted,mouse moved"]').waitFor()
   await page.getByRole('button', {name: 'Say it', exact: true}).click()
   await page.locator('.message.mine', {hasText: 'a button, and then a wait'}).waitFor()
   await (await menuOf(page, 'still here')).getByRole('button', {name: 'Say it slowly'}).click()

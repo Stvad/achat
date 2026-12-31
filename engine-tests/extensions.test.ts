@@ -1,7 +1,7 @@
 // An extension that a conversation carries: one person adds it, the other is asked, and it acts only there. What the pages about it say is in
 // src/features/extensions, and which decisions count in src/app/extensions/own.test.ts.
 import {expect, it} from 'vitest'
-import {deviceOf, people, soon} from './achat.ts'
+import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {encryption} from './shared.ts'
 
@@ -15,7 +15,8 @@ const workshop = async () => {
   const {room_id: room} = await bob.createRoom({name: 'Workshop', invite: [alice.getUserId()!], initial_state: [encryption]})
   await alice.joinRoom(room)
   const [achat, his] = await Promise.all([open(), deviceOf(friend).open()])
-  await Promise.all([achat.untilServerKnowsIt(), his.untilItHas(room)]) // or she couldn't read what his achat sends
+  await his.untilItHas(room)
+  await untilItKnows(his, achat)
   const hers = extend(achat)
   await hers.enter(room)
   return {...all, room, achat, hers, his}

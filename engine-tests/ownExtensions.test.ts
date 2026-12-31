@@ -62,9 +62,10 @@ it('has one of her own on each device that she let have it, and both follow each
   await soon(() => expect(eventsIn(bob, workshop).map(event => event.getContent().body)).toContain(message))
   await hers.close()
 
-  const safe = extend(await open(), '?safe')
+  const last = await open()
+  const safe = extend(last, '?safe')
   await soon(() => expect(safe.own.state(id).kind).toBe('safe'))
-  expect([safe.ran, safe.linksIn(workshop, WORDS)]).toEqual([[], []])
+  expect([last.page.achat.hasRunExtensions(), safe.linksIn(workshop, WORDS)], 'none was even begun').toEqual([false, []])
 })
 
 it('takes a yes or a no to a conversation’s one for both devices, also to a version that she makes herself, and once she has left', async () => {
@@ -99,7 +100,7 @@ it('takes a yes or a no to a conversation’s one for both devices, also to a ve
   expect(hers.linksIn(party, WORDS)).toEqual([])
   await hers.turnOn(party)
   await soon(() => expect(there.nowIn(party, WORDS)).toEqual({state: 'on', links: [FIRST]}))
-  await phone.chat.roomExtensions.put(party, cake(SECOND), one.id)
+  const two = await phone.chat.roomExtensions.put(party, cake(SECOND), one.id)
   await hers.turnOn(party)
   await soon(() => expect(there.nowIn(party, WORDS)).toEqual({state: 'on', links: [SECOND]}))
 
@@ -107,6 +108,6 @@ it('takes a yes or a no to a conversation’s one for both devices, also to a ve
   await soon(() => expect(phone.chat.room(party)).toBeFalsy())
   const isOn = () => there.own.ofRooms.on().some(({roomId}) => roomId === party)
   expect(isOn()).toBe(true)
-  hers.extensions.turnOff(party, one)
+  hers.extensions.turnOff(party, two)
   await soon(() => expect(isOn()).toBe(false))
 })

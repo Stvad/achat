@@ -1,7 +1,7 @@
 // A conversation's extension gets a new version. Whoever has it on is asked, or, if they chose that for this person, has it at once and is told. When achat isn't sure enough
 // for that is in src/app/extensions/taking.test.ts, and what's shown in src/features/extensions/extensions.test.tsx.
 import {expect, it} from 'vitest'
-import {deviceOf, people, soon} from './achat.ts'
+import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {verify} from './shared.ts'
 
@@ -17,6 +17,7 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   const [june, robin] = [extend(junes), extend(robins)]
   await june.enter(garden)
   await robin.enter(garden)
+  await untilItKnows(junes, robins)
   const links = () => [june, robin].map(each => each.linksIn(garden, 'cake'))
 
   const first = await junes.chat.roomExtensions.put(garden, cake('1'))

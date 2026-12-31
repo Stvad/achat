@@ -70,6 +70,12 @@ export const deviceOf = (user: string) => {
 
 /** achat, open on somebody's device. */
 export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
+/** Only what the first one sends after that is encrypted for the device of the second. */
+export const untilItKnows = async ({engine}: Started, other: Started) => {
+  const {user_id, device_id} = other.me.session
+  await other.untilServerKnowsIt()
+  await soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id})).devices.map(device => device.device_id)).toContain(device_id))
+}
 
 let tests = 0
 /** A name that nobody else on the server has. */

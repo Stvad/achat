@@ -43,13 +43,17 @@ it('answers only once that was allowed, in the thread, and never a program, an e
   /** What extensions hear. */
   const heard: string[] = []
   onTestFinished(achat.chat.arrivals.watch(({text}) => heard.push(text)))
+  /** What the engine tells of. */
+  const told: (string | null)[] = []
+  onTestFinished(achat.engine.onEvent(event => { if (event.type === 'notification') told.push(event.notification.event_id) }))
   /** Why something wasn't answered. */
   const refused: string[] = []
+  const [NOT_ALLOWED, BY_PROGRAM, UNSURE] = ['This extension may not answer by itself in this conversation, on this device.', 'This was sent by a program, and those aren’t answered.', 'It isn’t certain who wrote this message, so it isn’t answered.']
   const warn = vi.spyOn(console, 'warn').mockImplementation((what: unknown, why: unknown) => { if (what === 'An extension’s answer wasn’t sent') refused.push((why as Error).message) })
   onTestFinished(() => warn.mockRestore())
   await ask('when do you come?')
   await soon(() => expect(problems()).toEqual([WANTED]))
-  expect(refused.splice(0)).toEqual(['This extension may not answer by itself in this conversation, on this device.'])
+  await soon(() => expect(refused).toEqual([NOT_ALLOWED]))
 
   allow()
   await ask('and now?')
@@ -62,20 +66,20 @@ it('answers only once that was allowed, in the thread, and never a program, an e
   const me = alice.getUserId()!
   await bob.sendEvent(room, 'm.room.message' as never, {msgtype: 'm.notice', body: 'am I a program?'} as never)
   await bob.sendEvent(room, 'm.room.message' as never, {msgtype: 'm.text', body: 'and I?', 'dev.achat.by_extension': {name: 'Bob’s'}} as never)
-  await soon(() => expect(refused.splice(0)).toEqual(['This was sent by a program, and those aren’t answered.']))
+  await soon(() => expect(refused).toEqual([NOT_ALLOWED, BY_PROGRAM]))
   await plainText(bob, room, 'not encrypted?')
-  await soon(() => expect(refused.splice(0)).toEqual(['It isn’t certain who wrote this message, so it isn’t answered.']))
+  await soon(() => expect(refused).toEqual([NOT_ALLOWED, BY_PROGRAM, UNSURE]))
   // One to her message notifies now (src/chat/reactionRule.ts), and the engine says of it what it says of messages.
-  await bob.sendEvent(room, 'm.reaction' as never, {'m.relates_to': {rel_type: 'm.annotation', event_id: mine.eventId, key: 'really?'}, 'dev.achat.reacts_to': me} as never)
-  await soon(() => expect(achat.chat.messages(room).find(({eventId}) => eventId === mine.eventId)?.reactions).toHaveLength(1))
+  const {event_id: reaction} = await bob.sendEvent(room, 'm.reaction' as never, {'m.relates_to': {rel_type: 'm.annotation', event_id: mine.eventId, key: 'really?'}, 'dev.achat.reacts_to': me} as never)
+  await soon(() => expect(told).toContain(reaction))
   const root = await ask('a thread')
   const {event_id: inThread} = await sendInThread(bob, room, root, 'here too?')
   await soon(() => expect(answers().map(({thread}) => thread)).toEqual([undefined, root]))
   await bob.sendEvent(room, 'm.room.message' as never, {msgtype: 'm.text', body: '* and this?', 'm.new_content': {msgtype: 'm.text', body: 'and this?'}, 'm.relates_to': {rel_type: 'm.replace', event_id: inThread}} as never)
   await ask('last one?')
   await soon(() => expect(answers()).toHaveLength(3))
-  expect(refused, 'nothing else was even tried').toEqual([])
-  expect(heard).toEqual(['when do you come?', 'and now?', 'and I?', 'not encrypted?', 'a thread', 'here too?', 'last one?'])
+  await soon(() => expect(heard).toEqual(['when do you come?', 'and now?', 'and I?', 'not encrypted?', 'a thread', 'here too?', 'last one?']))
+  expect(refused, 'nothing else was even tried').toEqual([NOT_ALLOWED, BY_PROGRAM, UNSURE])
 
   // New code has to be allowed again.
   await achat.chat.roomExtensions.put(room, code('never'), hers.only(room).id)

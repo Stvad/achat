@@ -1,7 +1,7 @@
 // An admin lets everyone in a conversation offer extensions there, and takes that back. The switch and its question are in src/features/extensions/extensions.test.tsx.
 import type {StateEvents} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
-import {people} from './achat.ts'
+import {people, soon} from './achat.ts'
 
 const TYPE = 'dev.achat.room.extension'
 
@@ -23,7 +23,7 @@ it('lets someone without a role, and only for that, until it’s taken back, and
   await roomExtensions.setForEveryone(club, true)
   expect(await rules(), 'nothing else changes').toEqual({...before, events: {...before.events, [TYPE]: 0}})
   await offer('a')
-  expect(await roomExtensions.forEveryone(club)).toEqual({isOn: true, mayDecide: true})
+  await soon(async () => expect(await roomExtensions.forEveryone(club)).toEqual({isOn: true, mayDecide: true}))
 
   await roomExtensions.setForEveryone(club, false)
   expect((await rules()).events[TYPE]).toBe(50)
