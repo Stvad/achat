@@ -1,8 +1,9 @@
 // Tapping a message twice reacts with the default emoji, and again takes that back. Which one that is gets chosen in Settings.
+// And a finger that stays.
 import assert from 'node:assert/strict'
 import {onScreen, openRoom, openSettings, sendInThread, sky, until} from './fixture.mjs'
 
-export const everyFewHours = 'a reaction too many can be taken back'
+export const everyFewHours = 'a reaction too many can be taken back, and what a held finger opens shows at once'
 
 export const run = async ({page, app, alice, bob, roomId, browserName, signIn, unlock, step, shot}) => {
   // Playwright's WebKit doesn't say that it can be touched, as Safari does on a phone.
@@ -107,4 +108,58 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await section.getByText('does nothing').waitFor()
   await shot('off')
   step('it can be turned off')
+
+  await page.goto(`${app}/#/`)
+  await openRoom(page, /Secret plans/)
+  await bob.sendEvent(roomId, 'm.reaction', {'m.relates_to': {rel_type: 'm.annotation', event_id: id, key: '👏'}})
+  await onScreen(chip('👏'))
+  await chip('👏').click()
+  await until('Bob to see the applause', () => reactions().includes('👏'))
+  await chip('👏').hover()
+  const tip = page.getByRole('tooltip')
+  await tip.getByText(/^bob-\S+, You$/).waitFor()
+  const [names, view] = [await tip.boundingBox(), page.viewportSize()]
+  assert.ok(names.x >= 0 && names.y >= 0 && names.x + names.width <= view.width && names.y + names.height <= view.height, 'the names must fit the screen')
+  await text.hover()
+  await tip.waitFor({state: 'detached'})
+  step('a pointer over a reaction shows who it’s from')
+
+  if (browserName !== 'chromium') return // the only one that lets a test hold a real finger on the screen, which also makes the browser send a click when it lifts
+  const devtools = await page.context().newCDPSession(page)
+  /** Until `opened` is there, and what the browser makes of the lifted finger has happened. */
+  const holdFinger = async (on, opened) => {
+    await onScreen(on)
+    const {x, y, width, height} = await on.boundingBox()
+    await devtools.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: x + Math.min(width / 2, 100), y: y + Math.min(height / 2, 20)}]})
+    await opened.waitFor()
+    await devtools.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []})
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    assert.ok(await opened.isVisible(), 'lifting the finger must not close the menu')
+  }
+  const closes = async sheet => {
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({state: 'detached'})
+  }
+  await page.goto(`${app}/#/`)
+  const ofRoom = page.getByRole('dialog', {name: 'Room options'})
+  await holdFinger(page.getByRole('link', {name: /Secret plans/}), ofRoom)
+  assert.ok(!page.url().includes('room'), 'a long press must not open the room')
+  await closes(ofRoom)
+
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.location', body: 'Big Ben', geo_uri: 'geo:51.5007,-0.1246;u=35'})
+  await openRoom(page, /Secret plans/)
+  const ofMessage = page.getByRole('dialog', {name: 'Message options'})
+  await holdFinger(text, ofMessage)
+  assert.deepEqual(reactions(), ['👏'], 'nor press what appeared under it')
+  await closes(ofMessage)
+  const who = page.getByRole('dialog', {name: 'Who reacted'})
+  await holdFinger(chip('👏'), who)
+  await who.getByText(/👏\s*bob-\S+, You/).waitFor()
+  assert.deepEqual(reactions(), ['👏'], 'nor take the reaction back')
+  await closes(who)
+  const place = page.locator('.message a.place')
+  await holdFinger(place, ofMessage)
+  await ofMessage.getByRole('button', {name: 'Copy coordinates'}).waitFor()
+  assert.equal(page.context().pages().length, 1, 'holding a place must not open the map')
+  step('holding a finger on a room, a message, a reaction or a place shows what there is to it, and lifting it does nothing more')
 }
