@@ -21,37 +21,42 @@ export const people = async () => {
     alice.stopClient()
     bob.stopClient()
   })
-  const phone = createDevice(bundles)
-  /** achat, freshly started on this device of Alice's. */
-  const open = async () => {
-    const {achat, close} = phone.openPage()
-    onTestFinished(close)
-    const engine = achat.startEngine()
-    engine.onCrash(why => crashed.reject(new Error(`The engine crashed: ${why}`)))
-    let session = await engine.rpc.session.restore()
-    if (!session) {
-      await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user: all.me}, password: PASSWORD, device_display_name: 'achat'})
-      session = await engine.rpc.session.restore()
+  /** Another device of Alice's. */
+  const another = () => {
+    const phone = createDevice(bundles)
+    /** achat, freshly started there. */
+    const open = async () => {
+      const {achat, close} = phone.openPage()
+      onTestFinished(close)
+      const engine = achat.startEngine()
+      engine.onCrash(why => crashed.reject(new Error(`The engine crashed: ${why}`)))
+      let session = await engine.rpc.session.restore()
+      if (!session) {
+        await engine.rpc.auth.login({homeserver, identifier: {kind: 'user', user: all.me}, password: PASSWORD, device_display_name: 'achat'})
+        session = await engine.rpc.session.restore()
+      }
+      const me = {engine, session: session!}
+      const chat = achat.createEngineChat(engine, {userId: me.session.user_id, deviceId: me.session.device_id})
+      return {
+        me, engine, chat, recovery: achat.recovery,
+        /** Only then can somebody open it. */
+        untilItHas: (roomId: string) => soon(() => { if (!chat.room(roomId)) throw new Error('The room isn’t in the list') }),
+        /** What he sends before that isn't encrypted for this device. */
+        untilBobKnowsIt: () => untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id)),
+        unlock: () => achat.recovery.unlockWithRecoveryKey(me, all.recoveryKey),
+        /** As when somebody closes it, and everything gets saved. */
+        stop: async () => {
+          chat.dispose()
+          await engine.stop()
+          close()
+        },
+        /** As when the system ends it, in the middle of anything. */
+        cutOff: close,
+      }
     }
-    const me = {engine, session: session!}
-    const chat = achat.createEngineChat(engine, {userId: me.session.user_id, deviceId: me.session.device_id})
-    return {
-      me, engine, chat, recovery: achat.recovery,
-      /** Only then can somebody open it. */
-      untilItHas: (roomId: string) => soon(() => { if (!chat.room(roomId)) throw new Error('The room isn’t in the list') }),
-      /** What he sends before that isn't encrypted for this device. */
-      untilBobKnowsIt: () => untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id)),
-      unlock: () => achat.recovery.unlockWithRecoveryKey(me, all.recoveryKey),
-      /** As when somebody closes it, and everything gets saved. */
-      stop: async () => {
-        chat.dispose()
-        await engine.stop()
-        close()
-      },
-      /** As when the system ends it, in the middle of anything. */
-      cutOff: close,
-    }
+    return {phone, open}
   }
+  const {phone, open} = another()
   /** Another encrypted room of theirs, where Bob can write at once. */
   const newRoom = async (name: string) => {
     const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()!], initial_state: [encryption]})
@@ -61,6 +66,6 @@ export const people = async () => {
     const say = async (body: string, more: object = {}) => (await bob.sendEvent(id, 'm.room.message' as never, {msgtype: 'm.text', body, ...more} as never)).event_id
     return {id, say}
   }
-  return {...all, homeserver, phone, open, newRoom}
+  return {...all, homeserver, phone, open, another, newRoom}
 }
 export type Achat = Awaited<ReturnType<Awaited<ReturnType<typeof people>>['open']>>

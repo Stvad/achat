@@ -11,8 +11,18 @@ const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: a
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
-  const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
+  const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
   const pages = new Set<{hear(event: string): void}>()
+  let ahead = 0
+  /** What time it is for achat's page. */
+  const Clock = class extends Date {
+    constructor(...given: unknown[]) {
+      super(...(given.length ? given : [Date.now() + ahead]) as [number])
+    }
+    static override now() {
+      return Date.now() + ahead
+    }
+  }
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -46,7 +56,9 @@ export const createDevice = (bundles: Bundles) => {
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
       if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
-      return network.between ? network.between(request, send) : send(request)
+      if (!network.between) return send(request)
+      const answer = await network.between(request, send)
+      return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // the engine crashes without an address
     }
     const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms?: number, ...given: unknown[]) => {
       if (isOver()) return
@@ -79,8 +91,8 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
-      // Node has these, and no browser does. Only a page has `localStorage`.
-      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined,
+      // Node has these, and no browser does. Only a page has storage of that kind.
+      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined, sessionStorage: undefined,
       ...more,
     }
     // What isn't given is as in Node: `performance`, `Response` and so on.
@@ -132,10 +144,14 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
+    /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */
+    putClockOn: (ms: number) => { ahead += ms },
+    /** What's on the device, for tests that look at it or damage it. */
+    databases, localStorage, sessionStorage,
     /** achat's page, freshly loaded. */
     openPage: () => {
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = new Window({url: ORIGIN}) // for the HTML in messages
-      const page = createWorld('Window', {localStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
+      const page = createWorld('Window', {Date: Clock, localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {

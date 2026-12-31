@@ -14,11 +14,15 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 }
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted} = fixture as {
+export const {PASSWORD, device, encryption, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted} = fixture as {
   PASSWORD: string
+  device(homeserver: string, user: string, options?: {register?: boolean; named?: string}): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
+  post(url: string, token: string | null, body?: object): Promise<Response>
+  /** By message, kind and user id. */
+  receiptsIn(client: MatrixClient, roomId: string): Promise<Record<string, Record<string, Record<string, {thread_id?: string}>>>>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
