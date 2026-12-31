@@ -1,10 +1,8 @@
 // A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed.
 import assert from 'node:assert/strict'
-import {assertStill, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
+import {assertStill, hold, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
 
-export const failsLate = 'https://github.com/Stvad/achat/issues/878'
-
-export const run = async ({page, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
+export const run = async ({page, gate, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)
   const {event_id: root} = await bob.sendTextMessage(roomId, 'where to?')
@@ -100,7 +98,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await onScreen(here.line)
     step(`${name}: a few that fit on the screen are all there, and read`)
 
-    // An answer to the app brings twenty at most. If there are more, a thread goes to the first one that was left out, as after a break.
+    // An answer to the app brings twenty at most. What happens with more is below.
     for (const what of ['watching', 'still watching', 'watching on']) {
       await here.say(what, 10)
       await here.text(`${what} 9.`).waitFor()
@@ -108,6 +106,13 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await until('them to be read', here.isRead)
     assert.ok(await here.below() < 2)
     step(`${name}: what comes while somebody looks still scrolls in`)
+
+    const letGo = hold(gate, 'syncsHeld')
+    await here.say('at once', 40)
+    letGo()
+    await isAtFirst(here, 'at once', {heardOne: true}) // as above
+    await here.readAll()
+    step(`${name}: stops at the first one if more came at once than one answer brings`)
 
     const reading = here.text('asleep 30.')
     // After a gap achat has only the newest there, and loads the others when somebody scrolls up. The first of those has the name of who sent it, until there's one above.
