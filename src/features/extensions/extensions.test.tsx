@@ -944,8 +944,9 @@ describe('what leads to extensions, and what the pages say while there’s somet
     await press('Turn on')
     extensions.dispose()
     extensions = createExtensions({runtime, userId: '@me:x', safe: true, load: async () => { throw new Error('none runs') }})
+    list = [...list, one('c', '$3')]
     extensions.follow(ROOM, list)
-    expect(await showWay('banner')).toBeNull()
+    expect(await showWay('banner'), 'nor of one that’s new').toBeNull()
     await act(async () => root.render(null))
     await showPanel()
     says('Off for now, because achat was started without extensions.')
