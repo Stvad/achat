@@ -33,7 +33,9 @@ it('leaves nothing out on GitHub', () => {
 
 it('gives the small machines only what they can finish: GitHub ends their jobs after 15 minutes, whatever limit stands there', () => {
   const folder = '.github/workflows/'
-  const small = readdirSync(folder).flatMap(file => readFileSync(folder + file, 'utf8').split(/^ {2}(?=[\w-]+:$)/m).filter(job => job.includes('runs-on: ubuntu-slim')).map(job => [`${file} ${job.split(':')[0]}`, Number(/^ {4}timeout-minutes: (\d+)/m.exec(job)?.[1] ?? Infinity)]))
+  const jobsIn = file => readFileSync(folder + file, 'utf8').split(/^ {2}(?=[\w-]+:$)/m).map(job => [`${file} ${job.split(':')[0]}`, job])
+  const small = readdirSync(folder).flatMap(jobsIn).filter(([, job]) => /^ {4}runs-on:.*ubuntu-slim/m.test(job))
+    .map(([name, job]) => [name, Number(/^ {4}timeout-minutes: (\d+)/m.exec(job)?.[1] ?? Infinity)])
   expect(small.length).toBeGreaterThan(0)
   expect(small.filter(([, minutes]) => minutes > 15)).toEqual([])
 })
