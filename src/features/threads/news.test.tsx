@@ -18,7 +18,9 @@ afterEach(() => vi.unstubAllGlobals())
 
 interface State {unread?: number; news?: string[]; failed?: boolean; mayBeFewer?: boolean; draft?: boolean; invited?: boolean; at?: string}
 
-const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State) => {
+const seenOf = (link: HTMLAnchorElement | null) => link && {label: link.getAttribute('aria-label'), href: link.getAttribute('href'), sign: [link.querySelector('.badge')].map(badge => badge && [badge.className.replace('badge', '').trim(), badge.textContent])[0]}
+
+const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, press?: (link: HTMLAnchorElement) => Promise<void>) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   location.hash = at
   const threads = {unread: () => unread, mayBeFewer: () => mayBeFewer, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
@@ -29,7 +31,8 @@ const inHeader = async ({news = [], unread = news.length, failed = false, mayBeF
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Threads roomId={ROOM} /></AppProvider>))
   const link = page.querySelector('a')
-  const seen = link && {label: link.getAttribute('aria-label'), href: link.getAttribute('href'), sign: [link.querySelector('.badge')].map(badge => badge && [badge.className.replace('badge', '').trim(), badge.textContent])[0]}
+  if (press) await press(link!)
+  const seen = seenOf(link)
   await act(async () => root.unmount())
   return seen
 }
@@ -48,6 +51,20 @@ it.each([
   ['it with a sign for more than that', {news: ['$a'], unread: 100}, 'Thread, 100 new', threadHref(ROOM, '$a'), ['', '99+']],
 ])('the icon in the header leads to %s', async (_, state: State, label, href, sign) => {
   expect(await inHeader(state)).toEqual({label, href, sign})
+})
+
+it('leads only to the thread when it’s tapped twice, although it leads to the list from then on', async () => {
+  const tap = (link: HTMLAnchorElement, timeStamp: number) => act(async () => {
+    const event = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 370, clientY: 30}), 'timeStamp', {value: timeStamp})
+    link.dispatchEvent(event)
+    if (!event.defaultPrevented) location.hash = link.hash // as a browser does
+  })
+  await inHeader({news: ['$a']}, async link => {
+    await tap(link, 1000)
+    await vi.waitFor(() => act(async () => expect(link.getAttribute('href')).toBe(panelHref(ROOM, 'threads'))))
+    await tap(link, 1150)
+  })
+  expect(location.hash).toBe(threadHref(ROOM, '$a'))
 })
 
 it('isn’t there for an invitation', async () => {
