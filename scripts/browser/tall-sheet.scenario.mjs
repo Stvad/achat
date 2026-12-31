@@ -133,6 +133,15 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await mine.getByRole('button', {name: 'Turn on'}).click() // that it's on shows in the conversation: here the one from above can say so as well
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
   await openRoom(page, /Secret plans/)
+  const theirs = page.locator('.happened .theirs').first()
+  await theirs.waitFor()
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({colorScheme})
+    assert.ok(await theirs.evaluate(name => getComputedStyle(name).color !== getComputedStyle(name.closest('.happened')).color), colorScheme)
+  }
+  await page.emulateMedia({colorScheme: null})
+  step('what others chose looks different from achat’s own words beside it, whatever it says')
+
   const message = page.getByLabel('Message', {exact: true})
   const instead = page.locator('.instead q')
   // As somebody types at the end of a long text.

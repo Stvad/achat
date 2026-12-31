@@ -343,8 +343,9 @@ describe('a new version', () => {
     await pressHavingComeFrom(roomHref('!a:x'), 'Turn on')
     expect(back).not.toHaveBeenCalled()
     await show(block(NEWER), {...ANN, sentAt: 11})
+    const here = location.hash
     await pressHavingComeFrom(settingsHref, 'Update')
-    expect(back).not.toHaveBeenCalled()
+    expect([location.hash, back.mock.calls.length]).toEqual([here, 0])
     await show(block(NEWER.replace('[0]', '[1]')), {...ANN, sentAt: 12})
     await pressHavingComeFrom(roomHref('!a:x'), 'Update')
     expect(back).toHaveBeenCalledOnce()

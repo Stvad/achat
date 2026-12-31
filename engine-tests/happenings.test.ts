@@ -27,6 +27,7 @@ it('says who came, went and was made to go, what the chat is called, and that it
   await dora.joinRoom(room)
   await alice.setRoomTopic(room, 'everything about spades')
   await cem.setDisplayName('Cem again')
+  await soon(() => expect(said()).toContainEqual(expect.stringContaining('Cem again'))) // The server answers before the room has it, and a ban would come first.
   await cem.sendTextMessage(room, 'I do')
   await alice.setRoomName(room, 'Allotment')
   await alice.kick(room, dora.getUserId()!)
@@ -42,16 +43,14 @@ it('says who came, went and was made to go, what the chat is called, and that it
     const {name, preview, unread} = chat.room(room)!
     return {name, preview, unread}
   }
-  const last = await soon(() => {
-    const found = alice.getRoom(room)!.getLiveTimeline().getEvents().find(event => event.getContent().body === 'I do')
-    expect(found).toBeDefined()
-    return found!
-  })
-  await alice.sendReadReceipt(last)
   await soon(() => expect(summary()).toEqual({name: 'Allotment', preview: expect.stringContaining('I do'), unread: 0}))
   await eve.joinRoom(room)
   await bob.leave(room)
   await soon(() => expect(said()).toEqual([...before, 'joined Eve after I do', 'left Bob after I do']))
+  // The list of rooms can hear of it later than the room. What comes after it on the same connection has arrived with it.
+  const {room_id: later} = await alice.createRoom({name: 'After that'})
+  await untilItHas(later)
+  expect(await chat.reading.firstUnread(room)).toBeNull()
   expect(summary()).toEqual({name: 'Allotment', preview: expect.stringContaining('I do'), unread: 0})
 
   // Everybody may delete what they did, and is still there afterwards.
