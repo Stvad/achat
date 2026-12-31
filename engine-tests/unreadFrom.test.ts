@@ -41,6 +41,9 @@ it('opens there again, on every device, until it’s read there or elsewhere, an
   await plainText(bob, room, 'one more')
   await soon(() => expect(phone.chat.messages(room).at(-1)?.body).toBe('one more'))
   expect(await phone.now()).toEqual([true, ids[41]])
+  // Somebody reads on from there. The server was told of more long ago.
+  await phone.chat.reading.markRead(room, phone.chat.messages(room).find(({eventId}) => eventId === ids[45]))
+  await soon(() => expect([phone, tablet].map(({chat}) => chat.room(room)!.markedUnread)).toEqual([false, false]))
   await phone.readAll()
   await soon(async () => expect([await phone.now(), await tablet.now()]).toEqual([[false, null], [false, null]]))
 })

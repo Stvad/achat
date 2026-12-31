@@ -3,7 +3,7 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
-import {plainText, post, sendInThread} from './shared.ts'
+import {inTens, plainText, post, sendInThread} from './shared.ts'
 
 const LATER = 40
 
@@ -33,7 +33,7 @@ it('says in the list who reacted with what to which message, from any app, also 
   const mine = await say(alice, 'See you at 8')
   const root = await say(bob, 'Who brings the boat?')
   const {event_id: reply} = await sendInThread(alice, lake, root, 'Carol does')
-  await Promise.all(Array.from({length: LATER}, (_, n) => say(bob, `line ${n}.`)))
+  await inTens(LATER, n => say(bob, `line ${n}.`))
   const sealed = (await alice.sendTextMessage(secret, 'nobody knows')).event_id
   await readElsewhere(await say(bob, 'That’s all'))
   const achat = await open()
@@ -46,10 +46,15 @@ it('says in the list who reacted with what to which message, from any app, also 
   await react(lake, mine, '❤️')
   await listed(achat, lake, '❤️', 'See you at 8')
   expect(chat.room(lake)!.unread, 'it’s no message').toBe(0)
+  /** Then the list says who reacted, in place of the last message (src/features/roomWords.ts). */
+  const isNewest = (room: string) => chat.room(room)!.newReaction!.at > chat.room(room)!.lastActivity
+  expect(isNewest(lake)).toBe(true)
   await react(secret, sealed, '🎉')
   await listed(achat, secret, '🎉', 'nobody knows')
+  expect(isNewest(secret)).toBe(true)
   await say(bob, 'Bring a jacket')
   await soon(() => expect(chat.room(lake)).toMatchObject({preview: expect.stringContaining('Bring a jacket'), unread: 1, newReaction: {key: '❤️'}}))
+  expect(isNewest(lake), 'something newer was said').toBe(false)
 
   // The room comes on the screen, and then the message.
   chat.messages(lake)
@@ -70,7 +75,7 @@ it('has one that came while achat was closed, until the room was read on another
   let achat = await open()
   await achat.untilItHas(lake)
   await soon(() => expect(achat.chat.live()).toBe(true))
-  await achat.stop()
+  achat.cutOff()
   await react(lake, mine, '👏')
   achat = await open()
   await listed(achat, lake, '👏', 'See you at 8')

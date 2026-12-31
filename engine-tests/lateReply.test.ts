@@ -8,7 +8,7 @@ it('counts a reply that can’t be read yet in its thread and not in the room, a
   const {alice, bob, open, phone, newRoom} = await people()
   const {id: room, say} = await newRoom('Workshop')
   let achat = await open()
-  await Promise.all([achat.untilItHas(room), achat.untilBobKnowsIt()])
+  await Promise.all([achat.untilItHas(room), achat.untilBobKnowsIt(), achat.unlock()])
   const inRoom = () => achat.chat.messages(room).map(({kind, body}) => (kind === 'undecryptable' ? kind : body))
   const thread = () => achat.chat.threads.in(room, root)
   const news = () => [achat.chat.threads.unread(room, root), achat.chat.threads.mayBeFewer(room, root)]
@@ -45,7 +45,7 @@ it('counts a reply that can’t be read yet in its thread and not in the room, a
   letGo()
   await soon(() => expect([inRoom(), news()]).toEqual([['who brings what?', 'and who drives?'], [1, false]]))
   await soon(() => expect(achat.chat.messages(room)[0]!.thread!.last?.words).toBe('I bring the salad'))
-  await achat.stop()
+  achat.cutOff()
   achat = await open()
   await achat.untilItHas(room)
   await soon(() => expect([inRoom(), news()]).toEqual([['who brings what?', 'and who drives?'], [1, false]]))
