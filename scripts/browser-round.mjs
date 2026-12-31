@@ -46,11 +46,19 @@ export const findsOf = round => [
   ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
 ]
 
+/** Null if there's none, or it was cut off. Then the others still count. */
+export const readReport = path => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
 if (import.meta.main) {
   const [folder, expected, ended, forIssues] = process.argv.slice(2)
-  const read = file => (existsSync(join(folder, file)) ? JSON.parse(readFileSync(join(folder, file), 'utf8')) : null)
   const names = existsSync(folder) ? readdirSync(folder).filter(file => file.endsWith('.json') && !file.endsWith('-again.json')) : []
-  const round = sumUp(names.map(file => ({went: read(file), again: read(file.replace('.json', '-again.json'))})), Number(expected), ended)
+  const round = sumUp(names.map(file => ({went: readReport(join(folder, file)), again: readReport(join(folder, file.replace('.json', '-again.json')))})), Number(expected), ended)
   console.log(show(round))
   if (!round.isGood) writeFileSync(forIssues, JSON.stringify(findsOf(round)))
 }

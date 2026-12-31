@@ -1,6 +1,9 @@
 // @vitest-environment node
-import {expect, it} from 'vitest'
-import {findsOf, show, sumUp} from './browser-round.mjs'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {expect, it, onTestFinished} from 'vitest'
+import {findsOf, readReport, show, sumUp} from './browser-round.mjs'
 
 const run = (scenario, failed = null, seed = null, browserName = 'webkit') => ({scenario, browserName, seed, failed})
 
@@ -44,4 +47,12 @@ it('names what was left out, and doesn’t count it as passed', () => {
 it('doesn’t blame the newest changes for what may only show in this way of holding answers back', () => {
   const text = show(sumUp([{went: [run('pins', 'no', 7)], again: [1, 2, 3].map(() => run('pins', 'no', 7))}], 1))
   expect(text).toContain('or it’s older')
+})
+
+it('takes a report that was cut off for a part that couldn’t say how it went', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-round-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  writeFileSync(join(folder, 'part-0.json'), '[{"scenario": "pi')
+  expect([readReport(join(folder, 'part-0.json')), readReport(join(folder, 'part-1.json'))]).toEqual([null, null])
+  expect(sumUp([{went: null}, {went: [run('core')]}], 2).missing).toBe(1)
 })
