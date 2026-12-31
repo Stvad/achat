@@ -4,7 +4,8 @@
 //   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
-// it gets another kind of Chromium: the usual one refuses all notifications, for example.
+// it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
+// Matrix server of its own that has these, too.
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -44,10 +45,10 @@ const PER_HOMESERVER = 3
 /** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
 const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 const homeservers = new Set()
-const withHomeserver = async use => {
-  let homeserver = [...homeservers].find(({users}) => users < PER_HOMESERVER)
+const withHomeserver = async (settings, use) => {
+  let homeserver = [...homeservers].find(each => each.settings === settings && each.users < PER_HOMESERVER)
   if (!homeserver) {
-    homeservers.add(homeserver = {users: 0, started: startHomeserver(AS_A_BRIDGES)})
+    homeservers.add(homeserver = {settings, users: 0, started: startHomeserver({...AS_A_BRIDGES, ...settings})})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
   }
   homeserver.users++
@@ -110,7 +111,8 @@ const attempt = async ({browserName, scenario}, homeserver, timeline) => {
 const tryOne = async which => {
   const timeline = startTimeline()
   try {
-    return await withHomeserver(homeserver => inTime(timeline.during(() => attempt(which, homeserver, timeline)), LIMIT_S + 60))
+    const {settings} = await import(`./browser/${which.scenario}.scenario.mjs`)
+    return await withHomeserver(settings, homeserver => inTime(timeline.during(() => attempt(which, homeserver, timeline)), LIMIT_S + 60))
   } catch (error) {
     console.error(`[${which.browserName}] ${which.scenario} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     return false
