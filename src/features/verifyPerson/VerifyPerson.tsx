@@ -30,7 +30,7 @@ const About = ({person: {id, name}, identity}: {person: Person; identity: Identi
       {trust === 'verified' && unconfirmed.length > 0 && (
         <p className="error">But {name} is signed in on something they haven’t confirmed: {unconfirmed.map(device => `“${device}”`).join(', ')}. Whoever has {unconfirmed.length === 1 ? 'it' : 'them'} gets what you write too, so ask {name} about {unconfirmed.length === 1 ? 'it' : 'them'}. What’s theirs, they can verify there with their recovery key or another device.</p>
       )}
-      {trust === 'changed' && <p className="error"><b>{name} isn’t verified any more.</b> Their identity or yours has changed since you compared emoji. Ask them, in person or on a call, whether they started over without their recovery key, and compare again.</p>}
+      {trust === 'changed' && <p className="error"><b>{name} isn’t verified any more.</b> Their identity or yours may have changed since you compared emoji. Ask them, in person or on a call, whether they started over without their recovery key, and compare again.</p>}
       {trust === 'none' && <p>{name} can’t be verified yet: their account has no identity to check. They get one with a recovery key, which achat offers them.</p>}
       {(trust === 'unverified' || trust === 'changed') && (
         <p>You both see a few emoji and check that they’re the same, side by side or on a call. Then you know that messages from {id} are from {name}, and that nobody in between can read along, the servers included.</p>
