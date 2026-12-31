@@ -17,3 +17,10 @@ it('has an open lock beside “Not encrypted”, over a chat, at a message and i
   expect(hasLock(<NotEncrypted room={{encrypted: null, invited: false}} />), 'while that isn’t known').toBe(false)
   expect(hasLock(<TrustNote issue={issue('unsigned_device')} />), 'another warning').toBe(false)
 })
+
+it('says only the words to a screen reader', () => {
+  const said = document.createElement('div')
+  said.innerHTML = renderToStaticMarkup(<NotEncrypted room={{encrypted: false, invited: false}} />)
+  expect(said.querySelector('.open-lock')!.getAttribute('aria-hidden')).toBe('true')
+  expect(said.textContent).toBe('Not encrypted')
+})
