@@ -330,13 +330,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
   }
 
   /** No if that can't be found out: the place stays out then, and the dialog says so. */
-  const isKept = async (roomId: string) => {
-    try {
-      return await attachments.location.isKept(roomId)
-    } catch {
-      return false
-    }
-  }
+  const isKept = (roomId: string) => attachments.location.isKept(roomId).catch(() => false)
   /** The newest question for `keepsPlaces` of each room, while it's open. */
   const asking = new Map<string, Promise<void>>()
   const ask = (roomId: string): Promise<void> => {
@@ -346,20 +340,19 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
       show(roomId, {keepsPlaces})
     })
     asking.set(roomId, asked)
+    show(roomId, {keepsPlaces: null})
     return asked
   }
-  /** Whether what goes out keeps its place. Another device can have said no since the dialog said yes. */
-  const keepsPlaces = async (roomId: string): Promise<boolean> => {
+  /** Waits until that's known. Another device can have said no since the dialog said yes. */
+  const settlePlaces = async (roomId: string) => {
     if (of(roomId).keepsPlaces === null) await (asking.get(roomId) ?? ask(roomId))
-    if (!of(roomId).keepsPlaces) return false
-    if (await isKept(roomId)) return true
-    show(roomId, {keepsPlaces: false})
-    return false
+    if (of(roomId).keepsPlaces && !await isKept(roomId)) show(roomId, {keepsPlaces: false})
   }
 
   /** Those that someone has to decide about first. `left` are the ones that nobody has taken out by then. */
   const undecided = async (roomId: string, left: () => readonly Staged[]): Promise<readonly Staged[]> => {
-    if (await keepsPlaces(roomId)) return []
+    await settlePlaces(roomId)
+    if (of(roomId).keepsPlaces) return []
     await Promise.all(left().map(async item => {
       await looks.get(item.id)?.done
       // If that look failed, or was ended for another one at the same file.
@@ -425,9 +418,7 @@ export const createStaging = ({attachments, drafts}: Pick<ChatApi, 'attachments'
     setCaption: (roomId, caption) => change(roomId, {caption}),
     mention: (roomId, mention) => change(roomId, {mentions: [mention, ...of(roomId).mentions.filter(({text}) => text !== mention.text)]}),
     askPlaces: roomId => {
-      if (of(roomId).sending) return
-      show(roomId, {keepsPlaces: null})
-      void ask(roomId)
+      if (!of(roomId).sending) void ask(roomId)
     },
     setKeepsPlaces: (roomId, keep) => {
       asking.delete(roomId)

@@ -154,6 +154,24 @@ it('keeps the box of a chat that kept places in view after it’s unticked, to c
   expect(place()).toEqual([['Include loc', true, false]])
 })
 
+it('keeps the box in view also after the file that brought it was taken out', async () => {
+  const {chat, found} = await open()
+  await found('known')
+  await act(async () => click(page.querySelector('dialog input[type=checkbox]')!))
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.psd')]))
+  await found('unclear')
+  await act(async () => click(button('Remove a.mp4')))
+  expect(place()).toEqual([['Include loc', true, false]])
+})
+
+it('gives the next files as long as the first before it says that it’s checking', async () => {
+  const {chat} = await open()
+  await act(async () => stagingOf(chat).clear('!r'))
+  await pass(600)
+  await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'b.mp4')]))
+  expect(status()).toBeUndefined()
+})
+
 it('says nothing about checking, and can’t be cancelled, once the file goes out', async () => {
   const {chat, send} = await open({keeps: true})
   await pass(600)

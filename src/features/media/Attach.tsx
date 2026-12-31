@@ -38,7 +38,7 @@ const Preview = ({staged: {file, url}}: {staged: Staged}) => {
 const Places = ({roomId, items, keeps, disabled}: {roomId: string; items: readonly Staged[]; keeps: boolean; disabled: boolean}) => {
   const staging = stagingOf(useChat())
   /** It kept places at some time while this was open, so the box stays for changing it back. */
-  const [wasKept, setWasKept] = useState(keeps)
+  const [wasKept, setWasKept] = useState(false)
   if (keeps && !wasKept) setWasKept(true)
   const [unsaved, setUnsaved] = useState(false)
   const unclear = items.filter(({place}) => place === 'unclear')

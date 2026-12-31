@@ -123,6 +123,8 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
         /** What there is of each photo, by its number. */
         const photosOf = new Map<number, Record<Stage['photoSize'], File>>()
         const isMade = (file: File) => madeFor.has(file) || (photosOf.get(Number(file.name))?.original ?? file) !== file
+        /** One is made at a time, also after nobody wants it any more. */
+        let photosBefore: Promise<unknown> = Promise.resolve()
         /** As photos are, even if nobody wants to know any more. */
         const isReadToTheEnd = ({name}: File) => Number(name) % 2 === 0
         const stopped = (signal: AbortSignal) => new Promise<never>((_, reject) => { signal.addEventListener('abort', () => reject(new Error('stopped'))) })
@@ -131,12 +133,17 @@ fuzz('sends each file and each word under it once, or still has it, however ofte
           refused.add(file)
           return 'too large'
         }).catch(() => null), limit: () => later(() => 100_000_000).catch(() => null), smallerPhotos: (file: File, signal: AbortSignal, onWork: (isAtWork: boolean) => void) => {
-          onWork(true)
-          return Promise.race([stopped(signal), later(() => {
-            const [high, small] = ['high', 'small'].map(() => new File([], file.name, {type: file.type, lastModified: file.lastModified}))
-            photosOf.set(Number(file.name), {high, small, original: file})
-            return {high, small}
-          }).catch(() => null).finally(() => onWork(false))])
+          const making = photosBefore.then(() => {
+            signal.throwIfAborted()
+            onWork(true)
+            return later(() => {
+              const [high, small] = ['high', 'small'].map(() => new File([], file.name, {type: file.type, lastModified: file.lastModified}))
+              if (!signal.aborted) photosOf.set(Number(file.name), {high, small, original: file}) // or the next try can still fail
+              return {high, small}
+            }).catch(() => null).finally(() => onWork(false))
+          })
+          photosBefore = making.catch(() => {})
+          return Promise.race([stopped(signal), making])
         }, location: {isKept: (room: string) => {
           const keeps = keeping.has(room)
           return later(() => keeps)
