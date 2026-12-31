@@ -80,7 +80,7 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
   }
   const inRange = ({from, to}, name) => name >= from && name <= to
   const objectStore = name => ({
-    get: id => request(stores[name]?.[id]), getAllKeys: range => request(Object.keys(stores[name] ?? {}).filter(id => inRange(range, id))), getAll: range => request(Object.entries(stores[name]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
+    get: id => request(stores[name][id]), getAll: range => request(Object.entries(stores[name]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
   })
   const modes = []
   const indexedDB = {databases: async () => [{name: 'store::matrix-sdk-crypto'}], open: name => request({name, close() {}, transaction: (_, mode) => {
@@ -96,10 +96,8 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
     return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
   }
   const self = {borrowLogin: vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))}
-  const IDBKeyRange = {bound: (from, to) => ({from, to})}
-  new Function('self', 'IDBKeyRange', readFileSync('public/sw/bridged.js', 'utf8'))(self, IDBKeyRange)
-  new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, IDBKeyRange, fetch)
-  return {wanted, asked, modes, server, stores, master, borrowLogin: self.borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+  new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
+  return {wanted, asked, modes, server, stores, borrowLogin: self.borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
 
 /** Looks like one of Bob's, and nobody can read it. */
@@ -250,42 +248,5 @@ describe('several messages', () => {
     expect((await read()).why).toBe('no connection')
     expect((await read()).why).toBe('no connection')
     expect(asked).toHaveLength(1)
-  })
-})
-
-describe('with the key of one’s own bridge', () => {
-  // Bob's account is the bot here.
-  const FAY = '@fay:x'
-  const bridgedPhone = async (given = {}) => {
-    const there = await phone({isNewChain: true, ...given})
-    there.stores.tracked_users = {[FAY]: false}
-    const bridge = {bot: BOB, key: there.master, isOfTwo: true}
-    return {...there, ask: (over = {}) => there.read({sender: FAY, person: FAY, bridge, ...over}), bridge}
-  }
-
-  it('finds the key that the bot has sent for somebody elsewhere', async () => {
-    const {ask, wanted} = await bridgedPhone()
-    const {session, why} = await ask()
-    expect(why).toBeUndefined()
-    expect([...session.pickle.initial_ratchet.inner]).toEqual([...wanted.ratchet])
-  })
-
-  it('passes over the keys of others, and of a bot that nobody has confirmed', async () => {
-    const {ask, bridge} = await bridgedPhone()
-    expect((await ask({bridge: undefined})).why).toBe('not there')
-    expect((await ask({bridge: {...bridge, bot: '@bot2:x'}})).why).toBe('not there')
-  })
-
-  it.each([
-    ['its identity isn’t the confirmed one', {}, ({bridge}) => ({bridge: {...bridge, key: 'another'}})],
-    ['its identity hasn’t signed the device', {identity: {signer: base64(random(32))}}, () => ({})],
-    ['the message is from another server', {}, () => ({sender: '@fay:y', person: '@fay:y'})],
-    ['the message isn’t from the friend', {}, () => ({person: '@max:x'})],
-    ['the sender has keys of their own', {}, ({stores}) => { stores.devices[`${FAY}\u001DFAYS`] = packed({}) }],
-    ['nobody has asked for the sender’s keys', {}, ({stores}) => { stores.tracked_users = {} }],
-  ])('isn’t sure of the bot’s key if %s', async (_, given, change) => {
-    const there = await bridgedPhone(given)
-    const {session, why} = await there.ask(change(there) ?? {})
-    expect([session, why]).toEqual([undefined, 'not sure'])
   })
 })

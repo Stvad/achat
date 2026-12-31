@@ -65,11 +65,3 @@ it('copies both', async () => {
 it('says so when there are none', async () => {
   expect((await open(undefined)).textContent).toMatch(/None yet/)
 })
-
-it('says which kind of doubt it was about whose key it is, and goes on without one', async () => {
-  const text = async (doubt?: string) => (await open({since: 1, shown: 0, notes: [{...CLOSED, why: 'not sure', doubt}]})).querySelector('li')!.textContent
-  expect(await text('same server')).toContain('A bridge does that')
-  expect(await text('nobody knows')).toContain('not from whom it came')
-  expect(await text()).toContain('it isn’t sure whose it is')
-  expect(await text('something new')).toContain('it isn’t sure whose it is')
-})

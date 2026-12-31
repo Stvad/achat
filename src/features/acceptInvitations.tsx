@@ -19,34 +19,6 @@ interface Written {
 }
 const isWritten = ({name}: Partial<Written>) => typeof name === 'string' && name.trim() !== ''
 
-const BOT = {
-  new: 'Notifications of its chats come without their text.',
-  confirmed: 'Notifications show what’s written in its chats.',
-  changed: 'It has another key than when you confirmed it, so notifications come without their text. That’s normal if you’ve set up the bridge anew. If you haven’t, don’t confirm it.',
-}
-/** A bridge encrypts for the people it brings. Whose word that is, only this person can say (src/chat/bridgeBots.ts). */
-const BridgeBots = () => {
-  const {bridgeBots} = useChat()
-  const bots = useStill(useChatData(chat => chat.bridgeBots.list(), []))
-  const {busy, error, attempt} = useAttempt()
-  const settled = useSettled<HTMLUListElement>()
-  if (!bots?.length) return error ? <p className="error" role="alert">{error}</p> : null
-  return <>
-    <ul className="own-servers" aria-label="Bots of your bridges" {...settled}>
-      {bots.map(({id, chats, state}) => (
-        <li key={id}>
-          <span>{id}<span className="quiet">{chats === 1 ? 'One chat' : `${chats} chats`}. {BOT[state]}</span></span>
-          {state === 'confirmed'
-            ? <button className="chip" disabled={busy} aria-label={`Don’t trust ${id} any more`} onClick={() => void attempt(() => bridgeBots.forget(id))}>Undo</button>
-            : <button className="chip" disabled={busy} aria-label={`${id} is my bridge’s bot`} onClick={() => void attempt(() => bridgeBots.confirm(id))}>It’s my bridge’s bot</button>}
-        </li>
-      ))}
-    </ul>
-    <p className="quiet">Press the button only if that’s the bot of the bridge that you’ve set up. Then notifications show what people write in its chats, on all your devices. achat takes the bot’s word for who wrote it.</p>
-    {error && <p className="error" role="alert">{error}</p>}
-  </>
-}
-
 const OwnServers = () => {
   const {invitations} = useChat()
   const servers = useStill(useChatData(chat => chat.invitations.servers(), []))
@@ -70,7 +42,6 @@ const OwnServers = () => {
           ))}
         </ul>
       )}
-      {!!servers?.length && <BridgeBots />}
       <form className="own-server" onSubmit={event => {
         event.preventDefault()
         if (name.trim() && !busy) void add()

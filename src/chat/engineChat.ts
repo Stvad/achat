@@ -6,7 +6,6 @@ import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeA
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, waitForFile} from './attachments'
-import {createBridgeBots} from './bridgeBots'
 import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
@@ -428,7 +427,6 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     invitations,
     bridgedChats: createBridgedChats(core, {isLive: live.isLive, subscribe}),
-    bridgeBots: createBridgeBots(core, invitations.servers),
     identities,
     verifyPerson: createVerifyPerson(unguarded, {identities, chatWith: asEngine}),
     roomExtensions: createRoomExtensions(core),

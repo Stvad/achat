@@ -33,7 +33,7 @@
       let database
       try {
         database = await openExisting(name)
-        const found = await read(database.transaction(store, 'readonly').objectStore(store), database)
+        const found = await read(database.transaction(store, 'readonly').objectStore(store))
         if (found) return found
       } catch (error) {
         failure = error
@@ -43,12 +43,9 @@
     }
     if (failure) throw failure
   }
-  /** With why it isn't surely the sender's, if so. */
-  const findSession = (roomId, sessionId, about) => findIn('matrix-sdk-crypto', SESSIONS, async (store, database) => {
+  const findSession = (roomId, sessionId) => findIn('matrix-sdk-crypto', SESSIONS, async store => {
     const row = await answer(store.get(`${roomId}\u001D${sessionId}`))
-    if (!row) return undefined
-    const session = asJson(bytes(row.pickled_session))
-    return {session, doubt: await doubtAbout(session, {roomId, ...about}, database)}
+    return row && asJson(bytes(row.pickled_session))
   })
 
   const hmac = async (key, data) =>
@@ -109,40 +106,32 @@
     return asJson(await crypto.subtle.decrypt({name: 'AES-CBC', iv: keys.slice(64)}, aes, ciphertext))
   }
 
-  /** Why this message can't be shown without a warning, which a notification has no place for. Undefined if it can. The
+  /** Whether achat would show this message without a warning, which a notification has no place for. The
    *  engine knows whose a key is only if it came straight from that person's device, not from the backup. */
-  const doubtAbout = async ({room_id, sender_data}, {roomId, sender, person, bridge}, database) => {
-    if (room_id !== roomId) return 'another room'
-    if (sender_data?.VerificationViolation) return 'changed'
-    if (sender_data?.DeviceInfo) return 'not signed'
-    const {user_id: owner, master_key: key} = sender_data?.SenderVerified ?? sender_data?.SenderUnverified ?? {}
-    if (owner === undefined) return 'nobody knows'
-    if (owner === sender) return undefined
-    const {STORES, refusal} = self.bridged
-    // The key came with the identity that the person has confirmed, and the bot has that one still.
-    return await refusal({bridge, person, owner, sender}, name => database.transaction(STORES, 'readonly').objectStore(name)) ?? (key === bridge.key ? undefined : 'bridge changed')
+  const isSure = ({room_id, sender_data}, roomId, sender) => {
+    const {user_id} = sender_data?.SenderVerified ?? sender_data?.SenderUnverified ?? {}
+    return room_id === roomId && user_id !== undefined && user_id === sender
   }
 
   /** Undefined if its key isn't here, and null if it's here but the text can't be shown. Rejects if anything is wrong with it. `say` hears
    *  why there's none, for public/sw/texts.js: never anything from the message itself. */
-  self.decryptMessage = async ({roomId, sender, person, bridge, content: {algorithm, session_id: sessionId, ciphertext}}, say = () => {}) => {
+  self.decryptMessage = async ({roomId, sender, content: {algorithm, session_id: sessionId, ciphertext}}, say = () => {}) => {
     const refuse = (...why) => {
       say(...why)
       return null
     }
     if (algorithm !== 'm.megolm.v1.aes-sha2') return refuse('error', 'AnotherEncryption')
-    const found = await findSession(roomId, sessionId, {sender, person, bridge})
-    if (!found) return void say('no key')
-    const {session, doubt} = found
-    if (doubt) return refuse('not sure', undefined, doubt)
+    const session = await findSession(roomId, sessionId)
+    if (!session) return void say('no key')
+    if (!isSure(session, roomId, sender)) return refuse('not sure')
     return await self.openMessage(session, {roomId, ciphertext}) ?? refuse('error', 'AnotherRoom')
   }
-  /** With a session that surely counts for the sender. Undefined if it was written for another room. */
+  /** With a session that's surely the sender's. Undefined if it was written for another room. */
   self.openMessage = async (session, {roomId, ciphertext}) => {
     const {type, content, room_id} = await open(session, bytes(ciphertext))
     return room_id === roomId ? {type, content} : undefined
   }
-  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. By what the engine
+  /** What was sent, and whether it was encrypted. The event is undefined if the engine couldn't read it. As `isSure`, by what the engine
    *  found out about its key: anything else, also what's new there, isn't sure. */
   const sentIn = row => {
     const {Decrypted, PlainText} = asJson(bytes(row.content)).content.kind

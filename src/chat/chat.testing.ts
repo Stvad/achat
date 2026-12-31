@@ -53,7 +53,6 @@ const quiet = (): ChatApi => ({
   joining: {addressIn: none, linkTo: none, direct: none, group: none, invitation: none, look: none, join: none, leave: none},
   invitations: {acceptWhere: none, servers: none, addServer: none, removeServer: none},
   bridgedChats: {makeDirect: none},
-  bridgeBots: {list: () => [], keys: () => null, confirm: none, forget: none},
   replaced: {by: none, before: none, tooLate: none, settle: none},
   ownProfile: {current: none, load: none, saving: none, rename: none, setPicture: none},
   roomSettings: {

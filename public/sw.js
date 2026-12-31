@@ -6,7 +6,7 @@
 // the version before run on until all of the new one is here (`mayRunOn`). /assets/* names contain
 // a content hash, so those are safe to serve from cache forever. Matrix traffic is on other
 // origins and is never touched here.
-importScripts('/sw/pictures.js', '/sw/bridged.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
+importScripts('/sw/pictures.js', '/sw/decrypt.js', '/sw/words.js', '/sw/notes.js', '/sw/pushes.js', '/sw/tap.js', '/sw/texts.js', '/sw/login.js', '/sw/deliveries.js', '/sw/fetchKey.js')
 
 const CACHE = 'achat-shell-v1'
 const NETWORK_WAIT_MS = 4000
@@ -489,7 +489,7 @@ const toldOf = async (type, content) => {
 /** What can be told of a message, as `told`. That's undefined, after a second at most, if it's nothing or must not be shown. Without a
  *  text, there's also `why` (public/sw/texts.js), and perhaps `soon`, for what turns out about that: the text may come after all, `later`
  *  by so many milliseconds, because an open achat gets the key, or because this does while achat is closed (`isFetching`). `kept` is where the choice is. */
-const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encrypted, person, bridge}, kept) => {
+const readMessage = async ({roomId, sender, event: {type, content} = {}}, encrypted, kept) => {
   if (!type) return {why: sender ? 'left out' : 'only ids'}
   // achat itself warns about a message that should have been encrypted. A notification has no place for
   // that, so the room must be known not to be. Invitations never are encrypted.
@@ -500,7 +500,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encry
   const from = Date.now()
   let [found, looked, isRunning, tooLate] = [{}, undefined, false, false]
   const look = async (say = () => {}) => {
-    const message = await self.decryptMessage({roomId, sender: sender?.id, person, bridge, content}, say)
+    const message = await self.decryptMessage({roomId, sender: sender?.id, content}, say)
     if (!message) return message
     say()
     const told = await toldOfEncrypted(message, content)
@@ -510,7 +510,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encry
   const read = async () => {
     isRunning = (await openWindows()).length > 0
     for (;;) {
-      const told = await look((why, error, doubt) => { found = {...(why && {why}), ...(error && {error}), ...(doubt && {doubt})} })
+      const told = await look((why, error) => { found = {...(why && {why}), ...(error && {error})} })
       looked ??= Date.now() - from
       if (told || told === null || !isRunning || tooLate) return told ?? undefined
       await pause(100) // an open achat may be getting the key just now
@@ -525,7 +525,7 @@ const readMessage = async ({roomId, sender, event: {type, content} = {}}, {encry
   const outcome = {why: 'slow', ...found, ...done, looked}
   if (outcome.told?.text || outcome.why === 'no words') return outcome
   const inTime = work => Promise.race([work, pause(GIVE_UP_MS)]).then(more => more ?? {}, () => ({}))
-  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, person, bridge, content, besideEngine})
+  const fetching = (besideEngine = false) => lateText({read: done ?? reading, why: () => found.why, look, from, roomId, sender, content, besideEngine})
   if (isRunning) return {...outcome, soon: inTime(openText({fetching, look, from, kept}))}
   return {...outcome, isFetching: true, soon: inTime(fetching().then(more => ({...found, looked, ...more})))}
 }
@@ -549,12 +549,12 @@ const openText = async ({fetching, look, from, kept}) => {
   return Promise.any(withText).catch(async () => ({...await looking, fetched}))
 }
 /** While achat is closed: what the first look finds, if that's slow, and otherwise with the key from the server (public/sw/fetchKey.js). */
-const lateText = async ({read, why, look, from, roomId, sender, person, bridge, content, besideEngine}) => {
+const lateText = async ({read, why, look, from, roomId, sender, content, besideEngine}) => {
   const {told, ...failure} = await read
   if (told?.text) return {told, later: Date.now() - from}
   // Only for a key that isn't here. Of one whose sender isn't sure, the server has nothing better.
   if (failure.why || why() !== 'no key') return failure
-  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, person, bridge, canWait: canChangeQuietly(), besideEngine})
+  const {session, ...fetched} = await self.fetchKey({roomId, sessionId: content.session_id, sender: sender?.id, canWait: canChangeQuietly(), besideEngine})
   const message = session && await self.openMessage(session, {roomId, ciphertext: content.ciphertext}).catch(() => undefined)
   // Without a key: achat may have opened meanwhile, and has it.
   const late = message ? await toldOfEncrypted(message, content) : session ? {} : await look().catch(() => undefined)
@@ -847,7 +847,7 @@ const handleMessage = async push => {
   const isAboutReaction = isReaction(push)
   const looked = lookIn(roomId)
   const noteText = isAboutReaction ? undefined : self.beginText(kept, push)
-  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room, kept)))
+  const reading = knownOf(roomId).then(({room, show}) => (show !== 'message' ? {} : isAboutReaction ? readReactedTo(push, room.encrypted).then(told => ({told})) : readMessage(push, room.encrypted, kept)))
     .catch(error => {
       console.warn('A message couldn’t be read', error)
       return {why: 'error', error: error?.name}

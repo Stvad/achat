@@ -33,7 +33,7 @@ const encrypt = async (parts, index, event) => {
 }
 
 /** The real file, with a database that holds `session`. */
-const reader = (session, stores = {}) => {
+const reader = session => {
   const request = result => {
     const made = {result}
     queueMicrotask(() => made.onsuccess())
@@ -41,14 +41,10 @@ const reader = (session, stores = {}) => {
   }
   const row = session && {pickled_session: base64(JSON.stringify(session))}
   const store = {get: key => request(key === `${ROOM}\u001Dsession` ? row : undefined)}
-  const another = name => ({get: key => request(stores[name]?.[key]), getAllKeys: ({from, to}) => request(Object.keys(stores[name] ?? {}).filter(key => key >= from && key <= to))})
   const indexedDB = {databases: async () => [{name: 'achat::matrix-sdk-crypto-meta'}, {name: 'achat::matrix-sdk-crypto'}],
-    open: name => request({name, close() {}, transaction: (_, mode) => {
-      expect(mode).toBe('readonly')
-      return {objectStore: name => (name === 'inbound_group_sessions3' ? store : another(name))}
-    }})}
+    open: name => request({name, close() {}, transaction: () => ({objectStore: () => store})})}
   const self = {}
-  for (const file of ['bridged', 'decrypt']) new Function('self', 'indexedDB', 'IDBKeyRange', readFileSync(`public/sw/${file}.js`, 'utf8'))(self, indexedDB, {bound: (from, to) => ({from, to})})
+  new Function('self', 'indexedDB', readFileSync('public/sw/decrypt.js', 'utf8'))(self, indexedDB)
   return self.decryptMessage
 }
 const session = (parts, counter, over = {}) => ({
@@ -96,11 +92,7 @@ it('says why there’s no text, and nothing from the message', async () => {
   }
   expect(await why({})).toEqual([])
   expect(await why({}, null)).toEqual([['no key']])
-  expect(await why({as: {sender: '@mallory:y'}})).toEqual([['not sure', undefined, 'not theirs']])
-  expect(await why({as: {sender: '@mallory:x'}}), 'as from a bridge that isn’t confirmed').toEqual([['not sure', undefined, 'same server']])
-  expect(await why({over: {sender_data: {UnknownDevice: {}}}})).toEqual([['not sure', undefined, 'nobody knows']])
-  expect(await why({over: {sender_data: {DeviceInfo: {}}}})).toEqual([['not sure', undefined, 'not signed']])
-  expect(await why({over: {sender_data: {VerificationViolation: {user_id: BOB}}}})).toEqual([['not sure', undefined, 'changed']])
+  expect(await why({as: {sender: '@mallory:x'}})).toEqual([['not sure']])
   expect(await why({sent: {...event, room_id: '!other:x'}})).toEqual([['error', 'AnotherRoom']])
   expect(await why({as: {content: {algorithm: 'm.olm'}}})).toEqual([['error', 'AnotherEncryption']])
   expect(await why({counter: 1})).toEqual([['error', 'KeyFromLaterOn']])
@@ -122,68 +114,3 @@ it('refuses a message whose number is too high, instead of counting up to it for
 it('refuses a message from before its key', async () => {
   await expect(read({counter: 1})).rejects.toThrow('later message')
 })
-
-const [BOT, FAY, KEY, OTHER_KEY] = ['@bot:bridge.x', '@fay:bridge.x', 'the bot’s key', 'another key']
-const stored = value => base64(JSON.stringify(value))
-const identity = key => stored({Other: {master_key: {keys: {[`ed25519:${key}`]: key}}}})
-/** A message that somebody elsewhere wrote, which the bot has encrypted. */
-const bridged = () => ({
-  as: {sender: FAY, person: FAY, bridge: {bot: BOT, key: KEY, isOfTwo: true}},
-  over: {sender_data: {SenderUnverified: {user_id: BOT, master_key: KEY}}},
-  stores: {identities: {[BOT]: identity(KEY)}, devices: {[`${BOT}\u001DBOTS`]: 'x'}, tracked_users: {[FAY]: false}},
-})
-const readBridged = async ({as, over, stores, sent}, say) => reader(session(seed, 0, over), stores)({...wrapped(await encrypt(seed, 0, sent ?? event)), ...as}, say)
-/** Each takes one condition away. */
-const BREAKS = {
-  'nobody has confirmed the bot': one => { delete one.as.bridge },
-  'the key is another account’s of that server': one => { one.over.sender_data.SenderUnverified.user_id = '@max:bridge.x' },
-  'another bot is confirmed': one => { one.as.bridge.bot = '@bot2:bridge.x' },
-  'the sender is on another server': one => { one.as.sender = one.as.person = '@fay:x' },
-  'the sender’s server only ends like the bot’s': one => { one.as.sender = one.as.person = '@fay:my.bridge.x' },
-  'the bot has another identity now': one => { one.stores.identities[BOT] = identity(OTHER_KEY) },
-  'the bot had another identity when the key came': one => { one.over.sender_data.SenderUnverified.master_key = OTHER_KEY },
-  'the bot’s identity isn’t known here': one => { delete one.stores.identities[BOT] },
-  'nobody has confirmed the bot’s key': one => { delete one.as.bridge.key },
-  'the bot’s device isn’t signed': one => { one.over.sender_data = {DeviceInfo: {device_keys: {user_id: BOT}}} },
-  'the bot’s identity changed since it was verified': one => { one.over.sender_data = {VerificationViolation: {user_id: BOT, master_key: KEY}} },
-  'the bot’s key came from the backup': one => { one.over.sender_data = {UnknownDevice: {}} },
-  'the sender has an identity': one => { one.stores.identities[FAY] = identity(OTHER_KEY) },
-  'the sender has a device': one => { one.stores.devices[`${FAY}\u001DFAYS`] = 'x' },
-  'the server wasn’t asked for the sender’s keys': one => { delete one.stores.tracked_users[FAY] },
-  'the sender’s keys may have changed': one => { one.stores.tracked_users[FAY] = true },
-  'the sender isn’t the friend in a chat of two': one => { one.as.person = '@max:bridge.x' },
-  'nobody knows who the friend is': one => { one.as.person = null },
-  'nobody knows whether it’s a chat of two': one => {
-    delete one.as.bridge.isOfTwo
-    one.as.person = null
-  },
-  'the key is for another room': one => { one.over.room_id = '!other:x' },
-  'it was written for another room': one => { one.sent = {...event, room_id: '!other:x'} },
-}
-
-it('shows what somebody elsewhere wrote, with the key of one’s own bridge, in a chat of two and in a group', async () => {
-  expect(await readBridged(bridged())).toEqual({type: event.type, content: event.content})
-  const inGroup = bridged()
-  Object.assign(inGroup.as, {person: null, bridge: {...inGroup.as.bridge, isOfTwo: false}})
-  expect(await readBridged(inGroup)).toEqual({type: event.type, content: event.content})
-})
-
-it.each(Object.entries(BREAKS))('keeps the text of a bridged chat back if %s', async (_, takeAway) => {
-  const one = bridged()
-  takeAway(one)
-  const say = vi.fn()
-  expect(await readBridged(one, say)).toBeNull()
-  expect(JSON.stringify(say.mock.calls), 'only the reason').not.toMatch(/bridge\.x|See you|the bot’s key/)
-})
-
-fuzz('shows no text with a bridge’s key if any of the conditions doesn’t hold, whatever else is wrong', 40, fc.asyncProperty(fc.uniqueArray(fc.constantFrom(...Object.keys(BREAKS)), {minLength: 1}), async names => {
-  const one = bridged()
-  for (const name of names) {
-    try {
-      BREAKS[name](one)
-    } catch {
-      // What it would change, another one has taken away.
-    }
-  }
-  expect(await readBridged(one)).toBeNull()
-}))

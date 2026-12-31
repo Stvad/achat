@@ -39,7 +39,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   // A page of this address without the app, to read from beside it, as a service worker does.
   const beside = await context.newPage()
   await beside.goto(`${app}/icon-192.png`)
-  for (const name of ['bridged', 'decrypt']) await beside.addScriptTag({url: `${app}/sw/${name}.js`})
+  await beside.addScriptTag({url: `${app}/sw/decrypt.js`})
   const read = push => beside.evaluate(async given => (await self.decryptMessage(given)) ?? null, push)
   const text = async push => (await read(push))?.content.body
 
