@@ -25,6 +25,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   const editListeners = new Set<(news: EditNews) => void>()
   const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
   const uploadListeners = new Set<(news: UploadNews | DeliveryNews) => void>()
+  const copyListeners = new Set<(type: string) => void>()
   const engine = {
     rpc: {
       notifications: {inbox: async () => ({items: [], has_more: false})},
@@ -48,6 +49,10 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       receiptListeners.add(listener)
       return () => void receiptListeners.delete(listener)
     },
+    onCopy: (listener: (type: string) => void) => {
+      copyListeners.add(listener)
+      return () => void copyListeners.delete(listener)
+    },
     onUpload: (listener: (news: UploadNews | DeliveryNews) => void) => {
       uploadListeners.add(listener)
       return () => void uploadListeners.delete(listener)
@@ -56,5 +61,6 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
   const tellOfUpload = (news: UploadNews | DeliveryNews) => uploadListeners.forEach(listener => listener(news))
   const tellOfEdit = (news: EditNews) => editListeners.forEach(listener => listener(news))
   const tellOfReceipts = (news: readonly ReceiptNews[]) => receiptListeners.forEach(listener => listener(news))
-  return {engine, tellOfReceipts, tellOfEdit, tellOfUpload, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
+  const tellOfCopy = (type: string) => copyListeners.forEach(listener => listener(type))
+  return {engine, tellOfCopy, tellOfReceipts, tellOfEdit, tellOfUpload, emit: (event: object) => listeners.forEach(listener => listener(event as CoreEvent)), listeners}
 }

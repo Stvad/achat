@@ -337,7 +337,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
   /** In a room that somebody has left, nobody can read it any more. */
   const needsProof = (tag: string) => !REACTIONS.test(tag) && known.has(roomOf(tag))
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !unsure.has(roomOf(tag))
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !(REACTIONS.test(tag) && unsure.has(roomOf(tag)))
   const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null} | null}] : []))
   const leaving = there.filter(isLeaving)
   const read = there.filter(({tag}) => isRead(tag))

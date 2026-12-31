@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState, type PointerEvent, type ReactNode} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
 import {useChat, useChatData} from '@/app/context'
+import {QuoteWarning} from '@/app/QuoteWarning'
 import {goInstead, panelHref} from '@/app/route'
 import {save} from '@/app/save'
 import type {FileOf, Message, TrustIssue} from '@/chat/api'
@@ -186,7 +187,7 @@ export const PictureViewer = ({pictures, argument, hrefOf, onClose, children}: {
         <span className="viewer-about">
           {message.caption && <span>{captionOf(message) || 'Hidden words'}</span>}
           {/* The shell's own label is in the conversation, which this covers, and swiping gets here without passing it. */}
-          {message.trustIssue && message.trustIssue.level !== 'sign' && <span className={`trust ${message.trustIssue.level}`}>{message.trustIssue.text}</span>}
+          {message.trustIssue && message.trustIssue.level !== 'sign' && <QuoteWarning issue={message.trustIssue} />}
           <small className="quiet">{message.senderName}, {new Date(message.sentAt).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'})}{message.trustIssue === undefined && ' · checking…'}</small>
         </span>
         {children}
