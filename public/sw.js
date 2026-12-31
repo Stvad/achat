@@ -682,7 +682,7 @@ const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt, reacti
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
  *  src/features/messagePush.ts). Another version of achat may have kept something else, and that must not keep a message from being shown. */
 const knownIn = (counts, threadId) => {
-  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads && (counts.threads[threadId] ?? {left: 0, heard: []})
+  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads?.[threadId]
   return Array.isArray(known?.heard) ? known : {heard: []}
 }
 /** How many messages of a notification aren't read. The app's number can lack its newest one, or include others whose own push comes yet:

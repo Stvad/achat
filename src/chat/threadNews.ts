@@ -426,7 +426,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   return {
     of, inRoom, refresh, comesAfter,
     /** A reply that achat knows of, unless it was deleted. */
-    replyOf: (roomId: string, eventId: string) => (deleted.has(eventId) ? undefined : [notified, loaded].map(known => known.get(roomId)?.get(eventId)).find(reply => reply)),
+    replyOf: (roomId: string, eventId: string) => (deleted.has(eventId) ? undefined : notified.get(roomId)?.get(eventId) ?? loaded.get(roomId)?.get(eventId)),
     /** Only for what was loaded, because times can be wrong. */
     isBefore: (eventId: string, other: string) => isPlacedAfter(other, eventId),
     /** What a room has loaded now. */

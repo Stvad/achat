@@ -65,8 +65,3 @@ it('one that was deleted needn’t be read, and the one before it still does', a
   await soon(async () => expect(await chat.threads.areRead(room, replies.slice(1))).toBe(true))
   expect(await chat.threads.areRead(room, replies)).toBe(false)
 })
-
-it('says nothing about messages in the room itself, which have a number of their own', async () => {
-  const {chat, room, root} = await reopened(async () => {})
-  expect(await chat.threads.areRead(room, [root])).toBe(true)
-})

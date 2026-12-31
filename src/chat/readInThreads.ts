@@ -5,7 +5,7 @@ import {threadIn} from './lockedReplies'
 import type {ReadUpTo} from './reading'
 import type {ThreadNews} from './threadNews'
 
-/** So long an answer about a message counts. By then it can have been deleted, or the server be there again. */
+/** So long an answer about a message counts. After that it can have been deleted, or the server be there again. */
 const COUNTS_MS = 10_000
 const AT_ONCE = 3
 const ANSWER_MS = 20_000
@@ -19,7 +19,7 @@ type Place = {threadId: string; at: number} | null
  */
 export const createReadInThreads = ({engine}: ChatCore, news: Pick<ThreadNews, 'replyOf' | 'comesAfter'>, readHere: (roomId: string, threadId: string) => ReadUpTo | undefined): ChatApi['threads']['areRead'] => {
   const inLine = fewAtOnce(AT_ONCE, ANSWER_MS)
-  const asked = new Map<string, {at: number; place: Promise<Place>}>()
+  const asked = new Map<string, Promise<Place>>()
   const ask = async (roomId: string, eventId: string): Promise<Place> => {
     const source = await inLine(() => sourceOf(engine, roomId, eventId))
     const content = fields(source.content) // empty if it was deleted
@@ -29,11 +29,13 @@ export const createReadInThreads = ({engine}: ChatCore, news: Pick<ThreadNews, '
   const placeOf = (roomId: string, eventId: string): Promise<Place> | Place => {
     const known = news.replyOf(roomId, eventId)
     if (known) return known.inPassing && !known.notifying ? null : known
-    const now = Date.now()
-    asked.forEach(({at}, id) => { if (now - at >= COUNTS_MS) asked.delete(id) })
-    const place = asked.get(eventId)?.place ?? ask(roomId, eventId)
-    if (!asked.has(eventId)) asked.set(eventId, {at: now, place})
-    return place
+    if (!asked.has(eventId)) {
+      const place = ask(roomId, eventId)
+      const forgetLater = () => void setTimeout(() => asked.delete(eventId), COUNTS_MS)
+      place.then(forgetLater, forgetLater) // not before that, or it would be asked twice at once
+      asked.set(eventId, place)
+    }
+    return asked.get(eventId)!
   }
   const isRead = async (roomId: string, eventId: string): Promise<boolean> => {
     const place = await placeOf(roomId, eventId)

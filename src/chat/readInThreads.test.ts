@@ -68,3 +68,10 @@ it('asks the server about a message once in a while, also if that failed, and no
   expect(await areRead(ROOM, ['$a', '$b'])).toBe(false)
   expect(source.mock.calls).toEqual([['$b'], ['$b']])
 })
+
+it('says nothing about messages in the room itself, or that were deleted', async () => {
+  for (const [id, content] of [['$inRoom', {msgtype: 'm.text'}], ['$deleted', {}]] as const) {
+    source.mockReturnValue({origin_server_ts: 10, content})
+    expect(await areRead(ROOM, [id])).toBe(true)
+  }
+})
