@@ -10,10 +10,12 @@ import {fuzz} from '../src/fuzz.testing.ts'
 const CODE = readFileSync('public/sw/kept.js', 'utf8')
 const OLD = 'achat-room-names-v1'
 const SHOWS = ['nothing', 'name', 'message']
+/** As in kept.js: how often it tries before it says that the storage fails. */
+const TRIES = 4
 
 /** `troubles` are for each transaction in turn: how many turns of the event loop it comes late, or that it fails. */
 const deviceWith = troubles => {
-  let begun = 0
+  let [begun, failures] = [0, 0]
   let isCalm = false
   const databases = new IDBFactory()
   const stored = new Map()
@@ -33,7 +35,10 @@ const deviceWith = troubles => {
         const begin = database.transaction.bind(database)
         database.transaction = (...asked) => {
           const transaction = begin(...asked)
-          if (fails) queueMicrotask(() => transaction.abort())
+          if (fails) {
+            failures++
+            queueMicrotask(() => transaction.abort())
+          }
           return transaction
         }
         opening.onsuccess()
@@ -68,7 +73,7 @@ const deviceWith = troubles => {
     }
     return work
   }
-  return {start, turns, until, caches, isCalm: () => isCalm, calm: () => { isCalm = true }}
+  return {start, turns, until, caches, failures: () => failures, calm: () => { isCalm = true }}
 }
 
 const trouble = fc.record({late: fc.constantFrom(0, 0, 1, 5, 20), fails: fc.nat(3).map(one => !one)})
@@ -78,7 +83,7 @@ fuzz('page and service worker find what’s theirs, never the last login’s, an
   fc.array(trouble, {minLength: 1, maxLength: 12}).filter(all => all.some(({fails}) => !fails)), fc.boolean(), fc.array(step, {minLength: 1, maxLength: 20}), async (troubles, hasOld, steps) => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
     try {
-      const {start, turns, until, caches, isCalm, calm} = deviceWith(troubles)
+      const {start, turns, until, caches, failures, calm} = deviceWith(troubles)
       const page = start()
       let worker = start()
       let [login, logins] = [1, 1]
@@ -106,9 +111,9 @@ fuzz('page and service worker find what’s theirs, never the last login’s, an
         }))
       }
       const look = async () => {
-        const from = changes
-        const found = await worker.known().catch(error => { if (isCalm()) throw error })
-        // It may say that it can't be read, but nothing wrong. While somebody signs out or in, both can be found.
+        const [from, before] = [changes, failures()]
+        const found = await worker.known().catch(error => { if (failures() - before < TRIES) throw error })
+        // It may say that it can't be read, after as many tries, but nothing wrong. While somebody signs out or in, both can be found.
         if (!found || from !== changes) return
         for (const {chosen: {whose}, rooms} of found) expect([whose, rooms.room?.whose ?? login], 'whose it is').toEqual([login, login])
         if (login === null) expect(found).toEqual([])
