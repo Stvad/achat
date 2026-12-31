@@ -315,26 +315,23 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
   [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
 const roomOf = (tag: string) => tag.split(' ')[0]
-/** Those about a room itself or its reactions go by a number that is the server's, or is known to be unsure. */
-const goesByNumber = (tag: string) => tag.endsWith(' room') || REACTIONS.test(tag)
-
+/** What a notification is about, for `areRead` in src/chat/api.ts. */
+interface Messages {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}
 /**
- * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With `before`, only where something was unread by
- * then: the app may not have heard yet of what others announce. What can be in a thread goes only if each of its messages `areRead`: what's gone doesn't
- * come back. That's true whatever the app has heard of, so there it doesn't take a `before`.
+ * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. What's gone doesn't come back, so for messages
+ * that takes more than a number, which can be too low: they `areRead` for certain. Reactions go by what's `unreadReactions`, and with `before` only
+ * where something was unread by then: the app may not have heard yet of what others announce.
  *
  * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
  */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (roomId: string, eventIds: readonly string[]) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
   const known = new Set(rooms.map(({id}) => id))
-  // While it isn't known what's a reaction, a number can be too low for a moment.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
   /** In a room that somebody has left, nobody can read it any more. */
-  const needsProof = (tag: string) => !goesByNumber(tag) && known.has(roomOf(tag))
-  const isOfThread = (tag: string) => needsProof(tag) && tag !== roomOf(tag)
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || isOfThread(tag)) && !unsure.has(roomOf(tag))
-  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {isLeaving?: unknown; arrived?: unknown; ids?: readonly unknown[]} | null}] : []))
+  const needsProof = (tag: string) => !REACTIONS.test(tag) && known.has(roomOf(tag))
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !unsure.has(roomOf(tag))
+  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {isLeaving?: unknown; arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null} | null}] : []))
   // The browser ended the service worker while it was taking these down (public/sw/onScreen.js).
   const leaving = there.filter(({isLeaving}) => isLeaving === true)
   const read = there.filter(({tag}) => isRead(tag))
@@ -343,7 +340,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
   const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
   await Promise.all([close([...leaving, ...certain]), ...toProve.map(async one => {
     const eventIds = (one.ids ?? [one.arrived]).filter(id => typeof id === 'string')
-    if (await areRead(roomOf(one.tag), eventIds).catch(() => false)) await close([one])
+    if (await areRead({roomId: roomOf(one.tag), threadId: one.threadId, eventIds}).catch(() => false)) await close([one])
   })])
   return read.length > 0
 }

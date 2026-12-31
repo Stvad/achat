@@ -692,10 +692,6 @@ export interface ChatApi {
     news(roomId: string): readonly {threadId: string; eventId: string; at: number; notifying: number}[]
     /** False while there may be news in threads that isn't counted yet, such as after starting. */
     settled(): boolean
-    /** Whether of these messages, by the server's ids, each that's in a thread was read: the server says so, or it was read here. False also
-     *  while that isn't known. Then achat finds out, so ask again in a while. Those in the room itself don't count, `RoomSummary.unreadInRoom` is about
-     *  them, nor what was deleted (src/chat/readInThreads.ts). */
-    areRead(roomId: string, eventIds: readonly string[]): Promise<boolean>
     /** Whether something you wrote in a thread there didn't send. */
     failed(roomId: string): boolean
     /** The messages that began the room's threads, the most recently answered first. Asks the server. */
@@ -1132,5 +1128,9 @@ export interface ChatApi {
     /** The keys of all of this person's devices with achat's notifications on. The homeserver takes one
      *  off when its device is signed out, wherever that's done. */
     registeredKeys(): Promise<string[]>
+    /** Whether what a notification is about was read for certain, the newest last, by the server's ids: the server says so, or it was read here. The numbers
+     *  of rooms and threads can be too low for a while after a start (src/chat/provenRead.ts). `threadId` is null for the room itself, and undefined if
+     *  that isn't known. False also while nobody can say. Then achat finds out, so ask again soon. */
+    areRead(messages: {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}): Promise<boolean>
   }
 }

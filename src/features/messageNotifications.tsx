@@ -23,7 +23,7 @@ import './messageNotifications.css'
 /** Changes come several times a second, and each try writes about all rooms. */
 const TRY_AGAIN_MS = 10_000
 /** When it looks again for what was read that nobody could tell of before. Each wait is twice the last, up to the longest. */
-const [LOOK_AGAIN_MS, LONGEST_MS] = [3000, 5 * 60_000]
+const [LOOK_AGAIN_MS, LONGEST_MS] = [1000, 5 * 60_000]
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
@@ -57,7 +57,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const mine = again = setTimeout(() => {
       if (chat.live()) takeDownRead(readRooms(), isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
     }, wait)
-    clearReadNotifications(rooms, chat.threads.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
+    clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
       .catch(e => console.warn('Old notifications not cleared', e))
   }
   const follow = () => {

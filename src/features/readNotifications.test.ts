@@ -4,7 +4,7 @@ import type {ChatApi} from '@/chat/api'
 import {pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
 let shown: {tag: string; data: object; close(): void}[]
-let areRead: ReturnType<typeof vi.fn<ChatApi['threads']['areRead']>>
+let areRead: ReturnType<typeof vi.fn<ChatApi['notifications']['areRead']>>
 /** How often anybody looked at what's on the screen. */
 let looks: number
 let news: ReturnType<ChatApi['threads']['news']>
@@ -15,7 +15,7 @@ beforeEach(() => {
   looks = 0
   return pretendBrowser({there: () => (looks++, shown)})
 })
-const start = () => startFollowing({threads: {news: () => news, areRead}})
+const start = () => startFollowing({threads: {news: () => news}, notifications: {areRead}})
 const see = (state: 'visible' | 'hidden') => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
   document.dispatchEvent(new Event('visibilitychange'))
@@ -24,8 +24,8 @@ const see = (state: 'visible' | 'hidden') => {
 
 it('leaves one about which nothing is known, and takes it down once it was read, although no room changes', async () => {
   await start()
-  await pass(2900)
-  expect(areRead.mock.calls).toEqual([['!lake:x', ['$1', '$2']]])
+  await pass(900)
+  expect(areRead.mock.calls).toEqual([[{roomId: '!lake:x', threadId: '$boat', eventIds: ['$1', '$2']}]])
   expect(shown).toHaveLength(1)
   areRead.mockResolvedValue(true)
   await pass(100)
@@ -41,10 +41,10 @@ it('asks less and less often, and anew with each change', async () => {
   await pass(60 * 60_000)
   const inAnHour = areRead.mock.calls.length
   expect(inAnHour).toBeGreaterThan(10)
-  expect(inAnHour).toBeLessThan(20)
+  expect(inAnHour).toBeLessThan(25)
   areRead.mockClear()
   await change({inRooms: true})
-  await pass(3000)
+  await pass(1000)
   expect(areRead).toHaveBeenCalledTimes(2)
 })
 
@@ -65,7 +65,7 @@ it('goes on while nobody looks at achat, also if it couldn’t be asked at first
   await change({inRooms: true})
   expect(shown).toHaveLength(1)
   areRead.mockResolvedValue(true)
-  await pass(3000)
+  await pass(1000)
   expect(shown).toEqual([])
 })
 

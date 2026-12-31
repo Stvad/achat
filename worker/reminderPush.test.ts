@@ -39,7 +39,7 @@ const openApp = async () => {
     if (!pushers) throw new Error('The homeserver didn’t answer')
     return pushers
   }}})
-  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore)
+  const homeserver = createNotifications({engine, deviceId: SESSION} as ChatCore, async () => true)
   const reminderPush = await import('@/features/reminderPush')
   forgetReminderPushes = reminderPush.forgetReminderPushes
   sync = (planned, now = () => NOW) => reminderPush.syncReminderPushes(planned, homeserver, now)

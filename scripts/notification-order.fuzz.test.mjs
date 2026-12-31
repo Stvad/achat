@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Chrome on Android, where a notification reaches the screen only a while after `showNotification` has answered, and `close` can overtake it. Then
 // it stays there without its data, and a tap on it does nothing. Messages, reading and restarts in any order. And achat, which knows nothing of what's
-// new in a thread right after it has started, and hears of one message after the other.
+// new right after it has started, and hears of one message after the other.
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -39,15 +39,19 @@ const phoneWith = (delays, shows, keepsOrder) => {
   const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
   const running = []
   const left = ({ids, read}) => ids.length - read
-  /** How many of the last messages in the thread achat doesn't know of. */
+  /** How many of the last messages in each place achat doesn't know of. */
   let lacking = 0
   /** What an open achat does whenever something changes, and in between if it was told to look again (src/features/messageNotifications.tsx): both at once. */
   const follow = () => {
-    const [room, {ids, read}] = truth
-    const known = ids.slice(0, Math.max(0, ids.length - lacking))
-    const thread = {ids: known, read: Math.min(read, known.length)}
-    // The server says how far the thread was read, also if achat doesn't know the messages.
-    const areRead = async (_, eventIds) => eventIds.every(id => !ids.slice(read).includes(id))
+    const [room, thread] = truth.map(({ids, read}) => {
+      const known = ids.slice(0, Math.max(0, ids.length - lacking))
+      return {ids: known, read: Math.min(read, known.length)}
+    })
+    // The server says how far somebody has read, also if achat doesn't know the messages.
+    const areRead = async ({threadId, eventIds}) => {
+      const {ids, read} = truth[PLACES.findIndex(one => one.threadId === threadId)]
+      return eventIds.slice(-5).every(id => ids.indexOf(id) < read) // as src/chat/provenRead.ts
+    }
     running.push(phone.tell(GROUP, room.ids.slice(-10), left(room), {threads: {$t: {left: left(thread), heard: thread.ids.slice(-10)}}, isSure: isVisible()}))
     running.push(phone.read([{id: GROUP, unread: left(room) + left(thread), unreadInRoom: left(room), unreadReactions: [], threads: left(thread) ? ['$t'] : []}], undefined, areRead))
   }
