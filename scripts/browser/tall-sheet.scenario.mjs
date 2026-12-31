@@ -125,15 +125,19 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   assert.ok((await boxOf(answer)).top - (await boxOf(box)).bottom < 60, 'it isn’t at the end of the free room')
   step('in a new group, what’s said about an address stands right below it')
 
+  await page.setViewportSize({width: 1200, height: 800})
+  await page.goto(`${app}/#/screen/new`)
+  assert.ok((await page.getByRole('region', {name: 'New chat'}).boundingBox()).width < 400, 'in its own column, where no conversation can cover it')
+  await page.setViewportSize({width: 390, height: 844})
   const kims = ['@kim:example.com', '@kim:a-server-with-quite-a-long-name.example.org'].map(user_id => ({user_id, display_name: 'Kim', avatar_url: null}))
   gate.meddle = async ({path}) => /\/user_directory\/search/.test(path) ? {status: 200, json: {limited: false, results: kims}} : undefined
-  await box.fill('kim')
+  await page.getByLabel('Find a person').fill('kim')
   const addresses = page.locator('.person-row').filter({hasText: 'Kim'}).locator('small')
   await until('both of them', async () => await addresses.count() === kims.length)
   await shot('same-name')
   assert.ok(await addresses.evaluateAll(all => all.every(each => each.scrollWidth <= each.clientWidth)))
   gate.meddle = null
-  step('of people with the same name, each address shows whole')
+  step('starting a chat stays beside the conversation on a wide screen, and of people with the same name each address shows whole')
 
   const {room_id: noise} = await bob.createRoom({name: 'x'.repeat(4000), creation_content: {type: 'm.space'}})
   await bob.invite(noise, alice.getUserId(), 'y'.repeat(4000))
