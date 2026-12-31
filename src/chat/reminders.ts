@@ -57,6 +57,7 @@ export const createReminders = (core: ChatCore, pictures: LoadedPictures): ChatA
       const [isIgnored, all] = [ignored(), saved.list()]
       return isIgnored && all && without(isIgnored)(all)
     },
+    isCopy: saved.isCopy,
     version: saved.version,
     prepare: saved.prepare,
     canRemind: message => message.status === 'sent' && message.eventId !== null && message.kind !== 'deleted',

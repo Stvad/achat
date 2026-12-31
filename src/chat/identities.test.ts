@@ -234,6 +234,49 @@ it('asks about each person only in small rooms', async () => {
   expect(identities.doubts(ROOM).map(({person}) => person.id)).toEqual(['@p7:x'])
 })
 
+it('goes by its own memory of who was verified as well as by the engine’s, until the person accepts the change', async () => {
+  const {identities, answers} = start({'@me:x': VERIFIED, '@bea:x': VERIFIED}, {others: ['@bea:x']})
+  await identities.look('@bea:x')
+  answers['@bea:x'] = security()
+  expect((await identities.look('@bea:x')).trust).toBe('changed')
+  await expect(identities.checkBeforeSending(ROOM)).rejects.toThrow('nothing was sent')
+  await identities.acceptChange('@bea:x')
+  expect(identities.of('@bea:x')?.trust).toBe('unverified')
+  await identities.checkBeforeSending(ROOM)
+})
+
+it('goes by the engine alone while the account’s own identity can’t be asked about, so that a message can still wait for a connection', async () => {
+  const {identities, answers} = start({'@me:x': VERIFIED, '@bea:x': VERIFIED}, {others: ['@bea:x']})
+  await identities.look('@bea:x')
+  answers['@bea:x'] = security()
+  answers['@me:x'] = new Error('offline')
+  await identities.checkBeforeSending(ROOM)
+  expect(identities.of('@bea:x')?.trust).toBe('unverified')
+})
+
+it('doesn’t go back on what the person accepted because of a look from before that', async () => {
+  const {identities, answers, userSecurity} = start({'@me:x': VERIFIED, '@bea:x': CHANGED}, {others: ['@bea:x']})
+  await identities.look('@bea:x')
+  const {promise, resolve} = Promise.withResolvers<typeof CHANGED>()
+  userSecurity.mockReturnValueOnce(promise)
+  const earlier = identities.look('@bea:x')
+  await identities.acceptChange('@bea:x')
+  resolve(CHANGED)
+  await earlier
+  expect(answers['@bea:x']).toEqual(security())
+  expect((await identities.look('@bea:x')).trust).toBe('unverified')
+})
+
+it('doesn’t take somebody for changed only because the account’s own keys aren’t here, or have just come', async () => {
+  const {identities, answers, userSecurity} = start({'@me:x': security(), '@bea:x': VERIFIED}, {others: ['@bea:x']})
+  await identities.look('@bea:x')
+  answers['@bea:x'] = security()
+  expect((await identities.look('@bea:x')).trust, 'nobody is verified without them').toBe('unverified')
+  answers['@me:x'] = answers['@bea:x'] = VERIFIED
+  userSecurity.mockResolvedValueOnce(security()) // from right before
+  expect((await identities.look('@bea:x')).trust).toBe('verified')
+})
+
 it('takes someone for unverified once the person accepts the change', async () => {
   const {identities, withdrawVerification} = start({'@bea:x': CHANGED})
   identities.watch(ROOM)
