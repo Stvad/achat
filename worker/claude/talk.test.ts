@@ -586,10 +586,14 @@ describe('a message in the thread', () => {
       })
 
       it('stops nothing of others with “@Claude stop”, and starts nothing', async () => {
+        await add(OWNER, '@Claude')
+        await world.session({said: {id: 'one', text: 'Light or dark?'}})
+        await world.session({state: 'leaving'})
+        pass(1)
         await add(FRIEND, '@Claude stop')
         expect(world.last().body).toMatch(/^Nothing that you asked for is running/)
-        expect(world.briefs).toHaveLength(1)
-        expect(world.rows('SELECT stop_at FROM claude_runs')).toEqual([{stop_at: null}])
+        expect(world.briefs).toHaveLength(2)
+        expect(world.rows('SELECT stop_at FROM claude_runs')).toEqual([{stop_at: null}, {stop_at: null}])
       })
 
       it('stops only their own', async () => {
@@ -635,6 +639,33 @@ describe('a message in the thread', () => {
           const older = await comeBack()
           await add(FRIEND, 'and short')
           expect(texts(await older())).toEqual(['(by somebody else who may steer) and short'])
+        })
+
+        it('has what they write to their own older one as its asker’s words', async () => {
+          await add(FRIEND, '@Claude in blue')
+          const theirs = world.briefs[1].chat_key
+          pass(25)
+          await add(ADMIN, '@Claude in green')
+          await world.session({state: 'leaving'})
+          await world.session({key: theirs})
+          await add(FRIEND, 'and short')
+          expect(world.rows("SELECT text, is_aside FROM claude_follow_ups WHERE text LIKE '%short'")).toEqual([{text: 'and short', is_aside: 0}])
+        })
+
+        it('has their words marked for the other’s asker when somebody quotes them as their own one ends', async () => {
+          await add(FRIEND, '@Claude in blue')
+          const theirs = world.briefs[1].chat_key
+          const {id} = await add(FRIEND, 'hide the names')
+          await world.session({key: theirs, seen: 2})
+          pass(25)
+          await add(ADMIN, '@Claude in green')
+          await world.session({state: 'leaving'})
+          await world.session({key: theirs, seen: 2})
+          rightBefore('INSERT INTO claude_follow_ups', () => world.session({key: theirs, seen: 2, state: 'leaving'}))
+          await add(STRANGER, 'yes', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+          await add(ADMIN, '@Claude go on')
+          const said = (world.briefs.at(-1) as unknown as {earlier_requests_in_this_thread: {said_since: {text: string}[]}[]}).earlier_requests_in_this_thread.flatMap(each => each.said_since)
+          expect(said).toContainEqual({who: 'somebody else', text: '(by somebody else) yes', refers_to: ['(by somebody else) hide the names']})
         })
 
         it.each(['stop', '@Claude stop'])('stops their own with “%s”, whichever is the latest', async words => {

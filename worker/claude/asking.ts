@@ -286,7 +286,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return addressed ? refuse('I take requests from the owner and current members invited by the owner.') : undefined
 
   // First of all, whatever becomes of it: it may be an objection to a change that would go in by itself.
-  if (isTheirs || !there) await runs.written(thread, event.id, event.sentAt)
+  await runs.written(thread, event.id, event.sentAt)
   const known = await runs.byEvent(event.id)
   if (known) {
     const note = known.answered_at === null ? (await read(desk, event, thread, request.refersTo, others)).note : ''
