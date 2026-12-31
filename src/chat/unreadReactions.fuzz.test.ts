@@ -47,14 +47,15 @@ fuzz('no message or call is ever hidden, and the number is right where all clock
 const step = fc.oneof(
   // The list of rooms can tell of it later than the engine knows it.
   fc.record({kind: fc.constantFrom('message', 'call', 'reaction', 'quiet reaction'), skew: fc.constantFrom(0, 0, 50), isListed: fc.constantFrom(true, true, false)}),
-  fc.record({kind: fc.constantFrom('read', 'answered', 'answered'), isListed: fc.constantFrom(true, true, false)}),
+  // The engine counts what notified, and notes it a moment later.
+  fc.record({kind: fc.constantFrom('read', 'answered', 'answered', 'noted'), isListed: fc.constantFrom(true, true, false)}),
   // Listed at once. Otherwise, with a clock that's ahead too, a number can be too low until it is.
   fc.record({kind: fc.constant('taken back'), isListed: fc.constant(true)}),
 )
-fuzz('while things happen and answers come late, a number is too low only as long as it says that it isn’t sure', 500, fc.asyncProperty(
+fuzz('while things happen and answers come late, a number is too low, or a reaction left out, only as long as it says that it isn’t sure', 500, fc.asyncProperty(
   fc.array(step, {maxLength: 25}), fc.constantFrom('all', 'mentions'), fc.scheduler(), async (steps, notify, scheduler) => {
     const all: {id: string; kind: string; at: number; isGone: boolean}[] = []
-    let read = 0
+    let [read, noted] = [0, 0]
     const unread = () => all.slice(read).filter(({kind, isGone}) => !isGone && kind !== 'quiet reaction')
     const counts = () => ({unread: unread().filter(({kind}) => kind === 'message').length, notifying: unread().length, highlight: 0, marked: false})
     const raw = ({id, at, isGone}: typeof all[number]) => ({event_id: id, sender: '@ann:x', origin_server_ts: at, unsigned: isGone ? {redacted_because: {}} : {}, content: {'m.relates_to': {event_id: '$mine'}, 'dev.achat.reacts_to': '@me:x'}})
@@ -62,8 +63,8 @@ fuzz('while things happen and answers come late, a number is too low only as lon
       await scheduler.schedule(Promise.resolve())
       return structuredClone(give(given))
     }
-    const {engine} = fakeEngine({
-      notifications: {inbox: late(() => ({items: all.filter(({kind}) => kind !== 'quiet reaction').map(({id, at}) => ({event_id: id, ts: at, thread_root: null})), has_more: false}))},
+    const {engine, emit} = fakeEngine({
+      notifications: {inbox: late(() => ({items: all.slice(0, noted).filter(({kind}) => kind !== 'quiet reaction').map(({id, at}) => ({event_id: id, ts: at, thread_root: null})), has_more: false}))},
       timeline: {
         events: late(({event_type: type}: {event_type: string}) => all.filter(({kind}) => (type === 'm.reaction' ? kind.includes('reaction') : type === 'm.call.invite' && kind === 'call')).map(raw)),
         unreadDiagnostics: late(() => ({main: {...counts(), receipt_event_id: read ? all[read - 1].id : null}, threads: []})),
@@ -76,15 +77,26 @@ fuzz('while things happen and answers come late, a number is too low only as lon
     const toRead = () => unread().filter(({kind}) => kind !== 'reaction').length
     /** At the time of the list, or less if some was read since. */
     let listed = 0
+    let listedReactions: typeof all = []
+    const areClocksRight = () => all.every(({at}, i) => at === 10 * i)
     const list = () => {
       listed = toRead()
+      listedReactions = unread().filter(({kind}) => kind === 'reaction')
       view = {room_id: '!r:x', counts: counts(), notification: {room: null, default: notify}} as unknown as RoomListItemView
       summary = {id: '!r:x', unread: unread().length, unreadInRoom: unread().length, unreadReactions: []} as unknown as RoomSummary
     }
     const check = () => {
       const shown = reactions.addTo(view, summary)
       expect(shown.unread).toBeGreaterThanOrEqual(0)
-      if (reactions.isSettled('!r:x')) expect(shown.unread).toBeGreaterThanOrEqual(Math.min(listed, toRead()))
+      if (!reactions.isSettled('!r:x')) return
+      // Until a message is noted, a reaction from a clock that's ahead can pass for it.
+      if (areClocksRight() || noted === all.length) expect(shown.unread).toBeGreaterThanOrEqual(Math.min(listed, toRead()))
+      const isMissing = !shown.unreadReactions.length && listedReactions.some(one => unread().includes(one))
+      if (areClocksRight()) expect(isMissing, 'or its notification is taken down').toBe(false)
+    }
+    const note = () => {
+      noted = all.length
+      emit({type: 'inbox_changed'})
     }
     list()
     for (const one of steps) {
@@ -92,6 +104,7 @@ fuzz('while things happen and answers come late, a number is too low only as lon
         if (scheduler.count()) await scheduler.waitNext(1)
       } else {
         if (one.kind === 'read') read = all.length
+        else if (one.kind === 'noted') note()
         else if (one.kind === 'taken back') all.filter(({kind}) => kind === 'reaction').forEach(event => { event.isGone = true })
         else all.push({id: `$${all.length}`, kind: one.kind, at: 10 * all.length + ('skew' in one && one.kind.includes('reaction') ? one.skew : 0), isGone: false})
         listed = Math.min(listed, toRead())
@@ -102,5 +115,8 @@ fuzz('while things happen and answers come late, a number is too low only as lon
     check()
     await scheduler.waitIdle()
     check()
-    expect(reactions.isSettled('!r:x')).toBe(true)
+    note()
+    await scheduler.waitIdle()
+    check()
+    if (areClocksRight()) expect(reactions.isSettled('!r:x')).toBe(true)
   }))

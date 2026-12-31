@@ -22,6 +22,10 @@ interface Found {
   /** The messages that they're about. */
   about: readonly string[]
 }
+interface Looked extends Found {
+  /** The engine counts what notified a moment before it notes that. Until then a new reaction can be what it has counted. */
+  isSure: boolean
+}
 const NOTHING: Found = {count: 0, left: 0, about: []}
 
 /** How many of those that notify can't be messages. In a room where not all of them notify, only mentions are known to be some. */
@@ -40,15 +44,14 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
   const rooms = new Map<string, {view: RoomListItemView; found: Found; isSettled: boolean}>()
   /** Somebody asked about these, and wasn't told for sure. */
   const awaited = new Set<string>()
-  const isThere = (event: Raw) => event.sender !== userId && !isRedacted(event)
-  /** The newest ones of others, as far as this device has them. */
+  /** The newest ones of others, as far as this device has them, also those that were taken back: the engine still has these among what notified. */
   const eventsIn = async (roomId: string, type: string) =>
-    (await timeline.events({room_id: roomId, event_type: type, limit: MOST})).map(fieldsOf).filter(isThere)
-  const look = async (room: RoomListItemView): Promise<Found> => {
+    (await timeline.events({room_id: roomId, event_type: type, limit: MOST})).map(fieldsOf).filter(({sender}) => sender !== userId)
+  const look = async (room: RoomListItemView): Promise<Looked> => {
     const roomId = room.room_id
     const everyReaction = await eventsIn(roomId, 'm.reaction')
-    const reactions = everyReaction.filter(({content}) => fieldsOf(content)[REACTS_TO] === userId)
-    if (!reactions.length) return NOTHING
+    const reactions = everyReaction.filter(event => !isRedacted(event) && fieldsOf(event.content)[REACTS_TO] === userId)
+    if (!reactions.length) return {...NOTHING, isSure: true}
     const [{items}, {main}, ...callsByType] = await Promise.all([
       // Whoever reacts can't know whether that notifies here: it's turned off, or was then.
       notifications.inbox({filter: 'all', include_read: true, limit: MOST, room_id: roomId}), timeline.unreadDiagnostics({room_id: roomId, thread_roots: []}),
@@ -59,12 +62,13 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     // By time, because nothing here says what comes after what. One server's clock can be ahead, so there's a limit.
     const isNew = ({origin_server_ts: at}: Raw) => Number(at) > readAt
     const unread = reactions.filter(event => notified.has(event.event_id) && isNew(event))
-    const calls = callsByType.flat().filter(isNew)
+    const calls = callsByType.flat().filter(event => !isRedacted(event) && isNew(event))
     const noMessages = new Set<unknown>([...everyReaction, ...calls].map(({event_id: id}) => id))
     // In some rooms not all messages notify, and not only mentions do.
     const messages = items.filter(({event_id: id, thread_root: thread, ts}) => ts > readAt && thread === null && !noMessages.has(id)).length
     const count = Math.max(0, Math.min(Math.min(besides(main, room), main.notifying - messages) - calls.length, unread.length))
     return {
+      isSure: main.notifying <= messages + calls.length + unread.length || !reactions.some(event => isNew(event) && !notified.has(event.event_id)),
       count, left: count && main.notifying - count,
       about: [...new Set(unread.map(({content}) => fieldsOf(fieldsOf(content)['m.relates_to']).event_id).filter(id => typeof id === 'string'))],
     }
@@ -76,12 +80,12 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     // The number stays, or it would come and go with every message.
     const mine = {view, found: before === NOTHING ? NOTHING : {...before, count: Math.min(before.count, besides(counts, view)), left: 0}, isSettled: false}
     rooms.set(roomId, mine)
-    within(ANSWER_MS, look(view), 'The engine didn’t answer').then(found => {
+    within(ANSWER_MS, look(view), 'The engine didn’t answer').then(({isSure, ...found}) => {
       if (rooms.get(roomId) !== mine) return
       // Every change draws the open conversation anew, so only if there is one.
       const isNews = !isSame(mine.found, found)
-      Object.assign(mine, {isSettled: true}, isNews && {found})
-      if (awaited.delete(roomId) || isNews) changed()
+      Object.assign(mine, {isSettled: isSure}, isNews && {found})
+      if ((isSure && awaited.delete(roomId)) || isNews) changed()
     }, error => {
       console.warn('Couldn’t tell unread reactions from messages', error)
       if (rooms.get(roomId) !== mine || isSame(mine.found, NOTHING)) return
