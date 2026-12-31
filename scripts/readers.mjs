@@ -12,7 +12,7 @@ const READERS = [
   [/^\.github\/workflows\/(fuzz-nightly|browser-round)\.yml$/, ['scripts/test-issues.test.mjs']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^(scripts\/cloud-|worker\/claude\/task-prompt\.md$|docs\/asking-claude\.md$)/, ['scripts/cloud-hook.test.mjs', 'scripts/cloud-hook.fuzz.test.mjs']],
-  [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts']],
+  [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts', 'src/features/extensions/together.test.tsx']],
   [/^scripts\/browser\/walk\.mov$/, ['src/features/media/smaller/convert.test.ts']],
   [/^worker\/migrations\//, ['worker/migrations.test.ts', 'worker/claude/proposals.test.ts', 'worker/claude/early.test.ts', 'worker/claude/owed.test.ts']],
   [/^merge\/page\//, ['scripts/merge-device.test.mjs']],
