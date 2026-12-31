@@ -1,6 +1,6 @@
 // A set-up that stopped in the middle must not be a dead end.
 import assert from 'node:assert/strict'
-import {device, PASSWORD} from './fixture.mjs'
+import {device, PASSWORD, until} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 const givePassword = async page => {
@@ -61,8 +61,21 @@ export const run = async world => {
   await page.getByRole('button', {name: 'Delete the old keys'}).click()
   await page.getByText('That password isn’t right').waitFor()
   assert.deepEqual(await keysOnServer(homeserver, gil.id, second.token), orphan)
+  // The engine asks for the account's keys because of a new device, and the answer, which still has the old ones, comes once it has made new ones.
+  let [letThrough, isHeld] = [null, false]
+  const newKeysMade = new Promise(resolve => { letThrough = resolve })
+  gate.meddle = ({path}) => {
+    if (/\/keys\/signatures\/upload/.test(path)) letThrough()
+    if (isHeld || !/\/keys\/query/.test(path)) return
+    isHeld = true
+    return {before: () => newKeysMade}
+  }
+  const beside = await device(homeserver, gil.user)
+  beside.stopClient()
+  await until('achat to ask for the keys', () => isHeld)
   await givePassword(page)
   const key = await shownKey(page)
+  gate.meddle = null
   await confirmSaved(page, key)
   assert.notEqual((await keysOnServer(homeserver, gil.id, second.token)).identity, orphan.identity)
   await second.close()
