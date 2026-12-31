@@ -44,7 +44,8 @@ it('drops only the refused one that somebody gives up, and for good', async () =
   await soon(() => expect(again.chat.outbox.failed(roomId).map(({body}) => body)).toEqual(['nor this']))
   await again.stop()
 
-  const {say, sent, find} = await start()
+  const {chat, say, sent, find} = await start()
+  await soon(() => expect(chat.room(roomId), 'and after the next start').toMatchObject(inTheList))
   await say('what comes after')
   await sent('what comes after')
   await soon(() => expect(find('nor this')?.status).toBe('failed'))
