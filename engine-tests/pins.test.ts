@@ -17,6 +17,7 @@ const hut = async () => {
 /** What the list says, once what's in it was fetched, as the line under the header has it done. */
 const listIn = async ({chat, untilItHas}: Achat, room: string) => {
   await untilItHas(room)
+  chat.messages(room) // it's open: otherwise the engine tells nobody of an edit
   chat.pins.watch(room)
   return () => {
     const list = chat.pins.list(room)
