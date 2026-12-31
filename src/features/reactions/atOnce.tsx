@@ -78,10 +78,15 @@ const Setting = () => {
       {isChoosing && <Sheet label="Default reaction" onClose={() => {
         setChoosing(false)
         setEmoji(defaultReaction()) // a skin tone can be chosen in there, too
-      }}>{close => <EmojiPicker frequent={reactions.frequent} onPick={chosen => {
-        choose(chosen)
-        close()
-      }} />}</Sheet>}
+      }}>{close => (
+        // Something that isn't the search takes the focus, or a phone would show its keyboard over the emoji.
+        <div tabIndex={-1} className="choosing-emoji" ref={first => first?.setAttribute('autofocus', '')}>
+          <EmojiPicker frequent={reactions.frequent} onPick={chosen => {
+            choose(chosen)
+            close()
+          }} />
+        </div>
+      )}</Sheet>}
     </SettingsSection>
   )
 }

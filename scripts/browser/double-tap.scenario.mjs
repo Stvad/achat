@@ -67,6 +67,8 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   await shot('setting')
   await section.getByRole('button', {name: 'Change'}).click()
   const picker = page.getByRole('dialog', {name: 'Default reaction'})
+  await picker.getByLabel('Search emoji').waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.localName), 'div', 'the search has the focus only when somebody taps it, or a phone shows its keyboard')
   await picker.getByLabel('Search emoji').fill('thumbs up')
   await shot('choosing')
   await picker.getByRole('button', {name: 'thumbs up', exact: true}).click()

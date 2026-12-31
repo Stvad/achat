@@ -19,6 +19,7 @@
 .who-reacted + ul { border-top: 1px solid var(--line); }
 .who-reacted li { padding: .15rem 0; }
 .who-reacted span { margin-right: .4rem; font-size: 1.1rem; }
+.choosing-emoji { outline: none; }
 /* The whole sheet is for choosing now. */
 .sheet:has(.emoji-picker) > ul { display: none; }
 .emoji-picker { display: flex; flex-direction: column; height: min(26rem, 60vh); padding: .25rem .75rem 0; }
