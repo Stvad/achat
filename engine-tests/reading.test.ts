@@ -44,8 +44,10 @@ it('nothing says that a thread was read while achat doesn’t know yet what’s 
 })
 
 it('of two replies only the one is read that somebody has got to elsewhere', async () => {
-  const {chat, room, replies} = await reopened(({read, replies, root}) => read(replies[0]!, root))
-  expect(await chat.threads.areRead(room, replies.slice(0, 1))).toBe(true)
+  const {chat, room, replies, goOn} = await reopened(({read, replies, root}) => read(replies[0]!, root))
+  await soon(async () => expect(await chat.threads.areRead(room, replies.slice(0, 1))).toBe(true))
+  goOn()
+  await soon(() => expect(chat.threads.news(room)).toMatchObject([{eventId: replies[1], notifying: 1}]))
   expect(await chat.threads.areRead(room, replies)).toBe(false)
   expect(await chat.threads.areRead(room, replies.toReversed()), 'in whichever order they came').toBe(false)
 })
@@ -61,7 +63,14 @@ it('or has answered there', async () => {
 })
 
 it('one that was deleted needn’t be read, and the one before it still does', async () => {
-  const {chat, room, replies} = await reopened(({remove, replies}) => remove(replies[1]!))
+  const {chat, room, replies, goOn} = await reopened(({remove, replies}) => remove(replies[1]!))
   await soon(async () => expect(await chat.threads.areRead(room, replies.slice(1))).toBe(true))
+  goOn()
+  await soon(() => expect(chat.threads.news(room)).toMatchObject([{eventId: replies[0], notifying: 1}]))
   expect(await chat.threads.areRead(room, replies)).toBe(false)
+})
+
+it('one that the server doesn’t have holds up nobody', async () => {
+  const {chat, room, replies} = await reopened(({read, replies, root}) => read(replies[1]!, root))
+  await soon(async () => expect(await chat.threads.areRead(room, [`$${'x'.repeat(43)}`, ...replies])).toBe(true))
 })

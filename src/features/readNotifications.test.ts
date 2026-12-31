@@ -24,11 +24,11 @@ const see = (state: 'visible' | 'hidden') => {
 
 it('leaves one about which nothing is known, and takes it down once it was read, although no room changes', async () => {
   await start()
-  await pass(9000)
+  await pass(2900)
   expect(areRead.mock.calls).toEqual([['!lake:x', ['$1', '$2']]])
   expect(shown).toHaveLength(1)
   areRead.mockResolvedValue(true)
-  await pass(1000)
+  await pass(100)
   expect(shown).toEqual([])
   await pass(60_000) // it could have been shown again just then
   looks = 0
@@ -44,7 +44,7 @@ it('asks less and less often, and anew with each change', async () => {
   expect(inAnHour).toBeLessThan(20)
   areRead.mockClear()
   await change({inRooms: true})
-  await pass(10_000)
+  await pass(3000)
   expect(areRead).toHaveBeenCalledTimes(2)
 })
 
@@ -56,14 +56,16 @@ it('asks nobody while the thread has something new', async () => {
   expect(shown).toHaveLength(1)
 })
 
-it('looks again only while somebody looks at achat, and at once when they come back', async () => {
-  await start()
+it('goes on while nobody looks at achat, also if it couldn’t be asked at first', async () => {
+  news = [{threadId: '$boat', eventId: '$2', at: 1, notifying: 2}]
+  const {change} = await start()
   await see('hidden')
-  areRead.mockClear()
-  await pass(60 * 60_000)
-  expect(areRead).not.toHaveBeenCalled()
+  news = [] // read on another device
+  areRead.mockRejectedValueOnce(new Error('no connection'))
+  await change({inRooms: true})
+  expect(shown).toHaveLength(1)
   areRead.mockResolvedValue(true)
-  await see('visible')
+  await pass(3000)
   expect(shown).toEqual([])
 })
 

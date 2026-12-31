@@ -427,6 +427,12 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
     of, inRoom, refresh, comesAfter,
     /** A reply that achat knows of, unless it was deleted. */
     replyOf: (roomId: string, eventId: string) => (deleted.has(eventId) ? undefined : notified.get(roomId)?.get(eventId) ?? loaded.get(roomId)?.get(eventId)),
+    /** Whether the engine knows this one as something to be told about, and has none of that kind left in its thread. It goes by the order they came in,
+     *  while the clocks of two servers can disagree. */
+    isCountedAsRead: (roomId: string, eventId: string): boolean => {
+      const reply = notified.get(roomId)?.get(eventId)
+      return !!reply && !busy.has(roomId) && !uncounted.has(roomId) && of(roomId, reply.threadId).notifying === 0
+    },
     /** Only for what was loaded, because times can be wrong. */
     isBefore: (eventId: string, other: string) => isPlacedAfter(other, eventId),
     /** What a room has loaded now. */

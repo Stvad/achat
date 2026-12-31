@@ -807,6 +807,8 @@ describe('what’s in a thread goes only once each of its messages is known to b
     await push({threadId: '$one'})
     await read([nothingKnown], undefined, async () => false)
     expect(shown.size).toBe(1)
+    await read([nothingKnown], unreadPlaces([]))
+    expect(shown.size, 'it can also be about the room, of which the app may not have heard yet').toBe(1)
     await read([nothingKnown])
     expect(shown.size).toBe(0)
   })
@@ -828,6 +830,25 @@ describe('what’s in a thread goes only once each of its messages is known to b
     })
     expect(now(GROUP, '$one')?.[0]).toBe('Thread in Dinner (2)')
   })
+  it('also while nobody looks at the app, where a room’s goes only if the app knew that something was unread', async () => {
+    const {push, now, read} = device()
+    await push(text('Who cooks?'))
+    await push({threadId: '$one', ...text('I do')})
+    await read([nothingKnown], unreadPlaces([]), async () => false)
+    expect([now(GROUP), now(GROUP, '$one')]).not.toContain(undefined)
+    await read([nothingKnown], unreadPlaces([]))
+    expect([now(GROUP)?.[0], now(GROUP, '$one')]).toEqual(['Dinner', undefined])
+  })
+  it('unless somebody has left the room, where nobody can read it any more', async () => {
+    const {push, now, read} = device()
+    await push({threadId: '$one', ...text('I do')})
+    const asked = vi.fn(async () => false)
+    await read([], unreadPlaces([]), asked)
+    expect(now(GROUP, '$one'), 'while nobody looks, the app may not know the room yet').toBeDefined()
+    await read([], undefined, asked)
+    expect(now(GROUP, '$one')).toBeUndefined()
+    expect(asked).not.toHaveBeenCalled()
+  })
   it('so the service worker doesn’t go by the app’s number either', async () => {
     const {push, now, tell} = device()
     for (const said of ['I do', 'Or not', 'Who else?']) await push({threadId: '$one', ...text(said)})
@@ -845,9 +866,10 @@ it('leaves alone what the app may not have heard of yet, while nobody looks at i
   const unread = {id: GROUP, unread: 1, unreadInRoom: 1, threads: []}
   await push(text('Who cooks?'))
   await push({threadId: '$new', ...text('I do')})
-  await read([unread], unreadPlaces([]))
+  const isUnknown = async () => false
+  await read([unread], unreadPlaces([]), isUnknown)
   expect([now(GROUP), now(GROUP, '$new')]).not.toContain(undefined)
-  await read([{...unread, unread: 0, unreadInRoom: 0}], unreadPlaces([unread]))
+  await read([{...unread, unread: 0, unreadInRoom: 0}], unreadPlaces([unread]), isUnknown)
   expect([now(GROUP), now(GROUP, '$new')]).toEqual([undefined, ['Thread in Dinner', 'Bob: I do']])
 })
 

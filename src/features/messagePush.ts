@@ -320,21 +320,25 @@ const goesByNumber = (tag: string) => tag.endsWith(' room') || REACTIONS.test(ta
 
 /**
  * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With `before`, only where something was unread by
- * then: the app may not have heard yet of what others announce. What can be in a thread goes only if each of its messages `areRead`:
- * what's gone doesn't come back.
+ * then: the app may not have heard yet of what others announce. What can be in a thread goes only if each of its messages `areRead`: what's gone doesn't
+ * come back. That's true whatever the app has heard of, so there it doesn't take a `before`.
  *
  * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
  */
 export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (roomId: string, eventIds: readonly string[]) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
+  const known = new Set(rooms.map(({id}) => id))
   // While it isn't known what's a reaction, a number can be too low for a moment.
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(roomOf(tag))
+  /** In a room that somebody has left, nobody can read it any more. */
+  const needsProof = (tag: string) => !goesByNumber(tag) && known.has(roomOf(tag))
+  const isOfThread = (tag: string) => needsProof(tag) && tag !== roomOf(tag)
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || isOfThread(tag)) && !unsure.has(roomOf(tag))
   const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {isLeaving?: unknown; arrived?: unknown; ids?: readonly unknown[]} | null}] : []))
   // The browser ended the service worker while it was taking these down (public/sw/onScreen.js).
   const leaving = there.filter(({isLeaving}) => isLeaving === true)
   const read = there.filter(({tag}) => isRead(tag))
-  const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => goesByNumber(tag) === is))
+  const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
   // Not with a message that has come since.
   const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
   await Promise.all([close([...leaving, ...certain]), ...toProve.map(async one => {
