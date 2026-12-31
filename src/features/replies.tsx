@@ -4,9 +4,10 @@ import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extens
 import {QuoteWarning} from '@/app/QuoteWarning'
 import type {Message, Quote} from '@/chat/api'
 import {inWords} from '@/chat/words'
+import {TinyPicture} from './media/TinyPicture'
 import {REPLY_ICON} from './messageIcons'
 
-/** The beginning of a message, shown with another. Leads to it. */
+/** The beginning of a message, shown with another, and its picture if it is one. Leads to it. */
 export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
   const jump = useJump()
   return (
@@ -14,6 +15,7 @@ export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quot
       <b>{quote.senderName ?? '…'}</b>
       <span>{quote.text || '…'}</span>
       {quote.trustIssue && <QuoteWarning issue={quote.trustIssue} />}
+      {quote.picture && <TinyPicture picture={quote.picture} />}
     </button>
   )
 }

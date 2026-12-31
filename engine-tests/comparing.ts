@@ -47,7 +47,7 @@ export const bothSayTheyMatch = async (...sides: Side[]) => {
 export const stepIn = ({url}: {url: string}) => /\/sendToDevice\/m\.key\.verification\.(\w+)/.exec(url)?.[1]
 
 /** Until achat has somebody's keys from the server. Before that it can't ask them anything, and says so. */
-export const hasKeysOf = ({engine}: Achat, userId: string) =>
+export const hasKeysOf = ({engine}: Pick<Achat, 'engine'>, userId: string) =>
   soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id: userId})).verification).not.toBe('unknown'))
 
 /** What another app gets asked, in its order. */

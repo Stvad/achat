@@ -3,7 +3,7 @@ import {createDevice} from '@/chat/drafts.testing'
 import type {Message} from '@/chat/api'
 import {createComposers, type ComposerMode} from './composers'
 
-const message = {id: '1', eventId: '$1', roomId: 'a', senderId: '@b:x', content: {source: 'with a key'}} as unknown as Message
+const message = {id: '1', eventId: '$1', roomId: 'a', senderId: '@b:x', content: {source: 'with a key'}, replyTo: {id: '$0', picture: {content: {source: 'with a key'}}}, linked: [{id: '$2', picture: {content: {source: 'with a key'}}}]} as unknown as Message
 const mode = (id: string, more: Partial<ComposerMode> = {}): ComposerMode => ({id, message, label: id, ...more})
 const reply = mode('reply', {replyTo: message, quote: 'what they said'})
 const edit = mode('edit', {text: 'old words', mentions: []})
@@ -209,6 +209,7 @@ it('brings back the text, whom it mentions, and the message it answers', () => {
   const again = createComposers(device.reopen())
   expect(again.read('a')).toMatchObject({text: 'yes @Ann', mentions: [ann], mode: {id: 'reply', label: 'reply', quote: 'what they said'}})
   expect(again.read('a').mode!.replyTo).toMatchObject({eventId: '$1', senderId: '@b:x', content: {}})
+  expect(JSON.stringify(again.read('a')), 'nor of a picture that it’s about').not.toContain('with a key')
   expect(again.read('b')).toMatchObject({text: 'half a thought', mode: null})
 })
 

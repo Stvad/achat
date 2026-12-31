@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
@@ -29,6 +29,15 @@ it('leaves nothing out on GitHub', () => {
   for (const job of jobs) expect(job).toMatch(/^ {4}if: \$\{\{ (!cancelled\(\) && )?!github\.event\.pull_request\.draft \}\}$/m)
   expect(workflow.match(/\bif: /g)).toHaveLength(jobs.length)
   expect(workflow).toContain('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]')
+})
+
+it('gives the small machines only what they can finish: GitHub ends their jobs after 15 minutes, whatever limit stands there', () => {
+  const folder = '.github/workflows/'
+  const jobsIn = file => readFileSync(folder + file, 'utf8').split(/^ {2}(?=[\w-]+:$)/m).map(job => [`${file} ${job.split(':')[0]}`, job])
+  const small = readdirSync(folder).flatMap(jobsIn).filter(([, job]) => /^ {4}runs-on:.*ubuntu-slim/m.test(job))
+    .map(([name, job]) => [name, Number(/^ {4}timeout-minutes: (\d+)/m.exec(job)?.[1] ?? Infinity)])
+  expect(small.length).toBeGreaterThan(0)
+  expect(small.filter(([, minutes]) => minutes > 15)).toEqual([])
 })
 
 it('never has a run that leaves everything out cancel one that doesn’t', () => {
