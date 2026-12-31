@@ -20,6 +20,7 @@
 - `together()` (`together.ts`) is for what goes from Alice to Bob, and what gets in its way. `sendingFiles()` (`sendingFiles.ts`) adds files.
 - `network.ts` is for what the connection does: `hold` keeps requests of one kind waiting, `refusal` is a server's no, and `deafen` holds back everything that comes by itself. `fromElsewhere.ts` has people and invitations look as if they came from another server: there's only one, so nothing between servers is real.
 - Before Bob writes something encrypted to a new device, wait with `untilBobKnowsIt`: the server has to have its keys, too. For Alice's other app it's `untilHerOtherAppKnowsIt`.
+- The first notification of a new message comes some 6 seconds late without `unlock()`: the engine has no key for what Bob wrote before, and first tries to read that.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.
