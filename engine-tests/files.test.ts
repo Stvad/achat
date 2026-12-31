@@ -92,4 +92,71 @@ describe('the file first', () => {
     await again.chat.outbox.drop(again.chat.outbox.failed(roomId)[0]!)
     await soon(() => expect([got('the first behind it'), got('the second behind it'), got('hike.bin'), got('map.bin')]).toEqual([1, 1, 0, 0]))
   })
+
+  it('says how much has gone out, when all of it has, and once the server has it', async () => {
+    const {open, got, withoutAddresses, fetched} = await sendingFiles()
+    const {chat, engine, sendFile, way} = await open()
+    const [begin, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    withoutAddresses(async (request, send) => {
+      if (!isUpload(request)) return send(request)
+      await begin.promise
+      const answered = await send(request)
+      await answer.promise // as behind a proxy, which has all of it long before the server
+      return answered
+    })
+    const SIZE = 30e6
+    const sent: number[] = []
+    engine.onUpload(news => sent.push(news.sent))
+    await sendFile('film.bin', SIZE)
+    await soon(() => expect(way('film.bin')).toMatchObject({size: SIZE, sent: 0, allOutAt: null, isIn: false}))
+    begin.resolve()
+    await soon(() => expect(way('film.bin')).toMatchObject({sent: SIZE, allOutAt: expect.any(Number), isIn: false}))
+    expect(sent, 'never less than before').toEqual(sent.toSorted((a, b) => a - b))
+    expect(got('film.bin')).toBe(0)
+    answer.resolve()
+    await soon(() => expect(got('film.bin')).toBe(1))
+    expect(chat.uploads.notes()).toMatchObject([{size: SIZE, tries: 1, end: 'sent', last: [{sent: SIZE, status: 200}]}])
+    expect((await fetched('film.bin'))?.length).toBe(SIZE)
+  })
+
+  it('names one whose upload keeps breaking off, and giving it up lets the rest go', async () => {
+    const {open, got, withoutAddresses, roomId} = await sendingFiles()
+    const {chat, sendFile, say} = await open()
+    withoutAddresses(async (request, send) => {
+      if (isUpload(request)) throw new TypeError('Failed to fetch')
+      return send(request)
+    })
+    await sendFile('hike.bin', 2e6)
+    await say('did you get it?')
+    await soon(() => expect(chat.uploads.stuck(roomId)).toMatchObject({message: {body: 'hike.bin'}, status: null, holdsUp: true}))
+    expect(got('did you get it?')).toBe(0)
+    await chat.outbox.drop(chat.uploads.stuck(roomId)!.message)
+    await soon(() => expect(got('did you get it?')).toBe(1))
+    expect([got('hike.bin'), chat.uploads.stuck(roomId)]).toEqual([0, null])
+  })
+
+  it('ends an upload that somebody cancels, which holds up nothing, and understands a proxy that finds a file too large', async () => {
+    const {open, got, withoutAddresses, roomId} = await sendingFiles()
+    const {chat, sendFile, say, find, way, stops} = await open()
+    const never = Promise.withResolvers<void>()
+    const ended = Promise.withResolvers<void>()
+    withoutAddresses(async (request, send) => {
+      if (!isUpload(request)) return send(request)
+      request.signal.addEventListener('abort', () => ended.resolve())
+      await never.promise
+      return send(request)
+    })
+    await sendFile('regret.bin', 2e6)
+    await soon(() => expect(way('regret.bin')).not.toBeNull())
+    await chat.outbox.drop(find('regret.bin')!)
+    await ended.promise
+    await stops('regret.bin')
+    withoutAddresses(async (request, send) => (isUpload(request) ? new Response('too much', {status: 413}) : send(request)))
+    await say('and now?')
+    await soon(() => expect(got('and now?')).toBe(1))
+    await sendFile('huge.bin', 2.1e6)
+    await soon(() => expect(chat.outbox.failed(roomId)).toMatchObject([{body: 'huge.bin', notSentBecause: 'It’s larger than the server takes'}]))
+    expect(chat.uploads.notes()).toMatchObject([{end: 'cancelled', tries: 1}, {end: null, tries: 1, last: [{status: 413}]}])
+    expect(got('regret.bin')).toBe(0)
+  })
 })
