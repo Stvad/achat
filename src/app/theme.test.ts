@@ -70,7 +70,8 @@ it('offers all the colours there are, except the one of warnings', () => {
 })
 
 const SMALL_SIGNS = ['trust', 'trust-sign', 'quote-sign', 'encryption', 'verified-sign', 'not-sent', 'unsent-sign', 'by-extension', 'open-lock']
-const OWN_SIGNS = '&, & * { --error: var(--own-error); --verified: var(--own-accent); --note: var(--own-quiet); }'
+const declared = (value: (sign: string, own: string) => string) => [['error', 'error'], ['verified', 'accent'], ['note', 'quiet']].map(([sign, own]) => `--${sign}: ${value(sign, own)};`).join(' ')
+const OWN_SIGNS = `&, & * { ${declared((_, own) => `var(--own-${own})`)} }`
 const givenBack = (rule: string) => [...rule.matchAll(/^ {2}--([\w-]+): var\(--own-([\w-]+)\)/gm)].map(([, name, own]) => [name, own])
 
 it('gives back achat’s own colours, all of them, where someone decides whom and what to trust', () => {
@@ -89,34 +90,48 @@ it('gives back achat’s own colours, all of them, where someone decides whom an
 it('has achat’s own colours in a room for all that themes leave out there, as readability is judged', () => {
   const [, colours] = /^\.room \{\n([^]*?)^\}/m.exec(css)!
   expect(givenBack(colours)).toEqual(THEME_COLOURS.map(name => [name, name]))
-  expect(colours, 'and for its signs, if only what’s around it has a theme').toContain(`  [data-themed] &:not([data-themed]) { ${OWN_SIGNS} }\n`)
+  const [, signs] = /^\.room:not\(\[data-themed\]\) \{\n([^]*?)^\}/m.exec(readFileSync('src/app/signs.css', 'utf8'))!
+  expect([...signs.matchAll(/--([\w-]+): initial;/g)].map(([, name]) => name).sort(), 'and for its signs, if only what’s around it has a theme').toEqual(Object.keys(signsOn({})).sort())
 })
 
-/** The backgrounds that `signs.ts` counts with, as a stylesheet writes them. */
-const DRAWN = {bg: 'var(--bg)', panel: 'var(--panel)', mine: 'var(--mine)', quote: 'color-mix(in srgb, var(--accent) 10%, transparent)', 'quote-mine': 'color-mix(in srgb, var(--accent) 10%, transparent)'}
-const grounds = [...readFileSync('src/app/signs.css', 'utf8').matchAll(/^:where\((.*)\) \{ (.*) \}$/gm)].map(([, where, colours]) => ({where: where.split(', '), colours}))
+const rulesFor = (selector: string) => allCss.split('\n').filter(line => line.slice(0, line.indexOf('{')).split(',').some(one => one.trim() === selector))
+const TINT = 'color-mix(in srgb, var(--accent) 10%, transparent)'
 
 it('has colours for signs on every ground, each for the ground that is there', () => {
-  const seen = new Set<string>()
-  for (const {where, colours} of grounds) {
-    const ground = /^--error: var\(--error-on-([\w-]+),/.exec(colours)![1] as keyof typeof DRAWN
-    seen.add(ground)
-    expect(colours).toBe(`--error: var(--error-on-${ground}, var(--own-error)); --verified: var(--verified-on-${ground}, var(--own-accent)); --note: var(--note-on-${ground}, var(--own-quiet));`)
+  const grounds = [...readFileSync('src/app/signs.css', 'utf8').matchAll(/^:where\((.*)\) \{ (.*) \}$/gm)].map(([, where, colours]) => ({where: where.split(', '), ground: /--error-on-([\w-]+),/.exec(colours)![1], colours}))
+  // In this order, because of two that fit the last counts.
+  expect(grounds.map(({where, ground}) => [ground, where])).toEqual([
+    ['bg', [':root', '.room', '.panel']],
+    ['panel', ['.bubble', '.pinned-line', '.thread-replies', '.sheet']],
+    ['mine', ['.mine > .bubble', '.rooms a[aria-current]', '.jump-to:focus-visible']],
+    ['quote', ['.quote']],
+    ['quote-mine', ['.mine > .bubble .quote']],
+  ])
+  expect(grounds.map(({ground}) => ground).sort()).toEqual([...new Set(Object.keys(signsOn({})).map(name => name.replace(/^\w+-on-/, '')))].sort())
+  for (const {where, ground, colours} of grounds) {
+    expect(colours).toBe(declared((sign, own) => `var(--${sign}-on-${ground}, var(--own-${own}))`))
     for (const selector of where) {
       // `body` draws the page itself, and a quote shows what's under it.
       const drawnBy = ({':root': 'body', '.mine > .bubble .quote': '.quote'} as Record<string, string>)[selector] ?? selector
-      const rules = allCss.split('\n').filter(line => line.slice(0, line.indexOf('{')).split(',').some(one => one.trim() === drawnBy))
-      expect(rules.some(line => line.includes(`background: ${DRAWN[ground]}`)), `${selector} has the background ${ground}`).toBe(true)
+      const background = ground.startsWith('quote') ? TINT : `var(--${ground})`
+      expect(rulesFor(drawnBy).some(line => line.includes(`background: ${background}`)), `${selector} has the background ${ground}`).toBe(true)
     }
   }
-  expect([...seen].sort()).toEqual([...new Set(Object.keys(signsOn({})).map(name => name.replace(/^\w+-on-/, '')))].sort())
 })
 
 it('draws every small sign in one of these colours, and puts nothing behind it', () => {
-  for (const name of SMALL_SIGNS.filter(one => !['not-sent', 'open-lock'].includes(one))) { // which have the colour of the words around them
-    const rules = allCss.split('\n').filter(line => new RegExp(`^\\.${name}( svg)? \\{`).test(line))
-    expect(rules.some(line => /(color|stroke): var\(--(error|verified|note)\)/.test(line)), name).toBe(true)
+  const colourOf = (selector: string) => rulesFor(selector).flatMap(line => [...line.matchAll(/[ {](?:color|stroke): ([^;]+);/g)].map(([, colour]) => colour))
+  const looks = {
+    '.trust': 'note', '.trust.warning': 'error', '.trust-sign svg': 'note', '.quote-sign': 'note', '.encryption': 'note', '.verified-sign': 'verified', '.verified-sign[data-warns]': 'error',
+    '[data-status=failed] .meta': 'error', '.unsent-sign': 'error', '.by-extension': 'note',
   }
-  expect(allCss).toContain('[data-status=failed] .meta { color: var(--error); }')
-  for (const [rule] of allCss.matchAll(/^.*\{.*background(?!: none).*$/gm)) for (const name of SMALL_SIGNS) expect(rule.slice(0, rule.indexOf('{'))).not.toMatch(new RegExp(`\\.${name}(?![\\w-])[^,>+~ ]*\\s*(,|$)`))
+  for (const [selector, sign] of Object.entries(looks)) expect(colourOf(selector), selector).toEqual([`var(--${sign})`])
+  // Whatever else is said about one, wherever it is.
+  const isAboutSign = new RegExp(`\\.(${SMALL_SIGNS.join('|')})(?![\\w-])[^ >+~]*( svg)?$`)
+  for (const line of allCss.split('\n').filter(one => one.includes('{'))) {
+    if (!line.slice(0, line.indexOf('{')).split(',').some(selector => isAboutSign.test(selector.trim()))) continue
+    const look = line.slice(line.indexOf('{'))
+    expect(look).not.toMatch(/background(-color)?: (?!none)/)
+    for (const [, colour] of look.matchAll(/[ {](?:color|stroke): ([^;]+);/g)) expect(['var(--error)', 'var(--verified)', 'var(--note)', 'currentColor'], line).toContain(colour)
+  }
 })

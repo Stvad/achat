@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, openRoom, plainText, pressLong, until} from './fixture.mjs'
+import {addExtension, encryption, openRoom, plainText, pressLong, until, verify} from './fixture.mjs'
 import {contrastOfSigns} from './signs.mjs'
 
 const BACKGROUND = '#f3e9dc'
@@ -176,6 +176,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('and even that leaves room for the conversation')
 
   await message.fill('')
+  const {room_id: openId} = await alice.createRoom({name: 'Open to all'})
+  await verify(alice, bob)
   const {event_id: clear} = await (await plainText(bob, roomId, 'nobody encrypted this')).json()
   const answering = body => ({msgtype: 'm.text', body, 'm.relates_to': {'m.in_reply_to': {event_id: clear}}})
   await bob.sendEvent(roomId, 'm.room.message', answering('his answer'))
@@ -196,12 +198,21 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
       const found = await contrastOfSigns(page)
       for (const place of places) assert.ok(place in found, `${place} is among ${Object.keys(found)}`)
       for (const [place, contrast] of Object.entries(found)) assert.ok(contrast >= 4.5, `${place}, ${colorScheme}: ${contrast.toFixed(2)}`)
-      await shot(`signs-${places.length}-${colorScheme}`)
+      await shot(`signs-${places[0].replaceAll(' ', '-')}-${colorScheme}`)
     }
   }
   await assertReadable(['theirs trust', 'theirs quote trust', 'mine quote trust', 'theirs by-extension', 'mine not-sent'])
   await pressLong(page, page.locator('.message', {hasText: 'nobody encrypted this'}).first().locator('.bubble'))
   await assertReadable(['theirs sheet quote trust'])
+  await page.getByRole('dialog').getByRole('button', {name: 'Forward'}).click()
+  await page.locator('.pick .encryption').first().waitFor()
+  await assertReadable(['encryption'])
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
+  await page.locator('.panel .verified-sign').waitFor()
+  await assertReadable(['verified-sign'])
+  await page.goto(`${app}/#/room/${encodeURIComponent(openId)}`)
+  await page.locator('.conversation .bar .trust').waitFor()
+  await assertReadable(['bar trust'])
   await page.emulateMedia({colorScheme: null})
-  step('whatever colours a theme has, each small sign can be read on what’s behind it')
+  step('with a theme that has hardly any contrast, small signs can be read on what’s behind them, wherever they stand')
 }

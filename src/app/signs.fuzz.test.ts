@@ -8,8 +8,8 @@ import {signsOn} from './signs'
 
 const digit = fc.constantFrom(...'0123456789abcdefABCDEF')
 const digits = (length: number) => fc.array(digit, {minLength: length, maxLength: length}).map(all => `#${all.join('')}`)
-/** Reds, and greys on which neither black nor white is much better than needed. */
-const awkward = fc.constantFrom('#a3341f', '#f0a08e', '#c44', '#f00', '#757575', '#767676', '#777', '#1f5c4d', '#7cc4ae')
+/** Reds, black and white, which have no hue to keep, and greys on which neither of the two is much better than needed. */
+const awkward = fc.constantFrom('#a3341f', '#f0a08e', '#c44', '#f00', '#757575', '#767676', '#777', '#1f5c4d', '#7cc4ae', '#000', '#fff')
 const plain = fc.oneof(digits(6), digits(3), awkward)
 const colour = fc.oneof(plain, fc.record({light: plain, dark: plain}))
 const colours = fc.record(Object.fromEntries(THEME_COLOURS.map(name => [name, colour])) as Record<typeof THEME_COLOURS[number], typeof colour>, {requiredKeys: []})
@@ -43,7 +43,7 @@ fuzz('whatever colours a theme brings, each sign can be read on all it can stand
 /** Ones that go together often enough, or nearly all would be left out. */
 const either = <T>(light: T, dark: T) => fc.record({light: fc.constant(light), dark: fc.constant(dark)})
 const near = (from: number, to: number) => fc.tuple(...[0, 1, 2].map(() => fc.integer({min: from, max: to}))).map(parts => `#${parts.map(part => part.toString(16).padStart(2, '0')).join('')}`)
-const ground = fc.oneof(fc.record({light: near(0xb0, 0xff), dark: near(0, 0x50)}))
+const ground = fc.record({light: near(0xb0, 0xff), dark: near(0, 0x50)})
 const usual = fc.record({bg: ground, panel: ground, mine: ground, ink: either('#000', '#fff'), quiet: either('#222', '#eee'), accent: either('#012', '#fed'), 'on-accent': either('#fff', '#000')}, {requiredKeys: []})
 
 let applied = 0

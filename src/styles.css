@@ -207,7 +207,8 @@ label input { color: var(--ink); font-size: 1rem; }
 .message[data-trust=sign] > .bubble > [data-ends-in-words]::after { padding-right: calc(17px + var(--marks) * var(--mark-room)); }
 [data-status=failed] .meta { color: var(--error); }
 .not-sent { min-height: 44px; margin: -.4rem 0; padding: 0; border: 0; background: none; font-size: .8rem; text-align: right; }
-[data-status=sending] .bubble, [data-status=waiting] .bubble { opacity: .7; }
+/* Not a quote, which can have a warning. */
+:is([data-status=sending], [data-status=waiting]) > .bubble > :not(.quote) { opacity: .7; }
 .trust { display: block; color: var(--note); font-size: .75rem; }
 .trust.warning { color: var(--error); font-weight: 600; }
 /* Not a float: the bubble doesn't get wider for one, so the time of a short message would wrap. */
@@ -294,8 +295,6 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   --accent: var(--own-accent);
   --on-accent: var(--own-on-accent);
   --mine: var(--own-mine);
-  /* No theme counts here then, but one still does around it. */
-  [data-themed] &:not([data-themed]) { &, & * { --error: var(--own-error); --verified: var(--own-accent); --note: var(--own-quiet); } }
 }
 /* What's decided about keys, devices and extensions, and what went wrong, has to be readable whatever colours an extension brings. So there all
    colours are achat's own again, the background too. Small signs only get colours that can be read (`app/signs.css`). */

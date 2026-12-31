@@ -1,14 +1,13 @@
-import {channels, contrast, OWN, toColour, type Pair} from './contrast'
+import {channels, coloursOn, contrast, OWN, toColour, type Brought, type Pair, type Screen} from './contrast'
 
-// The small signs, such as “Not encrypted”, have no background of their own. So that no theme can hide one, achat picks their colours itself, for
-// each theme and for all that they can stand on.
+// Small signs, such as “Not encrypted”, have no background of their own. So that no theme can hide one, achat picks their colours, for each theme and
+// each ground.
 
 /** WCAG asks for 4.5 for small text. The rest is for how a browser rounds a ground that shines through. One of black and white has 4.58 on any. */
 const LEAST = 4.55
 const STEPS = 100
 
-/** On one screen. */
-type Colours = Readonly<Record<keyof typeof OWN, string>>
+type Colours = ReturnType<typeof coloursOn>
 
 /** As much of the accent as src/app/quote.css has. */
 const quoteOn = (ground: string, accent: string) => {
@@ -29,12 +28,12 @@ const SIGNS = {
   error: (_, screen) => OWN.error[screen],
   verified: (_, screen) => OWN.accent[screen],
   note: ({quiet}) => quiet,
-} as const satisfies Record<string, (colours: Colours, screen: keyof Pair) => string>
+} as const satisfies Record<string, (colours: Colours, screen: Screen) => string>
 
-export type SignColours = Record<`${keyof typeof SIGNS}-on-${keyof typeof GROUNDS}`, Pair>
+type SignColours = Record<`${keyof typeof SIGNS}-on-${keyof typeof GROUNDS}`, Pair>
 
 /** The same colour, lighter or darker, and no more than it takes to be read there. */
-export const readableOn = (ground: readonly number[], colour: string): string => {
+const readableOn = (ground: readonly number[], colour: string): string => {
   if (contrast(colour, ground) >= LEAST) return colour
   const parts = channels(colour)
   const own = (Math.max(...parts) + Math.min(...parts)) / 2
@@ -42,7 +41,7 @@ export const readableOn = (ground: readonly number[], colour: string): string =>
   /** 0 is black, and 1 white. */
   const at = (light: number) => toColour(strengths.map(strength => light + strength * Math.min(light, 1 - light)))
   const isEnough = (light: number) => contrast(at(light), ground) >= LEAST
-  // Hardly ever both would do, and then neither has much colour left.
+  // White, or else black. Hardly ever both would do.
   const end = isEnough(1) ? 1 : 0
   const step = (i: number) => own + (end - own) * i / STEPS
   let [less, enough] = [0, STEPS]
@@ -56,14 +55,10 @@ export const readableOn = (ground: readonly number[], colour: string): string =>
 
 const namesOf = <Name extends string>(all: Record<Name, unknown>) => Object.keys(all) as Name[]
 
-export const signsOn = (brought: Readonly<Partial<Record<keyof typeof OWN, string | Pair | undefined>>>): SignColours => {
-  const [light, dark] = (['light', 'dark'] as const).map(screen => {
-    const here = Object.fromEntries(namesOf(OWN).map(name => {
-      const colour = brought[name] ?? OWN[name]
-      return [name, typeof colour === 'string' ? colour : colour[screen]]
-    })) as Colours
-    const grounds = namesOf(GROUNDS).map(name => [name, GROUNDS[name](here)] as const)
-    return new Map(namesOf(SIGNS).flatMap(sign => grounds.map(([name, ground]) => [`${sign}-on-${name}` as const, readableOn(ground, SIGNS[sign](here, screen))])))
-  })
-  return Object.fromEntries([...light].map(([name, colour]) => [name, {light: colour, dark: dark.get(name)!}])) as SignColours
+export const signsOn = (brought: Brought): SignColours => {
+  const colours = {light: coloursOn(brought, 'light'), dark: coloursOn(brought, 'dark')}
+  const pick = (sign: keyof typeof SIGNS, ground: keyof typeof GROUNDS, screen: Screen) =>
+    readableOn(GROUNDS[ground](colours[screen]), SIGNS[sign](colours[screen], screen))
+  return Object.fromEntries(namesOf(SIGNS).flatMap(sign => namesOf(GROUNDS).map(ground =>
+    [`${sign}-on-${ground}`, {light: pick(sign, ground, 'light'), dark: pick(sign, ground, 'dark')}]))) as SignColours
 }

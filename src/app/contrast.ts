@@ -40,15 +40,22 @@ export const contrast = (one: string | readonly number[], other: string | readon
   return (light + 0.05) / (dark + 0.05)
 }
 
+export type Brought = Readonly<Partial<Record<Name, string | Pair | undefined>>>
+export type Screen = keyof Pair
+/** All of them on one screen, achat's own where none was brought. */
+export const coloursOn = (brought: Brought, screen: Screen) => Object.fromEntries(Object.entries(OWN).map(([name, own]) => {
+  const colour = brought[name as Name] ?? own
+  return [name, typeof colour === 'string' ? colour : colour[screen]]
+})) as Record<Name, string>
+
 /** Says which can't be read, for the author. Null if all can. */
-export const unreadable = (colours: Readonly<Partial<Record<Name, string | Pair | undefined>>>): string | null => {
-  const of = (name: Name, screen: keyof Pair) => {
-    const colour = colours[name] ?? OWN[name]
-    return typeof colour === 'string' ? colour : colour[screen]
-  }
-  for (const screen of ['light', 'dark'] as const) for (const [name, places] of ON) for (const place of places) {
-    const found = contrast(of(name, screen), of(place, screen))
-    if (found < LEAST) return `“${name}” can’t be read on “${place}” on a ${screen} screen: the contrast is ${found.toFixed(1)}, and ${LEAST} is the least`
+export const unreadable = (brought: Brought): string | null => {
+  for (const screen of ['light', 'dark'] as const) {
+    const colours = coloursOn(brought, screen)
+    for (const [name, places] of ON) for (const place of places) {
+      const found = contrast(colours[name], colours[place])
+      if (found < LEAST) return `“${name}” can’t be read on “${place}” on a ${screen} screen: the contrast is ${found.toFixed(1)}, and ${LEAST} is the least`
+    }
   }
   return null
 }

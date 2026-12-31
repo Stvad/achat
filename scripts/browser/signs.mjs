@@ -1,5 +1,5 @@
-/** The contrast of each small sign that shows with what's really drawn behind it, by where it is, such as `mine quote trust`. Only a page can say that:
- *  `src/app/signs.css` lists what each stands on, and this finds what's missing there. */
+/** The contrast of each small sign that shows with what's really drawn behind it, by where it is, such as `mine quote trust`. So it finds what's wrong or
+ *  missing in `src/app/signs.css`, as far as such signs are on the page. It doesn't know of `opacity`. */
 export const contrastOfSigns = page => page.evaluate(() => {
   const canvas = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d', {willReadFrequently: true})
   const channelsOf = colour => {
