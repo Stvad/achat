@@ -41,7 +41,7 @@ fuzz('both devices show what was saved, whenever it comes back', 150, fc.asyncPr
       },
       session: {syncStatus: async () => ({state: 'live'})},
     })
-    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act)} as unknown as ChatCore, {note: () => {}, forReminder: async () => null})
+    const reminders: ChatApi['reminders'] = createReminders({engine, changed: async () => {}, onDispose: (act: () => void) => endings.push(act), userId: '@me:x'} as unknown as ChatCore, {note: () => {}, forReminder: async () => null})
     reminders.list()
     return {
       reminders,

@@ -12,7 +12,7 @@ Once a notification about a reaction is gone ([decision 24](0024-reactions-that-
 - **It's no unread message.** No number counts it, the room doesn't move up, and the filter "Unread" doesn't show it, for the reasons in decision 24.
 - **Whichever app it was sent with.** Element doesn't say whose message a reaction is for, so the server can't notify about it. But the engine tells achat of every reaction that arrives (`set_widget_feed`), and whose message it's for is looked up: among what's on the device, or else by asking the server for that one message. Tried with the real engine and Synapse.
 - **Only to messages of yours.** A 🚀 of Claude's on what somebody else wrote notifies you without being here.
-- **The button never leads past something unread,** because going there would count that as read, as with pinned messages. It says so instead.
+- **The button also leads past something unread.** That stays unread, as after any jump ([#510](https://github.com/Stvad/achat/issues/510)).
 - **Muted rooms have it too,** because it makes no sound.
 
 ## What counts as seen

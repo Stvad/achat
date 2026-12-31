@@ -2,11 +2,12 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
 import {fuzz, mostly} from '@/fuzz.testing'
-import {allUnread, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, unseenIn, type Seen} from './seen'
+import {allUnread, isTooFarBack, look as lookOn, NOTHING_SEEN, readable, readBefore, unseenIn, type Seen} from './seen'
 
 const say = (n: number, over: Partial<Message> = {}) => ({id: `${n}`, eventId: `$${n}`, sentAt: n, mine: false, highlighted: false, ...over}) as Message
 const all = (length: number, mentions: number[] = [], mine: number[] = []) => Array.from({length}, (_, n) => say(n, {highlighted: mentions.includes(n), mine: mine.includes(n)}))
 const beginAt = (messages: readonly Message[], unreadFrom: string | null): Seen => ({...NOTHING_SEEN, read: readBefore(messages, unreadFrom)})
+const look = (messages: readonly Message[], seen: Seen, first: number, last: number, way = messages.slice(first, last + 1)) => lookOn(messages, seen, first, last, way)
 const show = (messages: readonly Message[], seen: Seen) => {
   const {below, mentions} = unseenIn(messages, seen)
   return {below: below.length, mentions: mentions.map(({sentAt}) => sentAt), readable: readable(messages, seen)}
@@ -54,7 +55,7 @@ describe('what somebody hasn’t seen', () => {
 
   it('doesn’t go by the time of a mention, which can be wrong', () => {
     const messages = all(20, [8]).map(message => (message.sentAt === 8 ? {...message, sentAt: -50} : message))
-    const seen = look(messages, beginAt(messages, '$5'), 15, 19)
+    const seen = look(messages, beginAt(messages, '$5'), 15, 19, messages)
     expect(show(messages, seen).mentions).toEqual([-50])
     expect(show(messages.filter(({sentAt}) => sentAt >= 0), seen)).toEqual({below: 0, mentions: [], readable: 19})
   })
@@ -67,7 +68,8 @@ describe('what somebody hasn’t seen', () => {
 })
 
 const step = fc.oneof(
-  fc.record({act: fc.constant('look' as const), from: fc.nat(60), rows: fc.integer({min: 1, max: 8})}),
+  fc.record({act: fc.constant('look' as const), from: fc.nat(60), rows: fc.integer({min: 1, max: 8}), isJump: fc.boolean()}),
+  fc.record({act: fc.constant('finish' as const)}),
   fc.record({act: fc.constant('arrive' as const), count: fc.integer({min: 1, max: 12})}),
   fc.record({act: fc.constant('startOver' as const), keeps: fc.integer({min: 1, max: 10})}),
   fc.record({act: fc.constant('loadOlder' as const), count: fc.integer({min: 1, max: 15})}),
@@ -77,13 +79,15 @@ const step = fc.oneof(
   fc.record({act: fc.constant('ask' as const), works: mostly}),
   fc.record({act: fc.constant('read' as const)}),
 )
-fuzz('a mention is held until it was on the screen or the account has read past it, whatever other devices, new lists and changes do', 500, fc.property(
+fuzz('a mention is held until it was on the screen, what was jumped over until it was passed, and both until the account has read past it, whatever other devices, new lists and changes do', 500, fc.property(
   fc.array(fc.record({highlighted: fc.boolean(), mine: fc.boolean()}), {minLength: 60, maxLength: 60}), fc.integer({min: 1, max: 20}), fc.integer({min: -1, max: 19}), fc.array(step, {maxLength: 30}),
   (kinds, atFirst, readAtFirst, steps) => {
     const said = kinds.map((kind, n) => say(n, kind))
     let [length, loadedFrom, renamed] = [atFirst, 0, 0]
     const deleted = new Set<number>()
     const wereShown = new Set<number>()
+    const werePassed = new Set<number>()
+    let [view, doneTo] = [0, -1]
     /** The last that the account has read, and what that was when somebody asked. */
     let accountRead = Math.min(readAtFirst, atFirst - 1)
     let known = accountRead
@@ -118,19 +122,31 @@ fuzz('a mention is held until it was on the screen or the account has read past 
       const messages = list()
       if (now.act === 'look' && messages.length) {
         const first = Math.min(now.from, messages.length - 1)
-        seen = look(messages, seen, first, first + now.rows - 1)
+        const end = first + now.rows - 1
+        const way: [number, number] = now.isJump ? [first, end] : [Math.min(first, view), Math.max(end, view)]
+        seen = look(messages, seen, first, end, messages.slice(way[0], way[1] + 1))
+        messages.slice(way[0], way[1] + 1).forEach(({sentAt}) => werePassed.add(sentAt))
+        view = first
         messages.slice(first, first + now.rows).forEach(({sentAt}) => wereShown.add(sentAt))
+      }
+      if (now.act === 'finish' && messages.length) {
+        const newest = messages.at(-1)!
+        ;[seen, doneTo] = [{...seen, doneTo: newest}, newest.sentAt]
       }
       const canRead = messages.slice(0, readable(messages, seen))
       if (now.act === 'read') accountRead = Math.max(accountRead, canRead.at(-1)?.sentAt ?? -1)
 
-      const {below, mentions} = unseenIn(messages, seen)
+      const {below, mentions, skipped} = unseenIn(messages, seen)
       const numbers = (some: readonly Message[]) => some.map(({sentAt}) => sentAt)
       expect(numbers(mentions), 'the way leads to each').toEqual(numbers(messages.filter(isNew)))
+      const furthest = Math.max(-1, ...messages.map(({sentAt}) => (werePassed.has(sentAt) ? sentAt : -1)))
+      const isJumpedOver = ({sentAt, mine}: Message) => !mine && sentAt > known && sentAt > doneTo && !werePassed.has(sentAt) && sentAt < furthest
+      expect(numbers(skipped)).toEqual(isTooFarBack(messages, seen) ? [] : numbers(messages.filter(isJumpedOver)))
+      if (skipped.length) expect(numbers(canRead).filter(n => n >= skipped[0].sentAt), 'none of those is read').toEqual([])
       expect(numbers(below)).toEqual(numbers(messages.filter(({sentAt, mine}) => !mine && sentAt > Math.max(known, ...messages.map(one => (wereShown.has(one.sentAt) ? one.sentAt : -1))))))
       if (now.act === 'ask' && now.works) {
         expect(numbers(mentions).filter(n => n <= accountRead), 'nothing is held once the account has read past it').toEqual([])
-        expect(messages.length === canRead.length || mentions.length > 0, 'and nothing else holds').toBe(true)
+        expect(messages.length === canRead.length || mentions.length + skipped.length > 0, 'and nothing else holds').toBe(true)
       }
       const held = list(0).filter(isNew)
       if (held.length) expect(numbers(canRead).filter(n => n >= held[0].sentAt), 'none is lost').toEqual([])

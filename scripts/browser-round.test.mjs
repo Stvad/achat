@@ -78,9 +78,23 @@ it('takes a report that was cut off for one that isn’t there', () => {
 it.each([
   ['a good one', report(run('core')), 0, null],
   ['one with a test that failed', report(run('pins', 'no')), 0, ['pins']],
-  ['one that wasn’t whole, and that commit gets another', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
+  ['one that wasn’t whole', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
 ])('ends well or not for %s', (_, first, code, names) => {
   const [parts, out] = [inFolder({'part-0.json': JSON.stringify(first)}), join(inFolder({}), 'finds.json')]
   const {status} = spawnSync(process.execPath, ['scripts/browser-round.mjs', parts, '1', 'success', out], {encoding: 'utf8', env: {...process.env, GITHUB_SHA: 'abc'}})
   expect([status, existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).map(({name}) => name) : null]).toEqual([code, names])
+})
+
+const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
+
+it('starts with each push to main, one round after another, and a trial on another branch isn’t in their way', () => {
+  expect(workflow).toContain('\non:\n  push: # GitHub starts what\'s due by the clock late, or not at all\n    branches: [main]\n  workflow_dispatch:\n')
+  // Without `queue`, GitHub keeps only the newest of those that wait. And one that runs isn't ended.
+  expect(workflow).toMatch(/^concurrency: browser-round-\$\{\{ github\.ref \}\}/m)
+})
+
+it('holds answers back in one browser each time, in turns', () => {
+  const [, without] = /^ {10}- browser: \$\{\{ (.*) \}\}\n {12}how: held back$/m.exec(workflow)
+  const leftOut = run_number => new Function('github', 'endsWith', `return ${without}`)({run_number}, (text, end) => String(text).endsWith(end))
+  expect(Array.from({length: 12}, (_, i) => leftOut(i + 20))).toEqual(Array.from({length: 6}, () => ['chromium', 'webkit']).flat())
 })
