@@ -263,9 +263,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   return {
     /** Opened for a jump that still looks. Nobody has seen yet what's unread there. */
     isForJump: forJump && jumping,
-    /** Whether what's on the screen counts as seen. Also without a connection, when nothing can be told. */
-    counts: sure && !marked && (absence !== null || (!behind && !isBehind)),
-    showing, unreadFrom, line, isCurrent, search, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
+    /** Whether what's on the screen counts as seen. Also without a connection, when nothing can be told. While more is to come, only for
+     *  somebody who has done something: otherwise the view may just be passing. */
+    counts: sure && !marked && (absence !== null || (behind ? view === 'theirs' : !isBehind)),
+    showing, unreadFrom, line, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
     /** Who was at the end before they were away can still go to the first message they missed. */
     doubt: useCallback(() => {
       const wasAtEnd = isStopped()
