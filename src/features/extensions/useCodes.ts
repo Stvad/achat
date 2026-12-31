@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import {inTime, SOON_MS} from './inTime'
 
@@ -6,13 +6,18 @@ import {inTime, SOON_MS} from './inTime'
  *  can't be read and never could. */
 const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promise<Read | null>, version = 0): ReadonlyMap<string, Read | null> | undefined => {
   const [found, setFound] = useState<ReadonlyMap<string, Read | null>>(new Map())
+  /** How often it asked, and which of those the newest answer is for. Any newer one counts, or none would while things change all the time. */
+  const [asked, answered] = [useRef(0), useRef(0)]
   const all = JSON.stringify(wanted)
   useEffect(() => {
     const each = JSON.parse(all) as string[]
     if (!each.length) return
-    let isOver = false
-    void Promise.all(each.map(async one => [one, await inTime(read(one), SOON_MS).catch(() => null)] as const)).then(done => { if (!isOver) setFound(before => new Map(done.map(([one, now]) => [one, now ?? before.get(one) ?? null]))) })
-    return () => { isOver = true }
+    const mine = ++asked.current
+    void Promise.all(each.map(async one => [one, await inTime(read(one), SOON_MS).catch(() => null)] as const)).then(done => {
+      if (mine < answered.current) return
+      answered.current = mine
+      setFound(before => new Map(done.map(([one, now]) => [one, now ?? before.get(one) ?? null])))
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, version])
   return wanted.every(one => found.has(one)) ? found : undefined
@@ -30,7 +35,7 @@ export const useAgreed = (id: string | undefined): string | null | undefined => 
   const codes = useCodes(hash === null ? [] : [hash])
   return codes && (hash === null ? null : codes.get(hash) ?? null)
 }
-/** Another one whenever something in the chat changes. A room can be there before the engine has its roles, and until then nobody may do anything. */
+/** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])
 /** Whether they may change what this conversation has. Not knowing isn't a no: the server has the last word anyway. */
 export const useMayChange = (roomId: string | null): boolean | undefined => {

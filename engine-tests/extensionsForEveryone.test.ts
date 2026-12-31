@@ -37,8 +37,9 @@ it('says when to ask again what somebody may do, because right after a room is t
   const {id: club} = await newRoom('Garden club')
   const {chat, untilItHas} = await open()
   /** As the page does it: only when something has changed. */
-  let shown: object | undefined
-  onTestFinished(chat.subscribe(() => void Promise.all([chat.roomExtensions.forEveryone(club), chat.roomExtensions.mayChange(club)]).then(([{mayDecide}, mayChange]) => { shown = {mayDecide, mayChange} }, () => {})))
+  let shown: unknown
+  const ask = async () => { shown = [(await chat.roomExtensions.forEveryone(club)).mayDecide, await chat.roomExtensions.mayChange(club)] }
+  onTestFinished(chat.subscribe(() => void ask().catch(() => {})))
   await untilItHas(club)
-  await soon(() => expect(shown).toEqual({mayDecide: true, mayChange: true}))
+  await soon(() => expect(shown).toEqual([true, true]))
 })

@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {useWholeChat} from '@/app/context'
+import {useStill, useWholeChat} from '@/app/context'
 import type {ChatApi} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {useForEveryone} from './useCodes'
@@ -14,7 +14,7 @@ export const decideForEveryone = async ({room, roomExtensions}: Pick<ChatApi, 'r
 /** Only for those who may decide it. */
 export const ForEveryone = ({roomId}: {roomId: string}) => {
   const chat = useWholeChat()
-  const found = useForEveryone(roomId)
+  const found = useStill(useForEveryone(roomId))
   const [decided, setDecided] = useState<boolean | null>(null)
   const {busy, error, attempt} = useAttempt()
   if (!found?.mayDecide) return null

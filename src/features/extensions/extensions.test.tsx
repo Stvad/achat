@@ -831,14 +831,34 @@ describe('offering for everyone', () => {
     mayChange = true
     await roomHas(...list)
     expect(shown()).toEqual([true, true])
-    for (const name of ['forEveryone', 'mayChange'] as const) vi.spyOn(chat.roomExtensions, name).mockRejectedValue(new Error('busy'))
+    const failOnce = () => { for (const name of ['forEveryone', 'mayChange'] as const) vi.spyOn(chat.roomExtensions, name).mockRejectedValueOnce(new Error('busy')) }
+    failOnce()
     await roomHas(...list)
     expect(shown()).toEqual([true, true])
-    vi.restoreAllMocks()
     everyone = {isOn: false, mayDecide: false}
     mayChange = false
     await roomHas(...list)
     expect(shown(), 'no longer an admin').toEqual([false, false])
+    failOnce()
+    await roomHas(...list)
+    expect(shown()).toEqual([false, false])
+  })
+  it('comes with the first answer, however often something changes meanwhile, and goes by the newest', async () => {
+    const answers: ((mayDecide: boolean) => Promise<void>)[] = []
+    vi.spyOn(chat.roomExtensions, 'forEveryone').mockImplementation(() => new Promise(resolve => {
+      answers.push(async mayDecide => {
+        resolve({isOn: false, mayDecide})
+        await settle()
+      })
+    }))
+    await openAgain()
+    for (let i = 0; i < 3; i++) await roomHas(...list)
+    await answers[1](true)
+    expect(box()).not.toBeNull()
+    await answers[0](false)
+    expect(box(), 'an older answer that comes later').not.toBeNull()
+    await answers[3](false)
+    expect(box()).toBeNull()
   })
   it('asks before it opens to everyone, and not before it closes', async () => {
     everyone = {isOn: false, mayDecide: true}
