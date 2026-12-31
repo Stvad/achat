@@ -372,7 +372,7 @@ The notification says who wrote the message and how it begins. For that, the pag
 
 | | Learns |
 |---|---|
-| Homeserver | That there is such a list, about how long it is, and when it changes. From how much it grows, it can guess that a reminder is about a picture |
+| Homeserver | That there is such a list, about how long it is, and when it changes |
 | Our Worker | The push address of each device with notifications on, which of them belong to one person, and when reminders are due. It stores the times until they're sent or removed, and the addresses until notifications are turned off, the device is signed out, or the subscription dies. A device with notifications off calls it too, if another has them on; nothing of that device is stored |
 | Google, Apple or Mozilla | The same as for a message |
 

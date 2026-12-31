@@ -18,7 +18,7 @@ it('takes from the list only a JPEG as small as achat makes it, and never an add
     null, 7, {}, {...kept, kind: 'm.sticker'}, {...kept, kind: ['m.image']}, {kind: 'm.image'},
     ...[
       7, '', 'https://example.org/a.jpg', 'mxc://x/lake', `data:image/jpeg;base64,${kept.jpeg}`, `${kept.jpeg}" onerror="x`, `${kept.jpeg}\n`,
-      btoa('<svg xmlns="http://www.w3.org/2000/svg"/>'), btoa('\x89PNG\r\n\x1A\n0000'), btoa('\xFF\xD8\xFF'), jpeg(65), jpeg(0xFFFF), jpeg(65, 600, 64), jpeg(64, 600, 65), jpeg(64, 4600), kept.jpeg.slice(0, -1),
+      btoa('<svg xmlns="http://www.w3.org/2000/svg"/>'), btoa('\x89PNG\r\n\x1A\n0000'), btoa('\xFF\xD8\xFF'), jpeg(65, 600, 64), jpeg(64, 600, 65), jpeg(65_000, 600, 65_000, '\xFF\xC0\0\x11\x08\0@\0@\x03'), btoa(atob(kept.jpeg).slice(1)), btoa(`xx${atob(kept.jpeg).slice(2)}`), btoa(atob(kept.jpeg).replace('\xC0', '\xC9')), jpeg(64, 4600), kept.jpeg.slice(0, -1),
     ].map(one => ({...kept, jpeg: one})),
   ]
   for (const one of odd) expect(parseReminderPicture(one), JSON.stringify(one)?.slice(0, 80)).toBeNull()

@@ -164,7 +164,7 @@ export interface Reminder {
   /** The beginning of it. Empty for one that can't be shown, or whose sender is ignored. */
   text: string
   /** If it's a photo or a video that was on the screen then, and its sender didn't hide it. */
-  preview: ReminderPicture | null
+  picture: ReminderPicture | null
   trustIssue: TrustIssue | null
 }
 

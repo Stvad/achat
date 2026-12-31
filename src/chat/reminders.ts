@@ -1,10 +1,10 @@
 import type {ChatApi, Message, Reminder, TrustIssue} from './api'
-import {eventIdOf, type ChatCore} from './core'
+import {eventIdOf, remembered, type ChatCore} from './core'
 import {inTime} from './people'
-import {createLoadedPictures, parseReminderPicture} from './reminderPictures'
+import {parseReminderPicture, type LoadedPictures} from './reminderPictures'
 import {createSealedList} from './sealedList'
 import {sentSize} from './sentSize'
-import {inWords} from './words'
+import {inWords, isMarked} from './words'
 
 const TYPE = 'dev.achat.reminders'
 /** Enough to know it again. All of them have to fit into one 64 KB event. */
@@ -16,10 +16,10 @@ const IGNORED_MS = 10_000
 const LEVELS: readonly unknown[] = ['warning', 'note', 'sign'] satisfies TrustIssue['level'][]
 
 const parseReminder = (value: unknown): Reminder | null => {
-  const {id, roomId, eventId, at, senderId, senderName, text, preview, trustIssue} = (value ?? {}) as Partial<Record<keyof Reminder, unknown>>
+  const {id, roomId, eventId, at, senderId, senderName, text, picture, trustIssue} = (value ?? {}) as Partial<Record<keyof Reminder, unknown>>
   if (!isText(id) || !isText(roomId) || !isText(eventId) || !Number.isSafeInteger(at) || !isText(senderName) || typeof text !== 'string') return null
   const issue = trustIssue as Partial<TrustIssue> | null | undefined
-  return {id, roomId, eventId, at: at as number, senderId: isText(senderId) ? senderId : null, senderName, text, preview: parseReminderPicture(preview),
+  return {id, roomId, eventId, at: at as number, senderId: isText(senderId) ? senderId : null, senderName, text, picture: parseReminderPicture(picture),
     trustIssue: issue && isText(issue.text) && LEVELS.includes(issue.level) ? {text: issue.text, level: issue.level!} : null}
 }
 
@@ -29,66 +29,76 @@ const beginningOf = (message: Message) => {
   return letters.length > MOST_TEXT ? `${letters.slice(0, MOST_TEXT).join('')}…` : letters.join('')
 }
 
+const inOrder = (a: Reminder, b: Reminder) => a.at - b.at
 /** Without the pictures that there's no room for, those of the latest reminders first. The words always stay. */
 const withRoom = (reminders: readonly Reminder[]): Reminder[] => {
-  const sizeOf = (some: readonly Reminder[]) => sentSize({id: crypto.randomUUID(), revision: Number.MAX_SAFE_INTEGER, reminders: some})
-  let kept = reminders.toSorted((a, b) => a.at - b.at)
-  while (sizeOf(kept) > MOST_SENT) {
-    const at = kept.findLastIndex(({preview}) => preview)
+  let kept = reminders.toSorted(inOrder)
+  while (sentSize({id: crypto.randomUUID(), revision: Number.MAX_SAFE_INTEGER, reminders: kept}) > MOST_SENT) {
+    const at = kept.findLastIndex(({picture}) => picture)
     if (at < 0) break
-    kept = kept.with(at, {...kept[at], preview: null})
+    kept = kept.with(at, {...kept[at], picture: null})
   }
   return kept
 }
 
+/** Reminders about messages of those whom this says yes to, without words. */
+const without = (isIgnored: (personId: string) => boolean) => remembered((reminders: readonly Reminder[]): readonly Reminder[] =>
+  reminders.map(one => (one.senderId !== null && isIgnored(one.senderId) ? {...one, text: '', picture: null} : one)))
+
 /** The person's reminders, the same on all of their devices (`createSealedList`). */
-export const createReminders = (core: ChatCore, pictures = createLoadedPictures()): ChatApi['reminders'] => {
-  /** Null until it's known. If that can't be found out, it's as if there were nobody. */
-  let ignored: ReadonlySet<string> | null = null
-  let asked: Promise<void> | undefined
-  const ask = async () => {
-    ignored = new Set(await inTime(core.engine.rpc.account.ignoredUsers(), [...ignored ?? []], IGNORED_MS))
+export const createReminders = (core: ChatCore, pictures: LoadedPictures): ChatApi['reminders'] => {
+  /** What's shown of the list, by who is ignored. Null for a moment at first, and as if everybody were while the server can't be asked. What's saved keeps
+   *  the words, for when that changes. */
+  let shownOf: ReturnType<typeof without> | null = null
+  /** How often that was asked, and the last question that has its answer. */
+  let [asked, answered] = [0, 0]
+  const show = (isIgnored: (personId: string) => boolean) => {
+    shownOf = without(isIgnored)
     void core.changed()
   }
-  const knowIgnored = () => (asked ??= ask())
-  core.onDispose(core.engine.onEvent(event => { if (asked && event.type === 'account_data_changed' && event.event_type === 'm.ignored_user_list') asked = ask() }))
-  let last: {from: readonly Reminder[]; without: ReadonlySet<string>; shown: readonly Reminder[]} | undefined
-  /** Of someone who's ignored by now, only that there's one. What's saved keeps the words, for when that changes. */
-  const shownOf = (from: readonly Reminder[], without: ReadonlySet<string>): readonly Reminder[] => {
-    if (last?.from !== from || last.without !== without) last = {from, without, shown: from.map(one => (one.senderId !== null && without.has(one.senderId) ? {...one, text: '', preview: null} : one))}
-    return last.shown
+  const askWhomIsIgnored = () => {
+    const mine = ++asked
+    const answer = core.engine.rpc.account.ignoredUsers().then(ids => {
+      if (mine !== asked) return
+      answered = mine
+      const ignored = new Set(ids)
+      show(id => ignored.has(id))
+    })
+    // The answer still counts after that.
+    void inTime(answer, undefined, IGNORED_MS).then(() => { if (!shownOf) show(() => true) })
   }
+  core.onDispose(core.engine.onEvent(event => {
+    const isNews = event.type === 'account_data_changed' && event.event_type === 'm.ignored_user_list'
+    if (asked && (isNews || (answered !== asked && event.type === 'sync_status' && event.state === 'live'))) askWhomIsIgnored()
+  }))
   const saved = createSealedList(core, {
-    type: TYPE, field: 'reminders', parseItem: parseReminder, inOrder: (a, b) => a.at - b.at,
+    type: TYPE, field: 'reminders', parseItem: parseReminder, inOrder,
     locked: 'Enter your recovery key first, in Settings under “Recovery”. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.',
   })
-  /** So that what was changed is in the list at once. */
-  const knowing = async (act: () => Promise<void>): Promise<void> => {
-    await knowIgnored()
-    return act()
-  }
-  const change = (make: (now: readonly Reminder[]) => Reminder[]) => knowing(() => saved.change(now => withRoom(make(now))))
+  const change = (make: (now: readonly Reminder[]) => Reminder[]) => saved.change(now => withRoom(make(now)))
   return {
     list: () => {
-      void knowIgnored()
+      if (!asked) askWhomIsIgnored()
       const all = saved.list()
-      return ignored && all && shownOf(all, ignored)
+      return shownOf && all && shownOf(all)
     },
     version: saved.version,
-    prepare: () => knowing(saved.prepare),
+    prepare: saved.prepare,
     canRemind: message => message.status === 'sent' && message.eventId !== null && message.kind !== 'deleted',
     set: async (message, at) => {
       const {roomId, senderId, senderName, trustIssue} = message
       const eventId = eventIdOf(message)
-      const preview = trustIssue?.level === 'warning' ? null : await pictures.forReminder(message)
+      const mayHavePicture = trustIssue?.level !== 'warning' && !isMarked(message)
+      const made = mayHavePicture ? await pictures.forReminder(message) : null
       return change(now => {
         const isThis = (reminder: Reminder) => reminder.roomId === roomId && reminder.eventId === eventId
-        const id = now.find(isThis)?.id ?? crypto.randomUUID()
-        return [...now.filter(reminder => !isThis(reminder)), {id, roomId, eventId, at, senderId, senderName, text: beginningOf(message), preview, trustIssue}]
+        const before = now.find(isThis)
+        const picture = made ?? ((mayHavePicture && before?.picture) || null)
+        return [...now.filter(reminder => !isThis(reminder)), {id: before?.id ?? crypto.randomUUID(), roomId, eventId, at, senderId, senderName, text: beginningOf(message), picture, trustIssue}]
       })
     },
     move: (id, at) => change(now => now.map(reminder => (reminder.id === id ? {...reminder, at} : reminder))),
     remove: id => change(now => now.filter(reminder => reminder.id !== id)),
-    dropUnreadable: () => knowing(saved.dropUnreadable),
+    dropUnreadable: saved.dropUnreadable,
   }
 }
