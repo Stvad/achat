@@ -21,7 +21,7 @@ it('copes with whatever somebody wrote, and has nothing in it that they didn’t
     if (!picture) return
     shown++
     const written = content as {url?: unknown; file?: unknown; info?: {thumbnail_url?: unknown; thumbnail_file?: unknown} | null}
-    const theirs = [written.url, written.info?.thumbnail_url, ...[written.file, written.info?.thumbnail_file].map(each => JSON.stringify(each))]
+    const theirs = [written.url, written.info?.thumbnail_url, ...[written.file, written.info?.thumbnail_file].map(file => JSON.stringify({file}))]
     const source = sourceOfTiny(picture)
     if (source !== null) {
       small++

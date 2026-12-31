@@ -263,7 +263,7 @@ it('fetches something small for a tiny picture, or nothing', async () => {
     const blob = await attachments.tiny({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView)} as Message)
     return [blob?.type ?? null, ...engine.media.mock.calls.flat()]
   }
-  const [encrypted, itsSmall] = ['{"url":"mxc://x/full"}', '{"url":"mxc://x/small"}']
+  const [encrypted, itsSmall] = ['{"file":{"url":"mxc://x/full"}}', '{"file":{"url":"mxc://x/small"}}']
   expect(await tiny('m.image', {source: encrypted, thumbnail: itsSmall, size: 9e6}), 'as the chat asks for it, so that it’s there already').toEqual(['image/jpeg', itsSmall])
   expect(await tiny('m.video', {source: encrypted, thumbnail: itsSmall, mime: 'video/mp4'})).toEqual(['image/jpeg', itsSmall])
   expect(await tiny('m.image', {source: encrypted, size: 400_000, mime: 'image/png'})).toEqual(['image/png', encrypted, 0])

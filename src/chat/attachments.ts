@@ -130,7 +130,7 @@ export const waitForFile = async (engine: Engine, message: FileOf, onNotYet?: ()
   }
 }
 
-/** The engine gives an address, or for what's encrypted JSON as in the message. */
+/** The engine gives an address, or for what's encrypted `{"file": …}`, as in the message. */
 export const isEncryptedSource = (source: string): boolean => source.startsWith('{')
 const isLight = ({attachment}: Pick<FileOf, 'attachment'>): boolean => (attachment?.size ?? Infinity) <= LIGHT_FILE
 
