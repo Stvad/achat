@@ -21,7 +21,7 @@ const setUp = ({source = {sender: '@b:x', content: {body: 'coming?'}} as object,
 it('quotes a loaded original as it is now, with its own warning', () => {
   const {quote} = setUp()
   const original = (over: object) => [item('q', {content: {kind: 'message', msgtype: 'text', body: 'coming?'}, ...over})]
-  expect(quote(original({}))).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', trustIssue: null})
+  expect(quote(original({}))).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', picture: null, trustIssue: null})
   expect(quote(original({shield: {code: 'sent_in_clear', critical: true}}))?.trustIssue?.level).toBe('warning')
   expect(quote(original({content: {kind: 'redacted'}}))).toMatchObject({state: 'gone', text: ''})
 })
@@ -30,7 +30,7 @@ it('says nothing about an original until it has been looked up', async () => {
   const {quote, load} = setUp()
   expect(quote()).toMatchObject({state: 'unknown', senderName: null, text: ''})
   await load()
-  expect(quote()).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', trustIssue: null})
+  expect(quote()).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', picture: null, trustIssue: null})
   expect(quote([], '!other:x')?.state, 'nothing from one room may show up in another').toBe('unknown')
 })
 
@@ -341,6 +341,66 @@ describe('an original that isn’t loaded, once it’s shown', () => {
   })
 })
 
+describe('the picture of a photo that’s quoted', () => {
+  const [HIDDEN, BLUR] = ['page.codeberg.everypizza.msc4193.spoiler', 'LEHV6nWB2yk8pyo0adR*.7kCMdnj']
+  const small = {v: 'v2', url: 'mxc://x/small', key: {k: 'small-key'}, iv: 'i', hashes: {sha256: 's'}}
+  const full = {...small, url: 'mxc://x/full'}
+  const info = {w: 400, h: 300, mimetype: 'image/png', size: 2_000_000, thumbnail_file: small, 'xyz.amorgan.blurhash': BLUR}
+  const photo = (over: object = {}) => ({type: 'm.room.message', event_id: '$q', sender: '@b:x', content: {msgtype: 'm.image', body: 'lake.png', file: full, info, ...over}})
+  const lookedUp = async (source: object, edit?: object) => {
+    const verified = {encrypted: true, encryption: JSON.stringify({verification_state_now: 'Verified'})}
+    const {quote, load} = setUp({eventSource: async ({event_id}) => ({source: JSON.stringify(event_id === '$q' ? source : edit), ...verified})})
+    await load()
+    return quote()
+  }
+  const loaded = (over: object) => {
+    const {quote} = setUp()
+    return quote([item('q', {content: {kind: 'image', filename: 'lake.png', caption: null, html: null, edited: false, source: 'mxc://x/full', mime: 'image/png', width: 400, height: 300, size: 2_000_000, blurhash: BLUR, thumbnail: null, spoiler: null, animated: null, ...over}})])
+  }
+
+  it('comes with the quote, whether the original is loaded or not', async () => {
+    const content = {source: JSON.stringify(full), thumbnail: JSON.stringify(small)}
+    const picture = {roomId: '!r:x', kind: 'm.image', attachment: expect.objectContaining({width: 400, height: 300, size: 2_000_000, blurhash: BLUR, spoiler: null}), content}
+    expect(loaded(content)).toMatchObject({text: 'Photo', picture})
+    expect(await lookedUp(photo())).toMatchObject({text: 'Photo', picture})
+    expect((await lookedUp(photo()))?.picture?.attachment).toEqual(loaded(content)?.picture?.attachment)
+  })
+
+  it('has nothing else of the message, such as a caption that may be hidden', () => {
+    expect(Object.keys(loaded({caption: 'the butler', html: '<span data-mx-spoiler>the butler</span>'})!.picture!.content)).toEqual(['source', 'thumbnail'])
+  })
+
+  it('isn’t there if its sender hid it, not even as smudges', async () => {
+    for (const hidden of [loaded({spoiler: ''}), loaded({spoiler: 'the end'}), await lookedUp(photo({[HIDDEN]: true}))]) expect(hidden).toMatchObject({state: 'known', text: 'Photo', picture: null})
+  })
+
+  it('is the one from after an edit, and gone once that hides it', async () => {
+    const relations = {unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}}
+    const edit = (over: object) => ({...photo(), event_id: '$e', content: {body: '*', 'm.new_content': {...photo(over).content}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}})
+    const other = {...small, url: 'mxc://x/other'}
+    expect((await lookedUp({...photo(), ...relations}, edit({info: {...info, thumbnail_file: other}})))?.picture?.content.thumbnail).toBe(JSON.stringify(other))
+    expect(await lookedUp({...photo(), ...relations}, edit({[HIDDEN]: true}))).toMatchObject({text: 'Photo', picture: null})
+    expect((await lookedUp({...photo(), ...relations}, {...edit({[HIDDEN]: true}), sender: '@c:x'}))?.picture, 'by somebody else').not.toBeNull()
+  })
+
+  it('goes with the message when that’s deleted', async () => {
+    const {quote, load, emit} = setUp({source: photo()})
+    await load()
+    expect(quote()?.picture).not.toBeNull()
+    emit(hidden('m.room.redaction', {redacts: '$q'}))
+    expect(quote()).toMatchObject({state: 'gone', picture: null})
+  })
+
+  it('is also that of a video or a sticker, and of nothing else', async () => {
+    const video = {msgtype: 'm.video', body: 'a.mp4', url: 'mxc://x/film', info: {thumbnail_url: 'mxc://x/still'}}
+    expect((await lookedUp({...photo(), content: video}))?.picture).toMatchObject({kind: 'm.video', content: {thumbnail: 'mxc://x/still'}})
+    expect((await lookedUp({...photo(), content: {...video, info: {}}}))?.picture, 'the film itself is no picture').toBeNull()
+    const sticker = {sender: '@b:x', type: 'm.sticker', content: {body: 'wave', url: 'mxc://x/wave', info: {}}}
+    expect(await lookedUp(sticker)).toMatchObject({text: 'Sticker', picture: {kind: 'm.sticker', content: {source: 'mxc://x/wave'}}})
+    expect((await lookedUp({...photo(), content: {...video, msgtype: 'm.file'}}))?.picture).toBeNull()
+  })
+})
+
 describe('an edited original that isn’t loaded', () => {
   const original = (over: object = {}) => ({type: 'm.room.message', event_id: '$q', sender: '@b:x', content: {body: 'at 7'}, unsigned: {'m.relations': {'m.replace': {event_id: '$e'}}}, ...over})
   const edit = (over: object = {}) => ({type: 'm.room.message', event_id: '$e', sender: '@b:x', content: {body: '* at 8', 'm.new_content': {body: 'at 8'}, 'm.relates_to': {rel_type: 'm.replace', event_id: '$q'}}, ...over})
@@ -360,7 +420,7 @@ describe('an edited original that isn’t loaded', () => {
   }
 
   it('has its words from after the edit', async () => {
-    expect((await look(original(), edit())).quote).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'at 8', trustIssue: null})
+    expect((await look(original(), edit())).quote).toEqual({id: '$q', state: 'known', senderName: 'Bea', text: 'at 8', picture: null, trustIssue: null})
     expect((await look(original({unsigned: {}}), edit())).asked, 'one that wasn’t edited is one request').toBe(1)
   })
 
@@ -404,7 +464,7 @@ describe('an edited original that isn’t loaded', () => {
 
   it('ignores one that wasn’t encrypted, unless the original wasn’t either', async () => {
     expect((await look(original(), edit(), {how: [verified, clear]})).quote).toMatchObject({text: 'at 7', trustIssue: null})
-    expect((await look(original(), edit(), {how: [clear, clear], encryptedRoom: false})).quote).toMatchObject({text: 'at 8', trustIssue: null})
+    expect((await look(original(), edit(), {how: [clear, clear], encryptedRoom: false})).quote).toMatchObject({text: 'at 8', picture: null, trustIssue: null})
   })
 
   it('stays gone when the original was deleted, and unknown when the edit can’t be fetched', async () => {
@@ -421,7 +481,7 @@ describe('messages that one links to', () => {
     const {linked, loadLinked} = setUp({answer: linking(['!r:x/$q?via=x']), encrypted: false})
     expect(linked()).toMatchObject([{id: '$q', state: 'unknown', text: ''}])
     await loadLinked()
-    expect(linked()).toEqual([{id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', trustIssue: {text: 'Not encrypted', level: 'warning'}}])
+    expect(linked()).toEqual([{id: '$q', state: 'known', senderName: 'Bea', text: 'coming?', picture: null, trustIssue: {text: 'Not encrypted', level: 'warning'}}])
   })
 
   it('are never those of another room, nor what it answers anyway', () => {

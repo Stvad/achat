@@ -743,7 +743,9 @@ it('has no words to keep when a file’s text was to go, which is there again', 
 it('keeps no key of a file on the device', async () => {
   const {chat, set} = await setUp()
   set(0, item('1', {event_id: '$x', is_own: true, sender: '@me:x', content: {kind: 'image', filename: 'a.jpg', caption: 'A', html: null, edited: false, source: 'the key'}}))
-  await chat.changes.setCaption(chat.messages(ROOM)[0], {body: 'B'})
+  const message = chat.messages(ROOM)[0]
+  const picture = {roomId: ROOM, kind: message.kind, attachment: message.attachment, content: message.content}
+  await chat.changes.setCaption({...message, replyTo: {id: '$q', state: 'known', senderName: 'Bea', text: 'Photo', picture, trustIssue: null}}, {body: 'B'})
   expect(kept()).toHaveLength(1)
   expect(JSON.stringify(localStorage)).not.toContain('the key')
 })

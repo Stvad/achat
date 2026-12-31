@@ -6,12 +6,13 @@ import {eventIdOf, isClosed, isRefused, remembered, type ChatCore} from './core'
 import {tellApart} from './lookalike'
 import type {OwnMessage} from './message'
 import {LIVE_NAME, placeName} from './places'
+import {fileInEvent, quotedPicture} from './quotedPictures'
 import {toTrustIssue, trustIssueOfSource} from './trust'
 import {inWords, parseFormatted, wordsFor} from './words'
 
 type Original = Omit<Quote, 'id'>
 
-const UNKNOWN: Original = {state: 'unknown', senderName: null, text: '', trustIssue: null}
+const UNKNOWN: Original = {state: 'unknown', senderName: null, text: '', picture: null, trustIssue: null}
 const GONE: Original = {...UNKNOWN, state: 'gone'}
 
 /** Older clients put the words a reply answers in front of it, as lines starting with `>`, and first who said them. The engine
@@ -49,6 +50,7 @@ const FILES = ['m.image', 'm.video', 'm.audio', 'm.file']
 const GALLERY = 'dm.filament.gallery'
 /** How a sender hides a file. The engine tells it of photos and videos. */
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
+const isHidden = (content: Content) => content?.[HIDDEN] === true
 const text = (value: unknown) => (typeof value === 'string' ? value : null)
 /** As the engine takes it: any format counts, and HTML with nothing in it to show doesn't. */
 const htmlOf = (content: Content): string | null => {
@@ -68,8 +70,12 @@ const wordsOf = ({type, content}: Source, isAnswer = false): string | null => {
   const isCaption = filename !== null && filename !== body
   return wordsFor({
     kind: msgtype, body: filename ?? body, caption: isCaption ? body : null, html: isCaption ? htmlOf(content) : null,
-    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'], marked: content?.[HIDDEN] === true,
+    voice: msgtype === 'm.audio' && !!content?.['org.matrix.msc3245.voice'], marked: isHidden(content),
   })
+}
+const pictureOf = (roomId: string, {type, content}: Source) => {
+  const file = fileInEvent(type, content, isHidden(content))
+  return file && quotedPicture(roomId, file)
 }
 type Relation = Unknown<'rel_type' | 'event_id' | 'm.in_reply_to'>
 const relationOf = ({content}: Source) => content?.['m.relates_to'] as Relation
@@ -108,15 +114,17 @@ export const inTime = <T>(work: Promise<T>): Promise<T> =>
 
 type Found = Awaited<ReturnType<ChatCore['engine']['rpc']['timeline']['eventSource']>>
 
-/** The new words, if that is an edit of the original. The same rules as the engine has for loaded messages
+/** What it says and shows instead, if that is an edit of the original. The same rules as the engine has for loaded messages
  *  (`check_validity_of_replacement_events`): the server says which event it is, so it could be any. */
-const editedWords = (original: Found, edit: Found): string | null => {
+const newVersion = (original: Found, edit: Found): {text: string; source: Source} | null => {
   const [before, after] = [parse(original.source), parse(edit.source)]
   const about = relationOf(after)
   const isEdit = about?.rel_type === 'm.replace' && about.event_id === before.event_id && relationOf(before)?.rel_type !== 'm.replace'
     && after.sender === before.sender && after.type === before.type && after.state_key === undefined && before.state_key === undefined
     && (edit.encrypted || !original.encrypted)
-  return isEdit ? wordsOf({type: after.type, content: after.content?.['m.new_content'] as Content}) : null
+  const source = {type: after.type, content: after.content?.['m.new_content'] as Content}
+  const words = isEdit ? wordsOf(source) : null
+  return words === null ? null : {text: words, source}
 }
 
 /** A message can have as many links as fit in it, and each of these may have to be fetched. */
@@ -138,7 +146,7 @@ const severest = (issues: readonly (TrustIssue | null)[]): TrustIssue | null =>
  * What messages answer, and which others of their room they link to.
  *
  * Which message one answers is not encrypted, so a dishonest server can put any message there,
- * one it made up included. So a quote carries the original's own warning, and its sender, words
+ * one it made up included. So a quote carries the original's own warning, and its sender, words, picture
  * and warning always come from one answer: from two, the server could pick a different event for each.
  * An edit has its own answer, and counts only if it's by the same person and about that original.
  */
@@ -159,7 +167,7 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
   const ofLoaded = (roomId: string, item: TimelineItemView): Original => {
     const message = read(roomId, item)
     if (!message || message.kind === 'undecryptable' || message.kind === 'unsupported') return GONE
-    return {state: 'known', senderName: message.senderName, text: inWords(message), trustIssue: toTrustIssue(item.shield)}
+    return {state: 'known', senderName: message.senderName, text: inWords(message), picture: quotedPicture(roomId, message), trustIssue: toTrustIssue(item.shield)}
   }
 
   const nameIn = async (roomId: string, id: string): Promise<string> => {
@@ -180,9 +188,9 @@ export const createReplies = (core: ChatCore, {isEncrypted, isLoaded, read}: {
     const editId = editOf(parse(found.source))
     if (editId !== null) foundEdit(editId)
     const [senderName, edit] = await Promise.all([nameIn(roomId, said.sender), editId === null ? null : fetch(editId)])
-    const edited = edit && editedWords(found, edit)
-    const trustIssue = severest([trustIssueOfSource(found), edited === null ? null : trustIssueOfSource(edit!)])
-    return {original: {state: 'known', senderName, text: edited ?? said.text, trustIssue}, editId, isLocked: isLocked(edit)}
+    const edited = edit && newVersion(found, edit)
+    const trustIssue = severest([trustIssueOfSource(found), edited && trustIssueOfSource(edit!)])
+    return {original: {state: 'known', senderName, text: edited?.text ?? said.text, picture: pictureOf(roomId, edited?.source ?? parse(found.source)), trustIssue}, editId, isLocked: isLocked(edit)}
   }
 
   /** The edit whose words are shown for each, and one that's being fetched. Deleting it brings the words before it back. */

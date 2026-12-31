@@ -257,6 +257,24 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
 })
 
+it('fetches something small for a tiny picture, or nothing', async () => {
+  const tiny = async (kind: string, content: object) => {
+    const {engine, attachments} = setUp()
+    const blob = await attachments.tiny({kind, content, attachment: toAttachment({kind: kind.slice(2), filename: 'a', ...content} as TimelineItemContentView)} as Message)
+    return [blob?.type ?? null, ...engine.media.mock.calls.flat()]
+  }
+  const [encrypted, itsSmall] = ['{"url":"mxc://x/full"}', '{"url":"mxc://x/small"}']
+  expect(await tiny('m.image', {source: encrypted, thumbnail: itsSmall, size: 9e6}), 'as the chat asks for it, so that it’s there already').toEqual(['image/jpeg', itsSmall, 0])
+  expect(await tiny('m.video', {source: encrypted, thumbnail: itsSmall, mime: 'video/mp4'})).toEqual(['image/jpeg', itsSmall, 0])
+  expect(await tiny('m.image', {source: encrypted, size: 400_000, mime: 'image/png'})).toEqual(['image/png', encrypted, 0])
+  expect(await tiny('m.image', {source: encrypted, size: 600_000, mime: 'image/png'}), 'only the whole file would do').toEqual([null])
+  expect(await tiny('m.image', {source: encrypted, mime: 'image/png'}), 'nobody knows how large').toEqual([null])
+  expect(await tiny('m.sticker', {source: encrypted, mime: 'image/png'})).toEqual(['image/png', encrypted, 0])
+  expect(await tiny('m.image', {source: 'mxc://x/full', size: 9e6, mime: 'image/png'}), 'the server makes it smaller').toEqual(['image/png', 'mxc://x/full', 128])
+  expect(await tiny('m.image', {source: 'mxc://x/full', thumbnail: 'mxc://x/small', size: 9e6})).toEqual(['image/jpeg', 'mxc://x/small', 128])
+  expect(await tiny('m.video', {source: 'mxc://x/full', mime: 'video/mp4'})).toEqual([null])
+})
+
 it('fits a picture inside a square without enlarging or losing it', () => {
   expect(fitInside(4000, 3000, 800)).toEqual({width: 800, height: 600})
   expect(fitInside(20, 10, 800)).toEqual({width: 20, height: 10})
