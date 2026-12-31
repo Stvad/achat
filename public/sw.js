@@ -59,7 +59,7 @@ const keepWhole = async (response, start) => {
     const before = await keptText('/')
     if (start < newestKept) return
     // Or it's what is out since an engine was taken back. What the server answers now is.
-    if (mayBeOlder(text, start)) return await keepWhole(await fetch('/', {cache: 'no-store'}), ++starts)
+    if (mayBeOlder(text, start)) return await keepWhole(await download('/', {cache: 'no-store'}), ++starts)
     newestKept = start
     if (before && !before.includes(entryIn(text)) && ran.entry !== entryIn(text)) await cache.put(BEFORE, new Response(before)).catch(() => {})
     await cache.put('/', response)
@@ -120,18 +120,21 @@ const settle = async (entry, engine) => {
   const [kept, newest] = await Promise.all(['/', NEWEST].map(keptText))
   /** The page that runs, unless it's the one that's kept. */
   let own = newest.includes(entry) ? await keptPage(NEWEST) : null
+  const isAnother = kept && metaIn(kept, 'engine') !== engine
+  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
+  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
+  const isNewer = async () => !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   if (!own && !kept.includes(entry)) {
+    // Before the server is asked: the browser can stop this while it waits for that.
+    if (isAnother && !await isNewer()) await cache.delete('/')
     // It didn't come through here, as on the very first visit or when somebody reloads past us, or it couldn't be noted.
-    const page = await fetch('/', {cache: 'no-cache'}).catch(() => null)
+    const page = await download('/', {cache: 'no-cache'}).catch(() => null)
     if ((await page?.clone().text().catch(() => ''))?.includes(entry)) own = page // it can break off, too
     // Or a newer one came while this one was starting, and nobody heard.
     else if (kept && kept === newest) void tell({here: entryIn(kept)})
   }
   // From now on, the version before this one starts only if it came back, and then this one isn't newer any more.
   if (own || kept.includes(entry)) await cache.delete(BEFORE)
-  // An older version mustn't open what a newer engine has written. Until the new one is kept, none does. The kept one is
-  // newer if it knows this engine, if it took this version's place, or if this version is from before they named engines.
-  const isNewer = !engine || olderIn(kept).has(engine) || (await keptText(BEFORE)).includes(entry)
   // Or a newer engine was taken back, and what's out now has no room beside it. Not before that can take its place at once.
   const makesWay = async () => {
     const lacksRoom = async part => !await isHere(part) && await hadNoRoom(part)
@@ -139,9 +142,9 @@ const settle = async (entry, engine) => {
     return lacking.some(Boolean) && !beingKept
   }
   // Looks no further for an older one: the browser can stop this at any time, and then that would open.
-  if (kept && metaIn(kept, 'engine') !== engine && (!isNewer || await makesWay())) await cache.delete('/')
+  if (isAnother && (!await isNewer() || await makesWay())) await cache.delete('/')
   if (!(await keptPage())) {
-    const next = own ?? await fetch('/', {cache: 'no-cache'})
+    const next = own ?? await download('/', {cache: 'no-cache'})
     const text = await next.clone().text()
     // Older ones don't open any more, and a device can have no room for two engines.
     const start = ++starts // for both tries, or the second one would count as newer than what has run meanwhile
@@ -162,12 +165,12 @@ const settle = async (entry, engine) => {
 }
 
 const page = event => {
-  const fresh = fetch(event.request)
+  const fresh = download(event.request)
   const isApp = new URL(event.request.url).pathname === '/'
   if (isApp) {
     visit()
     const start = ++starts
-    event.waitUntil(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error)))
+    event.waitUntil(whileItComes(fresh.then(async response => response.ok && keepWhole(response.clone(), start)).catch(error => console.warn('This version isn’t kept', error))))
   }
   const kept = keptPage()
   const works = fresh.then(async response => {
@@ -185,7 +188,7 @@ const page = event => {
     const before = await kept
     return before && await canStart(await before.clone().text()) ? before : works
   })
-  return Promise.race([works, slow])
+  return answerWhileItComes(Promise.race([works, slow]), () => keptPage())
 }
 
 /** For the page (src/app/updates.ts): `{here}` with the script of a version that's all here now, that there's no room for
@@ -230,12 +233,7 @@ const load = path => {
   // Past the browser's own cache, which can hold achat's page under a file's name from the time when the server
   // answered with that for what a deploy took away. Kept here, it would break the file for good.
   const both = {visit: visits, heardAt: Date.now()}
-  const heard = () => { both.heardAt = Date.now() }
-  const answer = fetch(path, {cache: 'no-cache'}).then(response => {
-    heard()
-    follow(response.clone(), heard).catch(() => {}) // whoever waits for the answer hears that it broke off
-    return response
-  })
+  const answer = download(path, {cache: 'no-cache'}, () => { both.heardAt = Date.now() })
   const kept = answer.then(async response => {
     // What may still be here is broken. Until the new one has come, who asks for it has to get that from the server.
     // Unless an earlier download has ended after all: this one can still break off.
@@ -253,6 +251,38 @@ const load = path => {
   coming.set(path, both)
   kept.catch(() => {}).finally(() => coming.get(path) === both && coming.delete(path))
   return both
+}
+
+/** One more with each piece that any download brings. */
+let pieces = 0
+/** All that comes from achat's server for opening achat comes through here, or `untilQuiet` wouldn't know of it. */
+const download = async (request, options, heard = () => {}) => {
+  const hear = () => {
+    heard()
+    pieces++
+  }
+  const response = await fetch(request, options)
+  hear()
+  follow(response.clone(), hear).catch(() => {}) // whoever waits for the answer hears that it broke off
+  return response
+}
+/** So often is looked, and after so many looks in a row without a piece nothing more is expected. Looks, not time: while the device sleeps there are none. */
+const [LOOK_MS, QUIET_LOOKS] = [10_000, 6]
+const untilQuiet = async () => {
+  for (let [quiet, before] = [0, pieces]; quiet < QUIET_LOOKS; before = pieces) {
+    await new Promise(resolve => setTimeout(resolve, LOOK_MS))
+    quiet = pieces === before ? quiet + 1 : 0
+  }
+  // Whoever asks for one of these from now on asks the server, also in the same visit: a page that didn't get a file tries again.
+  for (const [path, {heardAt}] of coming) if (Date.now() - heardAt > LOOK_MS * (QUIET_LOOKS - 1)) coming.delete(path)
+}
+/** For all that waits for downloads, or one that never ends would keep a newer service worker away (rule 11). This stops none of them. */
+const whileItComes = work => Promise.race([work, untilQuiet()])
+/** The same for an answer that a page waits for, which has to be one: else what `instead` finds by then. */
+const answerWhileItComes = async (work, instead) => {
+  const answer = await whileItComes(work) ?? await instead?.()
+  if (!answer) throw new TypeError('Nothing has come for a minute')
+  return answer
 }
 
 const sizeOf = async answer => {
@@ -299,7 +329,7 @@ const noteNoRoom = async path => {
 /** For a page that has been open for long: gets the newest version onto this device, and says when it's here. */
 const keepNewest = async () => {
   visit()
-  const response = await fetch('/', {cache: 'no-store'})
+  const response = await download('/', {cache: 'no-store'})
   const copy = response.clone()
   await keepWhole(response, ++starts).catch(async error => {
     console.warn('The newest version isn’t kept', error)
@@ -314,12 +344,12 @@ const tellIfMissing = async ({isMissing}) => { if (isMissing) await tell('part-m
 const asset = async (event, path) => {
   const part = await keptPart(path)
   if (part) {
-    event.waitUntil(keepPart(path).catch(tellIfMissing)) // reads another copy, and loads it anew if that's broken
+    event.waitUntil(whileItComes(keepPart(path).catch(tellIfMissing))) // reads another copy, and loads it anew if that's broken
     return part
   }
   const {answer, kept} = load(path)
-  event.waitUntil(kept.catch(tellIfMissing))
-  return (await answer).clone()
+  event.waitUntil(whileItComes(kept.catch(tellIfMissing)))
+  return (await answerWhileItComes(answer)).clone()
 }
 
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
@@ -396,7 +426,7 @@ const sendReports = async () => {
     const report = await (await cache.match(key))?.json()
     if (!report) return
     const response = await fetch('/push/test/received', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}),
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...report, reportedAt: Date.now()}), signal: AbortSignal.timeout(15_000),
     })
     if (response.status < 500) await cache.delete(key)
   }))
@@ -968,6 +998,9 @@ const handlePush = async (data, receivedAt) => {
 
 self.addEventListener('push', event => event.waitUntil(handlePush(event.data, Date.now())))
 
+/** Nobody can see whether a file that's being delivered still moves. So long Chromium lets it go on, too, and the page takes over after that
+ *  (`TURN_WITHIN_MS`, src/engine/deliveries.ts). */
+const DELIVERS_MS = 5 * 60_000
 self.addEventListener('message', event => {
   if (event.data === 'stay awake') event.waitUntil(Promise.allSettled(underway))
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
@@ -978,9 +1011,9 @@ self.addEventListener('message', event => {
     event.waitUntil(takeDownAll(event.data.takeDown, isAtIt).then(() => port.postMessage('done'), error => console.warn('A notification may still be there', error)))
   }
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
-  if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
-  if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
-  if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
+  if (event.data === 'deliver') event.waitUntil(Promise.race([self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)), new Promise(resolve => setTimeout(resolve, DELIVERS_MS))]))
+  if (event.data === 'keep-newest') event.waitUntil(whileItComes(keepNewest().catch(() => {}))) // no connection
+  if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
 })
 
 const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`
