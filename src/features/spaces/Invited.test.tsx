@@ -49,6 +49,8 @@ it.each(['Decline', 'Join'])('answers only one invitation when “%s” is tappe
   await pass(1000)
   await tap()
   expect(answered()).toBe(2)
+  const [meant, other] = label === 'Join' ? [join, leave] : [leave, join]
+  expect([meant.mock.calls.length, other.mock.calls.length], `only what “${label}” says`).toEqual([2, 0])
 })
 
 it('says who invited, and shortens what they chose, so that the rooms stay in sight', async () => {

@@ -67,3 +67,14 @@ it('has a link only to what the server has', () => {
   const isOffered = (over: Partial<Message>) => (applies as (at: object) => boolean)({chat, message: {eventId: '$q', kind: 'm.text', ...over}})
   expect([isOffered({}), isOffered({eventId: null}), isOffered({kind: 'deleted'})]).toEqual([true, false, false])
 })
+
+it('copies the link', async () => {
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  const {run} = runtime.read(actionsFacet).find(({id}) => id === 'copy-link')!
+  const message = {eventId: '$q'} as Message
+  const linkTo = vi.fn(() => 'https://matrix.to/#/!r:x/$q')
+  await (run as (at: object) => Promise<void>)({message, chat: standIn({joining: {linkTo}})})
+  expect(linkTo).toHaveBeenCalledExactlyOnceWith(message)
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('https://matrix.to/#/!r:x/$q')
+  writeText.mockRestore()
+})

@@ -149,6 +149,7 @@ export const run = async ({page, app, gate, alice, bob, signIn, unlock, step, sh
   assert.equal(await invitation.evaluate(({scrollWidth, clientWidth}) => scrollWidth > clientWidth), false)
   await invitation.getByRole('button', {name: 'Decline'}).click()
   await invitation.waitFor({state: 'detached'})
+  await until('it to be declined', async () => (await bob.getStateEvent(noise, 'm.room.member', alice.getUserId())).membership === 'leave')
   step('what a stranger calls a space doesn’t push the rooms away')
 
   const you = (await openSettings(page)).getByRole('region', {name: 'You'})
