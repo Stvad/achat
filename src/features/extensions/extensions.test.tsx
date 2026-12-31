@@ -823,6 +823,23 @@ describe('offering for everyone', () => {
     await openAgain()
     expect(box()!.checked).toBe(true)
   })
+  it('comes, like the button for adding one, once achat knows what this person may do, and stays when that can’t be read for a moment', async () => {
+    const shown = () => [box() !== null, button('Add an extension') !== undefined]
+    await openAgain()
+    expect(shown()).toEqual([false, false])
+    everyone = {isOn: false, mayDecide: true}
+    mayChange = true
+    await roomHas(...list)
+    expect(shown()).toEqual([true, true])
+    for (const name of ['forEveryone', 'mayChange'] as const) vi.spyOn(chat.roomExtensions, name).mockRejectedValue(new Error('busy'))
+    await roomHas(...list)
+    expect(shown()).toEqual([true, true])
+    vi.restoreAllMocks()
+    everyone = {isOn: false, mayDecide: false}
+    mayChange = false
+    await roomHas(...list)
+    expect(shown(), 'no longer an admin').toEqual([false, false])
+  })
   it('asks before it opens to everyone, and not before it closes', async () => {
     everyone = {isOn: false, mayDecide: true}
     const asked = vi.fn(() => false)
