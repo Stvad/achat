@@ -12,13 +12,7 @@ export const followTimers = (within: object): (() => void) => {
     else left.add(timer)
     return timer
   }
-  timers.setTimeout = Object.assign<Start, Start>((act, ms, ...given) => {
-    const timer = once(() => {
-      left.delete(timer)
-      act(...given)
-    }, ms)
-    return follow(timer)
-  }, once) // with what Node has on it, for `promisify`
+  timers.setTimeout = Object.assign<Start, Start>((...given) => follow(once(...given)), once) // with what Node has on it, for `promisify`
   timers.setInterval = (...given) => follow(often(...given))
   return () => {
     isOver = true
