@@ -167,7 +167,7 @@ describe('when the browser takes long', () => {
     const windows = [{id: 'before', visibilityState: 'hidden'}]
     const phone = phoneOn({windows})
     await phone.push({eventId: '$one', ...text('one')})
-    await wait(5000)
+    await wait(40_000)
     const matchAll = phone.self.clients.matchAll
     let isFirst = true
     phone.self.clients.matchAll = async (...given) => {
@@ -365,8 +365,11 @@ it('takes down only what was tapped, not a message that came before achat was up
 
 it('takes down a reminder that was only just shown so that it’s gone', async () => {
   const phone = phoneOn()
-  await phone.remind('one')
-  await phone.act(() => closeNotifications(tag => tag.startsWith('reminder:')))
-  await wait(10_000)
-  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+  for (const time of ['first', 'second']) {
+    await phone.remind('one')
+    expect(phone.shown.size).toBe(1)
+    await phone.act(() => closeNotifications(tag => tag.startsWith('reminder:')))
+    await wait(10_000)
+    expect([onScreen(phone), phone.shown.size], time).toEqual([[], 0])
+  }
 })
