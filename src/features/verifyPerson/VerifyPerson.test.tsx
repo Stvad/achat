@@ -45,6 +45,11 @@ it('offers to compare only with the account’s keys, and says where to get them
   expect(buttons()).toEqual(['Compare emoji now'])
 })
 
+it('says nothing about who somebody is until it has looked anew', async () => {
+  await show({trust: 'verified', look: () => new Promise(() => {})})
+  expect(page.textContent).not.toContain('verified')
+})
+
 it('warns of somebody whose identity has changed, and offers to compare again', async () => {
   await show({trust: 'changed'})
   expect(page.textContent).toContain('Bea isn’t verified any more')

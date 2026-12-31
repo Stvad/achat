@@ -64,7 +64,8 @@ it('says that a chat is with somebody verified only while nobody else is in it, 
   const isIt = isWithHim(achat)
   await isIt(true)
   await alice.invite(id, '@somebody:localhost')
-  await isIt(false)
+  await soon(() => expect(achat.chat.identities.others(id)?.map(({id}) => id)).toContain('@somebody:localhost')) // it's false for a moment anyway, while that's being looked up
+  expect(achat.chat.identities.isAloneWith(id, bobId)).toBe(false)
   await alice.kick(id, '@somebody:localhost')
   await isIt(true)
   await achat.stop()

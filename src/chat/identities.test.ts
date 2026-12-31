@@ -264,6 +264,15 @@ it('knows whether someone is the only other one here', async () => {
   expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
 })
 
+it('counts who is only invited, too: they can read what’s written from now on', async () => {
+  const {identities, list} = start({'@bea:x': VERIFIED})
+  list.mockResolvedValue([['@me:x', 'join'], ['@bea:x', 'join'], ['@cat:x', 'invite']].map(([user_id, membership]) => ({user_id: user_id!, display_name: user_id!, membership})))
+  identities.watch(ROOM)
+  await settle()
+  expect(identities.others(ROOM)?.map(({id}) => id)).toEqual(['@bea:x', '@cat:x'])
+  expect(identities.isAloneWith(ROOM, '@bea:x')).toBe(false)
+})
+
 it('says who else is there as soon as that’s known, and goes on saying it while it looks again', async () => {
   const {identities, others, emit, userSecurity, list} = start({'@bea:x': VERIFIED})
   const ids = () => identities.others(ROOM)?.map(({id}) => id) ?? null

@@ -50,7 +50,7 @@ it.each([['which it hasn’t heard', 'ready', 'replaceRecoveryKey'], ['which it 
   })
 
 it('gets out of a set-up that nobody has the keys of, because the server took them and its answer got lost, by starting over', async () => {
-  const {phone, device, achat, state} = await newAccount()
+  const {phone, device, element, achat, state} = await newAccount()
   const {recovery, me} = achat
   phone.network.between = async (request, send) => {
     const answer = await send(request)
@@ -65,7 +65,21 @@ it('gets out of a set-up that nobody has the keys of, because the server took th
   expect(await recovery.startOver(me)).toEqual({step: 'password'})
   await expect(recovery.finishStartingOver(me, 'wrong')).rejects.toThrow('That password isn’t right')
   expect(await keysOf(achat)).toEqual(orphan)
+  // The engine asks for the account's keys because of a new device, and hears the answer, which still has the old ones, once it has made new ones.
+  const [isHeld, newKeysMade] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  phone.network.between = async (request, send) => {
+    if (request.url.endsWith('/keys/signatures/upload')) newKeysMade.resolve()
+    const answer = await send(request)
+    if (request.url.endsWith('/keys/query')) {
+      isHeld.resolve()
+      await newKeysMade.promise
+    }
+    return answer
+  }
+  await element()
+  await isHeld.promise
   const key = await recovery.finishStartingOver(me, PASSWORD)
+  phone.network.between = null
   await recovery.confirmKeySaved(me, key)
   expect((await keysOf(achat)).identity).not.toBe(orphan.identity)
   const fresh = await device().open()

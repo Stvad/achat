@@ -31,13 +31,19 @@ afterEach(async () => {
 })
 
 const nothing = () => () => {}
+/** The rooms whose people are being watched, for who isn't who was verified any more. */
+const watched: string[] = []
+const watch = (roomId: string) => {
+  watched.push(roomId)
+  return () => { watched.splice(watched.indexOf(roomId), 1) }
+}
 /** One under another, and two under each other, which could never be closed. */
 const PAGES = [['photo', 'list'], ['list'], ['one', 'other'], ['other', 'one']].map(([id, under]) => panelsFacet.of({id, title: `The ${id}`, under, Component: () => null}))
 const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
 const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, argument = null, of: isIn = async () => null, isAlone = false}: {isAlone?: boolean; threadId?: string | null; panel?: string | null; argument?: string | null; of?: ChatApi['threads']['of']} = {}) => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
   const chat = standIn({
-    subscribe: nothing, room: () => room, rooms: () => [room], roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => isAlone, of: () => ({trust: 'verified', unconfirmed: []})},
+    subscribe: nothing, room: () => room, rooms: () => [room], roomExtensions: {open: nothing, list: () => []}, identities: {watch, isAloneWith: () => isAlone, of: () => ({trust: 'verified', unconfirmed: []})},
     threads: {here: null, of: isIn, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     replaced: {by: () => null, before: () => null},
@@ -52,6 +58,15 @@ const about = () => [...page.querySelectorAll('.room-details .about p')].map(({t
 it('warns in the header of a chat that isn’t encrypted, and leads to what that means', async () => {
   await show({encrypted: false})
   expect(linkWith('Not encrypted', page)).toBe(panelHref('!r', 'about'))
+})
+
+it('watches the people of an open chat, but not of an invitation, where nobody can be written to yet', async () => {
+  await show({invited: true})
+  expect(watched).toEqual([])
+  await show({})
+  expect(watched).toEqual(['!r'])
+  await act(async () => root.render(null))
+  expect(watched).toEqual([])
 })
 
 it('says nothing there when the chat is encrypted', async () => {

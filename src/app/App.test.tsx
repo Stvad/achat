@@ -655,6 +655,11 @@ describe('without Settings open', () => {
   })
 })
 
+it('has a screen for the recovery key', async () => {
+  await open('#/screen/recovery')
+  expect(page.textContent).toContain('Make a new recovery key')
+})
+
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
