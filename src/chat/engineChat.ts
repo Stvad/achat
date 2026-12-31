@@ -192,7 +192,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       }
       if (around === null && open.get(place)) reached.learn(roomId, threadId, open.get(place)!.items)
       return changed(place, atOnce)
-    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items)})
+    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items), hear: items => heard(roomId, items)})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) {
@@ -296,7 +296,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
-  const {opened, ...values} = createValues(core)
+  const {opened, heard, ...values} = createValues(core)
   const changes = createChanges(core, {begin: edits.begin, mayWrite: identities.mayWrite, mayDeleteOthers: moderating.mayDeleteOthers})
   const ownReactions = createOwnReactions(core, {inUsual: ({roomId, eventId}) => open.get(roomId)?.items.find(({event_id}) => event_id === eventId) ?? null, takeBack: late.takeBack})
   /** With what this person did to it that the engine doesn't show yet. */
