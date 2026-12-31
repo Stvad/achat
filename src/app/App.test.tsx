@@ -757,6 +757,18 @@ describe('erasing this device in a browser whose storage process ends over it, s
     expect(localStorage.getItem('achat.erasing')).toBe('1')
   })
 
+  it('forgets the last uploads, how fast they went, and how large a file the server takes', async () => {
+    channelsDie()
+    const uploads = ['achat.uploads', 'achat.upload-speeds']
+    for (const key of ['achat.erasing', ...uploads]) localStorage.setItem(key, '[1]')
+    const forget = vi.fn(async () => true)
+    vi.stubGlobal('caches', {delete: forget, has: async () => false, keys: async () => [], match: async () => undefined, open: async () => ({keys: async () => [], match: async () => undefined, delete: async () => false})})
+    await start()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 3000)
+    expect(uploads.map(key => localStorage.getItem(key))).toEqual([null, null])
+    expect(forget).toHaveBeenCalledWith('achat-upload-limit')
+  })
+
   it('says that all is erased when only the empty place of the login can’t be deleted', async () => {
     const databases = new IDBFactory()
     await new Promise<void>(resolve => {
