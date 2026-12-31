@@ -24,7 +24,7 @@ it('says of a refused message that it wasn’t sent, holds up no others, and sen
 })
 
 it('drops only the refused one that somebody gives up, and for good', async () => {
-  const {start, got, refuse, roomId} = await together()
+  const {start, got, refuse, bob, roomId} = await together()
   const before = await start()
   refuse(isSend, 2)
   for (const body of ['better not', 'nor this']) await before.say(body)
@@ -32,7 +32,13 @@ it('drops only the refused one that somebody gives up, and for good', async () =
   await before.stop()
 
   const again = await start()
-  await soon(() => expect(again.chat.room(roomId)).toMatchObject({unsent: 'failed', preview: expect.stringContaining('nor this')}))
+  const inTheList = {unsent: 'failed', preview: expect.stringContaining('nor this')}
+  await soon(() => expect(again.chat.room(roomId)).toMatchObject(inTheList))
+  const unreadBefore = again.chat.room(roomId)!.unread
+  await bob.sendTextMessage(roomId, 'are you there?')
+  await soon(() => expect(again.chat.room(roomId)!.unread).toBeGreaterThan(unreadBefore))
+  await soon(() => expect(again.find('are you there?')).toBeDefined())
+  expect(again.chat.room(roomId), 'the list goes on saying so, whatever comes').toMatchObject(inTheList)
   await soon(() => expect(again.chat.outbox.failed(roomId)).toHaveLength(2))
   await again.chat.outbox.drop(again.find('better not')!)
   await soon(() => expect(again.chat.outbox.failed(roomId).map(({body}) => body)).toEqual(['nor this']))
