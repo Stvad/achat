@@ -1,3 +1,4 @@
+import type {RoomPowerLevelsView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {until, within} from './until'
 
@@ -14,6 +15,9 @@ interface Levels extends Record<string, unknown> {
   state_default?: unknown
 }
 type Engine = ChatCore['engine']
+
+/** What it takes to change this kind of state in a room. Whoever made a room of a newer kind has a level above any that's asked for. */
+export const levelFor = (type: string, {events, state_default}: RoomPowerLevelsView): number => events[type] ?? state_default
 
 /** The last change in each room. One event has everybody's role and all of a room's rules, so whoever changes any of it waits here. */
 const lastIn = new WeakMap<Engine, Map<string, Promise<void>>>()
