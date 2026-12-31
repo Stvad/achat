@@ -64,15 +64,16 @@
     })
   }
   /** For who has signed in when it was `made`. */
+  const actIn = async (made, mode, work) => {
+    const done = await act(mode, store => {
+      store.get(MADE).onsuccess = ({target}) => { if (target.result !== made) store.transaction.abort() }
+      return work(store)
+    })
+    if (done === null) throw new Error('Somebody has signed out.')
+    return done
+  }
   const placeOf = made => {
-    const here = async (mode, work) => {
-      const done = await act(mode, store => {
-        store.get(MADE).onsuccess = ({target}) => { if (target.result !== made) store.transaction.abort() }
-        return work(store)
-      })
-      if (done === null) throw new Error('Somebody has signed out.')
-      return done
-    }
+    const here = (mode, work) => actIn(made, mode, work)
     return {
       match: async path => {
         const text = await here('readonly', store => {
@@ -84,8 +85,8 @@
       put: async (path, response) => {
         const text = await response.text()
         await here('readwrite', store => void store.put(text, path))
-        // From now on, no other choice counts.
-        if (path === '/show') await dropOld().catch(error => console.warn('What notifications knew before is still there', error))
+        // Written last (`rememberRooms` in src/features/messagePush.ts), so from now on all of it is newer than that.
+        if (path === '/rooms') await dropOld().catch(error => console.warn('What notifications knew before is still there', error))
       },
       delete: async path => here('readwrite', store => void store.delete(path)),
       keys: async () => (await here('readonly', store => {
@@ -106,30 +107,29 @@
     }
   }
   const dropOld = async ms => inTime(caches.delete(OLD), ms)
-  /** All of it, by path. */
-  const readOld = async () => {
+  /** All or nothing, and only to where there's no choice yet. */
+  const takeOver = async made => {
     const old = await openOld()
-    const paths = (await old?.keys() ?? []).map(({url}) => new URL(url).pathname)
-    return Promise.all(paths.map(async path => [path, await (await old.match(path)).text()]))
+    if (!old) return
+    const paths = (await old.keys()).map(({url}) => new URL(url).pathname)
+    const all = await Promise.all(paths.map(async path => [path, await (await old.match(path)).text()]))
+    await actIn(made, 'readwrite', store => {
+      store.get('/show').onsuccess = ({target}) => { if (target.result === undefined) for (const [path, text] of all) store.put(text, path) }
+    })
   }
 
   // Tests run the page's push code without a browser, where there's no `self`, or give it a place of their own.
   ;(typeof self === 'undefined' ? globalThis : self).keptForNotifications ??= {
     /** For the page. Makes it if it isn't there, with what a version before this has left. */
     make: async () => {
-      const old = await readOld().catch(error => {
-        console.warn('What notifications knew before couldn’t be taken over', error)
-        return []
-      })
       const mine = String(Math.random())
-      return placeOf(await act('readwrite', store => {
+      const {made, isNew} = await act('readwrite', store => {
         const [made, show] = [store.get(MADE), store.get('/show')]
-        show.onsuccess = () => {
-          if (made.result === undefined) store.put(mine, MADE)
-          if (show.result === undefined) for (const [path, text] of old) store.put(text, path)
-        }
-        return () => made.result ?? mine
-      }, {mayCreate: true}))
+        made.onsuccess = () => { if (made.result === undefined) store.put(mine, MADE) }
+        return () => ({made: made.result ?? mine, isNew: show.result === undefined})
+      }, {mayCreate: true})
+      if (isNew) await takeOver(made).catch(error => console.warn('What notifications knew before couldn’t be taken over', error))
+      return placeOf(made)
     },
     /** For the service worker. After signing out there's nothing, and nothing is made. */
     open: async () => {
@@ -147,12 +147,12 @@
         const old = await openOld()
         return old && Promise.all(PATHS.map(async path => (await old.match(path))?.text()))
       }
-      const [here, old] = await Promise.allSettled([act('readonly', store => {
+      const [here, old, isThere] = await Promise.allSettled([act('readonly', store => {
         const asked = PATHS.map(path => store.get(path))
         return () => asked.map(({result}) => result)
-      }), before()])
+      }), before(), inTime(caches.has(OLD))])
       if (here.status === 'rejected') throw here.reason
-      if (old.status === 'rejected' && !here.value?.[0]) throw old.reason
+      if (old.status === 'rejected' && (isThere.value || !here.value?.[0])) throw old.reason
       return [here.value, old.value].flatMap(one => (one?.[0] ? {chosen: JSON.parse(one[0]) ?? {}, rooms: JSON.parse(one[1] ?? '{}') ?? {}} : []))
     },
     /** For signing out, from the page. It's emptied first, because something can keep the browser from deleting it. Each step is tried whatever

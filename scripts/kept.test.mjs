@@ -68,14 +68,14 @@ const changed = change => ({open: (...given) => {
   return opening
 }})
 
-it('takes over what a version before has left, which goes once the next choice is there', async () => {
+it('takes over what a version before has left, which goes once the rooms are written anew', async () => {
   await before({'/show': {show: 'name'}, '/rooms': {a: {}}, '/texts': [1]})
   expect(await json(start().open(), '/rooms'), 'a new service worker beside an old page').toEqual({a: {}})
   const place = await start().make()
   expect(await Promise.all(['/show', '/rooms', '/texts'].map(path => json(place, path)))).toEqual([{show: 'name'}, {a: {}}, [1]])
-  await place.put('/rooms', Response.json({}))
-  expect(device.stored.size).toBe(1)
   await place.put('/show', Response.json({show: 'message'}))
+  expect(await start().known(), 'a look at the rooms may have failed before').toEqual([{chosen: {show: 'message'}, rooms: {a: {}}}, {chosen: {show: 'name'}, rooms: {a: {}}}])
+  await place.put('/rooms', Response.json({}))
   expect(device.stored.size).toBe(0)
   expect(await start().known()).toEqual([{chosen: {show: 'message'}, rooms: {}}])
 })
@@ -88,7 +88,8 @@ it('takes over all or nothing, and the rest at the next start', async () => {
     return {...cache, match: async path => { if (path === '/rooms') throw new Error('The browser gave up.'); return cache.match(path) }}
   }
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  expect(await json(start({caches: {open}}).make(), '/show')).toBeUndefined()
+  const began = await start({caches: {open}}).make()
+  expect(await json(began, '/show')).toBeUndefined()
   expect(warn).toHaveBeenCalledOnce()
   warn.mockRestore()
   const place = await start().make()
@@ -117,6 +118,30 @@ it('puts nothing old over what’s new, also if it was read before that', async 
   expect(await json(slow, '/texts')).toBeUndefined()
 })
 
+it('brings nothing of the last login back if somebody signs out while it’s taken over', async () => {
+  await before({'/show': {show: 'message'}, '/rooms': {a: {}}})
+  let [asked, go] = [0]
+  const held = new Promise(resolve => { go = resolve })
+  const slow = start({caches: {open: async name => {
+    const cache = await cachesOf(device).open(name)
+    return {...cache, match: async path => {
+      const found = await cache.match(path)
+      asked++
+      await held
+      return found
+    }}
+  }}}).make()
+  await vi.waitFor(() => expect(asked).toBe(2))
+  await start().forget()
+  await start().make() // the next login
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  go()
+  const place = await slow
+  warn.mockRestore()
+  expect(await start().known()).toEqual([])
+  await expect(place.put('/show', Response.json(1))).rejects.toThrow()
+})
+
 it('knows of what a version before has written since', async () => {
   await (await start().make()).put('/show', Response.json({show: 'message'}))
   await before({'/show': {show: 'nothing'}, '/rooms': {a: {}}})
@@ -131,6 +156,8 @@ it('tells that nothing is there from that it can’t be read', async () => {
   await expect(start({caches: {has}}).known()).rejects.toThrow('gave up')
   await (await start().make()).put('/show', Response.json({show: 'name'}))
   expect(await start({caches: {has}}).known(), 'the cache has nothing to say any more').toEqual([{chosen: {show: 'name'}, rooms: {}}])
+  await before({'/show': {show: 'nothing'}})
+  await expect(start({caches: {open: has}}).known(), 'a version before has said something, and nobody knows what').rejects.toThrow('gave up')
   await expect(start({indexedDB: changed(transaction => {
     transaction.abort()
     return transaction
