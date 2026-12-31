@@ -92,7 +92,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   const goal = useRef<Goal | null>(null)
   /** Where the view was when it last matched what's remembered, what was below it, and its height. */
   const rested = useRef<{top: number; below: number; height: number} | null>(null)
+  /** What was on the screen before the last drawing, if somebody had scrolled there and the event was still to come. */
+  const seen = useRef<{top: number; rows: Held[]} | null>(null)
   const rest = useCallback(() => {
+    seen.current = null
     const el = scroller.current!
     rested.current = {top: el.scrollTop, below: belowOf(el), height: el.clientHeight}
   }, [scroller])
@@ -136,13 +139,16 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     return true
   }, [scroller, isLost, remember, stopHere])
 
-  /** What was on the screen before the last drawing, if somebody had scrolled there and the event was still to come. */
-  const seen = useRef<{top: number; rows: readonly Held[]} | null>(null)
   /** For `BeforeDrawing`. After it, nobody can know what was on the screen: a line can have come between that and what's held. */
   const look = useCallback(() => {
+    seen.current = null
     const el = scroller.current
-    const isElsewhere = el && rested.current && Math.abs(el.scrollTop - rested.current.top) >= 1
-    seen.current = isElsewhere ? {top: el.scrollTop, rows: here()} : null
+    const up = el && rested.current ? rested.current.top - el.scrollTop : 0
+    if (!el || Math.abs(up) < 1) return
+    // What has moved since by more than the scroll, as when an image loaded, still has to be put right.
+    const known = rowIn(held.current)
+    const pushed = known ? topOf(known.element) - known.top - up : 0
+    seen.current = {top: el.scrollTop, rows: here().map(({element, top}) => ({element, top: top - pushed}))}
   }, [scroller, here])
 
   /** Counts a scroll whose event is still to come, or what's drawn before it would undo the scroll. */
@@ -156,8 +162,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (Math.abs(up) < 1 || (up > 0 && (belowOf(el) < 1 || Math.abs(up - upToEnd) < 1))) return false
     goal.current = stop.current = null
     atBottom.current = follows && rested.current.below + up < NEAR_BOTTOM_PX
-    if (seen.current?.top === el.scrollTop && seen.current.rows.length) {
-      held.current = [...seen.current.rows]
+    if (seen.current?.top === el.scrollTop) {
+      held.current = seen.current.rows
       return true
     }
     const moved = held.current.map(({element, top}) => ({element, top: top + up}))
