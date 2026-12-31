@@ -20,3 +20,17 @@ it('is done after an action that worked, and says why one didn’t', async () =>
   expect([page.querySelector('[role=alert]'), done.mock.calls.length]).toEqual([null, 1])
   await act(async () => root.unmount())
 })
+
+it('takes the second half of a double click from what the sheet was over, and nothing after a key', async () => {
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<ActionList actions={[{id: 'write', label: 'Write', run: () => {}}]} />))
+  const press = (type: string, timeStamp: number, detail: number) => Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50, detail}), 'timeStamp', {value: timeStamp})
+  const goesOn = (at: number, detail: number) => {
+    page.querySelector('button')!.dispatchEvent(press('click', at, detail))
+    return document.body.dispatchEvent(press('mousedown', at + 100, 1)) // or the focus would go
+  }
+  expect([goesOn(1000, 1), goesOn(9000, 0)]).toEqual([false, true])
+  await act(async () => root.unmount())
+  page.remove()
+})

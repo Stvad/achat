@@ -1,4 +1,5 @@
 import {useState, type ReactNode} from 'react'
+import {dropSecondTap} from './settled'
 import {Sheet} from './Sheet'
 
 export interface SheetAction {
@@ -28,7 +29,10 @@ export const ActionList = ({actions, onDone = () => {}}: {actions: readonly Shee
     <>
       <ul className="actions">
         {ordered.map(action => (
-          <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} data-action={action.id} onClick={() => void run(action)}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
+          <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} data-action={action.id} onClick={event => {
+            if (event.detail > 0) dropSecondTap(event) // it would be for what lies under the sheet
+            void run(action)
+          }}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
         ))}
       </ul>
       {error && <p className="error pad" role="alert">{error}</p>}

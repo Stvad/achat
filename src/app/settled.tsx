@@ -49,16 +49,23 @@ const TAPS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'contextmenu',
 /** Nobody hits the same point twice. Farther off it's a tap on something else, however soon. */
 const NEAR_PX = 40
 type Where = Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>
+type Tap = PointerEvent | globalThis.MouseEvent
+const dropping = new Set<(event: Tap) => boolean>()
+/** Whether a press is dropped here. For what listens on the window from the start, and so hears of it before that. */
+export const isDropped = (event: Tap) => [...dropping].some(drops => drops(event))
 const dropTaps = ({timeStamp, clientX, clientY}: Where, goOn: boolean) => {
   let until = timeStamp + SECOND_TAP_MS
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Whether that place was touched again. Until then, what has the same time still belongs to the first tap. */
   let isNext = false
-  const drop = (event: PointerEvent | globalThis.MouseEvent) => {
+  const drops = (event: Tap) => {
     const isNear = Math.max(Math.abs(event.clientX - clientX), Math.abs(event.clientY - clientY)) < NEAR_PX
     if (isNear && event.type === 'pointerdown') isNext = true
     const isLater = event.timeStamp > timeStamp || (isNext && event.timeStamp === timeStamp)
-    if (!isNear || !isLater || event.timeStamp >= until) return
+    return isNear && isLater && event.timeStamp < until
+  }
+  const drop = (event: Tap) => {
+    if (!drops(event)) return
     event.stopImmediatePropagation()
     if (event.type === 'click' || event.type === 'mousedown') event.preventDefault() // or a link would still lead away, and the text box lose the focus
     if (!goOn) return
@@ -68,8 +75,12 @@ const dropTaps = ({timeStamp, clientX, clientY}: Where, goOn: boolean) => {
   // Later than it has to be: a slow device gets to a tap late.
   const stopLater = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => TAPS.forEach(name => removeEventListener(name, drop, true)), 5 * SECOND_TAP_MS)
+    timer = setTimeout(() => {
+      dropping.delete(drops)
+      TAPS.forEach(name => removeEventListener(name, drop, true))
+    }, 5 * SECOND_TAP_MS)
   }
+  dropping.add(drops)
   TAPS.forEach(name => addEventListener(name, drop, true))
   stopLater()
 }
