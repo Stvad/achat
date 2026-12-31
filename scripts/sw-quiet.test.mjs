@@ -104,6 +104,31 @@ it('says so after a minute if a page or a file is never answered', async () => {
   expect(asked, 'and nothing is asked for again by itself').toEqual(['/', '/assets/index-1.js'])
 })
 
+it('asks the server again for a file that was given up, also in the same visit', async () => {
+  const answers = {}
+  const {ask, asked, stored} = start(answers)
+  const first = ask('/assets/index-1.js')
+  await vi.advanceTimersByTimeAsync(1.2 * MINUTE)
+  expect(first.failed).toBe(true)
+  answers['/assets/index-1.js'] = whole('code')
+  const second = ask('/assets/index-1.js')
+  await vi.advanceTimersByTimeAsync(100)
+  expect([second.failed, second.answer < MINUTE]).toEqual([undefined, true])
+  expect(stored.has('/assets/index-1.js')).toBe(true)
+  expect(asked).toHaveLength(2)
+})
+
+it('doesn’t begin one anew that was asked for just before the others were given up', async () => {
+  const {ask, asked} = start({})
+  ask('/assets/index-1.js')
+  await vi.advanceTimersByTimeAsync(0.7 * MINUTE)
+  ask('/assets/engine-1.wasm')
+  await vi.advanceTimersByTimeAsync(0.4 * MINUTE)
+  ask('/assets/engine-1.wasm')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(asked).toEqual(['/assets/index-1.js', '/assets/engine-1.wasm'])
+})
+
 it('waits no longer either to mend a file, or to get the newest version for a page that asks', async () => {
   const {ask, tell, stored} = start({})
   stored.set('/assets/index-1.js', new Response('', {headers: {'content-type': 'text/javascript'}}))

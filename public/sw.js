@@ -267,9 +267,12 @@ const untilQuiet = async () => {
     await new Promise(resolve => setTimeout(resolve, LOOK_MS))
     quiet = pieces === before ? quiet + 1 : 0
   }
+  // Whoever asks for one of these from now on asks the server, also in the same visit: a page that didn't get a file tries again.
+  for (const [path, {heardAt}] of coming) if (Date.now() - heardAt > LOOK_MS * (QUIET_LOOKS - 1)) coming.delete(path)
 }
 /** For whatever waits for downloads: a newer service worker takes over only once this one has nothing left to wait for, and one download that never
- *  ends would keep it away for as long as achat stays open. Nothing is stopped by it, so what still comes is kept, and a slow one goes on. */
+ *  ends would keep it away for as long as achat stays open. This stops none, so a slow one goes on. But once nothing is waited for, the browser may end
+ *  this service worker, and with it a download that would have gone on after all. That one begins anew the next time. */
 const whileItComes = work => Promise.race([work, untilQuiet()])
 /** The same for an answer that a page waits for, which has to be one. */
 const answerWhileItComes = work => whileItComes(work).then(answer => answer ?? Promise.reject(new TypeError('Nothing has come for a minute')))
