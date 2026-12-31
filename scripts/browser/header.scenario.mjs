@@ -16,7 +16,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
 
   const header = page.locator('.conversation > header')
   const warning = header.getByText('Not encrypted')
-  const threads = header.getByRole('link', {name: /^Threads?(, |$)/})
+  const threads = header.getByRole('button', {name: /^Threads(, |$)/})
   const isWhole = async (what, within) => {
     await what.waitFor()
     const [box, around, needs] = await Promise.all([what.boundingBox(), within.boundingBox(), what.evaluate(element => element.scrollWidth)])
@@ -115,11 +115,11 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   step('the way back says how much waits in other chats, as the browser’s tab does, and moves nothing')
 
   const inHeader = async () => JSON.stringify(await Promise.all([threads, header.locator('.name')].map(each => each.boundingBox())))
-  await header.getByRole('link', {name: 'Threads', exact: true}).waitFor()
+  await header.getByRole('button', {name: 'Threads', exact: true}).waitFor()
   await shot('no-new-replies')
   const withoutNews = await inHeader()
   await sendInThread(bob, openId, rootId, 'and a hose')
-  await header.getByRole('link', {name: 'Thread, 1 new', exact: true}).getByText('1', {exact: true}).waitFor()
+  await header.getByRole('button', {name: 'Threads, 1 new', exact: true}).getByText('1', {exact: true}).waitFor()
   await shot('new-reply')
   assert.equal(await inHeader(), withoutNews, 'nothing in the header may move when a number of new replies comes')
   step('the way to the threads is always there, and the number on it moves nothing')
