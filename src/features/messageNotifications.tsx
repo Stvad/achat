@@ -89,6 +89,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     document.removeEventListener('visibilitychange', onReturn)
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
+    pictures.forget() // or it would go on getting them
   }
 }
 
