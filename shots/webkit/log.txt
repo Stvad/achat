@@ -1,0 +1,141 @@
+(node:5052) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[webkit] media FAILED AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   960,
++   720,
+-   800,
+-   600,
+    'image/jpeg'
+  ]
+
+    at run (file:///home/runner/work/achat/achat/scripts/browser/media.scenario.mjs:61:10)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+} 
+The page said:
+
+---
+‹
+Secret plans
+Start of the conversation
+Today
+“bob-webkit-media” joined
+bob-webkit-media
+written before achat existed
+1:39 AM
+⋯
+1:39 AM
+⋯
+by the lake, see https://example.com
+1:39 AM
+⋯
++
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.
+[webkit] covered: what its sender hid is covered in the chat, among all photos, and when one swipes to it
+[webkit] picture-captions: a caption is as wide as its picture, and a tiny one leaves it some room
+browser-test: webkit picture-captions passed (14.5s)
+[webkit] covered: a search finds it by its name, without giving that away
+[webkit] covered: a tap shows it everywhere, without opening or playing it
+[webkit] covered: one that’s forwarded stays hidden for whoever gets it
+[webkit] reading: when it can’t find the first unread message in time, it marks nothing as read
+[webkit] covered: nor is it named when it can’t be sent
+[webkit] covered: leaving the chat covers it again
+browser-test: webkit covered passed (18.7s)
+[webkit] message-first: the message is out at once, with its picture, and the file comes after it
+[webkit] opening: from the list
+[webkit] message-first: one that achat was closed over is delivered the next time
+[webkit] opening: after a reload
+[webkit] opening: from a notification
+[webkit] reading: found later, it goes there
+[webkit] opening: while messages arrive
+[webkit] message-first: one that the server refuses is named, also after a restart, and can be sent again
+[webkit] opening: after being away for a while, once somebody goes there
+[webkit] opening: it’s back at the end when the keyboard closes
+[webkit] opening: a message doesn’t undo that somebody just scrolled up
+[webkit] message-first: deleting the message ends the delivery
+[webkit] message-first: a friend’s video that’s still on its way says so, and opens by itself once it’s there
+[webkit] reading: but it only draws the line for somebody who has begun to answer
+[webkit] reading: a room opens at the first unread message, even when that’s far back
+[webkit] opening: with something unread it opens there, and stays there when a picture above it grows
+[webkit] reading: it goes on from where you stopped, and everything read stays read
+[webkit] older-place: a quote of an old message shows it among those around it
+[webkit] older-place: also with reactions that came long after it, and with its thread
+[webkit] message-first: they come in the order they were written, whether the server gave an address or not
+[webkit] older-place: new messages only count on the button, and what changes there shows at once
+[webkit] opening: also when what’s unread fits on the screen until its pictures are there
+browser-test: webkit opening passed (31.6s)
+[webkit] reading: messages that arrive while you’re further up count as read once you get to them
+[webkit] reading: both sides see what was read and who is typing
+[webkit] older-place: scrolling loads more both ways, without holes, and nothing counts as read
+[webkit] older-place: at the end, reading goes on among the newest
+[webkit] reading: turned off, nobody is told, also after a restart
+browser-test: webkit reading passed (52.1s)
+[webkit] older-place: threads, reminders, photos and forwarding work from there, and lead back there
+[webkit] message-first: with somebody on another server there, the file goes first, as ever
+[webkit] older-place: an answer to an old message goes out, and takes you to the newest
+[webkit] older-place: going back leads to the newest, and reloading stays
+[webkit] older-place: a reaction that only the server knew goes when it’s taken back
+[webkit] older-place: what was deleted meanwhile stays away
+[webkit] older-place: what happened while offline shows once there’s a connection
+[webkit] message-first: one that achat is closed over is delivered nevertheless
+browser-test: webkit message-first passed (45.3s)
+[webkit] older-place: sending something while achat looks for a message stays among the newest
+[webkit] video-size: a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what
+[webkit] older-place: a thread stays open beside it, whichever messages show
+browser-test: webkit older-place passed (35.1s)
+[webkit] video-size: it can go as it is, without the place
+[webkit] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
+[webkit] video-size: one that achat was closed over is there again, and is made smaller then
+[webkit] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
+[webkit] check-marks: the room list says of chats with one person what they had read before this device was there
+[webkit] check-marks: a long message has the whole width of the row
+[webkit] check-marks: where one picks a conversation, the marks look as in the list
+[webkit] check-marks: and it hears of it at once, without the chat being open
+[webkit] video-size: what’s chosen in Settings counts for the next video
+browser-test: webkit video-size passed (20.3s)
+[webkit] check-marks: a reaction counts as having read the message, in a chat that isn’t open, also once it’s taken back, but not what comes next
+[webkit] check-marks: a new name, or words in a thread, don’t count as having read the chat
+[webkit] check-marks: in the chat, the marks change as they read, and say when that was
+[webkit] shared: all photos of a chat are in one place, also those that the chat hasn’t loaded, without the deleted one
+[webkit] shared: one opens large, leads to the ones around it, and back to the same place
+[webkit] check-marks: nothing is called sent before the server has it
+[webkit] check-marks: what’s changed after that was read all the same, and what comes next wasn’t
+[webkit] shared: what wasn’t encrypted says so once it’s large, and each leads to its message, in a thread too
+[webkit] shared: files and links lead to their messages, and none says what a spoiler hides
+[webkit] check-marks: it’s all the same after a restart
+[webkit] check-marks: a reaction counts in an open chat too, also once it’s taken back
+[webkit] shared: the list needs no connection
+[webkit] shared: the address of a photo leads to it, however far back it is, and from there to all of them
+[webkit] check-marks: in a group, small faces show how far each one has read, and a tap says who and when
+browser-test: webkit check-marks passed (21.1s)
+[webkit] shared: on a wide screen the list is beside the chat, and a photo covers both
+browser-test: webkit shared passed (37.5s)
+browser-test: FAIL
