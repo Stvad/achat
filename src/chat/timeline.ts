@@ -50,8 +50,8 @@ export interface Timeline {
   catchUp(): void
   /** Resolves after the next try, whether it worked or not. */
   caughtUp(): Promise<void>
-  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. Fails
-   *  when it's closed before, as after it couldn't be opened. */
+  /** Resolves once nothing is missing any more, however long that takes, and says whether anything was: in a room, whether
+   *  something new came when its list started over. Fails when it's closed before, as after it couldn't be opened. */
   whole(): Promise<boolean>
   /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
@@ -318,19 +318,17 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (isOpen) void changed()
     })
   }
+  /** Whether anything new came with the new list. Not whether one from before is still there: an older page can have brought that
+   *  already, together with what was left out. */
   const findLeftOut = async () => {
-    let wasEmpty = false
-    while (isOpen && !idsIn(items).length) {
-      wasEmpty = true // the newest can all be reactions, and an older page brings the first that's listed
-      await changesWithin(LOOK_AGAIN_MS)
-    }
+    while (isOpen && !idsIn(items).length) await changesWithin(LOOK_AGAIN_MS) // the newest can all be reactions
     await changed(true) // whoever shows it has to see that it's behind, also if somebody else asked first
     if (!isOpen) throw new Error('It was closed before anybody knew what’s missing.')
     const others = idsOfOthers()
     const known = others.findLastIndex(id => idsBefore?.has(id))
     ;[idsBefore, leftOut] = [null, null]
     void changed(true)
-    return wasEmpty ? known < others.length - 1 : known < 0
+    return !others.length || known < others.length - 1
   }
   const close = () => {
     isOpen = false

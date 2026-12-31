@@ -109,10 +109,16 @@ describe('a room whose list starts over', () => {
     expect([timeline.isBehind, await timeline.whole()]).toEqual([false, false])
   })
 
-  it('has left none out if one from before is still there', async () => {
+  it('has left none out if there’s nothing new', async () => {
     const {timeline, change} = await open('a', 'b')
-    change(start, bring('b', 'c'))
+    change(start, bring('b'))
     expect([await timeline.whole(), timeline.isBehind]).toEqual([false, false])
+  })
+
+  it('may have left some out if there’s only one’s own, which can be here before what others wrote', async () => {
+    const {timeline, change} = await open('a', 'my answer')
+    change(start, bring('my answer'))
+    expect(await timeline.whole()).toBe(true)
   })
 
   it('says so only once there’s something in it', async () => {
@@ -144,6 +150,13 @@ describe('a room whose list starts over', () => {
     const {timeline, change} = await open('a', 'my question')
     change(start, bring('a', 'my question'))
     expect(await timeline.whole()).toBe(false)
+  })
+
+  it('has left some out also if an older page has brought them before anybody asks', async () => {
+    const {timeline, change} = await open('a', 'b')
+    change(start, bring('y', 'z'))
+    change(...['x', 'b', 'a'].map(id => ({op: 'push_front', value: one(id)})))
+    expect(await timeline.whole()).toBe(true)
   })
 
   it('has left some out if the newest are all reactions, and an older page brings what was missed with some from before', async () => {
