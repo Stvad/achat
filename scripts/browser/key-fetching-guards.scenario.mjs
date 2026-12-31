@@ -56,7 +56,9 @@ export const run = async world => {
   const fay = await (await post(`${homeserver}/_matrix/client/v3/register`, null, {username: `fay-of-${me}`, password: PASSWORD, auth: {type: 'm.login.dummy'}})).json()
   await bob.invite(roomId, fay.user_id)
   assert.ok((await post(`${homeserver}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, fay.access_token, {})).ok)
-  const bridge = {bot: bob.getUserId(), key: await bob.getCrypto().getCrossSigningKeyId('master'), isOfTwo: true}
+  const {master_keys: masters} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, fay.access_token, {device_keys: {[bob.getUserId()]: []}})).json()
+  const [key] = Object.values(masters[bob.getUserId()].keys)
+  const bridge = {bot: bob.getUserId(), key, isOfTwo: true}
   assert.ok(bridge.key)
   /** What Bob has encrypted, as if Fay had written it. */
   const fromFay = message => ({...message, sender: fay.user_id, person: fay.user_id, bridge})
@@ -68,9 +70,9 @@ export const run = async world => {
     return read?.content.body ?? said[0]
   }, push)
   assert.equal(await readHere(fromFay(here)), 'brought from elsewhere')
-  assert.deepEqual(await readHere({...fromFay(here), bridge: undefined}), ['not sure', null, 'same server'])
-  assert.deepEqual(await readHere({...fromFay(here), bridge: {...bridge, key: 'another'}}), ['not sure', null, 'bridge changed'])
-  assert.deepEqual(await readHere({...fromFay(here), sender: alice.getUserId(), person: alice.getUserId()}), ['not sure', null, 'has own keys'])
+  assert.deepEqual(await readHere({...fromFay(here), bridge: undefined}), ['not sure', undefined, 'same server'])
+  assert.deepEqual(await readHere({...fromFay(here), bridge: {...bridge, key: 'another'}}), ['not sure', undefined, 'bridge changed'])
+  assert.deepEqual(await readHere({...fromFay(here), sender: alice.getUserId(), person: alice.getUserId()}), ['not sure', undefined, 'has own keys'])
   step('with the engine’s real keys: what one’s own bridge brings can be read, and only that')
   await page.goto('about:blank')
 

@@ -33,6 +33,7 @@ vi.mock('@/chat/engineChat', () => ({
       session: 'D1', unregister: async (key: string) => void registered.delete(key), isRegistered: async (key: string) => registered.has(key),
       register: async ({key}: {key: string}) => void registered.add(key), registeredKeys: async () => [...registered],
     },
+    bridgeBots: {keys: () => null},
     reactionNotifications: {
       isSettled: () => reactions.isSettled, isOn: () => reactions.isOn, isBlocked: () => reactions.isBlocked,
       keep: async () => reactions.become('keep', reactions.isOn ?? true), leave: async () => reactions.become('leave', null), set: async (on: boolean) => reactions.become(`${on}`, on),
