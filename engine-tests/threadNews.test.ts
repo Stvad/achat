@@ -23,10 +23,11 @@ it('finds what each thread with something new is about, however many there are a
   const roots: string[] = []
   await inTens(THREADS, async i => { roots[i] = await write(`topic ${i}.`) })
   await inTens(MORE_THAN_THE_ROOM_LOADS, i => write(`filler ${i}.`))
+  // Or the room would load all of it, to find where the new messages begin.
+  await alice.http.authedRequest('POST' as never, `/rooms/${encodeURIComponent(room)}/receipt/m.read/${encodeURIComponent(await write('so far.'))}`, undefined, {thread_id: 'main'})
   const {chat, untilItHas} = await open()
   await untilItHas(room)
   chat.messages(room)
-  await chat.reading.markRead(room)
   const answer = (i: number) => sendInThread(bob, room, roots[i]!, `answer ${i}.`)
   // A sync that skips some would never tell of them.
   await inTens(FURTHER, answer)
