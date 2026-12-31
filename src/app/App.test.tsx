@@ -4,6 +4,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
 import {WAIT_MS} from './connection'
+import {signingKeys} from '@/engine/status.testing'
 
 // The signed-in app with its real features, but without an engine: what goes on while nobody opens
 // Settings, and what Settings shows.
@@ -58,7 +59,7 @@ vi.mock('@/engine/engine', () => ({
         throw new Error(broken.reason)
       }, listAccounts: async () => [...(account.wasSignedOut ? [{user_id: '@me:x', needs_reauth: true}] : []), ...account.others]},
       encryption: {
-        status: async () => ({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}),
+        status: async () => ({verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true}),
         signOutSafety: async () => ({encryption: {recovery: 'enabled', verification: 'verified', backup_unlocked: true}, backup_uploaded: account.backedUp, has_encrypted_rooms: true}),
       },
     }}
@@ -648,7 +649,7 @@ describe('without Settings open', () => {
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Notifications', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Photos you send', 'Videos you send', 'Notifications', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Notification test', 'Account', 'About'])
     expect(section('Recovery')).toContain('Recovery is on.')
     expect(section('Account')).toContain('@me:x')
     expect(page.querySelector('[aria-label=About] a')?.getAttribute('href')).toMatch(/^https:\/\/github\.com\/Stvad\/achat\/tree\/./)
@@ -702,7 +703,7 @@ describe('Settings', () => {
     useBrowser({serviceWorker: undefined})
     Reflect.deleteProperty(navigator, 'serviceWorker')
     await open('#/screen/settings')
-    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Videos you send', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
+    expect(headings()).toEqual(['Recovery', 'Keyboard shortcuts', 'Photos you send', 'Videos you send', 'Default reaction', 'What others see', 'Voice messages as text', 'Sending files', 'Change achat', 'Extensions', 'Account', 'About'])
   })
 })
 

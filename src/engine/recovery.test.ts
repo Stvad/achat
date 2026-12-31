@@ -4,6 +4,7 @@ import {EngineError} from './engine'
 import type {EncryptionStatusView} from './generated/protocol'
 import {confirmKeySaved, createRecoveryKey, finishStartingOver, replaceRecoveryKey, startOver, toEncryptionStatus, turnOnBackup, unlockWithRecoveryKey, WrongPassword} from './recovery'
 import {isKeyUnsaved, noteUnsavedKey} from './unsavedKey'
+import {signingKeys} from './status.testing'
 
 const ME = '@me:x'
 afterEach(() => {
@@ -27,12 +28,12 @@ const completeAccount = async () => {
 }
 
 const status = (over: Partial<EncryptionStatusView>) =>
-  toEncryptionStatus({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true, ...over} as EncryptionStatusView)
+  toEncryptionStatus({verification: 'verified', recovery: 'enabled', signing_keys: signingKeys(true), backup_unlocked: true, ...over} as EncryptionStatusView)
 
 describe('what the engine’s status means', () => {
   it('is ready only when the device is verified and can read the backup', () => {
     expect(status({})).toBe('ready')
-    expect(status({backup_unlocked: false, cross_signing_ready: false, recovery: 'incomplete'})).toBe('locked')
+    expect(status({backup_unlocked: false, signing_keys: signingKeys(false), recovery: 'incomplete'})).toBe('locked')
     expect(status({verification: 'unverified'})).toBe('locked')
     expect(status({verification: 'unverified', backup_unlocked: false, recovery: 'incomplete'})).toBe('locked')
   })
@@ -43,10 +44,10 @@ describe('what the engine’s status means', () => {
   })
 
   it('tells an account without keys from one whose keys are elsewhere', () => {
-    expect(status({verification: 'unknown', recovery: 'disabled', cross_signing_ready: false})).toBe('new')
+    expect(status({verification: 'unknown', recovery: 'disabled', signing_keys: signingKeys(false)})).toBe('new')
     expect(status({recovery: 'disabled'})).toBe('unfinished')
-    expect(status({verification: 'unverified', recovery: 'disabled', cross_signing_ready: false})).toBe('stranded')
-    expect(status({recovery: 'disabled', cross_signing_ready: false})).toBe('stranded')
+    expect(status({verification: 'unverified', recovery: 'disabled', signing_keys: signingKeys(false)})).toBe('stranded')
+    expect(status({recovery: 'disabled', signing_keys: signingKeys(false)})).toBe('stranded')
   })
 
   it('says nothing until the engine knows', () => {
@@ -252,7 +253,7 @@ describe('replacing the recovery key', () => {
     expect(changes(calls)).toEqual([])
   })
 
-  it.each([{verification: 'unverified'}, {cross_signing_ready: false}])('refuses on a device that holds only part of the identity: %o', async part => {
+  it.each([{verification: 'unverified'}, {signing_keys: {...signingKeys(true), user_signing: false}}])('refuses on a device that holds only part of the identity: %o', async part => {
     const {me, calls} = await completeAccount()
     const {encryption} = me.engine.rpc
     const status = await encryption.status()

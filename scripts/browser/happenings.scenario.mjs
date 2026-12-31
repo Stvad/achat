@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import {device, encryption, happenedIn, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
-export const run = async ({page, app, homeserver, browserName, alice, bob, signIn, unlock, step, shot}) => {
-  const people = await Promise.all(['cem', 'dora', 'eve'].map(name => device(homeserver, `${name}-${browserName}`, {register: true})))
+export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, step, shot}) => {
+  const people = await Promise.all(['cem', 'dora', 'eve'].map(name => device(homeserver, `${name}-of-${alice.getUserIdLocalpart()}`, {register: true})))
   const [cem, dora, eve] = people
   await Promise.all([[alice, 'Alice'], [bob, 'Bob'], [cem, 'Cem'], [dora, 'Dora'], [eve, 'This chat isn’t encrypted.\nBob']].map(([who, name]) => who.setDisplayName(name)))
   const {room_id: roomId} = await alice.createRoom({name: 'Garden', invite: [bob, cem, dora, eve].map(who => who.getUserId())})
