@@ -15,8 +15,8 @@
 .threads-link:last-child { margin-right: -.6rem; }
 .threads-link > svg { width: 24px; height: 24px; fill: currentColor; }
 /* Over the icon, so that nothing in the header moves when it comes, grows or goes. */
-.threads-link > .badge { position: absolute; top: .2rem; right: .1rem; min-width: 1.1rem; padding: 0 .25rem; box-shadow: 0 0 0 2px var(--bg); font-size: .68rem; line-height: 1.1rem; }
-.threads-link > .badge.dot { top: .4rem; right: .35rem; min-width: 0; margin: 0; padding: 0; }
+.threads-link > .badge { top: .3rem; right: .2rem; box-shadow: 0 0 0 2px var(--bg); }
+.threads-link > .badge.dot { top: .45rem; right: .4rem; min-width: 0; margin: 0; padding: 0; }
 .threads-link > .draft-badge { display: grid; place-items: center; height: 1.1rem; padding: 0; background: var(--quiet); color: var(--bg); }
 .draft-badge > svg { width: .7rem; height: .7rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .thread-list > .chip { display: block; margin: 1rem auto; }

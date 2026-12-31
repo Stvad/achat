@@ -1,6 +1,7 @@
 import {useChat, useChatData, useThreadDrafts} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet} from '@/app/extensionPoints'
 import {panelHref, threadHref, useRoute} from '@/app/route'
+import {dropSecondTap} from '@/app/settled'
 import {goTo} from '@/app/shortcuts'
 import {When} from '@/app/When'
 import type {Message, ThreadSummary} from '@/chat/api'
@@ -34,6 +35,7 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
 const LIST = 'threads'
 
 const MOST = 99
+const PENCIL = <svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L6 12.3z" /></svg>
 
 /** In the room's header, always in the same place, because the messages that threads are about can be far back.
  *  Leads to the thread if only one has something new. If that's open already, scrolled up maybe, it leads to all of them. */
@@ -50,16 +52,17 @@ const Threads = ({roomId}: {roomId: string}) => {
   const hasDraft = useThreadDrafts(roomId).size > 0
   if (isInvited) return null // nothing in there can be read yet
   const isOne = only !== null && only !== open && !failed
-  const [sign, said] = failed ? [<span className="badge not-sent-badge">!</span>, 'something wasn’t sent']
-    : unread && mayBeFewer ? [<span className="badge dot" />, 'new']
-    : unread ? [<span className="badge">{unread > MOST ? `${MOST}+` : unread}</span>, `${unread} new`]
-    : hasDraft ? [<span className="badge draft-badge"><svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.500 3.200a1.400 1.400 0 0 1 2 0l.300.300a1.400 1.400 0 0 1 0 2L6 12.300z" /></svg></span>, 'with a draft']
-    : [null, null]
+  const [sign, said, look = ''] = failed ? ['!', 'something wasn’t sent', 'not-sent-badge']
+    : unread && mayBeFewer ? ['', 'new', 'dot']
+    : unread ? [unread > MOST ? `${MOST}+` : unread, `${unread} new`]
+    : hasDraft ? [PENCIL, 'with a draft', 'draft-badge']
+    : []
   const label = [isOne ? 'Thread' : 'Threads', said].filter(Boolean).join(', ')
   return (
-    <a className="icon-button threads-link" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={label} title={label}>
+    <a className="icon-button threads-link" href={isOne ? threadHref(roomId, only) : panelHref(roomId, LIST)} aria-label={label} title={label}
+      onClick={isOne ? dropSecondTap : undefined /* or it would go on to the list, where this leads once the thread is open */}>
       <svg viewBox="0 0 24 24" aria-hidden><path d={THREAD_ICON.path} /></svg>
-      {sign}
+      {said && <span className={`badge ${look}`}>{sign}</span>}
     </a>
   )
 }
