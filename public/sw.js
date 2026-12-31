@@ -711,10 +711,11 @@ const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
   for (const one of await self.registration.getNotifications({tag})) if (!arrived || one.data?.arrived === arrived) one.close()
 }
-/** Not once somebody has signed out, or chose to see less. If that can't be read now, what was read right before still counts. */
-const mayStillSay = async ({roomId, show}) => {
-  const known = await knownOf(roomId)
-  return known.isUnsure || SAYS.indexOf(known.show) >= SAYS.indexOf(show)
+/** Not once somebody has signed out, or chose to see less, or only texts that are certain. What a reaction is about is always the person's own.
+ *  If that can't be read now, what was read right before still counts. */
+const mayStillSay = async ({roomId, show, onlyCertain, reactions}) => {
+  const now = await knownOf(roomId)
+  return now.isUnsure || (SAYS.indexOf(now.show) >= SAYS.indexOf(show) && (!now.onlyCertain || !!onlyCertain || !!reactions))
 }
 /** After an older one has got over a newer one: it knows nothing of the messages since. */
 const putRight = async (tag, race) => {
@@ -749,13 +750,13 @@ const miscounted = async (isSure, done) => {
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
     if (!data?.had || done.has(tag) || coming.has(tag)) continue
-    const {room: {counts}, show, opensAddress} = await knownOf(data.roomId)
+    const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
     if (known.left === 0 && data.isCorrected) one.close()
     // What says too much by now isn't shown again. The app takes it down.
-    if (count !== data.count && SAYS.indexOf(show) >= SAYS.indexOf(data.show)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
+    if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }
 /** Corrects the numbers, because some were read elsewhere. */

@@ -1200,3 +1200,27 @@ it('shows no text that was read by the looser choice, nor one from before, once 
   expect(now(SECRET)[1]).not.toMatch(/one|two/)
   expect(now(SECRET)[1]).toContain('three')
 })
+
+it('shows no text again that was read by the looser choice, once the person has chosen only what’s certain', async () => {
+  const {push, history, kept, tell, shown} = device({decryptMessage: async ({content}) => ({type: 'm.room.message', content: {msgtype: 'm.text', body: content.body}})})
+  for (const body of ['one', 'two']) await push({roomId: SECRET, eventId: `$${body}`, event: {type: 'm.room.encrypted', content: {body}}}, 100)
+  expect(history).toHaveLength(2)
+  kept['/show'] = {show: 'message', onlyCertain: true}
+  await tell(SECRET, ['$one', '$two'], 1, {isSure: true})
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(history).toHaveLength(2)
+  kept['/show'] = {show: 'message'}
+  await tell(SECRET, ['$one', '$two'], 1, {isSure: true})
+  await vi.advanceTimersByTimeAsync(1000)
+  expect([history.length, shown.size], 'as it would otherwise').toEqual([3, 1])
+})
+
+it('takes down what it was just showing again once the person has chosen only what’s certain', async () => {
+  let choose = () => {}
+  const {push, kept, tell, shown} = device({decryptMessage: async ({content}) => ({type: 'm.room.message', content: {msgtype: 'm.text', body: content.body}}), before: async () => choose()})
+  for (const body of ['one', 'two']) await push({roomId: SECRET, eventId: `$${body}`, event: {type: 'm.room.encrypted', content: {body}}}, 100)
+  choose = () => { kept['/show'] = {show: 'message', onlyCertain: true} }
+  await tell(SECRET, ['$one', '$two'], 1, {isSure: true})
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(shown.size).toBe(0)
+})

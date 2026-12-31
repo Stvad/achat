@@ -103,7 +103,7 @@
     const secret = await crypto.subtle.importKey('raw', await turnTo(session.pickle.initial_ratchet, index), 'HKDF', false, ['deriveBits'])
     const keys = new Uint8Array(await crypto.subtle.deriveBits(
       {name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode('MEGOLM_KEYS')}, secret, 80 * 8)) // for AES, for the MAC, and an IV
-    // The signature covers this as well, but not whether the ratchet belongs to it: one from the backup is signed by nobody.
+    // The signature covers this as well, but it alone says that the ratchet belongs to the message.
     if (!isSame((await hmac(keys.slice(32, 64), signed.slice(0, -MAC))).slice(0, MAC), signed.slice(-MAC))) throw named('WrongKey', 'Wrong key')
     const aes = await crypto.subtle.importKey('raw', keys.slice(0, 32), 'AES-CBC', false, ['decrypt'])
     return asJson(await crypto.subtle.decrypt({name: 'AES-CBC', iv: keys.slice(64)}, aes, ciphertext))
@@ -130,7 +130,7 @@
     }
     if (algorithm !== 'm.megolm.v1.aes-sha2') return refuse('error', 'AnotherEncryption')
     const session = await findSession(roomId, sessionId)
-    // A session's id is the key that signs it. The engine doesn't compare them for one from the backup, and then a false one can be in its place.
+    // A session's id is the key that signs it. Compared here, because everything depends on it.
     if (!session || !isSame(signerOf(session), bytes(sessionId))) return void say('no key')
     if (session.room_id !== roomId) return refuse('error', 'AnotherRoom')
     const doubt = onlyCertain && doubtAbout(session, sender)

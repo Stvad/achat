@@ -150,7 +150,7 @@ const WhatTheyShow = ({busy, choose, chooseCertain}: {busy: boolean; choose: (wh
         <input type="checkbox" checked={showsOnlyCertain()} onChange={event => chooseCertain(event.target.checked)} />
         Show the text only if it’s certain who wrote it
       </label>
-      <p className="quiet">Then chats from a bridge, such as Messenger, only say “New message”.</p>
+      <p className="quiet">Then chats from a bridge, such as Messenger, only say “New message”. Chats without encryption show it either way.</p>
     </>}
   </fieldset>
 )
