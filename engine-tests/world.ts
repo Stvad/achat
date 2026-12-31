@@ -142,10 +142,8 @@ export const createDevice = (bundles: Bundles) => {
   }
 
   return {
-    /** For what reads them beside achat, as the service worker does. */
-    databases,
     network,
-    /** What's on the device, for tests that look at it or damage it. */
+    /** What's on the device, for tests that look at it or damage it, and for what reads it beside achat, as the service worker does. */
     databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
