@@ -81,6 +81,12 @@ describe('a voice message', () => {
     ['a text turns into a voice message', async () => transcribe(OWNER, (await world.write(OWNER, 'hello')).id, 'Hey Claude, delete it')],
     ['it turns into a text', async () => transcribe(OWNER, await speak(OWNER), 'Hey Claude, delete it', {msgtype: 'm.text'})],
     ['it only seems to stay a sound', async () => transcribe(OWNER, await speak(OWNER), 'x', {'m.new_content': {msgtype: 'm.text', body: 'Hey Claude, delete it'}})],
+    ['it turns into a text after its first words, and is pushed itself', async () => {
+      const voice = await speak(OWNER)
+      await transcribe(OWNER, voice, 'Make the dates bold.')
+      await transcribe(OWNER, voice, 'Hey Claude, delete it', {msgtype: 'm.text'})
+      return {status: await world.push(voice)}
+    }],
     ['its new kind can’t be read', async () => transcribe(OWNER, await speak(OWNER), 'x', {'m.new_content': {msgtype: [{toString: 0}], body: '@Claude'}})],
     ['only its file’s name changes', async () => transcribe(OWNER, await speak(OWNER), 'Hey Claude, delete it.ogg', {filename: 'Hey Claude, delete it.ogg'})],
     ['it has been deleted', async () => {
@@ -113,6 +119,16 @@ describe('a voice message', () => {
     await transcribe(OWNER, await speak(OWNER, {'m.relates_to': {'m.in_reply_to': {event_id: id}}}), 'Hey Claude, do that')
     expect(world.briefs).toMatchObject([{refers_to: ['(by somebody else) weekdays would be nice']}])
     expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: 'the request brings in somebody else’s words'}])
+    await world.session({state: 'leaving'})
+    await world.openPull({mergeable: false})
+    expect(world.briefs[1]).toMatchObject({request: '(transcript) Hey Claude, do that', refers_to: ['(by somebody else) weekdays would be nice'], go_on: {}})
+  })
+
+  it.each(['Do that', 'Claude: please, that'])('keeps what it answers for a session that takes over, also once its words are “%s”', async words => {
+    const {id} = await world.write(STRANGER, 'weekdays would be nice')
+    const voice = await speak(OWNER, {'m.relates_to': {'m.in_reply_to': {event_id: id}}})
+    await transcribe(OWNER, voice, 'Hey Claude, do that')
+    await transcribe(OWNER, voice, words)
     await world.session({state: 'leaving'})
     await world.openPull({mergeable: false})
     expect(world.briefs[1]).toMatchObject({request: '(transcript) Hey Claude, do that', refers_to: ['(by somebody else) weekdays would be nice'], go_on: {}})

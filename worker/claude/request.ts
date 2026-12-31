@@ -147,8 +147,8 @@ export const answeredBy = (content: Fields): string | null => {
   return typeof id === 'string' && !(relation === 'm.thread' && isFallback === true) ? id : null
 }
 
-/** Of a voice message, only `withFirstWords` tells whether its words count. */
-export const parseRequest = (event: MatrixEvent, claude: string): Request | null => {
+/** What a message says as a request, whether or not it's for Claude. Null if it can't be one. */
+export const readRequest = (event: MatrixEvent, claude: string): Request | null => {
   const {id, type, content} = event
   const {rel_type: relation, event_id: related} = fields(content['m.relates_to'])
   if (type !== 'm.room.message' || !REQUESTS.includes(content.msgtype as string)) return null
@@ -158,7 +158,6 @@ export const parseRequest = (event: MatrixEvent, claude: string): Request | null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
   // Nobody says the @. Until 2026-12-31, achat wrote it for them.
   const addressed = addresses(content, claude) || (isVoice(event) && afterName(textOf(content)) !== null)
-  if (!addressed && !root) return null
   const reply = answeredBy(content)
   return {
     text: seenText(content, claude),
@@ -167,6 +166,12 @@ export const parseRequest = (event: MatrixEvent, claude: string): Request | null
     answers: reply,
     refersTo: [...new Set([root, reply].filter(other => other !== null))],
   }
+}
+
+/** Null if it isn't for Claude. Of a voice message, only `withFirstWords` tells whether its words count. */
+export const parseRequest = (event: MatrixEvent, claude: string): Request | null => {
+  const request = readRequest(event, claude)
+  return request && (request.addressed || request.thread !== event.id) ? request : null
 }
 
 // Pickers offer several, and nobody means to say something else with another one. Not 👍: that's also "seen".

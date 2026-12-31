@@ -3,7 +3,7 @@ import {afterName} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, parseRequest, seenText, textOf, type Request} from './request'
+import {hasLink, isVoice, markSpoken, readRequest, seenText, textOf, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
@@ -181,7 +181,8 @@ const resuming = async ({matrix, runs}: Desk, event: MatrixEvent, request: Reque
 export const goOn = async (desk: Desk, run: Run, pull: number, now: string, others: string[] = []): Promise<{problem?: string; sessionUrl?: string}> => {
   const {matrix, runs, builder, settings} = desk
   const event = await matrix.event(run.event_id)
-  const request = event && parseRequest(event, settings.claude)
+  // Its words may have been changed since, and call nobody now.
+  const request = event && readRequest(event, settings.claude)
   const {texts, lookBecause} = event && request ? await read(desk, event, run.thread_id, (await withOthers(desk, event, request)).request.refersTo, [], run) : {texts: [], lookBecause: null}
   if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
   const {key, hash} = await createKey()
