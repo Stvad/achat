@@ -7,7 +7,10 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 const OLD = 'achat-room-names-v1'
 let device
 beforeEach(() => { device = {indexedDB: new IDBFactory(), stored: new Map()} })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 const never = () => new Promise(() => {})
 const cachesOf = ({stored}) => ({
   has: async name => stored.has(name), delete: async name => stored.delete(name),
@@ -94,17 +97,24 @@ it('takes over all or nothing, and the rest at the next start', async () => {
 
 it('puts nothing old over what’s new, also if it was read before that', async () => {
   await before({'/show': {show: 'message'}, '/texts': [1]})
-  let go
+  let [asked, go] = [0]
+  const held = new Promise(resolve => { go = resolve })
   const slow = start({caches: {open: async name => {
     const cache = await cachesOf(device).open(name)
-    const all = await cache.keys()
-    return {keys: async () => all, match: async path => { const found = await cache.match(path); await new Promise(resolve => { go = resolve }); return found }}
+    return {...cache, match: async path => {
+      const found = await cache.match(path)
+      asked++
+      await held
+      return found
+    }}
   }}}).make()
-  await vi.waitFor(() => expect(go).toBeDefined())
-  await (await start().make()).put('/show', Response.json({show: 'nothing'}))
-  const goOn = setInterval(() => go())
+  await vi.waitFor(() => expect(asked).toBe(2))
+  const quick = await start().make()
+  await quick.put('/show', Response.json({show: 'nothing'}))
+  await quick.delete('/texts')
+  go()
   expect(await json(slow, '/show')).toEqual({show: 'nothing'})
-  clearInterval(goOn)
+  expect(await json(slow, '/texts')).toBeUndefined()
 })
 
 it('knows of what a version before has written since', async () => {
@@ -152,6 +162,7 @@ it('leaves nothing after signing out, and whoever still has it brings nothing ba
 const FAILS = () => { throw new Error('The browser gave up.') }
 it.each([['fails', FAILS], ['never answers', never]])('forgets the rest at signing out if one step %s', async (_, instead) => {
   useFakeTimers()
+  vi.stubGlobal('document', {}) // a page waits longer for all else
   const asDatabase = instead === FAILS ? FAILS : () => ({})
   for (const [over, left] of [[{caches: {delete: async () => instead()}}, [[], 1]], [{indexedDB: {open: asDatabase}}, [[], 0]]]) {
     await (await start().make()).put('/show', Response.json(1))
