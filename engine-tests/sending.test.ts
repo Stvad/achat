@@ -52,11 +52,11 @@ it('sends at the next start what was on its way when the system ended achat: a m
   const mine = await before.sent('my old words')
 
   const letGo = hold(request => isSend(request) || isUpload(request))
-  await before.say('on its way')
   await before.chat.changes.edit(mine, {body: 'my new words'})
   await before.chat.reactions.toggle(before.find('are you coming?')!, '❤️')
   await before.chat.attachments.send(roomId, {file: new File(['some notes'], 'notes.txt', {type: 'text/plain'})})
-  before.cutOff()
+  await before.say('on its way')
+  before.cutOff() // at once: from here on achat doesn't keep the words itself any more
 
   const {find, chat, sent} = await start()
   await soon(() => expect(['on its way', 'my new words', 'notes.txt'].map(body => find(body)?.body)).not.toContain(undefined))

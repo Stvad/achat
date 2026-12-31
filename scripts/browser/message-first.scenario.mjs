@@ -2,7 +2,7 @@
 // All the rest is in engine-tests/messageFirst.test.ts.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {alwaysTakePictures, chooseFiles, openRoom, until} from './fixture.mjs'
+import {alwaysTakePictures, chooseFiles, decrypted, openRoom, until} from './fixture.mjs'
 
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
@@ -24,15 +24,8 @@ export const run = async ({browserName, page, app, gate, bob, roomId, signIn, un
     await staging.getByRole('button', {name: 'Send', exact: true}).click()
     await staging.waitFor({state: 'hidden'})
   }
-  const asBob = {headers: {Authorization: `Bearer ${bob.getAccessToken()}`}}
   /** What Bob's app gets, decrypted. Null while it isn't there. */
-  const fetched = async name => {
-    const {url, key, iv} = got(name).getContent().file
-    const answer = await fetch(`${bob.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true)}&timeout_ms=100`, asBob)
-    if (!answer.ok) return null
-    const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
-    return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, await answer.arrayBuffer()))
-  }
+  const fetched = name => decrypted(bob, got(name).getContent().file, 100)
   const isDelivery = ({method, path}) => method === 'PUT' && /\/media\/v3\/upload\//.test(path)
   /** All of the file is taken at once, and then nothing happens until the test says so. */
   const holdDeliveries = begun => {

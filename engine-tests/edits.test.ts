@@ -4,9 +4,15 @@ import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
 import {isSend, refusal, together} from './together.ts'
 
+/** Answers the sends for which `answer` gives something, by their number. All else goes to the server. */
+const answerSends = (answer: (count: number) => Response | null) => {
+  let count = 0
+  return Object.assign(async (request: Request, send: (request: Request) => Promise<Response>) => (isSend(request) && answer(++count)) || send(request), {count: () => count})
+}
+
 const dinner = async () => {
   const all = await together()
-  const {start, bob, roomId, changedTo} = all
+  const {start, got, roomId, changedTo} = all
   const open = async () => {
     const achat = await start()
     const {chat, sent} = achat
@@ -21,7 +27,7 @@ const dinner = async () => {
     }
   }
   const bobHas = (body: string) => soon(() => expect(changedTo()).toEqual([body]))
-  const said = (body: string) => soon(() => expect(bob.getRoom(roomId)!.getLiveTimeline().getEvents().some(event => event.getContent().body === body)).toBe(true))
+  const said = (body: string) => soon(() => expect(got(body)).toBe(1))
   const achat = await open()
   await achat.say('dinner at 7')
   await achat.sent('dinner at 7')
@@ -57,11 +63,6 @@ it('gives way to a later change from another device, also when nobody was lookin
   await soon(() => expect(chat.messages(roomId).find(message => message.eventId === eventId)?.body).toBe('dinner at 7'))
 })
 
-const putsOf = (answer: (count: number) => Response | null) => {
-  let count = 0
-  return Object.assign(async (request: Request, send: (request: Request) => Promise<Response>) => (isSend(request) && answer(++count)) || send(request), {count: () => count})
-}
-
 it('takes a refused change back, keeps its words also after a restart, and sends them once somebody goes on with them', async () => {
   const {achat, open, refuse, bobHas, roomId} = await dinner()
   refuse(isSend, 1)
@@ -82,17 +83,13 @@ it('takes a refused change back, keeps its words also after a restart, and sends
 })
 
 it('says nothing of a refused change that a newer one has replaced', async () => {
-  const {achat, open, phone, bobHas} = await dinner()
-  const both = Promise.withResolvers<void>()
-  const puts = putsOf(count => (count === 1 ? refusal(403, 'M_BAD_JSON') : null))
-  phone.network.between = async (request, send) => {
-    if (isSend(request)) await both.promise
-    return puts(request, send)
-  }
+  const {achat, open, hold, bobHas} = await dinner()
+  const puts = answerSends(count => (count === 1 ? refusal(403, 'M_BAD_JSON') : null))
+  const letGo = hold(isSend, puts)
   await achat.edit('dinner at 7', 'dinner at 8')
   await achat.edit('dinner at 8', 'dinner at 9')
   expect(achat.find('dinner at 9')?.isChanging).toBe(true)
-  both.resolve()
+  letGo()
   await bobHas('dinner at 9')
   await achat.stop()
   const {sent, refused} = await open()
@@ -114,7 +111,7 @@ it('goes on with what’s written after a refused change, also if that was refus
   await achat.edit('dinner at 7', 'dinner at 9')
   await achat.edit('dinner at 9', 'dinner at 10')
   achat.cutOff()
-  phone.network.between = putsOf(count => (count === 2 ? refusal(400, 'M_BAD_JSON') : null))
+  phone.network.between = answerSends(count => (count === 2 ? refusal(400, 'M_BAD_JSON') : null))
   const {chat, refused, sent, say, stop} = await open()
   await soon(() => expect(refused()).toEqual(['dinner at 10']))
   await sent('dinner at 9')
@@ -130,24 +127,20 @@ it('goes on with what’s written after a refused change, also if that was refus
 
 // The engine doesn't say so by itself, and sends nothing more in the room. After half a minute with a connection achat asks it.
 it('hears of a refusal also if achat ended just then', async () => {
-  const {achat, open, phone, said} = await dinner()
-  const puts = putsOf(() => refusal(400, 'M_BAD_JSON'))
+  const {achat, open, hold, phone, said, changedTo} = await dinner()
+  const puts = answerSends(() => refusal(400, 'M_BAD_JSON'))
   const until = (wanted: string) => new Promise<void>(resolve => { achat.engine.onEditNews(({fate}) => { if (fate === wanted) resolve() }) })
   const [goesOut, isRefused] = [until('sending'), until('refused')]
-  const answer = Promise.withResolvers<void>()
-  phone.network.between = async (request, send) => {
-    if (isSend(request)) await answer.promise
-    return puts(request, send)
-  }
+  const letGo = hold(isSend, puts)
   await achat.edit('dinner at 7', 'dinner at 8')
   await goesOut
   achat.chat.dispose() // from here on the chat hears nothing
-  answer.resolve()
+  letGo()
   await isRefused
   await achat.engine.stop()
   achat.cutOff()
 
-  phone.network.between = null
+  phone.network.between = async (request, send) => (isSend(request) && (await request.clone().text()).includes('m.replace') ? puts(request, send) : send(request))
   const {engine, refused, sent, say, skip} = await open()
   const answered = new Promise<void>(resolve => { engine.onRoomsAnswered(is => { if (is) resolve() }) })
   await sent('dinner at 8')
@@ -156,7 +149,7 @@ it('hears of a refusal also if achat ended just then', async () => {
   skip(30_000)
   await soon(() => expect(refused()).toEqual(['dinner at 8']))
   await sent('dinner at 7')
-  expect(puts.count(), 'it isn’t sent again for that').toBe(1)
   await say('and a torch')
   await said('and a torch')
+  expect([puts.count(), changedTo()], 'it isn’t sent again for that').toEqual([1, []])
 })

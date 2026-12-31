@@ -1,10 +1,9 @@
 // Large files, which come after their message (docs/decisions/0030-the-message-first.md): what friends get, and that it gets there whatever comes between. What the
 // browser delivers without achat is in scripts/browser/message-first.scenario.mjs, and the words for all of it in src/features/media/uploadBar.test.ts.
 import {expect, it} from 'vitest'
-import type {Message} from '../src/chat/api.ts'
 import {soon} from './achat.ts'
 import {asksForAddress, bytes, fileOf, isDelivery, sendingFiles} from './sendingFiles.ts'
-import {PASSWORD, uploadEncrypted} from './shared.ts'
+import {PASSWORD, post, uploadEncrypted} from './shared.ts'
 import {isSend, refusal} from './together.ts'
 
 it('brings the message of a large file and what’s written after it at once, and the file after them', async () => {
@@ -74,7 +73,7 @@ it('ends the delivery when the message is deleted', async () => {
     return new Promise(() => {})
   }
   await sendFile('regret.bin', 3.4e6)
-  const message: Message = await sent('regret.bin')
+  const message = await sent('regret.bin')
   await soon(() => expect([begun, way('regret.bin')?.isIn]).toEqual([1, false]))
   await chat.changes.delete(message)
   await ended.promise
@@ -89,11 +88,19 @@ it('says of a friend’s file that it’s still on its way, and opens it once it
   const asBob = {authorization: `Bearer ${bob.getAccessToken()}`}
   const here = await uploadEncrypted(bob, bytes(5000))
   const locked = await (await fetch(bob.mxcUrlToHttp(here.url, undefined, undefined, undefined, false, true, true)!, {headers: asBob})).arrayBuffer()
-  const {content_uri: url} = await (await fetch(`${bob.baseUrl}/_matrix/media/v1/create`, {method: 'POST', headers: asBob})).json() as {content_uri: string}
+  const {content_uri: url} = await (await post(`${bob.baseUrl}/_matrix/media/v1/create`, bob.getAccessToken()!)).json() as {content_uri: string}
   await bob.sendEvent(roomId, 'm.room.message' as never, {msgtype: 'm.file', body: 'his.bin', file: {...here, url}, info: {size: 5000}} as never)
   await soon(() => expect(find('his.bin')).toBeDefined())
-  // The server itself would wait for 20 seconds before it says so.
-  phone.network.between = (request, send) => send(request.url.includes('/download/') && !request.url.includes('timeout_ms') ? new Request(`${request.url}${request.url.includes('?') ? '&' : '?'}timeout_ms=100`, request) : request)
+  // The server itself would wait for 20 seconds before it says so, and Cloudflare, which stands before matrix.org, puts a page of its own in place of that, which a browser
+  // hides from achat as if the connection had failed.
+  phone.network.between = async (request, send) => {
+    if (!request.url.includes('/download/')) return send(request)
+    const at = new URL(request.url)
+    if (!at.searchParams.has('timeout_ms')) at.searchParams.set('timeout_ms', '100')
+    const answer = await send(new Request(at, request))
+    if (answer.status === 504) throw new TypeError('Failed to fetch')
+    return answer
+  }
   const notYet = Promise.withResolvers<void>()
   const opened = chat.media(find('his.bin')!, notYet.resolve)
   await notYet.promise
@@ -115,9 +122,10 @@ it('keeps the order in which things were written, whether the server gives an ad
 
 it('sends the file first where somebody from another server is, such as a bridge', async () => {
   const {open, fetched, got, homeserver, phone, bob, roomId} = await sendingFiles()
-  const {access_token: token, user_id: bridge} = await (await fetch(`${homeserver}/_matrix/client/v3/register`, {method: 'POST', body: JSON.stringify({username: `bridge-${process.pid}-${Date.now()}`, password: PASSWORD, auth: {type: 'm.login.dummy'}})})).json() as {access_token: string; user_id: string}
+  const registered = await post(`${homeserver}/_matrix/client/v3/register`, null, {username: `bridge-${process.pid}-${Date.now()}`, password: PASSWORD, auth: {type: 'm.login.dummy'}})
+  const {access_token: token, user_id: bridge} = await registered.json() as {access_token: string; user_id: string}
   await bob.invite(roomId, bridge)
-  await fetch(`${homeserver}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, {method: 'POST', headers: {authorization: `Bearer ${token}`}, body: '{}'})
+  await post(`${homeserver}/_matrix/client/v3/join/${encodeURIComponent(roomId)}`, token)
   // It has no part in this except that it's there, so only achat has to take it for one from elsewhere.
   const elsewhere = '@bridge:elsewhere.example'
   const early: string[] = []

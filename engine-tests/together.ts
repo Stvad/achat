@@ -1,6 +1,7 @@
 // Alice's achat and Bob's app in one room, for tests about what goes from her to him, and what gets in its way.
 import {people, soon} from './achat.ts'
 
+type Send = (request: Request) => Promise<Response>
 /** What sends a message, an edit or a reaction. */
 export const isSend = ({method, url}: Request) => method === 'PUT' && /\/send\//.test(url)
 /** What puts a file on the server the usual way: before its message. */
@@ -35,16 +36,15 @@ export const together = async () => {
     got: (body: string, id = roomId) => events(id).filter(event => event.getContent().body === body).length,
     /** What Bob sees a message changed to. */
     changedTo: () => events().flatMap(event => (event.replacingEvent()?.getContent()['m.new_content'] as {body: string} | undefined)?.body ?? []),
-    /** From here on, requests of this kind wait until the returned function is called. */
-    hold: (isHeld: (request: Request) => boolean) => {
+    /** From here on, requests of this kind wait until the returned function is called. `then` is what becomes of them after that. */
+    hold: (isHeld: (request: Request) => boolean, then: (request: Request, send: Send) => Promise<Response> = (request, send) => send(request)) => {
       const {promise, resolve} = Promise.withResolvers<void>()
       let count = 0
       network.between = async (request, send) => {
-        if (isHeld(request)) {
-          count++
-          await promise
-        }
-        return send(request)
+        if (!isHeld(request)) return send(request)
+        count++
+        await promise
+        return then(request, send)
       }
       return Object.assign(resolve, {count: () => count})
     },

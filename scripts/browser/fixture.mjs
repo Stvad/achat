@@ -246,7 +246,6 @@ export const startGate = async homeserver => {
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told) say(`is for the scenario: ${typeof told === 'string' ? told : Object.keys(told).join(', ')}`)
     if (told === 'cut') return response.destroy()
-    if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
       await passRenamed(gate, homeserver, incoming, body, response)
@@ -462,11 +461,12 @@ export const uploadEncrypted = async (client, bytes) => {
   return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
 }
 
-/** The other way round, from what a message has as its `file`. */
-export const decrypted = async (client, {url, key, iv}) => {
-  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
+/** The other way round, from what a message has as its `file`. Null if the server doesn't have it, for which it waits that long. */
+export const decrypted = async (client, {url, key, iv}, waitMs = 20_000) => {
+  const answer = await fetch(`${client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true)}&timeout_ms=${waitMs}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  if (!answer.ok) return null
   const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
-  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
+  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, await answer.arrayBuffer()))
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}

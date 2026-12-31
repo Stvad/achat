@@ -27,22 +27,17 @@ const asAdmin = async () => {
 }
 
 it('deletes what somebody else wrote, and brings it back and says so if the server refuses', async () => {
-  const {chat, find, refuse, refused, his, isGoneForBob, phone, say, got} = await asAdmin()
+  const {chat, find, hold, refused, his, isGoneForBob, phone, say, got} = await asAdmin()
   const rude = await his('something rude')
   for (const status of [403, 400]) {
-    const answer = Promise.withResolvers<void>()
-    phone.network.between = async (request, send) => {
-      if (!isDeletion(request)) return send(request)
-      await answer.promise
-      return refusal(status, 'M_UNKNOWN')
-    }
+    const letGo = hold(isDeletion, async () => refusal(status, 'M_UNKNOWN'))
     await chat.changes.delete(rude)
     await soon(() => expect(find('something rude')).toBeUndefined())
-    answer.resolve()
+    letGo()
     await soon(() => expect(refused.splice(0)).toEqual(['something rude']))
     await soon(() => expect(find('something rude')).toBeDefined())
   }
-  refuse(isDeletion, 0)
+  phone.network.between = null
   await say('still here') // the refused one holds up nothing
   await soon(() => expect(got('still here')).toBe(1))
   await chat.changes.delete(rude)

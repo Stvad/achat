@@ -27,10 +27,13 @@ describe('without a connection', () => {
     await soon(() => expect(again.chat.messages(roomId).filter(({mine}) => mine)).toHaveLength(3))
     phone.network.setOnline(true)
     const said = () => contents().filter(({body}) => body !== 'written before achat existed').map(({msgtype}) => msgtype)
-    await soon(() => expect(said().filter(Boolean)).toEqual(['m.image', 'm.text', 'm.audio']))
+    await soon(() => expect(said().filter(Boolean)).toHaveLength(3))
+    await again.say('the last one') // whatever was sent twice came before it
+    await soon(() => expect(contents().at(-1)?.body).toBe('the last one'))
+    expect(said()).toEqual(['m.image', 'm.text', 'm.audio', 'm.text'])
     const photo = await decrypted(bob, contents().find(({body}) => body === 'from the tower')!.file as EncryptedFile)
-    expect(photo.includes('2026:12:25 10:11:12')).toBe(true)
-    expect(photo.equals(Buffer.from(fromParis)), 'without the place').toBe(false)
+    expect(photo!.includes('2026:12:25 10:11:12')).toBe(true)
+    expect(photo!.equals(Buffer.from(fromParis)), 'without the place').toBe(false)
   })
 
   it('takes out one that waits, and what was written after it goes on', async () => {
@@ -80,7 +83,8 @@ describe('the file first', () => {
 
     const again = await open()
     await soon(() => expect(failed(again)).toHaveLength(1))
-    expect(again.chat.room(roomId)?.unsent).not.toBeNull()
+    // After a restart that's all that says so in the list of rooms. It's what waits behind the refused one.
+    await soon(() => expect(again.chat.room(roomId)).toMatchObject({unsent: 'failed', preview: 'You: look at this'}))
     await again.chat.outbox.drop(again.find('hike.bin')!)
     await soon(() => expect(got('look at this')).toBe(1))
 
@@ -111,6 +115,7 @@ describe('the file first', () => {
     await soon(() => expect(way('film.bin')).toMatchObject({size: SIZE, sent: 0, allOutAt: null, isIn: false}))
     begin.resolve()
     await soon(() => expect(way('film.bin')).toMatchObject({sent: SIZE, allOutAt: expect.any(Number), isIn: false}))
+    expect(sent.some(now => now > 0 && now < SIZE), 'also on the way').toBe(true)
     expect(sent, 'never less than before').toEqual(sent.toSorted((a, b) => a - b))
     expect(got('film.bin')).toBe(0)
     answer.resolve()

@@ -14,7 +14,7 @@
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
-- For what goes from Alice to Bob, `together()` (`together.ts`) also has holding back and refusing requests of a kind, and `sendingFiles()` (`sendingFiles.ts`) files.
+- `together()` (`together.ts`) is for what goes from Alice to Bob: `hold` keeps requests of one kind waiting, `refuse` has the server say no to them. `sendingFiles()` (`sendingFiles.ts`) adds files.
 - `skip(ms)` lets the page's timers that wait for no longer than that go off now. The worker's go on as they are.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.

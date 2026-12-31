@@ -772,8 +772,7 @@ describe('erasing this device in a browser whose storage process ends over it, s
     channelsDie()
     const uploads = ['achat.uploads', 'achat.upload-speeds']
     for (const key of ['achat.erasing', ...uploads]) localStorage.setItem(key, '[1]')
-    const forget = vi.fn(async () => true)
-    vi.stubGlobal('caches', {delete: forget, has: async () => false, keys: async () => [], match: async () => undefined, open: async () => ({keys: async () => [], match: async () => undefined, delete: async () => false})})
+    const forget = vi.spyOn(caches, 'delete')
     await start()
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 3000)
     expect(uploads.map(key => localStorage.getItem(key))).toEqual([null, null])

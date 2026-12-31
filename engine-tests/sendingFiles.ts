@@ -17,19 +17,16 @@ export const sendingFiles = async () => {
   const contents = () => events().map(event => event.getContent())
   const names = () => contents().map(content => (content.filename ?? content.body) as string)
   /** What Bob gets of it. Null while the server doesn't have it. */
-  const fetched = async (name: string): Promise<Uint8Array | null> => {
+  const fetched = async (name: string) => {
     const file = contents().find(content => (content.filename ?? content.body) === name)?.file as EncryptedFile | undefined
-    if (!file) return null
-    const to = `${bob.mxcUrlToHttp(file.url, undefined, undefined, undefined, false, true, true)}&timeout_ms=0`
-    const {ok} = await fetch(to, {headers: {authorization: `Bearer ${bob.getAccessToken()}`}})
-    return ok ? new Uint8Array(await decrypted(bob, file)) : null
+    return file ? decrypted(bob, file, 0) : null
   }
   return {
     ...all, contents, names, fetched,
     arrives: (name: string, size: number) => soon(async () => expect(Buffer.compare(await fetched(name) ?? new Uint8Array(), bytes(size)), `${name} is there, whole`).toBe(0)),
     /** An older server, which knows a file's address only once it has the file. `next` sees what's left. */
-    withoutAddresses: (next: typeof phone.network.between = null) => {
-      phone.network.between = async (request, send) => (asksForAddress(request) ? refusal(404, 'M_UNRECOGNIZED') : next ? next(request, send) : send(request))
+    withoutAddresses: (next: NonNullable<typeof phone.network.between>) => {
+      phone.network.between = async (request, send) => (asksForAddress(request) ? refusal(404, 'M_UNRECOGNIZED') : next(request, send))
     },
     /** achat with a connection, and with what it has to know to send a file after its message. */
     open: async () => {
@@ -39,7 +36,7 @@ export const sendingFiles = async () => {
       await achat.chat.people.inRoom(roomId)
       return {
         ...achat,
-        sendFile: (name: string, size: number, more = {}) => achat.chat.attachments.send(roomId, {file: fileOf(name, size), ...more}),
+        sendFile: (name: string, size: number) => achat.chat.attachments.send(roomId, {file: fileOf(name, size)}),
         way: (name: string) => {
           const message = achat.find(name)
           return message ? achat.chat.uploads.of(message) : null
