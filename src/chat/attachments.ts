@@ -8,7 +8,7 @@ import {serverOf} from './address'
 import type {ChatCore} from './core'
 import {createLocation, type Location} from './location'
 import {toOutgoing} from '../../shared/markdown'
-import {isHeic, measure, showable, UNMEASURED} from './measure'
+import {isHeic, measure, showable, THUMBNAIL_PX, UNMEASURED} from './measure'
 import {safeMimeType} from './mimeType'
 import {takeOutLocation, withPlaceOf} from './placeInFile'
 import {inTime} from './people'
@@ -68,7 +68,9 @@ export interface Attachments {
 /** Larger claims are nonsense, and would make nonsense of the layout. */
 const MAX_SIDE = 100_000
 const MAX_WAVEFORM = 1024
-const PREVIEW_PX = 960
+/** Synapse has none larger than 800 × 600 unless it's told to, and that's 450 × 600 for a tall one: too little to be sharp. A file up to
+ *  this size comes whole instead. */
+const LIGHT_FILE = 500_000
 /** The engine has them already, unless the chat was never open. */
 const MEMBERS_MS = 3000
 const BLUR_PX = 32
@@ -179,7 +181,8 @@ export const createAttachments = (core: ChatCore, handingOver: (roomId: string, 
       if (typeof thumbnail === 'string' && !animated) return new Blob([await engine.media(thumbnail)], {type: 'image/jpeg'})
       if (message.kind === 'm.video') return null
       // The server can make a smaller one only of files that aren't encrypted. Otherwise it's the whole file.
-      return waitForFile(engine, message, undefined, animated ? 0 : PREVIEW_PX)
+      const isLight = (message.attachment?.size ?? Infinity) <= LIGHT_FILE
+      return waitForFile(engine, message, undefined, animated || isLight ? 0 : THUMBNAIL_PX)
     },
     blur: ({attachment}) => {
       if (!attachment?.blurhash) return null
