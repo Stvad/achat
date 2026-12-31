@@ -6,7 +6,7 @@ import {followTimers} from './timers.testing'
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- to see that something doesn't happen
 
 it('ends the timers that are left when a test file has ended, and no others', async () => {
-  const own = {setTimeout, setInterval} as unknown as Parameters<typeof followTimers>[0]
+  const own = {setTimeout, setInterval}
   const end = followTimers(own)
   const [soon, late, often] = [vi.fn(), vi.fn(), vi.fn()]
   own.setTimeout(soon, 0, 'given')

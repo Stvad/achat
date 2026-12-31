@@ -1,10 +1,9 @@
-import {afterAll} from 'vitest'
-
 type Start = (act: (...given: unknown[]) => void, ms?: number, ...given: unknown[]) => ReturnType<typeof setTimeout>
 type Timers = Record<'setTimeout' | 'setInterval', Start>
 
 /** Follows the timers that begin there. What it returns ends those that are left, and any that begin later, as from a promise that was still under way. */
-export const followTimers = (timers: Timers): (() => void) => {
+export const followTimers = (within: object): (() => void) => {
+  const timers = within as Timers
   const left = new Set<ReturnType<typeof setTimeout>>()
   let isOver = false
   const {setTimeout: once, setInterval: often} = timers
@@ -26,6 +25,3 @@ export const followTimers = (timers: Timers): (() => void) => {
     left.forEach(timer => clearTimeout(timer))
   }
 }
-
-// For every test file (vitest.config.ts): a page that's closed has no timers any more.
-afterAll(followTimers(globalThis as unknown as Timers))
