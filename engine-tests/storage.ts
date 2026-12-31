@@ -41,3 +41,20 @@ export const openDatabases = (device: IDBFactory) => {
 /** The classes that go with it. */
 export const DATABASES = Object.fromEntries(Object.entries(fake).filter(([name]) => name.startsWith('IDB')))
 export const createDatabases = () => new fake.IDBFactory()
+
+/** The browser's cache of answers, by their address. As in a browser, each look gives a new copy. */
+export const createCaches = () => {
+  const all = new Map<string, Map<string, Response>>()
+  const open = async (name: string) => {
+    const kept = all.get(name) ?? new Map<string, Response>()
+    all.set(name, kept)
+    return {
+      match: async (address: string) => kept.get(address)?.clone(), put: async (address: string, answer: Response) => void kept.set(address, answer),
+      keys: async () => [...kept.keys()].map(address => new Request(address)), delete: async (address: string) => kept.delete(address),
+    }
+  }
+  return {
+    open, has: async (name: string) => all.has(name), keys: async () => [...all.keys()], delete: async (name: string) => all.delete(name),
+    match: async (address: string) => [...all.values()].find(kept => kept.has(address))?.get(address)?.clone(),
+  }
+}

@@ -13,17 +13,19 @@
 
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
-- `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request, and can hold it back, change it or refuse it.
+- `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
+- For what goes from Alice to Bob, `together()` (`together.ts`) also has holding back and refusing requests of a kind, and `sendingFiles()` (`sendingFiles.ts`) files.
+- `skip(ms)` lets the page's timers that wait for no longer than that go off now. The worker's go on as they are.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.
 
-`world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network. `world.test.ts` checks that this is as strict as a browser where tests rely on it.
+`world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.
 
 **What it can't show**
 - How Safari's or Chromium's storage behaves. This one (`fake-indexeddb`) is in memory, and never fails or hangs by itself.
 - The service worker, and what's on the screen.
 - Searching in encrypted rooms, whose index has a worker of its own.
-- Sending files: the engine's uploads need `XMLHttpRequest`, which isn't there yet.
-- What achat keeps in the browser's cache, such as the largest file that the server takes: here that forgets everything.
+- What a browser draws or plays: photos and films go out without a size, a small picture or a length.
+- What a browser delivers in the background, or the service worker once achat is closed.
 - What a page may not see or load (CORS, the content security policy), and that a browser tells a page when it's hidden or closed.

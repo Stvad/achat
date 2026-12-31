@@ -14,7 +14,8 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 }
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted} = fixture as {
+export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
+export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard, uploadEncrypted, decrypted, verify} = fixture as {
   PASSWORD: string
   encryption: {type: string; state_key: string; content: object}
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
@@ -23,6 +24,10 @@ export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUp
   setUpPeople(homeserver: string, name: string): Promise<People>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
-  uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
+  uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<EncryptedFile>
+  /** The other way round. Rejects while the server doesn't have it. */
+  decrypted(client: MatrixClient, file: EncryptedFile): Promise<Buffer>
+  /** On Alice's other device. */
+  verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
 }

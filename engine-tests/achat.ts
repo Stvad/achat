@@ -24,7 +24,7 @@ export const people = async () => {
   const phone = createDevice(bundles)
   /** achat, freshly started on this device of Alice's. */
   const open = async () => {
-    const {achat, close} = phone.openPage()
+    const {achat, close, skip} = phone.openPage()
     onTestFinished(close)
     const engine = achat.startEngine()
     engine.onCrash(why => crashed.reject(new Error(`The engine crashed: ${why}`)))
@@ -36,7 +36,7 @@ export const people = async () => {
     const me = {engine, session: session!}
     const chat = achat.createEngineChat(engine, {userId: me.session.user_id, deviceId: me.session.device_id})
     return {
-      me, engine, chat, recovery: achat.recovery,
+      me, engine, chat, recovery: achat.recovery, skip,
       /** Only then can somebody open it. */
       untilItHas: (roomId: string) => soon(() => { if (!chat.room(roomId)) throw new Error('The room isn’t in the list') }),
       /** What he sends before that isn't encrypted for this device. */
