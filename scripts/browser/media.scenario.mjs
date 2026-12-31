@@ -363,7 +363,9 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await (await pressLong(page, uncovered)).getByRole('button', {name: 'Forward'}).click()
   await page.locator('.pick', {hasText: 'Secret plans'}).click()
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
-  await until('Bob to get it, still hidden', () => received('m.image').some(content => content.body === 'they-marry.png' && content[HIDDEN] === true))
+  const hers = await until('Bob to get it', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
+    .filter(event => event.getSender() !== bob.getUserId()).map(event => event.getContent()).find(({body}) => body === 'they-marry.png'))
+  assert.equal(hers[HIDDEN], true, 'still hidden')
   step('a hidden photo has its place before it’s shown, and is still hidden for whoever gets it from here')
 
   // As on a computer whose browser can show PDFs. Most of those in the tests can't, and download what they're given. WebKit on a Mac shows it.

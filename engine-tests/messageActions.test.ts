@@ -1,5 +1,5 @@
-// What can be done with a message, as others get it. The menu, the text box and the questions before it are in src/features/messageActions.test.tsx, src/app/Composer.test.tsx and
-// src/features/menuOrder.test.ts.
+// What can be done with a message, as others get it. The question before deleting is in src/features/messageActions.test.tsx, the menu in src/features/menuOrder.test.ts,
+// and the draft that comes back after a change in src/app/composers.test.ts.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 import {refusing} from './refusing.ts'
