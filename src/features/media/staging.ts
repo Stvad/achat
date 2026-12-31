@@ -1,5 +1,6 @@
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, MadePhotos, Mention, Message, OutgoingText, PlaceIn} from '@/chat/api'
+import {withoutKeys} from '@/chat/withoutKeys'
 import {hide, isHidden, keepFile, shownName, toFile} from '../keptFile'
 import {DEFAULT_PHOTO_SIZE, readPhotoSize, type SentPhotoSize} from './photoSetting'
 import {DEFAULT_SIZE, fits, isWorthIt, planFor, type Looked, type Plan, type VideoSize} from './smaller/plan'
@@ -136,8 +137,8 @@ interface Answering {
   ids: readonly number[]
   to: Message | undefined
 }
-/** Without what isn't needed to send it, as the text box keeps it. The content of a file has its key. */
-const packAnswering = ({ids, to}: Answering) => ({ids, to: to ? {...to, content: {}} : null})
+/** Without what isn't needed to send it, as the text box keeps it. */
+const packAnswering = ({ids, to}: Answering) => ({ids, to: to ? withoutKeys(to) : null})
 const toAnswering = (kept: unknown): Answering | null => {
   const {ids, to} = (kept ?? {}) as {ids?: unknown; to?: Partial<Message> | null}
   if (!Array.isArray(ids)) return null

@@ -13,6 +13,8 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 
 const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn()]
 let lost: Place | null
+/** The view has gone elsewhere, and `lost` is from before that. */
+let hasGone: boolean
 let root: Root
 let stay: () => void
 const atBottom = {current: false}
@@ -22,7 +24,7 @@ const goToBottom = vi.fn(() => {
 })
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  stay = useKeepPlace('!r', scroller, [], {lost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
   return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
@@ -38,7 +40,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   vi.clearAllMocks()
-  isHeldUp = false
+  isHeldUp = hasGone = false
   atBottom.current = false
   search = Promise.withResolvers()
   lost = {eventId: '$7', top: 120}
@@ -59,6 +61,22 @@ it('goes back once the place is found, and drawn', async () => {
   expect(goTo).not.toHaveBeenCalled()
   await draw()
   isBack()
+  expect(doubt).not.toHaveBeenCalled()
+})
+
+it('leaves the view where it has just gone, when the place is drawn at the same time', async () => {
+  await draw({drawn: false})
+  await find()
+  hasGone = true
+  await draw()
+  expect(goTo).not.toHaveBeenCalled()
+})
+
+it('leaves the view where it has just gone, when the server refuses at the same time', async () => {
+  await draw()
+  hasGone = isHeldUp = true
+  await draw()
+  expect(goToBottom).not.toHaveBeenCalled()
   expect(doubt).not.toHaveBeenCalled()
 })
 

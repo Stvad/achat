@@ -849,7 +849,7 @@ describe('a video that can be smaller', () => {
   it('is still the answer after achat closed', async () => {
     const device = createDevice()
     const short = new File([new Uint8Array(MB)], 'short.mov', {type: 'video/quicktime'})
-    const [first, second] = [{roomId: '!a', eventId: '$1', senderId: '@b:x', content: {url: 'secret'}}, {roomId: '!a', eventId: '$2', senderId: '@b:x'}] as unknown as Message[]
+    const [first, second] = [{roomId: '!a', eventId: '$1', senderId: '@b:x', content: {url: 'secret'}, replyTo: {picture: {content: {source: 'secret'}}}}, {roomId: '!a', eventId: '$2', senderId: '@b:x'}] as unknown as Message[]
     const before = setUp({device})
     await before.staging.add('!a', [short])
     const answered = vi.fn(() => expect(JSON.stringify([...device.reopen().saved('files-answer')]), 'before the text box lets go').toContain('$1'))
