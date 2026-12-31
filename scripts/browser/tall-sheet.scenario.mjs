@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, menuOf, openRoom, openSettings, plainText, pressLong, until, verify} from './fixture.mjs'
+import {addExtension, device, encryption, menuOf, openRoom, openSettings, plainText, post, pressLong, until, verify} from './fixture.mjs'
 import {contrastOfSigns} from './signs.mjs'
 
 const BACKGROUND = '#f3e9dc'
@@ -38,12 +38,58 @@ const clickThere = async (page, locator) => {
   await page.mouse.click(...(await boxOf(locator)).middle)
 }
 
-export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const [{room_id: another}] = await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
   await alice.sendTextMessage(another, 'a message that is much too long for one line of the list, whatever the phone')
+  const {room_id: tent} = await alice.createRoom({name: 'Tent', invite: [bob.getUserId()], is_direct: true, initial_state: [encryption]})
+  await bob.joinRoom(tent)
+  await alice.setAccountData('m.direct', {[bob.getUserId()]: [tent]})
+  await alice.sendTextMessage(tent, 'The tent is dry again, and I’ve put it next to the door with the poles and the big blue tarp')
+  const {room_id: space} = await alice.createRoom({name: 'Summer', creation_content: {type: 'm.space'}})
+  const {room_id: group} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
+  await bob.joinRoom(group)
+  // Somebody else's message, so that the face under it has to get across to the other side.
+  const cleo = await device(homeserver, `cleo-of-${me}`, {register: true})
+  await alice.invite(group, cleo.getUserId())
+  await cleo.joinRoom(group)
+  const {event_id: nine} = await (await plainText(cleo, group, 'Nine is fine')).json()
+  await post(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(group)}/receipt/m.read/${encodeURIComponent(nine)}`, bob.getAccessToken())
+  cleo.stopClient()
   await page.goto(app)
   await signIn()
   await unlock()
+  // Encrypted: the picker says of others that they aren't, in place of the last words.
+  const row = (where, name) => where.locator('.rooms > li', {hasText: name})
+  const markOf = where => row(where, 'Tent').getByRole('img', {name: 'Yours, sent'})
+  await markOf(page).waitFor()
+  const [words, when] = await Promise.all(['.preview', '.room-when'].map(part => row(page, 'Tent').locator(part).boundingBox()))
+  assert.ok(words.x + words.width >= when.x + when.width - 1, 'the words go on under the time')
+  assert.ok(words.y >= when.y + when.height - 2, 'and don’t cover it')
+  step('in the list, a long message has the whole width of its row')
+
+  const looks = where => markOf(where).locator('svg').evaluate(svg => {
+    const {width, height, fill, stroke} = getComputedStyle(svg)
+    return {width, height, fill, stroke}
+  })
+  const inList = await looks(page)
+  await page.evaluate(id => { location.hash = `#/screen/space-add/${encodeURIComponent(id)}` }, space)
+  const picker = page.getByRole('region', {name: 'Add a room'})
+  await markOf(picker).waitFor()
+  await shot('picker')
+  assert.deepEqual(await looks(picker), inList)
+  await page.goto(`${app}/#/`)
+  step('where one picks a conversation, the marks look as in the list')
+
+  await page.setViewportSize({width: 1280, height: 800})
+  await openRoom(page, /Lake house/)
+  const face = page.locator('.message', {hasText: 'Nine is fine'}).getByRole('button', {name: /^Seen by bob/})
+  await face.waitFor()
+  await until('his face at the right end', async () => { const {x, width} = await face.boundingBox(); return 1280 - x - width < 40 })
+  await shot('face-at-the-end')
+  await page.setViewportSize({width: 390, height: 844})
+  await page.goto(`${app}/#/`)
+  step('who has read somebody else’s message shows at the right end, however wide the window is')
+
   await addExtension(page, app, CODE)
   await until('all of achat to have its colour', () => page.evaluate(colour => document.documentElement.style.getPropertyValue('--bg').includes(colour), BACKGROUND))
   step('the colours of one’s own extension are those of all of achat')

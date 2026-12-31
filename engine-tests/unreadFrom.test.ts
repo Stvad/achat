@@ -1,5 +1,5 @@
 // Marking a chat as unread from a message on, on this device and on another one. That the screen then opens there, and doesn't undo the mark by itself where
-// it's on the screen, is in src/app/opening.test.tsx and src/app/Timeline.test.tsx.
+// it's on the screen, is in src/app/opening.test.tsx and src/app/Timeline.test.tsx, and what the menu does in src/features/unreadFrom.test.ts.
 import {expect, it} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
 import {plainText} from './shared.ts'
