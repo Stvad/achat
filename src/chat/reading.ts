@@ -242,11 +242,21 @@ export const createReading = (core: ChatCore, timelineOf: (roomId: string, threa
     const {receipt, here} = await lastRead(roomId, threadId)
     const from = receipt ?? here
     if (!from) return null
-    let read = {...from, at: from.at ?? room.items.find(item => item.event_id === from.eventId)?.timestamp ?? null}
+    let read = from
+    let isUnknown = false
+    /** Kept, because the list can start over without that message. */
+    const readAt = () => {
+      const at = read.at ?? room.items.find(item => item.event_id === read.eventId)?.timestamp ?? null
+      if (read.at !== at) read = {...read, at}
+      return at
+    }
     // Not waited for at first: the messages may show it sooner.
-    // If nobody knows when it was sent, what was read here is all there is to go by.
-    const timed = read.at === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read.at = at }, () => { read = here ?? read }) : null
-    const latest = () => (here?.at && read.at !== null && here.at > read.at ? here : read)
+    // While nobody knows when it was sent, what was read here is all there is to go by.
+    const timed = readAt() === null && read.eventId !== null ? sentAt(core.engine, roomId, read.eventId).then(at => { read = {...read, at} }, () => { isUnknown = true }) : null
+    const latest = () => {
+      const at = readAt()
+      return here && (at === null ? isUnknown : (here.at ?? 0) > at) ? here : read
+    }
     const search = () => {
       const found = firstUnread(room.items, latest(), counts)
       // With a thread's first message come all the others, so nothing is left to wait for.

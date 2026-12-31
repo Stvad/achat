@@ -4,8 +4,8 @@ import {inTime} from './people'
 import {fieldsOf} from './raw'
 import {trustIssueIn, UNCHECKED} from './trust'
 
-/** The message is on this device already, so it normally takes no time. */
-const LOOK_MS = 3000
+/** The engine asks the server for the message again, and what isn't checked isn't answered by an extension. */
+const LOOK_MS = 15_000
 
 /** The list of messages can't say which are new: older ones are loaded into it, and missed ones come late. The engine
  *  tells of those that this person would be notified about. */
@@ -13,7 +13,7 @@ export const createArrivals = (core: ChatCore): ChatApi['arrivals'] => {
   const {engine} = core
   /** Reactions to one's own messages notify too (src/chat/reactionRule.ts), and the engine doesn't say what it tells of. Nobody hears of those. */
   const look = (roomId: string, eventId: string): Promise<TrustIssue | null | 'reaction'> => inTime(
-    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: true}).then(found => {
+    engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false}).then(found => {
       const {type} = fieldsOf(JSON.parse(found.source))
       if (type === 'm.reaction') return 'reaction'
       return typeof type === 'string' ? trustIssueIn(core, roomId, found) : UNCHECKED
