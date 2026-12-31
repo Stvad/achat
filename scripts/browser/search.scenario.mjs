@@ -142,6 +142,13 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await found.getByRole('link', {name: /who has a canoe/}).waitFor()
   step('finds messages in one conversation, shows them in it, and back leads to the results')
 
+  const spoiler = 'page.codeberg.everypizza.msc4193.spoiler'
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'they-marry.png', url: 'mxc://localhost/none', [spoiler]: true, info: {w: 400, h: 300, mimetype: 'image/png'}})
+  await page.getByLabel('Search in this conversation').fill('marry')
+  await found.getByRole('link', {name: /: Hidden photo/}).waitFor()
+  assert.equal(await found.getByText('they-marry').count(), 0)
+  step('a hidden photo is found by its name, without giving that away')
+
   // Counts files in the browser's file storage that have a message's words in them.
   const filesWith = word => page.evaluate(async wanted => {
     const root = await navigator.storage.getDirectory?.().catch(() => null)

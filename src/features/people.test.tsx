@@ -76,3 +76,15 @@ it('lets “Leave this room” stay where it is during a tap, however late the p
   expect(above()).toContain('Mika')
   await act(async () => root.unmount())
 })
+
+it('leads from the page about a room to the one before it', async () => {
+  const chat = standIn({
+    room: () => room(false), identities: {of: () => null}, replaced: {before: id => (id === '!r' ? '!old' : null)},
+    people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({change: false, invite: false, remove: () => false, ban: () => false, unban: () => false, roles: () => []})},
+  })
+  const {Component} = runtime.read(panelsFacet).find(({id}) => id === 'about')!
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))
+  expect([...page.querySelectorAll('a')].find(({textContent}) => textContent === 'Older messages')?.getAttribute('href')).toBe('#/room/!old')
+  await act(async () => root.unmount())
+})

@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, menuOf, openRoom, plainText, pressLong, until, verify} from './fixture.mjs'
+import {addExtension, encryption, menuOf, openRoom, openSettings, plainText, pressLong, until, verify} from './fixture.mjs'
 import {contrastOfSigns} from './signs.mjs'
 
 const BACKGROUND = '#f3e9dc'
@@ -39,7 +39,8 @@ const clickThere = async (page, locator) => {
 }
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
+  const [{room_id: another}] = await Promise.all(Array.from({length: 25}, (_, i) => alice.createRoom({name: `Room ${i + 1}`, initial_state: [encryption]})))
+  await alice.sendTextMessage(another, 'a message that is much too long for one line of the list, whatever the phone')
   await page.goto(app)
   await signIn()
   await unlock()
@@ -136,13 +137,50 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.ok((await boxOf(answer)).top - (await boxOf(box)).bottom < 60, 'it isn’t at the end of the free room')
   step('in a new group, what’s said about an address stands right below it')
 
+  await page.setViewportSize({width: 1200, height: 800})
+  await page.goto(`${app}/#/screen/new`)
+  assert.ok((await page.getByRole('region', {name: 'New chat'}).boundingBox()).width < 400, 'in its own column, where no conversation can cover it')
+  await page.setViewportSize({width: 390, height: 844})
+  const kims = ['@kim:example.com', '@kim:a-server-with-quite-a-long-name.example.org'].map(user_id => ({user_id, display_name: 'Kim', avatar_url: null}))
+  gate.meddle = async ({path}) => /\/user_directory\/search/.test(path) ? {status: 200, json: {limited: false, results: kims}} : undefined
+  await page.getByLabel('Find a person').fill('kim')
+  const addresses = page.locator('.person-row').filter({hasText: 'Kim'}).locator('small')
+  await until('both of them', async () => await addresses.count() === kims.length)
+  await shot('same-name')
+  assert.ok(await addresses.evaluateAll(all => all.every(each => each.scrollWidth <= each.clientWidth)))
+  gate.meddle = null
+  step('starting a chat stays beside the conversation on a wide screen, and of people with the same name each address shows whole')
+
+  const {room_id: noise} = await bob.createRoom({name: 'x'.repeat(4000), creation_content: {type: 'm.space'}})
+  await bob.invite(noise, alice.getUserId(), 'y'.repeat(4000))
+  await page.goto(`${app}/#/`)
+  const invitation = page.getByRole('complementary', {name: 'Invitation to a space'})
+  await invitation.getByText('yyyy').waitFor()
+  await shot('long-invitation')
+  assert.ok((await invitation.boundingBox()).height < 330, 'it leaves room for the rooms')
+  assert.equal(await invitation.evaluate(({scrollWidth, clientWidth}) => scrollWidth > clientWidth), false)
+  await invitation.getByRole('button', {name: 'Decline'}).click()
+  await invitation.waitFor({state: 'detached'})
+  await until('it to be declined', async () => (await bob.getStateEvent(noise, 'm.room.member', alice.getUserId())).membership === 'leave')
+  step('what a stranger calls a space doesn’t push the rooms away')
+
+  const you = (await openSettings(page)).getByRole('region', {name: 'You'})
+  const ownPicture = you.getByLabel('Add a picture')
+  await ownPicture.setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture')})
+  await you.getByRole('alert').getByText('isn’t a picture').waitFor()
+  await ownPicture.setInputFiles('public/icon-192.png')
+  await until('the picture', () => you.locator('img').evaluate(image => image.naturalWidth === 192).catch(() => false))
+  assert.match((await bob.getProfileInfo(alice.getUserId())).avatar_url, /^mxc:/)
+  step('a picture of one’s own is cut and shown, and what isn’t one is refused')
+
   await page.goto(`${app}/#/screen/extensions`)
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Add an extension'}).click()
   await mine.getByLabel('Its code').fill(readFileSync('extensions/arrows.js', 'utf8'))
   await mine.getByRole('button', {name: 'Next'}).click()
   await mine.getByRole('button', {name: 'Turn on'}).click() // that it's on shows in the conversation: here the one from above can say so as well
-  await mine.getByRole('link', {name: 'Back to rooms'}).click()
+  await mine.getByRole('button', {name: 'Add an extension'}).waitFor()
+  await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)
   const theirs = page.locator('.happened .theirs').first()
   await theirs.waitFor()
@@ -179,6 +217,51 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   assert.ok((await page.locator('.timeline').boundingBox()).height > 200)
   step('and even that leaves room for the conversation')
   await message.fill('')
+
+  await bob.setDisplayName('Someone whose name goes on for longer than any line has room for')
+  await plainText(bob, roomId, 'a long story, '.repeat(60))
+  const about = (await menuOf(page, 'a long story')).locator('.quote')
+  const [warning, quote] = await Promise.all([about.getByText('Not encrypted'), about].map(boxOf))
+  assert.ok(warning.bottom <= quote.bottom && quote.bottom - quote.top < 100, `${JSON.stringify([warning, quote])}`)
+  await shot('menu-warning')
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({state: 'detached'})
+  step('the menu of a message has room for only a little of it, and all of its warning')
+
+  await bob.sendTextMessage(roomId, 'the ferry goes at nine\nand nobody waits')
+  const ferry = page.locator('.message', {hasText: 'the ferry goes at nine'})
+  await ferry.waitFor()
+  await (await menuOf(page, 'the ferry goes at nine')).getByRole('button', {name: 'Forward', exact: true}).click()
+  const pick = page.getByRole('region', {name: 'Forward to'}).getByRole('button', {name: /Room 1\b.*much too long/s})
+  assert.ok(await pick.locator('.room-name').evaluate(({clientWidth, scrollWidth}) => clientWidth >= scrollWidth), 'the name stays readable beside a long message')
+  await pick.click()
+  await until('the text box', async () => await message.inputValue() === '> the ferry goes at nine\n> and nobody waits\n')
+  await message.click({position: {x: 14, y: 12}})
+  assert.ok(await message.evaluate(({selectionStart}) => selectionStart) < 25, 'a tap puts the cursor where it is')
+  await page.goBack()
+  await ferry.waitFor()
+  await page.goForward()
+  await ferry.waitFor({state: 'detached'})
+  await message.waitFor()
+  assert.ok(await message.evaluate(box => box !== document.activeElement), 'opening a chat leaves the focus where it was')
+  await page.goBack()
+  await ferry.waitFor()
+  step('what’s forwarded as a text waits in the text box, where a tap puts the cursor, and going back leads to where it was')
+
+  await page.setViewportSize({width: 1280, height: 800})
+  const plus = page.getByRole('button', {name: 'Photos, files and more'})
+  const menu = page.getByRole('dialog', {name: 'Send', exact: true})
+  await plus.press('Enter')
+  await menu.getByRole('button', {name: 'Photos and videos'}).waitFor()
+  const [above, below] = await Promise.all([menu, plus].map(each => each.boundingBox()))
+  assert.ok(above.y + above.height <= below.y && Math.abs(above.x - below.x) < 3, `${JSON.stringify([above, below])}`)
+  await menu.getByRole('button', {name: 'Your location'}).press('Enter')
+  const where = page.getByRole('dialog', {name: 'Send your location'})
+  await where.waitFor()
+  await page.keyboard.press('Escape')
+  await where.waitFor({state: 'detached'})
+  await until('the plus to have the focus back', () => plus.evaluate(element => element === document.activeElement))
+  step('on a computer the menu beside the text box opens at its button, which has the focus again after what it led to')
 
   await bob.sendTextMessage(roomId, `\`\`\`\n${LONG}\n\`\`\``)
   const look = page.getByRole('button', {name: 'Look at this extension'})

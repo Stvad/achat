@@ -9,7 +9,8 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {reactionsFeature} from '.'
 
 const inRoom = vi.fn(async () => [{id: '@a', name: 'Ada', me: true}, {id: '@b', name: 'Bea', me: false}])
-const chat = standIn({people: {inRoom}})
+const toggle = vi.fn(async () => {})
+const chat = standIn({people: {inRoom}, reactions: {canReact: () => true, toggle}})
 const message = {id: '1', roomId: '!r', reactions: [{key: '👏', count: 2, mine: true, by: ['@b', '@a']}]} as unknown as Message
 const runtime = resolveFacetRuntimeSync(reactionsFeature)
 const [{Component}] = runtime.read(messageExtrasFacet)
@@ -64,4 +65,9 @@ it('also when the reaction before it is taken back, and this one comes to be und
   // No browser says that the mouse left what isn't there any more. Chromium says that it came from what that was in.
   await act(async () => void page.querySelector('button')!.dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse', relatedTarget: page.querySelector('.reactions')})))
   expect(tip()).toBe('Bea, You')
+})
+
+it('and a press on it adds yours or takes it back', async () => {
+  await act(async () => page.querySelector<HTMLElement>('.chip')!.click())
+  expect(toggle).toHaveBeenCalledExactlyOnceWith(message, '👏')
 })
