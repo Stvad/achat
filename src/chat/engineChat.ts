@@ -105,6 +105,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   const rooms: RoomListItemView[] = []
   let shownRooms: readonly RoomSummary[] | null = null
+  /** What `shownRooms` went by. They can be known only after the list. */
+  let bridgesThen: readonly string[] | null = null
+  const listRooms = () => {
+    const bridges = invitations.servers()
+    if (bridges !== bridgesThen) shownRooms = null
+    bridgesThen = bridges
+    return shownRooms ??= handOut(rooms.filter(room => isShown(room) && !unstarted.isUnstarted(room)).map(summaryOf))
+  }
   /** Whether the engine has said which rooms it had kept, and whether it has been in touch with the server or can't be. */
   let [isListed, hasSynced] = [false, false]
   const isReady = () => rooms.length > 0 || (isListed && hasSynced)
@@ -378,7 +386,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     version: () => version,
     live: live.isLive,
     ready: isReady,
-    rooms: () => shownRooms ??= handOut(rooms.filter(room => isShown(room) && !unstarted.isUnstarted(room)).map(summaryOf)),
+    rooms: listRooms,
     room: roomId => {
       const room = rooms.find(({room_id}) => room_id === roomId)
       return room && isShown(room) ? handOut(summaryOf(room)) : null
