@@ -1,0 +1,5 @@
+(node:2666) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] threads-button-shots: pictures
+browser-test: chromium threads-button-shots passed (27.4s)
+browser-test: PASS
