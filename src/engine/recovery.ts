@@ -100,9 +100,13 @@ const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
 
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
  *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
-export const unlockWithRecoveryKey = async ({engine}: Me, key: string): Promise<Backup> => {
-  const backup = await recover(engine, key, false)
+export const unlockWithRecoveryKey = async (me: Me, key: string): Promise<Backup> => {
+  const backup = await recover(me.engine, key, false)
   if (backup === 'opened' || backup === 'off') forgetUnsavedKey() // they have one that works
+  // With the key, the account has signed this device. The server drops the signature of one that it doesn't know yet, and nothing sends that again.
+  // Whatever goes wrong here, the messages are open already.
+  const identity = await onceKnown(() => askForIdentity(me).catch(() => null)).catch(() => null)
+  if (identity?.exists && !identity.signedThisDevice) await recover(me.engine, key, false).catch(error => console.warn('This device couldn’t be signed again', error))
   return backup
 }
 
@@ -145,7 +149,12 @@ const ANSWER_MS = 30_000
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const dig = (value: unknown, ...path: string[]): unknown => path.reduce((at, name) => (isObject(at) ? at[name] : undefined), value)
 
-/** Asked of the server itself, because the engine answers from what it last heard. */
+const UNCLEAR = 'The server didn’t say what your account has. Try again in a moment.'
+/** Right after signing in, this device's own keys can still be on their way to the server. */
+const OWN_KEYS_MS = 20_000
+const LOOK_AGAIN_MS = 500
+
+/** Asked of the server itself, because the engine answers from what it last heard. Null while the server doesn't know this device's keys. */
 const askForIdentity = async ({engine, session: {homeserver, user_id: me, device_id: device}}: Me) => {
   const response = await fetch(new URL('/_matrix/client/v3/keys/query', homeserver), {
     method: 'POST',
@@ -154,9 +163,11 @@ const askForIdentity = async ({engine, session: {homeserver, user_id: me, device
     signal: AbortSignal.timeout(ANSWER_MS),
   })
   const answer: unknown = response.ok ? await response.json() : null
-  const thisDevice = dig(answer, 'device_keys', me, device)
+  const devices = dig(answer, 'device_keys')
+  if (!isObject(devices)) throw new Error(UNCLEAR)
   // Whatever else is missing means that there is none, so be sure that this is an answer.
-  if (!isObject(thisDevice)) throw new Error('The server didn’t say what your account has. Try again in a moment.')
+  const thisDevice = dig(devices, me, device)
+  if (!isObject(thisDevice)) return null
   const signingKeys = Object.keys(dig(answer, 'self_signing_keys', me, 'keys') ?? {})
   return {
     exists: dig(answer, 'master_keys', me) !== undefined || signingKeys.length > 0,
@@ -164,14 +175,13 @@ const askForIdentity = async ({engine, session: {homeserver, user_id: me, device
   }
 }
 
-/** What the account has, as the server says now. Rejects unless all of it is known: not knowing
- *  must never pass for "there is none". */
-const readAccount = async (me: Me) => {
+const lookAtAccount = async (me: Me) => {
   const {encryption, account} = me.engine.rpc
   const [backup, recoveryKey, status] = await Promise.all([
     encryption.keyBackupStatus(), account.data({event_type: 'm.secret_storage.default_key'}), encryption.status(),
   ])
   const identity = await askForIdentity(me) // last, because the calls before it renew the token
+  if (!identity) return null
   const hasBackup = backup.cloud_keys !== null
   // Account data can't be deleted, so one that was taken away is an empty object.
   const hasRecoveryKey = recoveryKey !== null && JSON.stringify(recoveryKey) !== '{}'
@@ -185,6 +195,19 @@ const readAccount = async (me: Me) => {
     holdsEverything: holdsIdentity && backup.can_restore,
   }
 }
+
+/** Looks until the server knows this device. */
+const onceKnown = async <T>(look: () => Promise<T | null>, waitsMs = OWN_KEYS_MS): Promise<T> => {
+  for (const started = Date.now(); ;) {
+    const found = await look()
+    if (found) return found
+    if (Date.now() - started >= waitsMs) throw new Error(UNCLEAR)
+    await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))
+  }
+}
+/** What the account has, as the server says now. Rejects unless all of it is known: not knowing
+ *  must never pass for "there is none". Each look is at everything, so nothing in it is older than the wait. */
+const readAccount = (me: Me, {waitsMs = OWN_KEYS_MS} = {}) => onceKnown(() => lookAtAccount(me), waitsMs)
 
 const HAS_KEYS = 'Your account already has encryption keys, perhaps made on another device just now. Nothing was changed.'
 const NOT_ALL_HERE = 'This device doesn’t have all of your account’s keys, so it can’t make a new recovery key. Nothing was changed.'
@@ -242,7 +265,7 @@ export const confirmKeySaved = async (me: Me, key: string): Promise<void> => {
  *  outcome is `done`, nothing happened yet, and `finishStartingOver` goes on. */
 export const startOver = async (me: Me): Promise<IdentityResetStep> => {
   const {encryption} = me.engine.rpc
-  const account = await readAccount(me)
+  const account = await readAccount(me, {waitsMs: 0}) // or keys could be replaced when they have left the screen again
   if (account.isAllHere) return {step: 'done', recovery_key: await makeKeyForWhatIsHere(me)}
   const wasUnsaved = isKeyUnsaved(me.session.user_id)
   noteUnsavedKey(me.session.user_id)
