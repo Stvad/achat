@@ -1,5 +1,1 @@
 picture-captions
-media
-covered
-message-first
-extension-points
