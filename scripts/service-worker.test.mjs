@@ -3,6 +3,7 @@
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
+import {noDatabase} from './noDatabase.mjs'
 import {readShared} from '../src/features/shareTarget/shared.ts'
 
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
@@ -26,8 +27,8 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow},
   }
-  const load = path => new Function('self', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
-    self, {open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
+  const load = path => new Function('self', 'indexedDB', 'caches', 'fetch', 'importScripts', readFileSync(`public${path}`, 'utf8'))(
+    self, noDatabase, {has: async () => true, open: async () => cache, delete: async () => stored.clear()}, server.fetch, (...paths) => paths.forEach(load))
   load('/sw.js')
   const fire = async (type, event) => {
     const waits = []

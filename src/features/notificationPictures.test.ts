@@ -4,11 +4,11 @@ import {createPictureKeeper, type Draw} from './notificationPictures'
 const room = (id: string, over = {}) => ({id, name: `Room ${id}`, direct: false, personId: null, picture: null as string | null, lastActivity: 1, ...over})
 let kept: Map<string, {icon: string}>
 const cacheOf = (own: typeof kept) => ({
-  keys: async () => [...own.keys()].map(path => ({url: `https://achat.example${path}`})),
+  keys: async () => [...own.keys()],
   match: async (path: string) => own.get(path) && Response.json(own.get(path)),
   put: async (path: string, response: Response) => void own.set(path, await response.json()),
   delete: async (path: string) => own.delete(path),
-}) as unknown as Cache
+})
 const open = vi.fn(async () => cacheOf(kept))
 const draw = vi.fn<Draw>()
 const urlOf = vi.fn<(picture: string) => Promise<string>>()

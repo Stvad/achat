@@ -1,4 +1,5 @@
 import type {RoomSummary} from '@/chat/api'
+import type {Kept} from './messagePush'
 import {hueOf, initialsOf} from '@/app/pictureText'
 
 /** Those somebody most likely writes in. The others' notifications show achat's icon. */
@@ -46,7 +47,7 @@ export const drawPicture: Draw = async (room, address) => {
 }
 
 const PLACE = '/picture/'
-interface Kept {
+interface Drawn {
   icon: string
   /** What it's drawn from. Another one needs a new picture. */
   source: string
@@ -62,19 +63,16 @@ const inTime = <T>(work: Promise<T>): Promise<T> => {
 }
 
 /** Says whether it has all of them. */
-const keepAll = async (cache: Cache, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
+const keepAll = async (cache: Kept, rooms: readonly Room[], urlOf: (picture: string) => Promise<string>, draw: Draw): Promise<boolean> => {
   // Without a picture or letters, achat's icon says more.
   const wanted = new Map(rooms.filter(room => pictureOf(room) ?? lettersOf(room)).toSorted((a, b) => Number(!!pictureOf(a)) - Number(!!pictureOf(b))).map(room => [PLACE + encodeURIComponent(room.id), room])) // first what needs no download
-  for (const {url} of await cache.keys()) {
-    const {pathname} = new URL(url)
-    if (pathname.startsWith(PLACE) && !wanted.has(pathname)) await cache.delete(pathname)
-  }
+  for (const path of await cache.keys()) if (path.startsWith(PLACE) && !wanted.has(path)) await cache.delete(path)
   let isComplete = true
   for (const [place, room] of wanted) {
-    const kept = await (await cache.match(place))?.json() as Kept | undefined
+    const kept = await (await cache.match(place))?.json() as Drawn | undefined
     if (kept?.source === sourceOf(room)) continue
     const put = async (address: string | null, source: string, isStandIn: boolean) =>
-      cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn} satisfies Kept))
+      cache.put(place, Response.json({icon: await draw(room, address), source, isStandIn} satisfies Drawn))
     try {
       const picture = pictureOf(room)
       await put(picture && await inTime(urlOf(picture)), sourceOf(room), room.sign !== undefined)
@@ -98,7 +96,7 @@ export const createPictureKeeper = (urlOf: (picture: string) => Promise<string>,
   return {
     /** Does nothing unless a picture or a name changed. `opened` is from when the rooms were read: nothing written to it comes back
      *  after signing out. */
-    follow: (rooms: readonly Room[], opened: Promise<Cache>): Promise<void> => {
+    follow: (rooms: readonly Room[], opened: Promise<Kept>): Promise<void> => {
       const now = newest(rooms)
       const needed = now.map(room => room.id + sourceOf(room) + sourceOf(room, null)).toSorted().join()
       if (needed === done) return drawing

@@ -81,7 +81,7 @@ export const run = async world => {
   const push = ({eventId, sender, content: {algorithm, session_id, ciphertext}}) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify(
     {type: 'message', roomId, eventId, threadId: null, unread: 1, sender: {id: sender, name: 'Bob'}, event: {type: 'm.room.encrypted', content: {algorithm, session_id, ciphertext}}})})
   const shown = () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body}) => [title, body]))
-  const notes = () => worker.evaluate(async () => (await (await caches.open('achat-room-names-v1')).match('/texts'))?.json())
+  const notes = () => worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/texts'))?.json())
   await worker.evaluate(() => {
     const show = self.registration.showNotification.bind(self.registration)
     self.given = []

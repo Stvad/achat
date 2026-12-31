@@ -22,7 +22,7 @@ import {forgetUploadSpeed} from '@/chat/uploadSpeed'
 import {resolveAppRuntimeSync} from '@/facets/resolveAppRuntime.js'
 import {features} from '@/features'
 import {wayToInstall} from '@/features/installOffer'
-import {forgetNotifications} from '@/features/messagePush'
+import {forgetKept, forgetNotifications, lookAtKept} from '@/features/messagePush'
 import {forgetWorkshop} from '@/features/changeThis/workshop'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
 import {forgetQuickReactions} from '@/features/reactions/quick'
@@ -326,7 +326,7 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
     const run = async () => {
       await previousEnded.current
       // After signing out this tab goes on, whoever else is waiting.
-      if (!wanted && round === 0 && !(await isTabFree()) && !(await isOpenedByTap())) return show({kind: 'elsewhere'})
+      if (!wanted && round === 0 && !(await isTabFree()) && !(await isOpenedByTap(lookAtKept))) return show({kind: 'elsewhere'})
       mine = claim.current = await claimTab(tooLate => {
         show({kind: 'taken-over'})
         return stop(tooLate)
@@ -366,7 +366,11 @@ export const App = ({callback}: {callback: OAuthCallback | null}) => {
       const finishing = unusedCallback.current
       unusedCallback.current = null
       const error = finishing && await completeOAuth(finishing).then(started.rpc.auth.adoptOauthSession).then(() => null, (e: Error) => e.message)
-      if (!stopped) await arrive(await findSession(started, error ?? undefined))
+      if (stopped) return
+      const found = await findSession(started, error ?? undefined)
+      // A version of achat that kept this elsewhere leaves it behind on signing out. Waited for, so that it can't meet the next login.
+      if (found.kind === 'signed-out' && !found.hasKeys && await mine.isHeld()) await forgetKept(() => !stopped).catch(e => console.warn('What notifications knew is still here', e))
+      await arrive(found)
     }
     run().catch(e => arrive({kind: 'failed', message: (e as Error).message}))
     return () => void stop()

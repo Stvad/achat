@@ -4,7 +4,7 @@ import {declineMessagePush, openKept, rememberRooms, showOnlyCertain, showsOnlyC
 const kept = new Map<string, Response>()
 beforeEach(() => {
   kept.clear()
-  vi.stubGlobal('caches', {open: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, value: Response) => void kept.set(path, value), match: async (path: string) => kept.get(path)?.clone(), delete: async (path: string) => kept.delete(path)})})
 })
 afterEach(() => void vi.unstubAllGlobals())
 const room = (looks: Record<string, KnownLook>, id = '!a:x'): KnownRoom => ({id, name: 'Dinner', personId: null, encrypted: true, look: Object.values(looks).at(0) ?? null, looks})

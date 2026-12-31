@@ -22,7 +22,7 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   await unlock()
   await page.getByRole('link', {name: /Lake house/}).waitFor()
   await until('what notifications need to know of the room', () => page.evaluate(async roomId => {
-    const known = await (await (await caches.open('achat-room-names-v1')).match('/rooms'))?.json()
+    const known = await (await (await self.keptForNotifications.open()).match('/rooms'))?.json()
     return known?.[roomId]?.name === 'Lake house' && known[roomId].encrypted === false
   }, id))
 

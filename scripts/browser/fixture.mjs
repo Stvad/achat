@@ -34,6 +34,19 @@ export const until = async (what, check, ms = 10_000) => {
   }
 }
 
+/** What public/sw/kept.js keeps for notifications, by path. Nothing after signing out. `target` is a page or a service worker. */
+export const keptPaths = target => target.evaluate(async () => {
+  if (!(await indexedDB.databases()).some(({name}) => name === 'kept-for-notifications')) return []
+  const answer = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const database = await answer(indexedDB.open('kept-for-notifications'))
+  const paths = await answer(database.transaction('kept').objectStore('kept').getAllKeys())
+  database.close()
+  return paths
+})
+
 /** Waits until the engine has stored the key of this message, and is sure whose it is, unless it `mayBeUnsure`: one that came from the backup
  *  isn't surely its sender's. `beside` has public/sw/decrypt.js, which reads it. */
 export const untilKey = (beside, what, message, {mayBeUnsure = false} = {}) => {

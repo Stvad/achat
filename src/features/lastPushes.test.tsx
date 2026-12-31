@@ -7,7 +7,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 it('says how late each message was announced here, and whether it was shown', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('caches', {open: async () => ({match: async () => Response.json([{at: 1, agent: 'Browser/1', late: 61_000}, {at: 2, agent: 'Browser/1', late: 240, shown: 1180}, {at: 3, agent: 'Browser/1', shown: 90}])})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => Response.json([{at: 1, agent: 'Browser/1', late: 61_000}, {at: 2, agent: 'Browser/1', late: 240, shown: 1180}, {at: 3, agent: 'Browser/1', shown: 90}])})})
   const page = document.createElement('div')
   await act(async () => createRoot(page).render(<LastPushes />))
   const details = page.querySelector('details')!

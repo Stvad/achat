@@ -362,6 +362,159 @@ it('says no more than the person chose', async () => {
   expect(nothing.now(GROUP)).toEqual(['achat', '2 new messages'])
 })
 
+it('shows the least while it can’t be read what was chosen, or what an extension wants of the room', async () => {
+  for (const path of ['/show', '/rooms']) {
+    const {push, now, breakAt} = device({rooms: {...ROOMS, [GROUP]: {...ROOMS[GROUP], look: {show: 'nothing'}}}})
+    breakAt(path)
+    await push(text('Are you coming?'))
+    expect(now(GROUP), path).toEqual(['achat', 'New message'])
+  }
+})
+
+it('has the text also if the storage takes a while to wake up, and shows one, with one sound, if it takes too long', async () => {
+  for (const [ms, expected] of [[1000, ['Plans', 'Bob: secret']], [3000, ['achat', 'New message']]]) {
+    const {self, push, now, history} = device({decryptMessage: async () => ({type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}})})
+    const {known} = self.keptForNotifications
+    const awake = Date.now() + ms
+    /** It gives up after a second, as `ANSWER_MS` in public/sw/kept.js has it do later. */
+    self.keptForNotifications.known = async () => {
+      if (Date.now() >= awake) return known()
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      throw new Error('The browser’s storage doesn’t answer.')
+    }
+    await push({roomId: SECRET, ...encrypted()}, 6000)
+    expect([now(SECRET), history.length]).toEqual([expected, 1])
+  }
+})
+
+it('shows a notification without the picture if that can’t be read', async () => {
+  const {push, now, breakAt} = device()
+  breakAt(`/picture/${encodeURIComponent(GROUP)}`)
+  await push(text('Hi'))
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
+it('leaves a notification there if it can’t be read afterwards whether it still may be', async () => {
+  let made
+  made = device({before: async () => made.breakAt('/show')})
+  await made.push(text('Are you coming?'))
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: Are you coming?'])
+  expect(made.history).toHaveLength(1)
+
+  let isBroken = false
+  made = device({before: async () => { if (isBroken) made.breakAt('/show') }})
+  await made.push({eventId: '$1', ...text('one')})
+  await made.push({eventId: '$2', ...text('two')})
+  isBroken = true
+  await made.tell(GROUP, ['$1', '$2'], 1)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+})
+
+it('takes one down later if nobody could tell right after it was shown that it says too much by then', async () => {
+  for (const [choice, expected] of [['name', undefined], [undefined, undefined], ['message', ['Dinner', 'Bob: Are you coming?']]]) {
+    let isShown = false
+    const made = device({before: async () => { isShown = true }})
+    const {known} = made.self.keptForNotifications
+    const awake = Date.now() + 3000
+    made.self.keptForNotifications.known = async () => {
+      if (isShown && Date.now() < awake) throw new Error('The browser gave up.')
+      return known()
+    }
+    await made.push(text('Are you coming?'))
+    if (choice) made.kept['/show'] = {show: choice}
+    else delete made.kept['/show']
+    await vi.advanceTimersByTimeAsync(500)
+    expect(made.now(GROUP), 'what was read right before counts until then').toEqual(['Dinner', 'Bob: Are you coming?'])
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(made.now(GROUP), choice).toEqual(expected)
+  }
+})
+
+it('leaves one without a text there, also where only certain texts are wanted', async () => {
+  const made = device()
+  made.kept['/show'] = {show: 'message', onlyCertain: true}
+  const {known} = made.self.keptForNotifications
+  const awake = Date.now() + 5000
+  made.self.keptForNotifications.known = async () => {
+    if (Date.now() < awake) throw new Error('The browser gave up.')
+    return known()
+  }
+  await made.push(text('Are you coming?'), 100)
+  expect(made.now(GROUP)).toEqual(['achat', 'New message'])
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(made.now(GROUP)).toEqual(['achat', 'New message'])
+})
+
+it('does so also after it has corrected a number', async () => {
+  let isBroken = false
+  const made = device({before: async () => { if (isBroken) made.breakAt('/show') }})
+  await made.push({eventId: '$1', ...text('one')})
+  await made.push({eventId: '$2', ...text('two')})
+  isBroken = true
+  await made.tell(GROUP, ['$1', '$2'], 1)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+  Object.defineProperty(made.kept, '/show', {value: {show: 'nothing'}, configurable: true})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(made.shown.size).toBe(0)
+})
+
+it('comes in time for Safari, however slow each look at the storage is, also with several at once', async () => {
+  vi.setSystemTime(1_000_000)
+  const shownAt = []
+  const phone = device({isQuiet: false, decryptMessage: () => new Promise(() => {}), fetchKey: () => new Promise(() => {}), before: async () => { shownAt.push(Date.now() - 1_000_000) }})
+  const {known} = phone.self.keptForNotifications
+  phone.self.keptForNotifications.known = async () => {
+    await new Promise(resolve => setTimeout(resolve, 1450))
+    return known()
+  }
+  const overAt = []
+  for (let i = 0; i < 4; i++) void phone.push({roomId: SECRET, ...encrypted()}, 0).then(() => overAt.push(Date.now() - 1_000_000))
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(overAt).toHaveLength(4)
+  expect([Math.max(...shownAt) < 6500, Math.max(...overAt) < 7000]).toEqual([true, true])
+})
+
+it('still looks what was chosen since, however long showing it took', async () => {
+  const made = device({before: async () => {
+    if (made.history.length) return
+    await new Promise(resolve => setTimeout(resolve, 6000))
+    made.kept['/show'] = {show: 'name'}
+  }})
+  const {known} = made.self.keptForNotifications
+  made.self.keptForNotifications.known = async () => {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    return known()
+  }
+  await made.push(text('Are you coming?'), 6600)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'New message from Bob'])
+})
+
+it('waits a second at most for who one is', async () => {
+  const {self, push, now} = device()
+  const {open} = self.keptForNotifications
+  self.keptForNotifications.open = async () => {
+    const place = await open()
+    return {...place, match: path => (path === '/me' ? new Promise(() => {}) : place.match(path))}
+  }
+  await push(text('Hi'), 1000)
+  expect(now(GROUP)).toEqual(['Dinner', 'Bob: Hi'])
+})
+
+it('goes by the lesser of what this version and one before it have kept', async () => {
+  const [all, some] = [{chosen: {show: 'message'}, rooms: ROOMS}, {chosen: {show: 'name'}, rooms: {}}]
+  const hidden = {chosen: {show: 'message'}, rooms: {[GROUP]: {name: 'Dinner', look: {show: 'nothing'}}}}
+  for (const [known, expected] of [[[all, some], 'New message from Bob'], [[some, all], 'New message from Bob'], [[all, hidden], 'New message'], [[hidden, all], 'New message'], [[all, all], 'Bob: Hi']]) {
+    const {self, push, now} = device()
+    self.keptForNotifications.known = async () => known
+    await push(text('Hi'))
+    expect(now(GROUP)).toEqual([expected === 'New message' ? 'achat' : 'Dinner', expected])
+  }
+  const {self, push, now} = device({decryptMessage: async ({onlyCertain}) => (onlyCertain ? undefined : {type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}})})
+  self.keptForNotifications.known = async () => [all, {...all, chosen: {show: 'message', onlyCertain: true}}]
+  await push({roomId: SECRET, ...encrypted()}, 1000)
+  expect(now(SECRET)).toEqual(['Plans', 'New message from Bob'])
+})
+
 it.each([['name', ['Plans', 'New message from Bob']], ['nothing', ['achat', 'New message']]])('goes by a choice of “%s” made while a message is being read', async (show, expected) => {
   const decryptMessage = () => new Promise(resolve => setTimeout(resolve, 500, {type: 'm.room.message', content: {msgtype: 'm.text', body: 'secret'}}))
   const {push, now, choose} = device({decryptMessage})

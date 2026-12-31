@@ -67,7 +67,7 @@ beforeEach(async () => {
     port?.postMessage('done')
   }
   const registration = {pushManager, active: {postMessage}}
-  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}}), forget: async () => true})
   vi.stubGlobal('localStorage', {getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key)})
   page = Object.assign(new EventTarget(), {visibilityState: 'visible'})
   vi.stubGlobal('document', page)
@@ -117,7 +117,7 @@ describe('message notifications', () => {
 
   it('has the homeserver send who wrote what, unless the person wants none of it', async () => {
     const kept = new Map<string, unknown>()
-    vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())}), delete: async () => true})
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())}), forget: async () => true})
     await messages.turnOnMessagePush(registrar)
     expect([messages.shownInNotifications(), withContents]).toEqual(['message', true])
     await messages.showInNotifications(registrar, 'nothing')
@@ -136,7 +136,7 @@ describe('message notifications', () => {
 
   // Other devices have reminders stop on one that the homeserver doesn't list (reminderPush.ts).
   it('stays registered while it registers anew, to get the text after an update or for another choice', async () => {
-    vi.stubGlobal('caches', {open: async () => ({put: async () => {}})})
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put: async () => {}})})
     await messages.turnOnMessagePush(registrar)
     const {registered} = JSON.parse(stored.get('achat.notifications')!)
     stored.set('achat.notifications', JSON.stringify({wanted: true, registered})) // as the version before the text left it
@@ -176,7 +176,7 @@ describe('message notifications', () => {
     let finish = () => {}
     const cache = {put: async () => {}}
     const open = vi.fn(async () => cache).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(cache) }))
-    vi.stubGlobal('caches', {open, delete: async () => true})
+    vi.stubGlobal('keptForNotifications', {make: open, forget: async () => true})
     const choosing = messages.showInNotifications(registrar, 'name')
     await messages.forgetNotifications(() => true)
     finish()
@@ -186,7 +186,7 @@ describe('message notifications', () => {
 
   it('shows less at once, even if the homeserver can’t be told', async () => {
     const kept = new Map<string, unknown>()
-    vi.stubGlobal('caches', {open: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())})})
+    vi.stubGlobal('keptForNotifications', {make: async () => ({put: async (path: string, response: Response) => void kept.set(path, await response.json())})})
     await messages.turnOnMessagePush(registrar)
     const offline = {...registrar, register: async () => { throw new Error('offline') }}
     await expect(messages.showInNotifications(offline, 'nothing')).rejects.toThrow('offline')
@@ -197,30 +197,37 @@ describe('message notifications', () => {
   })
 
   it('ends the subscription at sign-out even if the server never hears of it', async () => {
-    const deleted: string[] = []
-    vi.stubGlobal('caches', {delete: async (name: string) => deleted.push(name)})
+    const forget = vi.fn(async () => {})
+    vi.stubGlobal('keptForNotifications', {forget})
     await messages.turnOnMessagePush(registrar)
     await messages.forgetNotifications(() => true)
     expect(subscription).toBeNull()
     expect(server.size, 'the server was not told').toBe(1)
-    expect(new Set(deleted)).toEqual(new Set(['achat-room-names-v1']))
+    expect(forget).toHaveBeenCalled()
     expect(messages.messagePushState(), 'the next account is asked again').toEqual({kind: 'off', asked: false})
     await startAndSettle()
     expect(made, 'and nothing comes back by itself').toBe(1)
   })
 
+  it('ends the subscription at sign-out without waiting for storage that hangs', async () => {
+    await messages.turnOnMessagePush(registrar)
+    vi.stubGlobal('keptForNotifications', {forget: () => new Promise(() => {})})
+    void messages.forgetNotifications(() => true)
+    await vi.waitFor(() => expect(subscription).toBeNull())
+  })
+
   it('clears local data at sign-out without waiting for a change that hangs', async () => {
-    const deleted: string[] = []
-    vi.stubGlobal('caches', {delete: async (name: string) => deleted.push(name)})
+    const forget = vi.fn(async () => {})
+    vi.stubGlobal('keptForNotifications', {forget})
     let finish = () => {}
     const slow = {...registrar, register: () => new Promise<void>(resolve => { finish = resolve })}
     const turningOn = messages.turnOnMessagePush(slow)
     await vi.waitFor(() => expect(made).toBe(1))
     const forgetting = messages.forgetNotifications(() => true)
-    await vi.waitFor(() => expect(deleted).toEqual(['achat-room-names-v1']))
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledOnce())
     finish()
     await Promise.all([turningOn, forgetting])
-    expect(deleted, 'again, because that change may have saved something').toEqual(['achat-room-names-v1', 'achat-room-names-v1'])
+    expect(forget, 'again, because that change may have saved something').toHaveBeenCalledTimes(2)
     expect(subscription).toBeNull()
     expect(messages.messagePushState()).toEqual({kind: 'off', asked: false})
   })
@@ -236,7 +243,7 @@ describe('message notifications', () => {
   it('takes down at sign-out also what was shown until the service worker could see that nothing may be', async () => {
     await messages.turnOnMessagePush(registrar)
     const deletions: Promise<void>[] = []
-    vi.stubGlobal('caches', {delete: () => {
+    vi.stubGlobal('keptForNotifications', {forget: () => {
       deletions.push(new Promise(resolve => setTimeout(resolve)).then(() => { shown = ['!a:x room'] }))
       return deletions.at(-1)
     }})
@@ -260,9 +267,9 @@ describe('message notifications', () => {
         if (left-- <= 0) await awake
         return act()
       }
-      const [browser, storage] = [navigator, caches]
+      const [browser, storage] = [navigator, (globalThis as unknown as {keptForNotifications: object}).keptForNotifications]
       const {getRegistration} = browser.serviceWorker
-      vi.stubGlobal('caches', {...storage, delete: () => slowly(() => true)})
+      vi.stubGlobal('keptForNotifications', {...storage, forget: () => slowly(() => true)})
       vi.stubGlobal('navigator', {...browser, serviceWorker: {...browser.serviceWorker, getRegistration: () => slowly(() => getRegistration.call(browser.serviceWorker))}})
       // A change that ends with the engine. What's behind it waits.
       if (how === 'busy') void old.turnOnMessagePush({...registrar, register: async () => { await awake; throw new Error('The engine was stopped.') }}).catch(() => {})
@@ -274,7 +281,7 @@ describe('message notifications', () => {
       if (isOver) break
       frozenAfter++
       vi.stubGlobal('navigator', browser)
-      vi.stubGlobal('caches', storage)
+      vi.stubGlobal('keptForNotifications', storage)
       // Another tab finishes erasing, and someone signs in there.
       isWanted = false
       await openApp()
@@ -294,14 +301,14 @@ describe('message notifications', () => {
   it('does everything else at sign-out when one thing fails', async () => {
     await messages.turnOnMessagePush(registrar)
     shown = ['!a:x room']
-    vi.stubGlobal('caches', {delete: async () => { throw new Error('storage failed') }})
+    vi.stubGlobal('keptForNotifications', {forget: async () => { throw new Error('storage failed') }})
     vi.stubGlobal('navigator', {...navigator, setAppBadge: async () => { throw new Error('no badge') }})
     await messages.forgetNotifications(() => true).catch(() => {})
     expect([shown, subscription]).toEqual([[], null])
   })
 
   it('leaves the delivery test its subscription at sign-out', async () => {
-    vi.stubGlobal('caches', {delete: async () => true})
+    vi.stubGlobal('keptForNotifications', {forget: async () => true})
     await messages.turnOnMessagePush(registrar)
     await test.turnOn('Phone')
     await messages.forgetNotifications(() => true)

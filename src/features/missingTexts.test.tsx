@@ -10,7 +10,7 @@ const FAILED: MissingText = {at: 3, agent: 'Browser/1', windows: [], why: 'error
 afterEach(() => vi.unstubAllGlobals())
 const open = async (kept: unknown) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('caches', {open: async () => ({match: async () => kept && Response.json(kept)})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => kept && Response.json(kept)})})
   const page = document.createElement('div')
   await act(async () => createRoot(page).render(<MissingTexts />))
   const details = page.querySelector('details')!

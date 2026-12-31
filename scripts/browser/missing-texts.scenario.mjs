@@ -1,6 +1,6 @@
 // Why a notification came without its text, noted by the real service worker with the engine's real keys, and shown in Settings.
 import assert from 'node:assert/strict'
-import {openSettings, pretendPush, signOut, until} from './fixture.mjs'
+import {keptPaths, openSettings, pretendPush, signOut, until} from './fixture.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -25,7 +25,7 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const [worker] = context.serviceWorkers()
-  const kept = path => worker.evaluate(async path => (await (await (await caches.open('achat-room-names-v1')).match(path))?.json()) ?? null, path)
+  const kept = path => worker.evaluate(async path => (await (await (await self.keptForNotifications.open()).match(path))?.json()) ?? null, path)
 
   /** Bob writes, and it arrives as the homeserver and our gateway would send it on. */
   const said = async body => {
@@ -66,6 +66,6 @@ export const run = async ({page, context, browserName, app, answers, homeserver,
   await shot('settings')
   await page.goBack()
   await signOut(page)
-  assert.equal(await worker.evaluate(() => caches.has('achat-room-names-v1')), false)
+  assert.deepEqual(await keptPaths(worker), [])
   step('Settings shows it, and signing out deletes it')
 }
