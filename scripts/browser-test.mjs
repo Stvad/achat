@@ -4,7 +4,8 @@
 //   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
-// it gets another kind of Chromium: the usual one refuses all notifications, for example.
+// it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
+// Matrix server of its own that has these, too.
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 import assert from 'node:assert/strict'
 import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
@@ -49,10 +50,10 @@ const PER_HOMESERVER = 3
 const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 const homeservers = new Set()
 /** A scenario's people have the same names each time, so it gets each server only once. */
-const withHomeserver = async (what, use) => {
-  let homeserver = [...homeservers].find(({users, had}) => users < PER_HOMESERVER && !had.has(what))
+const withHomeserver = async (what, settings, use) => {
+  let homeserver = [...homeservers].find(each => each.settings === settings && each.users < PER_HOMESERVER && !each.had.has(what))
   if (!homeserver) {
-    homeservers.add(homeserver = {users: 0, had: new Set(), started: startHomeserver(AS_A_BRIDGES)})
+    homeservers.add(homeserver = {settings, users: 0, had: new Set(), started: startHomeserver({...AS_A_BRIDGES, ...settings})})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
   }
   homeserver.users++
@@ -120,7 +121,8 @@ const tryOne = async which => {
   const {browserName, scenario, seed} = which
   const late = work => seed === null ? work() : withLateness(`${seed} ${browserName} ${scenario}`, timeline.note, work)
   try {
-    return await withHomeserver(`${browserName} ${scenario}`, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
+    const {settings} = await import(`./browser/${scenario}.scenario.mjs`)
+    return await withHomeserver(`${browserName} ${scenario}`, settings, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
   } catch (error) {
     console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     return false
