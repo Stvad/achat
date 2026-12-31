@@ -3,12 +3,15 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {Account} from '@/engine/account.testing'
 import {createRecoveryKey} from '@/engine/recovery'
+import {typeInto} from '../typing.testing'
+import {watchForKeys} from './keptFrom.testing'
 import {SaveKey, showsKey} from './SaveKey'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 it('takes the end of the key, or all of it, however it was copied or typed', () => {
@@ -28,16 +31,12 @@ const shown = async () => {
   const root = createRoot(page)
   await act(async () => root.render(<SaveKey me={me} recoveryKey={key} onSaved={onSaved} />))
   const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
-  const type = (text: string) => act(async () => {
-    const box = page.querySelector('input')!
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text)
-    box.dispatchEvent(new Event('input', {bubbles: true}))
-  })
+  const type = (text: string) => act(async () => typeInto(page.querySelector('input')!, text))
   const says = (text: string) => vi.waitFor(async () => {
     await act(async () => {})
     expect(page.textContent).toContain(text)
   })
-  return {key, page, onSaved, press, type, says, leave: () => act(async () => root.unmount())}
+  return {account, key, page, onSaved, press, type, says, leave: () => act(async () => root.unmount())}
 }
 
 it('gives the key away only when told to: to the clipboard, a password manager or a file', async () => {
@@ -64,7 +63,8 @@ it('gives the key away only when told to: to the clipboard, a password manager o
   await leave()
 })
 
-it('counts as saved only once they have shown its end, and can be looked at again', async () => {
+it('counts as saved only once they have shown its end, can be looked at again, and leaves the key nowhere', async () => {
+  const placesWith = watchForKeys()
   const {key, page, onSaved, press, type, says, leave} = await shown()
   await press('I saved it')
   await type('0000')
@@ -78,5 +78,18 @@ it('counts as saved only once they have shown its end, and can be looked at agai
   await type(key.slice(-4))
   await press('Done')
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  await leave()
+  expect(placesWith(key)).toEqual([])
+})
+
+it('doesn’t count as saved when another device has taken over the account meanwhile', async () => {
+  const {account, key, page, onSaved, press, type, says, leave} = await shown()
+  await account.setUpElsewhere()
+  await press('I saved it')
+  await type(key.slice(-4))
+  await press('Done')
+  await says('This key doesn’t open your account')
+  expect(page.querySelector('[role=alert]')).not.toBeNull()
+  expect(onSaved).not.toHaveBeenCalled()
   await leave()
 })
