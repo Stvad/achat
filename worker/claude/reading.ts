@@ -1,7 +1,8 @@
 // The room for the owner's own Claude sessions to read. They get what people see there, and can do nothing.
 import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
-import {MAX_TEXT, pictureOf, seenText, textOf, withoutInvisible} from './request'
+import {MOST_READ} from '../../shared/workshop'
+import {pictureOf, seenText, textOf, withoutInvisible} from './request'
 import {RESULT} from './results'
 import type {Settings} from './settings'
 
@@ -54,7 +55,7 @@ const toMessage = (event: MatrixEvent, settings: Settings, pulls: Map<string, nu
   if (event.type !== 'm.room.message' || typeof content.msgtype !== 'string' || relation === 'm.replace') return null
   const text = textOf(content)
   const seen = event.sender === settings.claude ? text : seenText(content, settings.claude)
-  const isWhole = seen !== null && seen.length < MAX_TEXT && (seen !== '' || FILES.includes(content.msgtype))
+  const isWhole = seen !== null && seen.length < MOST_READ && (seen !== '' || FILES.includes(content.msgtype))
   const {event_id: answers} = fields(answered)
   const thread = threadOf(event)
   const {pull} = event.sender === settings.claude ? fields(event.original[RESULT]) : {}

@@ -3,3 +3,6 @@
  *  Somebody who knows a room's id already can tell whether it's this one. */
 export const markOfRoom = async (roomId: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`achat asks Claude in ${roomId}`))), byte => byte.toString(16).padStart(2, '0')).join('')
+
+/** What Claude reads of one message, in characters. The rest is cut off. */
+export const MOST_READ = 8000

@@ -9,10 +9,12 @@ import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import {useAttempt} from '../useAttempt'
+import {Named, Theirs} from '../extensions/Shown'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {canBegin, isLooking, isPointing, pointing, type Picked} from './pointing'
-import {ownNames, pageOf, placeOf, requestFor, type For} from './request'
+import {MOST_READ} from '../../../shared/workshop'
+import {canBegin, isLooking, isPointing, pointing, type Picked, type Suggested} from './pointing'
+import {ownNames, pageOf, placeOf, MOST_CODE, requestFor, suggestionFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
 
@@ -92,7 +94,8 @@ const WhyNot = ({where}: {where: Whereabouts}) => {
   )
 }
 
-const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
+const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void}) => {
+  const extension = 'source' in about ? about : null
   const chat = useWholeChat()
   const where = useWhere()
   const workshopId = useSyncExternalStore(workshop.subscribe, () => workshop.room()?.id ?? null)
@@ -101,11 +104,15 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
   const [isChoosing, setChoosing] = useState(false)
   const roomId = otherId ?? workshopId
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId)), [chat, roomId])
-  const [unsent, setUnsent] = useKept<Unsent>('change-this', 'words', isWritten)
+  const [unsent, setUnsent] = useKept<Unsent>('change-this', extension ? `${extension.roomId} ${extension.id}` : 'words', isWritten)
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
   useEffect(() => workshop.askAgain(), [])
-  if (where !== 'in') return <WhyNot where={where} />
+  if (extension && extension.source.trimEnd().length > MOST_CODE) return <p role="status">This extension is too long for Claude to send back in one message: it has {extension.source.trimEnd().length} characters, and {MOST_CODE} fit. You can still change it yourself, with “Make it yours”.</p>
+  if (where !== 'in') return <>
+    <WhyNot where={where} />
+    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send it to somebody”.</p>}
+  </>
   if (isChoosing || !room) return (
     <>
       <p className="pad">Which conversation should it go to?</p>
@@ -115,7 +122,8 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
       }} />
     </>
   )
-  const request = requestFor({words, whom, ...picked}, __APP_VERSION__)
+  const request = 'source' in about ? suggestionFor({words, source: about.source}) : requestFor({words, whom, ...about}, __APP_VERSION__)
+  const isTooLong = request.length > MOST_READ
   const send = () => attempt(async () => {
     await chat.sendText(room.id, {body: request})
     setUnsent(null)
@@ -128,22 +136,26 @@ const Ask = ({picked, onClose}: {picked: Picked; onClose: () => void}) => {
       event.preventDefault()
       void send()
     }}>
+      {extension && <Named name={extension.name} />}
       <label>What should be different?<textarea rows={3} value={words} autoFocus disabled={busy} onChange={e => setUnsent({words: e.target.value, whom})} /></label>
-      <fieldset disabled={busy}>
+      {!extension && <fieldset disabled={busy}>
         <legend>For whom?</legend>
         {CHOICES.map(choice => (
           <label key={choice.whom}><input type="radio" name="whom" checked={whom === choice.whom} onChange={() => setUnsent({words, whom: choice.whom})} /><span>{choice.label}<small className="quiet">{choice.detail}</small></span></label>
         ))}
-      </fieldset>
+      </fieldset>}
+      {extension && <p>Claude’s answer has the new version. Whoever may change the extensions of the conversation can put it there, and until then nothing changes for anybody.</p>}
+      {extension && <p className="quiet">Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>}
       <figure>
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
-        <pre>{request}</pre>
+        <pre>{extension ? <Theirs text={request} /> : request}</pre>
       </figure>
       <div className="sheet-end">
+        {isTooLong && <p className="error" role="alert">That’s too long: Claude would get only the beginning. Say it in fewer words.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
           <button type="button" className="chip" onClick={() => setChoosing(true)}>Another conversation</button>
-          <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+          <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim() || isTooLong}>{busy ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
     </form>
@@ -172,8 +184,8 @@ const ChangeThis = () => {
   const over = usePick(isPointing(now) && !isRefused, pointing.pick, stop)
   if (now === 'off' || isRefused) return null
   if (!isLooking(now)) return (
-    <Sheet label="Change this" wide onClose={stop}>{close => (
-      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask picked={now} onClose={close} /> : <WhyNot where={where} />}</div>
+    <Sheet label={typeof now === 'object' && 'source' in now ? 'Suggest a change' : 'Change this'} wide onClose={stop}>{close => (
+      <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask about={now} onClose={close} /> : <WhyNot where={where} />}</div>
     )}</Sheet>
   )
   return (

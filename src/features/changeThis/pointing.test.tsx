@@ -1,6 +1,6 @@
 import {act, useState, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {menuOf, useActions} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
 import {parseKeys, showCombination} from '@/app/shortcuts/keys'
@@ -502,4 +502,66 @@ it('starts and ends pointing with the same keys, and leaves somebody alone who i
   await write('bigger')
   await pressKeys()
   expect(page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value).toBe('bigger')
+})
+
+describe('for an extension that a conversation has', () => {
+  const suggest = (source: string) => act(async () => pointing.set({roomId: '!friends:x', id: 'cake', name: 'Cake', source}))
+  const write = (words: string) => act(async () => {
+    const box = page.querySelector('textarea')!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, words)
+    box.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  const send = () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Send')
+
+  it('sends the wish with its code, exactly as shown, to where Claude is', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect(page.querySelector('input[type=radio]')).toBeNull()
+    await write('a pie')
+    const shown = page.querySelector('pre')!.textContent
+    expect(shown).toContain('@name Cake')
+    await tapOn(send()!)
+    expect(sent.mock.calls).toEqual([[CLAUDES, {body: shown}]])
+  })
+
+  it('doesn’t send what Claude would get only the beginning of', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    await write('a pie '.repeat(1500))
+    expect([page.textContent, send()!.disabled]).toEqual([expect.stringContaining('That’s too long'), true])
+  })
+
+  it('shows what can’t be seen in the code', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */ \u202E')
+    expect(page.querySelector('pre')!.textContent).toContain('U+202E')
+  })
+
+  it('keeps what was written for each one apart, and from what’s written about anything else', async () => {
+    await draw(null)
+    for (const [roomId, id, words] of [['!friends:x', 'cake', 'a pie'], ['!friends:x', 'links', 'blue'], ['!other:x', 'cake', 'a bun']]) {
+      await act(async () => pointing.set({roomId, id, name: 'Cake', source: '/** @name Cake */'}))
+      expect(page.querySelector('textarea')!.value).toBe('')
+      await write(words)
+      await act(async () => pointing.set('off'))
+    }
+    await suggest('/** @name Cake */')
+    expect(page.querySelector('textarea')!.value).toBe('a pie')
+    await act(async () => pointing.set('off'))
+    await act(async () => pointing.set({place: 'p', page: 'a thread'}))
+    expect(page.querySelector('textarea')!.value).toBe('')
+  })
+
+  it('says so if it’s longer than what Claude can send back', async () => {
+    await draw(null)
+    await suggest(`/** @name Cake */${'x'.repeat(5000)}`)
+    expect([page.textContent, send()]).toEqual([expect.stringContaining('too long for Claude'), undefined])
+  })
+
+  it('names another way to those whom Claude doesn’t listen to', async () => {
+    where = '!elsewhere:x'
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect([page.textContent, send()]).toEqual([expect.stringContaining('Make it yours'), undefined])
+  })
 })

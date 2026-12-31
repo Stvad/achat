@@ -1,9 +1,11 @@
 // From a message to a running session.
+import {beginningOf} from '../../shared/extension'
+import {MOST_READ} from '../../shared/workshop'
 import {afterName} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
-import type {MatrixEvent} from './matrix'
+import {fields, Refusal, type MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, markSpoken, readRequest, seenText, textOf, type Request} from './request'
+import {hasLink, isVoice, linkedMessages, markSpoken, mayHaveExtension, readRequest, seenText, textOf, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
@@ -77,11 +79,34 @@ export const answer = async (desk: Desk, run: Run, note = ''): Promise<Run> => {
   return desk.runs.update(run, {answered_at: desk.now})
 }
 
-/** What the asker answers or continues, as people see it. A text is null if that may differ between apps.
+/** Instead of words, when we can't be sure what people see. */
+const UNSURE = '(a message that apps may show in different ways, so what it says isn’t passed on)'
+
+/** Nobody sees what was deleted, though a server may still have its last edit, nor an edit as a message of its own. */
+const isShown = ({original}: MatrixEvent) => original.msgtype !== undefined && fields(original['m.relates_to']).rel_type !== 'm.replace'
+const ifThere = (error: unknown) => {
+  if (error instanceof Refusal) return null // somebody can link to anything
+  throw error
+}
+/** Of the texts of all that one links to, only as much as of one message: the session gets only so much in all. */
+const withinOne = (texts: string[]): string[] => {
+  let left = MOST_READ
+  return texts.map(text => {
+    const beginning = beginningOf(text, left)
+    left -= [...beginning].length
+    return beginning.length < text.length ? `${beginning}…` : text
+  })
+}
+
+/** What the asker answers, continues or links to, as people see it: what's linked comes first, because the last is what “that” means.
+ *  `isClear` is false if what's answered may differ between apps.
  *  `others`: files that were sent together with `event`. `self`: the request that they're for, if it's there already.
  *  `unmarked`: whose words are the asker's or the owner's, where the session knows them as such. */
 const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: string, ids: string[], others: MatrixEvent[] = [], self: Run | null = null, unmarked = [event.sender]) => {
-  const messages = (await Promise.all(ids.map(id => matrix.event(id)))).filter(other => other !== null)
+  const links = linkedMessages(event.content, settings.claude, settings.room).filter(id => id !== event.id && !ids.includes(id))
+  const [linked, answered] = (await Promise.all([Promise.all(links.map(id => matrix.event(id).catch(ifThere))), Promise.all(ids.map(id => matrix.event(id)))]))
+    .map(found => found.filter(other => other !== null).filter(isShown))
+  const messages = [...linked, ...answered]
   // Claude's own say the same in both versions, the addresses of links included.
   const textIn = (message: MatrixEvent) => {
     const {type, sender, content} = message
@@ -90,7 +115,8 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
     // Whoever asks can point at anything, and must not pass for having said it.
     return text && `${[...unmarked, settings.claude].includes(sender) ? '' : BY_ANOTHER}${markSpoken(message, text)}`
   }
-  const texts = messages.map(textIn).filter(text => text !== null)
+  const answeredTexts = answered.map(textIn).filter(text => text !== null)
+  const texts = [...withinOne(linked.map(message => textIn(message) ?? UNSURE)), ...answeredTexts]
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)
@@ -100,13 +126,14 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const {pictures, note} = readFiles(files, others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
-  const bringsOthersWords = isElsewhere || messages.some(({sender}) => sender !== event.sender && sender !== settings.claude)
+  const byPeople = [event, ...messages].filter(({sender}) => sender !== settings.claude)
+  const bringsOthersWords = isElsewhere || byPeople.some(({sender, content}) => sender !== event.sender || mayHaveExtension(content, settings.claude))
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
     || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
-  const bringsLink = [event, ...messages].some(({sender, content}) => sender !== settings.claude && hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
+  const bringsLink = byPeople.some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: texts.length === messages.length, pictures, note, missing,
+    texts, isClear: answeredTexts.length === answered.length, pictures, note, missing,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : missing ? NOT_ALL : null,
   }
 }
@@ -114,9 +141,6 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
 const inLines = (...parts: string[]) => parts.filter(Boolean).join('\n')
 
 const UNCLEAR = 'Please ask again as plain text, without formatting, and not as an answer to another message. Apps may show this message, or one it refers to, in different ways, so I can’t be sure that I read what you see.'
-
-/** Instead of words said among people, when we can't be sure what they see. */
-const UNSURE = '(a message that apps may show in different ways, so what it says isn’t passed on)'
 
 /** Hands a message to the session at work in its thread. False if that has just ended, or was told to stop. */
 const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, answers}: Request, others: MatrixEvent[]): Promise<boolean> => {
