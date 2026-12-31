@@ -57,9 +57,9 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       mine.sending = encryption.requestVerification({user_id: userId, device_id: deviceId})
       const id = await mine.sending
       heard.add(id)
-      if (mine !== flows.current) return
-      goOnWith(mine, id)
-      flows.whenStuck(mine, SLOW_MS, () => show(mine, {step: 'waiting', asked: !!mine.id, isSlow: true}), 'waiting')
+      if (mine !== flows.current || !mine.sending) return // left, or called off meanwhile
+      flows.identify(mine, id, advance)
+      flows.whenStuck(mine, SLOW_MS, () => { if (mine.id && !mine.hasBegun) show(mine, {step: 'waiting', asked: true, isSlow: true}) }, 'waiting')
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String(error))) {
@@ -96,7 +96,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     if (heard.has(id)) return
     heard.add(id)
     if (initiated_by_us) {
-      if (flows.current?.sending) goOnWith(flows.current, id) // before that, it's one that was left
+      if (flows.current?.sending) flows.identify(flows.current, id, advance) // before that, it's one that was left
       return
     }
     if (!is_self) return
@@ -136,11 +136,6 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
         return show(mine, calledOffAt(mine.now, state))
       }
     }
-  }
-
-  const goOnWith = (mine: WithDevice, id: string) => {
-    const state = flows.identify(mine, id)
-    if (state && isHeard(mine, state)) advance(mine, state)
   }
 
   onDispose(watchEncryption(engine, status => {

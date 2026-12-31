@@ -717,3 +717,54 @@ it('knows whether this device counts as verified without its keys', async () => 
   }
   expect(seen).toEqual([false, true, false, false])
 })
+
+/** The engine's answer with the request's id comes only when the returned function is called. */
+const slowly = ({requestVerification}: Awaited<ReturnType<typeof device>>['encryption']) => {
+  const {promise, resolve} = Promise.withResolvers<string>()
+  requestVerification.mockImplementationOnce(() => promise)
+  return () => resolve('mine1')
+}
+
+it('doesn’t offer to ask again once the other side has answered, which would call that off', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const early = await device(NEEDS)
+  await early.verification.join()
+  await early.hear('mine1', {phase: 'choose', can_compare: true})
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(early.verification.current()).toEqual({step: 'waiting', asked: true})
+  const late = await device(NEEDS)
+  await late.verification.join()
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(late.verification.current()).toMatchObject({isSlow: true})
+  await late.hear('mine1', {phase: 'choose', can_compare: true})
+  expect(late.verification.current()).toEqual({step: 'waiting', asked: true})
+})
+
+it('begins nothing that somebody has left before the engine answered', async () => {
+  const {verification, calls, encryption, hear} = await device(HOLDS)
+  const answer = slowly(encryption)
+  const started = verification.start('PHONE')
+  await settle()
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  void verification.stop()
+  answer()
+  await started
+  await settle()
+  expect(calls).toEqual(['cancel mine1'])
+})
+
+it('doesn’t say that the other device is asked when that was called off before the engine answered', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const {verification, encryption, hear} = await device(NEEDS)
+  const answer = slowly(encryption)
+  const joining = verification.join()
+  await settle()
+  await hear('mine1', {phase: 'requested', is_self: true, initiated_by_us: true})
+  await hear('mine1', {phase: 'cancelled', reason: ''})
+  const calledOff = verification.current()
+  answer()
+  await joining
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(verification.current()).toEqual(calledOff)
+  expect(calledOff).toEqual({step: 'waiting', asked: false})
+})

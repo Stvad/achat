@@ -89,18 +89,19 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
       const flow = flows.current
       if (flow?.sending && !flow.id) (flow.early ??= new Map()).set(id, state)
     },
-    /** Which request it is. Gives what the engine has said of it already. */
-    identify: (of: F, id: string): VerificationView | undefined => {
+    /** Says which request it is, and goes on with what the engine has said of it already. */
+    identify: (of: F, id: string, advance: (of: F, state: VerificationView) => void) => {
       of.id ??= id
       const state = of.early?.get(of.id)
       of.early = undefined
-      return state
+      if (state && isHeard(of, state)) advance(of, state)
     },
     /** Only once: the engine follows a request that it hears back from the server a second time, and says each thing twice then. Two
      *  comparisons that begin at the same moment it calls off. */
     compare: (of: F) => {
       if (!of.begins || of.hasBegun) return
       of.hasBegun = true
+      if (of.now.step === 'waiting' && of.now.isSlow) flows.show(of, {step: 'waiting', asked: true}) // it has answered
       encryption.startSasVerification({user_id: of.userId, flow_id: of.id!}).catch(flows.failed(of))
     },
     whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {

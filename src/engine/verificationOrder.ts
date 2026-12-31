@@ -2,7 +2,7 @@ import {urlOf} from './syncBrake'
 
 const STEP = /\/sendToDevice\/m\.key\.verification\.(mac|done)\//
 const IN_ROOM = /\/rooms\/([^/]+)\/send\/m\.room\.encrypted\//
-/** The engine asks for nothing new while it waits to send something, so this holds up all chats. */
+/** For each that something waits for. The engine asks for nothing new while it waits to send something, so this holds up all chats. */
 const LONGEST_MS = 10_000
 
 /** Stands between the engine and the network, because the engine sends the last two messages of a comparison of emoji by two
@@ -20,15 +20,14 @@ export const keepVerificationOrder = (send: typeof fetch): typeof fetch => {
     const line = step ? 'devices' : IN_ROOM.exec(pathname)?.[1]
     if (!line) return send(input, init)
     const before = lines.get(line)
-    const sendInTime = () => {
-      const answer = send(input, init)
-      return {answer, ended: Promise.race([answer.catch(() => {}), new Promise(resolve => setTimeout(resolve, LONGEST_MS))])}
-    }
-    if (step === 'done') return before ? before.then(() => send(input, init)) : send(input, init)
-    const sent = before && !step ? before.then(sendInTime) : sendInTime()
-    const ended = Promise.all([before, Promise.resolve(sent).then(({ended}) => ended)])
+    const turn = step === 'mac' ? undefined : before
+    const answer = turn ? turn.then(() => send(input, init)) : send(input, init)
+    if (step === 'done') return answer
+    // From its turn on, or a third could overtake the second.
+    const tooLong = Promise.resolve(turn).then(() => new Promise(resolve => setTimeout(resolve, LONGEST_MS)))
+    const ended = Promise.all([before, Promise.race([answer.catch(() => {}), tooLong])])
     lines.set(line, ended)
     void ended.then(() => lines.get(line) === ended && lines.delete(line))
-    return (await sent).answer
+    return answer
   }
 }

@@ -67,7 +67,7 @@ export const createVerifyPerson = (
       })
       const id = await mine.sending
       heard.add(keyOf(personId, id))
-      if (mine === flows.current) goOnWith(mine, id)
+      if (mine === flows.current) flows.identify(mine, id, advance)
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String((error as Error).cause))) return show(mine, CALLED_OFF)
@@ -81,7 +81,7 @@ export const createVerifyPerson = (
     heard.add(keyOf(personId, id))
     const mine = flows.current?.userId === personId ? flows.current : null
     if (initiated_by_us) {
-      if (mine?.sending) goOnWith(mine, id) // before that, it's one that was left
+      if (mine?.sending) flows.identify(mine, id, advance) // before that, it's one that was left
       return
     }
     // While nothing of ours is open yet, theirs does as well.
@@ -110,11 +110,6 @@ export const createVerifyPerson = (
         if (state.phase === 'cancelled' && mine.now.step === 'waiting') closeForAll(mine)
         return show(mine, calledOffAt(mine.now, state))
     }
-  }
-
-  const goOnWith = (mine: WithPerson, id: string) => {
-    const state = flows.identify(mine, id)
-    if (state && isHeard(mine, state)) advance(mine, state)
   }
 
   onDispose(watchEncryption(engine, status => {
