@@ -99,7 +99,7 @@ The numbers come from a replay of three days of checks, drafts, merges and deplo
 | 6, one at a time | 4.8 / 9.1 | 3.0 / 5.9 | 7.7 / 11.9 | 4.8 / 8.5 |
 | 7, one at a time | 4.3 / 9.4 | 3.0 / 6.5 | 7.6 / 13.0 | 4.4 / 9.2 |
 
-Between four and six it's too close to tell. Five leaves four machines free of pull requests, six would leave two, and four at two turns none. The replay is a model. For how it was before, it says 7.7 and 13.8 minutes for a check where it really was 8.6 and 16.4, and before a merge 12.6 for the slowest tenth where it was 8.3, from only 19 runs. It has to be done anew when scenarios have moved (#808), or when a check gets longer for another reason, such as scenarios that run many times.
+Between four and six it's too close to tell. Five leaves four machines free of pull requests, two of which the round of all browser tests has while `main` moves ([browser-rounds.md](../browser-rounds.md)), six would leave two, and four at two turns none. The replay is a model. For how it was before, it says 7.7 and 13.8 minutes for a check where it really was 8.6 and 16.4, and before a merge 12.6 for the slowest tenth where it was 8.3, from only 19 runs. It has to be done anew when scenarios have moved (#808), or when a check gets longer for another reason, such as scenarios that run many times.
 
 Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
 

@@ -88,7 +88,7 @@ it.each([
 const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
 
 it('starts with each push to main, one round after another, and a trial on another branch isn’t in their way', () => {
-  expect(workflow).toContain('\non:\n  push: # GitHub starts what\'s due by the clock late, or not at all\n    branches: [main]\n  workflow_dispatch:\n')
+  expect(workflow).toMatch(/\non:\n {2}push:.*\n {4}branches: \[main\]\n {2}workflow_dispatch:\n\n/)
   // Without `queue`, GitHub keeps only the newest of those that wait. And one that runs isn't ended.
   expect(workflow).toMatch(/^concurrency: browser-round-\$\{\{ github\.ref \}\}/m)
 })
@@ -97,4 +97,13 @@ it('holds answers back in one browser each time, in turns', () => {
   const [, without] = /^ {10}- browser: \$\{\{ (.*) \}\}\n {12}how: held back$/m.exec(workflow)
   const leftOut = run_number => new Function('github', 'endsWith', `return ${without}`)({run_number}, (text, end) => String(text).endsWith(end))
   expect(Array.from({length: 12}, (_, i) => leftOut(i + 20))).toEqual(Array.from({length: 6}, () => ['chromium', 'webkit']).flat())
+})
+
+it('has each job wait for those whose results it asks for, or it would be skipped without a word', () => {
+  const jobs = workflow.split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(job => /^\w+:\n/.test(job))
+  expect(jobs.length).toBeGreaterThan(3)
+  for (const job of jobs) {
+    const waitsFor = /^ {4}needs: (.*)$/m.exec(job)?.[1].match(/\w+/g) ?? []
+    for (const [, asked] of job.matchAll(/\bneeds\.(\w+)/g)) expect(waitsFor, job.split(':', 1)[0]).toContain(asked)
+  }
 })
