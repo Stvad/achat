@@ -3,13 +3,21 @@
 // (#808), and only the order shows that.
 import {AsyncLocalStorage} from 'node:async_hooks'
 
-const SHOWN = 300
+const MOST_SHOWN = 2000
 const [BEGINNING, END] = [100, 300]
 const current = new AsyncLocalStorage()
 const repeating = new AsyncLocalStorage()
 
 /** The engine's lines say what's wrong at their end. */
 const shorten = text => text.length > BEGINNING + END ? `${text.slice(0, BEGINNING)} … ${text.slice(-END)}` : text
+
+const isComplaint = ({text}) => /^(warning|error) /.test(text)
+/** The engine complains of the same over and over, about another message each time. The last one stays, with how many there were. */
+const onlyOnce = all => {
+  const same = Map.groupBy(all.filter(isComplaint), ({who, text}) => `${who} ${text.slice(-60)}`)
+  const counts = new Map([...same.values()].map(those => [those.at(-1), those.length]))
+  return all.filter(one => !isComplaint(one) || counts.has(one)).map(one => counts.get(one) > 1 ? {...one, text: `${one.text} (×${counts.get(one)})`} : one)
+}
 
 export const startTimeline = () => {
   const start = Date.now()
@@ -21,15 +29,15 @@ export const startTimeline = () => {
     note,
     /** What `work` does is noted here, whatever else runs beside it. */
     during: work => current.run(note, work),
-    /** In the order in which it happened: what a page notes arrives a little late. */
-    read: (most = SHOWN) => {
-      const all = kept.toSorted((a, b) => a.at - b.at)
-      const before = Math.max(0, all.length - most)
+    /** The last while, in the order in which it happened: what a page notes arrives a little late. */
+    read: (ms = Infinity) => {
+      const all = onlyOnce(kept.toSorted((a, b) => a.at - b.at))
+      const from = Math.max(all.findIndex(({at}) => at >= Date.now() - ms), all.length - MOST_SHOWN, 0)
       const answered = new Set(all.map(({text}) => /^← (#\d+)/.exec(text)?.[1]))
-      // A request that nobody has answered for long is worth more than how many lines ago it was.
+      // A request that nobody has answered matters, however long ago it was.
       const isOpen = ({text}) => { const [, nth] = /^→ (#\d+)/.exec(text) ?? []; return nth && !answered.has(nth) }
       const inWords = ({who, text, at}) => `${((at - start) / 1000).toFixed(3).padStart(8)} ${who}: ${text}`
-      return [...all.slice(0, before).filter(isOpen).map(one => `${inWords(one)} (never answered)`), ...(before ? [`(${before} lines before that)`] : []), ...all.slice(before).map(inWords)].join('\n')
+      return [...all.slice(0, from).filter(isOpen).map(one => `${inWords(one)} (never answered)`), ...(from ? [`(${from} lines before that)`] : []), ...all.slice(from).map(inWords)].join('\n')
     },
   }
 }
@@ -55,10 +63,11 @@ const eventsIn = (value, room = '') => {
   })
 }
 
-/** What an answer of the server brought, in a line. `path` is without its query. */
+/** What an answer of the server brought, in a line. `path` is without its query. An answer can be anything, and noting it may not fail a test. */
 export const broughtBy = (path, body) => {
-  let answer
-  try { answer = JSON.parse(body) } catch { return '' }
+  try { return tellOf(path, JSON.parse(body)) } catch { return '' }
+}
+const tellOf = (path, answer) => {
   if (answer?.errcode) return `${answer.errcode} ${answer.error ?? ''}`
   if (path.endsWith('/keys/query')) return Object.entries(answer?.device_keys ?? {}).map(([who, devices]) => `${who.split(':')[0]} has ${Object.keys(devices).join(', ') || 'nothing'}`).join('; ')
   if (!path.endsWith('/sync')) return ''
@@ -68,7 +77,8 @@ export const broughtBy = (path, body) => {
 }
 
 const isTelling = url => /\/(sync|keys\/query)(\?|$)/.test(url)
-const inShort = url => decodeURIComponent(new URL(url, 'http://x').pathname).replace(/^\/_matrix\/(client|media)\/(unstable\/)?/, '').replace(/([!$][^/:]{8})[^/]*/g, '$1…')
+const decoded = path => { try { return decodeURIComponent(path) } catch { return path } }
+const inShort = url => decoded(new URL(url, 'http://x').pathname).replace(/^\/_matrix\/(client|media)\/(unstable\/)?/, '').replace(/([!$][^/:]{8})[^/]*/g, '$1…')
 
 let requests = 0
 /** Notes a request, and gives what notes how it ended. */

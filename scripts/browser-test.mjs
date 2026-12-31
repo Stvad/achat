@@ -14,7 +14,7 @@ import {parseArgs} from 'node:util'
 import * as playwright from 'playwright'
 import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
-import {setUp} from './browser/fixture.mjs'
+import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {startTimeline} from './browser/timeline.mjs'
 
 const {values: {only, part, shots}, positionals} = parseArgs({allowPositionals: true, options: {
@@ -84,6 +84,8 @@ const stop = async () => {
 const LIMIT_S = 240
 const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 1000).then(() => { throw new Error(`It took over ${seconds}s.`) })])
 
+/** More than the longest that a test usually waits for something. */
+const SHOWN_MS = 15_000 * PATIENCE + 10_000
 const attempt = async ({browserName, scenario}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
@@ -97,7 +99,7 @@ const attempt = async ({browserName, scenario}, homeserver, timeline) => {
     return true
   } catch (error) {
     timeline.note('test', `failed: ${error.message}`)
-    console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read()}`)
+    console.error(`[${browserName}] ${scenario} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     await world.shot('failure')?.catch(() => {})
     return false
   } finally {
@@ -112,7 +114,7 @@ const tryOne = async which => {
   try {
     return await withHomeserver(homeserver => inTime(timeline.during(() => attempt(which, homeserver, timeline)), LIMIT_S + 60))
   } catch (error) {
-    console.error(`[${which.browserName}] ${which.scenario} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read()}`)
+    console.error(`[${which.browserName}] ${which.scenario} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     return false
   }
 }
