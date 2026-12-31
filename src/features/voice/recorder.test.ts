@@ -187,12 +187,28 @@ it('takes the wave from the recorded sound if none was measured while recording'
   vi.unstubAllGlobals()
 })
 
+it('doesn’t unpack a recording for its wave while the page has the only copy', async () => {
+  const {recorder, microphone, hear, device} = setUp()
+  const unpack = vi.fn()
+  vi.stubGlobal('OfflineAudioContext', unpack)
+  microphone.level = () => 0
+  await recorder.start('!a')
+  device.fill()
+  hear(chrome)
+  await vi.advanceTimersByTimeAsync(300)
+  await recorder.finish('!a')
+  expect(recorder.of('!a')).toMatchObject({phase: 'review', unkept: true})
+  expect(unpack).not.toHaveBeenCalled()
+  recorder.discard('!a')
+  vi.unstubAllGlobals()
+})
+
 it('turns the microphone off when recording fails to start', async () => {
-  const track = {stop: vi.fn()}
+  const [track, close] = [{stop: vi.fn()}, vi.fn()]
   vi.stubGlobal('navigator', {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}})
   vi.stubGlobal('AudioContext', class {
     async resume() {}
-    close() {}
+    close = close
     createAnalyser() { return {fftSize: 8} }
     createMediaStreamSource() { return {connect() {}} }
   })
@@ -202,6 +218,7 @@ it('turns the microphone off when recording fails to start', async () => {
   })
   await expect(captureMicrophone()).rejects.toThrow('busy')
   expect(track.stop).toHaveBeenCalled()
+  expect(close, 'the meter too').toHaveBeenCalled()
   vi.unstubAllGlobals()
 })
 

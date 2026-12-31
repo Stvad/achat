@@ -51,6 +51,21 @@ it('goes on asking an AudioContext to run until it does', () => {
   expect(resume).toHaveBeenCalledTimes(2)
 })
 
+it('takes the next way to measure if one doesn’t work, and never stops a recording', () => {
+  const broken = class { constructor() { throw new Error('no') } }
+  vi.stubGlobal('MediaStreamTrackProcessor', broken)
+  const close = vi.fn()
+  vi.stubGlobal('AudioContext', function () {
+    return {state: 'running', resume: async () => {}, close, createAnalyser: () => ({fftSize: 4, getFloatTimeDomainData: (into: Float32Array) => into.fill(.1)}), createMediaStreamSource: () => ({connect() {}})}
+  })
+  const meter = createMeter(stream)
+  expect(meter.level()).toBeCloseTo(.4)
+  meter.stop()
+  expect(close).toHaveBeenCalled()
+  vi.stubGlobal('AudioContext', broken)
+  expect(createMeter(stream).level()).toBe(0)
+})
+
 it('measures the recorded sound only if nothing was heard, and leaves the recording whole', async () => {
   const decode = decoding(async bytes => {
     structuredClone(bytes, {transfer: [bytes]}) // as browsers do
@@ -73,7 +88,6 @@ it('keeps the flat wave if the sound can’t be measured, takes too long, or is 
   await vi.advanceTimersByTimeAsync(3000)
   expect(await waiting).toBe(flat)
   const decode = decoding(async () => null)
-  const long = Array<number>(3001).fill(0)
-  expect(await orMeasured(long, recorded)).toBe(long)
+  expect(await orMeasured(flat, new ArrayBuffer(1_200_001))).toBe(flat)
   expect(decode).not.toHaveBeenCalled()
 })

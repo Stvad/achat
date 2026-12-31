@@ -230,7 +230,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     if (phase === 'asking') return set(roomId, NONE)
     const taken = takeActive(roomId)
     if (!taken) return
-    // Otherwise the page has the only copy, and nothing that needs much memory may start now.
+    // Otherwise the page has the only copy, and nothing that needs much memory may start now, nor below.
     if (!onlyHere.has(taken.kept)) microphone.onUse?.()
     const finishing: Recording = {phase: 'finishing', kept: taken.kept}
     set(roomId, finishing)
@@ -238,7 +238,7 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
     try {
       const webm = await (await taken.capture.stop()).arrayBuffer()
       if (!webm.byteLength) forget(roomId, taken.kept)
-      state = review(webm, await orMeasured(taken.levels, webm), taken.kept)
+      state = review(webm, onlyHere.has(taken.kept) ? taken.levels : await orMeasured(taken.levels, webm), taken.kept)
     } catch (error) {
       letGo(taken.kept)
       state = {phase: 'none', error: explain(error)}

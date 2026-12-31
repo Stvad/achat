@@ -1,3 +1,5 @@
+import {inTime} from '../extensions/inTime'
+
 /** 0 to 1. Speech rarely fills more than a quarter of what's possible. */
 const levelOf = (squares: number, count: number) => count ? Math.min(1, 4 * Math.sqrt(squares / count)) : 0
 const squaresOf = (samples: Float32Array) => samples.reduce((sum, value) => sum + value * value, 0)
@@ -63,14 +65,23 @@ const meterOfContext = (stream: MediaStream): Meter => {
   }
 }
 
+/** Never fails: a recording without its wave is better than none. */
 export const createMeter = (stream: MediaStream): Meter => {
   const Processor = trackProcessor()
-  return Processor ? meterOfTrack(stream.getAudioTracks()[0], Processor) : meterOfContext(stream)
+  for (const create of [Processor && (() => meterOfTrack(stream.getAudioTracks()[0], Processor)), () => meterOfContext(stream)]) {
+    try {
+      if (create) return create()
+    } catch (error) {
+      console.warn('One way to measure the loudness doesn’t work here', error)
+    }
+  }
+  return {level: () => 0, stop: () => {}}
 }
 
 const MEASURE_MS = 3000
-/** Five minutes. All of the sound is unpacked for this, 12 MB a minute. */
-const MOST_LEVELS = 3000
+/** About five minutes. All of the sound is unpacked for this, 12 MB a minute. The number of levels
+ *  wouldn't do as the limit, because timers slow down in the background. */
+const MOST_BYTES = 1_200_000
 
 const measure = async (recorded: ArrayBuffer, count: number): Promise<number[]> => {
   // A copy, because decoding takes the buffer away.
@@ -83,12 +94,9 @@ const measure = async (recorded: ArrayBuffer, count: number): Promise<number[]> 
 
 /** If nothing at all was heard while recording, it's measured again from what was recorded. Never fails, and never takes long. */
 export const orMeasured = async (levels: readonly number[], recorded: ArrayBuffer): Promise<readonly number[]> => {
-  if (!recorded.byteLength || !levels.length || levels.length > MOST_LEVELS || levels.some(level => level > 0)) return levels
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const tooLong = new Promise<readonly number[]>(resolve => { timer = setTimeout(() => resolve(levels), MEASURE_MS) })
-  const measured = measure(recorded, levels.length).catch(error => {
+  if (recorded.byteLength > MOST_BYTES || levels.some(level => level > 0)) return levels
+  return inTime(measure(recorded, levels.length), MEASURE_MS).catch(error => {
     console.warn('A recording stays without its wave', error)
     return levels
   })
-  return Promise.race([measured, tooLong]).finally(() => clearTimeout(timer))
 }
