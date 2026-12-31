@@ -19,7 +19,8 @@ describe('without a connection', () => {
     await offline.say('and after it')
     await offline.chat.attachments.send(roomId, {file: new File(['hm'], 'Voice message.webm', {type: 'audio/webm'}), voice: {durationMs: 2000, waveform: [0, 1]}})
     await soon(() => expect(offline.chat.messages(roomId).slice(-3).map(({kind, status}) => [kind, status])).toEqual([['m.image', 'waiting'], ['m.text', 'sending'], ['m.audio', 'sending']]))
-    expect([offline.chat.outbox.failed(roomId), offline.chat.room(roomId)?.unsent]).toEqual([[], 'waits'])
+    await soon(() => expect(offline.chat.room(roomId)?.unsent).toBe('waits'))
+    expect(offline.chat.outbox.failed(roomId)).toEqual([])
     offline.cutOff()
 
     const again = await start()
@@ -77,7 +78,8 @@ describe('the file first', () => {
     await before.say('look at this')
     const failed = ({chat}: typeof before) => chat.outbox.failed(roomId).map(({body, threadId, notSentBecause}) => [body, threadId, notSentBecause])
     await soon(() => expect(failed(before)).toEqual([['hike.bin', null, 'It’s larger than the server takes']]))
-    expect([before.chat.outbox.isHeldUp(roomId), got('look at this')]).toEqual([true, 0])
+    await soon(() => expect(before.chat.outbox.isHeldUp(roomId)).toBe(true))
+    expect(got('look at this')).toBe(0)
     await before.stop()
 
     const again = await open()
