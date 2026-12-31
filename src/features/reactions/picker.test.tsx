@@ -117,3 +117,16 @@ it('Enter takes the first that was found, in the chosen skin tone', async () => 
   await act(async () => root.unmount())
   localStorage.clear()
 })
+
+it('goes on with the keyboard from the skin tone that was chosen', async () => {
+  const {default: EmojiPicker} = await import('./EmojiPicker')
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<EmojiPicker byKeyboard frequent={async () => []} onPick={() => {}} />))
+  await act(async () => page.querySelector<HTMLElement>('button[aria-label^="Skin tone"]')!.click())
+  await act(async () => page.querySelector<HTMLElement>('[aria-label="Medium"]')!.click())
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Skin tone: Medium')
+  await act(async () => root.unmount())
+  page.remove()
+  localStorage.clear()
+})
