@@ -1,4 +1,4 @@
-import type {ChatApi, OutgoingText} from '@/chat/api'
+// Whether somebody calls Claude in a voice message, by what a program heard. Where that rests on: docs/decisions/0005-voice-transcription.md.
 
 const NAME = 'claude'
 /** What the model writes for it now and then. Most are words of their own, so they count only after a greeting. */
@@ -53,14 +53,4 @@ export const withName = (heard: string): string | null => {
   if (!start) return null
   const rest = heard.slice(start.length)
   return isCalled(greeting.toLowerCase(), name.toLowerCase(), rest) ? `@Claude${rest}` : null
-}
-
-/** What to add to your voice message. If you called Claude and its account is in the room, that becomes a
- *  mention, so that everybody sees it was asked. It has no other sign than its name, which the chat API
- *  gives with the id where two could be mixed up, and it reads only rooms without encryption. */
-export const createCaption = async (chat: Pick<ChatApi, 'room' | 'people'>, roomId: string, heard: string): Promise<Pick<OutgoingText, 'body' | 'mentions'>> => {
-  const body = withName(heard)
-  if (body === null || chat.room(roomId)?.encrypted !== false) return {body: heard}
-  const claude = (await chat.people.inRoom(roomId)).find(({name, me, invited}) => name === 'Claude' && !me && !invited)
-  return claude ? {body, mentions: [{userId: claude.id, text: '@Claude'}]} : {body: heard}
 }

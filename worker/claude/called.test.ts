@@ -1,7 +1,6 @@
-import {expect, it, vi} from 'vitest'
-import type {RoomPerson} from '@/chat/api'
-import {standIn} from '@/chat/chat.testing'
-import {createCaption, withName} from './spokenName'
+// @vitest-environment node
+import {expect, it} from 'vitest'
+import {withName} from './called'
 
 // What the model wrote when 3 to 6 computer voices said it, some of them with a strong accent (2026-12-26).
 it.each([
@@ -72,33 +71,10 @@ it.each([
   'So, hey Claude, make it blue.', 'Hey Ann, Claude, make it blue.', '@Claude, make it blue.',
 ])('leaves “%s” alone, too', heard => expect(withName(heard)).toBeNull())
 
-const claude = {id: '@bot:x', name: 'Claude', me: false, invited: false} as RoomPerson
-const chatWith = (people: Partial<RoomPerson>[], encrypted: boolean | null = false) => {
-  const inRoom = vi.fn(async () => people.map(person => ({...claude, ...person})))
-  return {inRoom, chat: standIn({room: () => ({encrypted}), people: {inRoom}})}
-}
-
-it('mentions Claude’s account where that is in the room', async () => {
-  const {chat} = chatWith([{id: '@ann:x', name: 'Ann'}, {}])
-  expect(await createCaption(chat, '!r:x', 'Hey Claude, make it blue.')).toEqual({body: '@Claude, make it blue.', mentions: [{userId: '@bot:x', text: '@Claude'}]})
-  expect(await createCaption(chat, '!r:x', 'Make it blue.')).toEqual({body: 'Make it blue.'})
-})
-
-it.each<[string, Partial<RoomPerson>[], (boolean | null)?]>([
-  ['Claude isn’t in the room', [{name: 'Ann'}]],
-  ['it was only invited', [{invited: true}]],
-  ['it’s your own name', [{me: true}]],
-  // As the chat API names people who could be mistaken for each other.
-  ['two people have that name', [{name: 'Claude (@bot:x)'}, {id: '@posing:x', name: 'claude (@posing:x)'}]],
-  ['the room is encrypted, where Claude can’t read', [{}], true],
-  ['nobody knows yet whether the room is', [{}], null],
-])('leaves the words as they were heard when %s', async (_, people, encrypted) => {
-  const {chat} = chatWith(people, encrypted)
-  expect(await createCaption(chat, '!r:x', 'Hey Claude, make it blue.')).toEqual({body: 'Hey Claude, make it blue.'})
-})
-
-it('asks who is in the room only if the name was said', async () => {
-  const {chat, inRoom} = chatWith([{}])
-  await createCaption(chat, '!r:x', 'Claude said that it works.')
-  expect(inRoom).not.toHaveBeenCalled()
+it('isn’t kept busy by a text made for that', () => {
+  const many = (part: string) => part.repeat(8000 / part.length)
+  const texts = ['Claude,', 'Hey Claude,', 'Claude', 'Hey Claude', 'Hey', ''].flatMap(start => [' ', 'a', 'a ', ', ', ' ,', 'when ', 'i still ', 'i think i really ', '. ', '\u00A0', '’'].flatMap(part => [`${start}${many(part)}`, `${start} ${many(part)}`, `${start} when ${many(part)}`]))
+  const began = performance.now()
+  for (const text of texts) withName(text)
+  expect((performance.now() - began) / texts.length).toBeLessThan(5)
 })

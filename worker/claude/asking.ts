@@ -1,4 +1,5 @@
 // From a message to a running session.
+import {withName} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import type {MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
@@ -260,7 +261,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return void await answer(desk, known, note && `\n${note}`)
   }
   if (await runs.hasFollowUp(event.id)) return
-  if (text !== null && isStop(text, addressed || isVoice(event))) { // a transcript may lack the @
+  if (text !== null && (isVoice(event) ? isStop(withName(text) ?? text, true) : isStop(text, addressed))) {
     const stopping = await stop(desk, earlier)
     if (stopping) return refuse(stopping, 'stopping')
     const asking = question ?? await runs.openQuestion(thread, event.sentAt)

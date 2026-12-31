@@ -12,9 +12,8 @@ const addCaption = vi.fn<ChatApi['changes']['addCaption']>()
 const saved = new Map<string, string>()
 const save = vi.fn(async (id: string, text: string) => void saved.set(id, text))
 const get = vi.fn(async (id: string) => saved.get(id) ?? null)
-const inRoom = vi.fn()
 const create = () => createTranscriptions({
-  chat: standIn({media: async () => new Blob(), changes: {addCaption}, room: () => ({encrypted: false}), people: {inRoom}}),
+  chat: standIn({media: async () => new Blob(), changes: {addCaption}}),
   transcriber: {run} as unknown as Transcriber, transcripts: {get, save},
 })
 
@@ -49,16 +48,10 @@ it('adds that of your own to the message', async () => {
   expect(transcriptions.of('$a').notAdded).toBeNull()
 })
 
-it('turns the name into a mention there, and keeps here what was heard', async () => {
+it('adds the words as they were heard, also if they call Claude', async () => {
   run.mockResolvedValue('Hey Claude, make it blue.')
-  inRoom.mockRejectedValueOnce(new Error('offline'))
-  inRoom.mockResolvedValue([{id: '@bot:x', name: 'Claude'}])
-  const transcriptions = create()
-  await transcriptions.run(mine)
-  expect(transcriptions.of('$a')).toEqual({text: 'Hey Claude, make it blue.', notAdded: 'offline'})
-  await transcriptions.add(mine)
-  expect(addCaption).toHaveBeenCalledExactlyOnceWith(mine, {body: '@Claude, make it blue.', mentions: [{userId: '@bot:x', text: '@Claude'}]})
-  expect(saved.get('$a')).toBe('Hey Claude, make it blue.')
+  await create().run(mine)
+  expect(addCaption).toHaveBeenCalledExactlyOnceWith(mine, {body: 'Hey Claude, make it blue.'})
 })
 
 it.each([

@@ -1,5 +1,6 @@
 // Reading what people write in the group chat. All of it is untrusted.
 import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
+import {withName} from './called'
 import {fields, type Fields, type MatrixEvent} from './matrix'
 
 export const MAX_TEXT = 8000
@@ -147,14 +148,16 @@ export const answeredBy = (content: Fields): string | null => {
 }
 
 /** Of a voice message, only `withFirstWords` tells whether its words count. */
-export const parseRequest = ({id, type, content}: MatrixEvent, claude: string): Request | null => {
+export const parseRequest = (event: MatrixEvent, claude: string): Request | null => {
+  const {id, type, content} = event
   const {rel_type: relation, event_id: related} = fields(content['m.relates_to'])
   if (type !== 'm.room.message' || !REQUESTS.includes(content.msgtype as string)) return null
   // An edit is a message of its own, so a corrected typo would ask again. And a message that relates
   // to another in any way but a thread can't have a thread to answer in.
   if (relation !== undefined && relation !== 'm.thread') return null
   const root = relation === 'm.thread' && typeof related === 'string' ? related : null
-  const addressed = addresses(content, claude)
+  // Nobody says the @. Versions of achat from 2026 write it for them.
+  const addressed = addresses(content, claude) || (isVoice(event) && withName(textOf(content)) !== null)
   if (!addressed && !root) return null
   const reply = answeredBy(content)
   return {
