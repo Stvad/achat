@@ -306,7 +306,9 @@ describe('what Settings hears about the notes', () => {
     const answer = await asked(phone)
     expect(answer).toEqual({since: expect.any(Number), ms: expect.any(Number)})
     expect(answer.since).toBeGreaterThanOrEqual(before)
-    expect((await Promise.all([asked(phone), asked(phone), asked(phone)])).filter(({failure}) => failure)).toEqual([])
+    const set = phone.stored.set.bind(phone.stored)
+    phone.stored.set = path => set(path, Response.json({at: Date.now() + 5})) // another one was quicker
+    expect(await asked(phone)).not.toHaveProperty('failure')
   })
 
   it('says why nothing can be kept', async () => {
