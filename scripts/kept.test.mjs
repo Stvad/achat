@@ -141,6 +141,17 @@ it('brings nothing of the last login back if somebody signs out while it’s tak
   expect(await start().known()).toEqual([])
 })
 
+it('ends what this page has begun when it signs out, also while that makes the database', async () => {
+  for (const isFirst of [true, false]) {
+    const page = start()
+    if (!isFirst) await (await page.make()).put('/show', Response.json(1))
+    const writing = expect(page.make().then(place => place.put('/show', Response.json('the last login')))).rejects.toThrow('signed out')
+    await page.forget()
+    await writing
+    expect(await left(), 'no mark either').toEqual([])
+  }
+})
+
 it('knows of what a version before has written since', async () => {
   await (await start().make()).put('/show', Response.json({show: 'message'}))
   await before({'/show': {show: 'nothing'}, '/rooms': {a: {}}})
@@ -194,7 +205,9 @@ it.each([['fails', FAILS], ['never answers', never]])('forgets the rest at signi
     await (await start().make()).put('/show', Response.json(1))
     await before({'/show': 1})
     const place = await start().open()
-    await wait(6000, start(over).forget())
+    const page = start(over)
+    page.make().catch(() => {}) // which may hang, too
+    await wait(6000, page.forget())
     expect([await left(), device.stored.size]).toEqual(expected)
     await expect(place.match('/show'), 'who still has it').rejects.toThrow('signed out')
   }
@@ -257,8 +270,11 @@ it('tries again what fails for a moment, but not once somebody has signed out', 
   failing = 3
   await own.forget()
   expect(await left()).toEqual([])
-  ;[begun, failing] = [0, 0]
   await expect(place.match('/show')).rejects.toThrow('signed out')
+  const next = await own.make()
+  await start().forget() // in another tab
+  ;[begun, failing] = [0, 0]
+  await expect(next.match('/show')).rejects.toThrow('signed out')
   expect(begun).toBe(1)
   ;[begun, failing] = [0, Infinity]
   await expect(own.known()).rejects.toThrow()
