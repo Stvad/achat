@@ -64,6 +64,7 @@ import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createUnreadReactions} from './unreadReactions'
+import {createUnsentRooms} from './unsentRooms'
 import {createUnstarted} from './unstarted'
 import {createValues} from './values'
 import {createVerification} from './verification'
@@ -290,6 +291,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
+  const unsentRooms = createUnsentRooms(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
@@ -363,7 +365,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
+    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, unsentRooms.addTo(room, summary(room)))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }

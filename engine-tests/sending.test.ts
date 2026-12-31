@@ -1,5 +1,7 @@
 // What becomes of a message that the server refuses, and of what was on its way when achat ended. What the screen says of it is in src/features/unsent.test.tsx.
 import {expect, it} from 'vitest'
+import {arrangeRooms} from '../src/app/arrangeRooms.ts'
+import type {ChatApi} from '../src/chat/api.ts'
 import {soon} from './achat.ts'
 import {isSend, isUpload} from './network.ts'
 import {together} from './together.ts'
@@ -103,4 +105,28 @@ it('has a message once that the server got just before achat closed, though nobo
   await say('see you')
   await sent('see you')
   expect([mine(), got('on my way')]).toEqual([['sent'], 1])
+})
+
+/** What the list of chats shows, from the top. */
+const listed = (chat: ChatApi) => arrangeRooms(chat.rooms(), '').main.map(({name, unsent, preview, unread}) => ({name, unsent, preview, unread}))
+const NOT_SENT = {name: 'Secret plans', unsent: 'failed', preview: expect.stringContaining('better not')}
+
+/** Two chats: in one a message was refused, and in the other something newer was said. */
+const refusedBelow = async () => {
+  const all = await together()
+  const lake = await all.newRoom('Lake')
+  const achat = await all.start()
+  await achat.untilItHas(lake.id)
+  all.refuse(isSend, 1)
+  await achat.say('better not')
+  await soon(() => expect(achat.find('better not')?.status).toBe('failed'))
+  await lake.say('the water is warm')
+  await soon(() => expect(listed(achat.chat)).toMatchObject([{name: 'Lake', preview: 'the water is warm'}, {...NOT_SENT, unread: 1}]))
+  return {...all, achat, lake}
+}
+
+it('has a chat at the top where somebody writes after a message that wasn’t sent, and goes on saying that it wasn’t', async () => {
+  const {achat: {chat}, bob, roomId} = await refusedBelow()
+  await bob.sendTextMessage(roomId, 'are you there?')
+  await soon(() => expect(listed(chat)).toMatchObject([{...NOT_SENT, unread: 2}, {name: 'Lake'}]))
 })
