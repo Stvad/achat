@@ -166,6 +166,39 @@ it('counts as read what was there when they sent something, also when the word t
   expect(markRead).toHaveBeenCalled()
 })
 
+it.each<[string, object, boolean]>([
+  ['was on its way before they came', {}, true],
+  ['is an extension’s answer', {kind: 'm.notice'}, false],
+])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere) => {
+  layOut()
+  missed = Promise.withResolvers()
+  const theirs = {...line(500), mine: true, status: 'sending', eventId: null, ...how} as Message
+  if (isThere) messages = [...messages, theirs]
+  await open()
+  if (!isThere) await load([...messages, theirs])
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe('$200')
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
+})
+
+it('counts only what’s on the screen as read of what came while they were away, also when their message goes out by itself', async () => {
+  layOut()
+  firstUnreadId = null
+  const waiting = {...line(500), mine: true, status: 'waiting', eventId: null} as Message
+  await open()
+  await load([...lines(0, 500), waiting])
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  isLive = false
+  await load(messages)
+  firstUnreadId = '$501'
+  await load([...lines(0, 500), ...lines(501, 541), {...waiting, status: 'sending'} as Message])
+  isLive = true
+  await load(messages)
+  await act(async () => missed!.resolve(true))
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$508'])
+})
+
 it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
   vi.useFakeTimers()
   layOut()

@@ -266,6 +266,40 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true, '$new')
   })
 
+  it('believes nobody whose message goes out while they’re away before it was all there', async () => {
+    await draw()
+    await find(null)
+    await touch()
+    say('$new')
+    await draw({isAway: true, isHidden: true})
+    await act(async () => opening.clear())
+    await draw()
+    await arrive(true, '$new')
+    isOpen(false, '$new')
+  })
+
+  it('goes by which messages were there, not by how many', async () => {
+    messages = ['$1', '$2', '$3'].map(eventId => ({eventId, mine: false}) as Message)
+    await draw()
+    await find(null)
+    await touch()
+    await act(async () => opening.vouch())
+    messages = ['$1', '$missed', '$3'].map(eventId => ({eventId, mine: false}) as Message)
+    await arrive(true, '$missed')
+    isOpen(false, '$missed')
+  })
+
+  it('believes nobody who did something before there was anything to see', async () => {
+    await draw()
+    say('$new')
+    await draw()
+    await act(async () => opening.vouch())
+    await find(null)
+    await touch()
+    await arrive(true, '$new')
+    isOpen(false, '$new')
+  })
+
   it('takes a few for read that are on screen with the line, also for somebody who is writing', async () => {
     await draw()
     await find(null)
@@ -588,6 +622,19 @@ describe('while somebody was away', () => {
     await draw({isAllDrawn: false})
     await act(async () => opening.vouch())
     await draw()
+    await act(async () => missed!.resolve(true))
+    isOpen(false)
+  })
+  it.each(['while the page is hidden', 'while cut off', 'just after that'] as const)('believes nobody whose message goes out %s, about what they missed', async when => {
+    await open()
+    const isHidden = when !== 'while cut off'
+    await leave(isHidden ? 'hidden' : 'cut off')
+    say('$new')
+    await draw({isAway: true, isHidden})
+    if (when !== 'just after that') await act(async () => opening.clear())
+    missed = Promise.withResolvers()
+    await comeBack()
+    if (when === 'just after that') await act(async () => opening.clear())
     await act(async () => missed!.resolve(true))
     isOpen(false)
   })

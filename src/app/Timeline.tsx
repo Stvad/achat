@@ -376,13 +376,15 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
 
   const last = messages.at(-1)
   const newest = loaded.at(-1)
-  const sending = newest?.mine && newest.status === 'sending' ? newest.id : null
-  const [wasSending, setWasSending] = useState<string | null>(null)
+  /** Not what an extension answers by itself. */
+  const sending = newest?.mine && newest.kind !== 'm.notice' && ['sending', 'waiting'].includes(newest.status) ? newest.id : null
+  /** One can still be on its way from before. Unknown until the conversation has loaded. */
+  const [wasSending, setWasSending] = useState<string | null>()
   /** What was just sent, until the view goes there. It can have been sent before it's drawn. */
   const [justSent, setJustSent] = useState<string | null>(null)
-  if (sending !== wasSending) {
+  if (newest && sending !== wasSending) {
     setWasSending(sending)
-    if (sending) setJustSent(sending)
+    if (sending && wasSending !== undefined) setJustSent(sending)
   }
   useLayoutEffect(() => { if (jump) setJustSent(null) }, [jump]) // asked for later than that was sent
   // Something else could get its id later.
