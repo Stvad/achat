@@ -10,7 +10,7 @@ export const run = async ({page, gate, app, context, homeserver, alice, bob, sig
   /** The same in a room and in a thread. */
   const place = (where, name, send) => {
     const timeline = where.locator('.timeline')
-    const newer = where.getByRole('button', {name: 'Go to the newest message'})
+    const newer = where.getByRole('button', {name: /^Go to the newest message|jumped over/})
     let last
     const below = () => timeline.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)
     // How far somebody has read a thread isn't among the first things that a server tells.
@@ -172,7 +172,7 @@ export const run = async ({page, gate, app, context, homeserver, alice, bob, sig
   await thread.isOpen()
   // Whoever is at the end before all replies are there has them counted as read only once they do something.
   await until('the thread to be read', async () => {
-    if (await thread.below() >= 2) await thread.newer.click()
+    if (await thread.newer.count()) await thread.newer.click()
     await thread.timeline.click({position: {x: 5, y: 100}})
     return thread.isRead()
   })

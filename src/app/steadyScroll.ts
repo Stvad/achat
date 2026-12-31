@@ -90,7 +90,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
   /** Whether there's more below. */
   const [away, setAway] = useState(!follows)
   const goal = useRef<Goal | null>(null)
-  /** How many times the view was sent somewhere, and didn't get there by scrolling or by following the end. */
+  /** How many times the view was sent to a message or the end, and didn't get there by scrolling. */
   const leaps = useRef(0)
   /** Where the view was when it last matched what's remembered, what was below it, and its height. */
   const rested = useRef<{top: number; below: number; height: number} | null>(null)

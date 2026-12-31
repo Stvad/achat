@@ -407,7 +407,7 @@ export interface TimelineWays {
   /** To one of `below` or `mentions`, or another that's loaded. */
   goTo(message: Message): void
   /** To any message of the room, by the server's id: also one that isn't loaded, or that's in a thread. `goBack` leads back from there.
-   *  What's unread before it stays so. Says whether it could, which is always. */
+   *  What's unread before it stays so. Always gives true: it used to refuse, and extensions may still ask. */
   goToId(eventId: string): Promise<boolean>
 }
 /** Beside each other in the lower right corner, over the messages, and never over a warning above or below them. They're in the

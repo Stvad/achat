@@ -4,6 +4,8 @@ import {onScreen, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
 const NEWS = 60
 const MENTIONS = [20, 35]
+/** Further down than two screens. */
+const FAR = 48
 
 export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const me = alice.getUserId()
@@ -29,6 +31,8 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
     return Math.max(-1, ...ids.flatMap((id, n) => (receipts[id]?.['m.read']?.[me] ? [n] : [])))
   }
 
+  const longEnough = () => new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
+
   await page.goto(app)
   await signIn()
   await unlock()
@@ -38,19 +42,6 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   assert.match(await newest.getAttribute('aria-label'), /, \d+ new$/)
   assert.match(await toMention.innerText(), /^@\s*2$/)
   await shot('unread')
-
-  const longEnough = () => new Promise(resolve => setTimeout(resolve, 1000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
-  await toMention.click()
-  await onScreen(mention(MENTIONS[0]))
-  await longEnough()
-  const stoppedAt = await readTo()
-  assert.ok(stoppedAt < MENTIONS[0] - 1, `nobody has seen what’s before the mention, but ${stoppedAt} was read`)
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await openRoom(page, /Trip/)
-  await until('the conversation to open where they had stopped', async () => await page.locator('.unread-line + .message .text').textContent() === `news ${stoppedAt + 1}.`)
-  await onScreen(page.locator('.unread-line'))
-  assert.equal(await readTo(), stoppedAt)
-  step('what @ leads past stays new, on other devices too, and the conversation opens there the next time')
 
   await newest.click()
   await onScreen(row(`news ${NEWS - 1}.`))
@@ -120,4 +111,48 @@ export const run = async ({page, app, homeserver, alice, bob, signIn, unlock, st
   const {event_id: reply} = await (await plainText(bob, room, 'great')).json()
   await until('reading to go on after that', async () => !!(await receiptsIn(bob, room))[reply]?.['m.read']?.[me])
   step('writing something says that all before it was read')
+
+  const {room_id: other} = await alice.createRoom({name: 'Choir', invite: [bob.getUserId()]})
+  await bob.joinRoom(other)
+  const songs = []
+  for (let n = 0; n < NEWS; n++) {
+    const {event_id: id} = n === FAR
+      ? await bob.sendMessage(other, {msgtype: 'm.text', body: `${me} will you sing?`, 'm.mentions': {user_ids: [me]}})
+      : await (await plainText(bob, other, `song ${n}.`)).json()
+    songs.push(id)
+  }
+  const songsRead = async () => {
+    const receipts = await receiptsIn(bob, other)
+    return Math.max(-1, ...songs.flatMap((id, n) => (receipts[id]?.['m.read']?.[me] ? [n] : [])))
+  }
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Choir/)
+  await onScreen(row('song 0.'))
+  await until('the first screen to count as read', async () => await songsRead() >= 0)
+  await toMention.click()
+  await onScreen(row('will you sing?'))
+  await longEnough()
+  const stoppedAt = await songsRead()
+  assert.ok(stoppedAt < FAR - 1, `nobody has seen all that’s before the mention, but ${stoppedAt} was read`)
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await openRoom(page, /Choir/)
+  await until('the conversation to open where they had stopped', async () => await page.locator('.unread-line + .message .text').textContent() === `song ${stoppedAt + 1}.`)
+  await onScreen(page.locator('.unread-line'))
+  step('what @ leads past stays new, on other devices too, and the conversation opens there the next time')
+
+  await toMention.click()
+  await onScreen(row('will you sing?'))
+  await until('the end', () => page.locator('.timeline').evaluate(element => {
+    element.scrollTop += 300
+    return element.scrollHeight - element.clientHeight - element.scrollTop < 2
+  }))
+  const done = page.getByRole('button', {name: /that you jumped over as read$/})
+  await done.waitFor()
+  await shot('jumped-over')
+  await longEnough()
+  assert.ok(await songsRead() < FAR - 1, 'reading on further down says nothing of those')
+  await done.click()
+  await until('all of it to count as read', async () => await songsRead() === NEWS - 1)
+  await done.waitFor({state: 'detached'})
+  step('and at the end, ↓ is done with it')
 }

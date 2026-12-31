@@ -215,7 +215,7 @@ it('keeps the place when a message comes above it just after somebody scrolled f
   expect(first()).toBe(before)
 })
 
-it.each([[null, 'does something in it'], ['$200', 'has read it from there']])('leaves an open conversation unread that’s marked so elsewhere (from %s), until somebody %s', async from => {
+it.each<[string | null, string]>([[null, 'does something in it'], ['$200', 'has read it from there']])('leaves an open conversation unread that’s marked so elsewhere (from %s), until somebody %s', async from => {
   layOut()
   firstUnreadId = null
   await open()

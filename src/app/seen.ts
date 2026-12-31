@@ -77,7 +77,8 @@ export const unseenIn = (messages: readonly Message[], seen: Seen): {below: read
   return {below: Object.freeze(below), mentions: Object.freeze(unread.filter(isMissed(seen))), skipped: Object.freeze(skippedIn(messages, seen))}
 }
 
-const lastPassed = (messages: readonly Message[], {passed}: Seen) => messages.findLastIndex(({eventId}) => eventId !== null && passed.has(eventId))
+/** How many of the messages lie before the end of what they've got to. */
+export const furthest = (messages: readonly Message[], {passed}: Seen): number => messages.findLastIndex(({eventId}) => eventId !== null && passed.has(eventId)) + 1
 /** The unread ones of others that they haven't been at, from one index on up to another. */
 const notPassed = (messages: readonly Message[], seen: Seen, from: number, to: number): readonly Message[] => {
   const begin = seen.read && beginOf(messages, seen.read)
@@ -86,9 +87,9 @@ const notPassed = (messages: readonly Message[], seen: Seen, from: number, to: n
   return messages.slice(Math.max(begin, done ?? 0, from), to).filter(({eventId, mine}) => !mine && eventId !== null && !seen.passed.has(eventId))
 }
 /** Those that they jumped over: they've been further down. */
-export const skippedIn = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, 0, lastPassed(messages, seen) + 1)
+export const skippedIn = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, 0, furthest(messages, seen))
 /** Whether there are some further down than they've been. */
-export const isMoreBelow = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, lastPassed(messages, seen) + 1, messages.length).length > 0
+export const isMoreBelow = (messages: readonly Message[], seen: Seen) => notPassed(messages, seen, furthest(messages, seen), messages.length).length > 0
 
 /** How many of the messages may count as read: none from one on that they jumped over or a mention that they haven't seen, and none
  *  at all while there may be one before what's loaded. */
@@ -99,5 +100,3 @@ export const readable = (messages: readonly Message[], seen: Seen): number => {
   const missed = messages.findIndex((message, i) => i >= begin && (message === skipped || isMissed(seen)(message)))
   return missed < 0 ? messages.length : missed
 }
-/** How many of the messages lie before the end of what they've got to. */
-export const furthest = (messages: readonly Message[], seen: Seen): number => lastPassed(messages, seen) + 1

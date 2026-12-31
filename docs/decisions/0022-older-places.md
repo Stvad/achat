@@ -14,7 +14,7 @@ Now the room shows the messages around that one, and loads more in both directio
 - ↓ opens the room as from the room list: at the first unread message, or else at the end.
 - After a quote, or the linked message shown under a link, the button says “↓ Back” instead, with the same number, and leads to where they were, as it does when the original is loaded. After that it's ↓ again.
 - Whoever scrolls down to the newest message gets a button that goes on in the usual list, at the same message.
-- While achat is still looking for the message and says so, sending something, ↓ and scrolling by hand each call the jump off. Scrolling doesn't in a conversation that was opened for the jump, as from a search result: it would then be somewhere in the middle, and what's unread there would count as read unseen. Opening something else, such as a photo, doesn't: achat goes on once that's closed.
+- While achat is still looking for the message and says so, sending something, ↓ and scrolling by hand each call the jump off. Scrolling doesn't in a conversation that was opened for the jump, as from a search result: it would then be somewhere in the middle. Opening something else, such as a photo, doesn't: achat goes on once that's closed.
 - The place has an address, so reloading stays, and going back leads to the conversation (at the first unread message, or else at the end), or to the search or the room it began in. A quote or a link in there that leads to another old message takes the first one's place in the browser's history.
 
 ## What else was possible
