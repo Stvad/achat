@@ -466,6 +466,39 @@ it('goes by the database that the page and the service worker share, until someb
   expect(onScreen(phone), 'with the one from before').toEqual([['achat', '2 new messages']])
 })
 
+describe('while the browser says that achat is on the screen', () => {
+  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, []], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
+    const windows = []
+    const phone = phoneOn({windows})
+    await phone.push({eventId: '$one', ...text('one')}, 5000)
+    windows.push({id: 'page', visibilityState: 'visible', ...page})
+    await phone.push({eventId: '$two', ...text('two')}, 10_000)
+    expect(onScreen(phone)).toEqual(left)
+  })
+
+  it('waits for one that’s busy', async () => {
+    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', busyFor: 700}]})
+    await phone.push({eventId: '$one', ...text('one')}, 5000)
+    expect(phone.history).toEqual([])
+  })
+
+  it('waits a second at most for its answer, also if the clock is set back', async () => {
+    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', pretends: true}]})
+    const pushed = phone.push({eventId: '$one', ...text('one')})
+    await wait(500)
+    vi.setSystemTime(Date.now() - 3_600_000)
+    await wait(650)
+    await pushed
+    expect(phone.history).toHaveLength(1)
+  })
+
+  it('doesn’t ask it in Safari, which wants a notification for each push, and soon', async () => {
+    const phone = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', pretends: true}]})
+    await phone.push({eventId: '$one', ...text('one')}, 50)
+    expect(phone.history).toHaveLength(1)
+  })
+})
+
 describe('in Safari, which keeps several with the same tag', () => {
   const says = ({shown}) => [...shown.values()].map(({body}) => body)
 

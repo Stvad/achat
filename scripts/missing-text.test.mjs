@@ -148,6 +148,12 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(last(phone)).toMatchObject({why: 'no key', isFilled: true, fetched: {ms: 900, isRenewed: true}})
   })
 
+  it('gets it also beside an achat that only seems to be on the screen', async () => {
+    const phone = closed({windows: [{...background, id: 'page', visibilityState: 'visible', pretends: true}], fetchKey: fetchKey(opened, 1)})
+    await phone.push(encrypted, 10_000)
+    expect(phone.history.at(-1).body).toBe(SAID)
+  })
+
   it('goes on looking for what the open achat gets, when it has found nothing itself', async () => {
     const phone = asleep({decryptMessage: after(20), fetchKey: fetchKey({why: 'achat is open', ms: 5, isRenewed: false}, 5)})
     await phone.push(encrypted, 1000)

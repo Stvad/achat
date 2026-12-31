@@ -11,6 +11,21 @@ export const ICON = `data:image/png;base64,${readFileSync('public/icon-192.png',
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
+/** As a browser's, but with the time that the tests have. */
+class Channel {
+  port1 = {close() {}}
+  port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
+}
+/** What a page says when it's asked whether it's on the screen (src/app/taps.ts). One that only `pretends` counts as visible for the browser, but
+ *  isn't there, as in Chrome on Android, one that's `old` doesn't know the question, and one that's busy answers only after so many milliseconds. */
+const answer = async ({visibilityState, pretends, isOld, busyFor = 0}, {mayGo}, port) => {
+  if (isOld) return
+  if (mayGo) throw new Error('This would take the place of a tap')
+  if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
+  port.postMessage('heard')
+  if (visibilityState === 'visible' && !pretends) port.postMessage('drawn')
+}
+
 /** What Android 16 makes of a notification's text once that's opened up, as read in its source (`NotificationBigTextNormalizer.java`). */
 export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
   .map(line => line.replace(/\u034F|[\u200B-\u200D\uFEFF\u2060-\u2065\u206A-\u206F\uFFF9-\uFFFB]/g, '').replace(/[\t\p{Z}]+/gu, ' ').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')) // eslint-disable-line no-control-regex
@@ -73,7 +88,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port]) => void answer(one, data, port), ...one}))},
       registration: {
         active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {
@@ -97,7 +112,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
         }),
       },
     }
-    const load = path => new Function('self', 'caches', 'indexedDB', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, indexedDB, (...paths) => paths.forEach(load))
+    const load = path => new Function('self', 'caches', 'indexedDB', 'MessageChannel', 'importScripts', readFileSync(`public${path}`, 'utf8'))(self, caches, indexedDB, Channel, (...paths) => paths.forEach(load))
     load('/sw.js')
     Object.assign(self, {decryptMessage, fetchKey, openMessage})
   }
@@ -132,10 +147,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
   }
   const asPage = () => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
-    vi.stubGlobal('MessageChannel', class {
-      port1 = {close() {}}
-      port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
-    })
+    vi.stubGlobal('MessageChannel', Channel)
   }
   /** What the app does once it knows what is unread. */
   const read = async (rooms, before) => {

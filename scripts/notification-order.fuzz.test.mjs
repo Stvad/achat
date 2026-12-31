@@ -15,7 +15,7 @@ const place = fc.nat(PLACES.length - 1)
 const step = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('message'), place})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('read'), place, but: fc.constantFrom(0, 0, 1)})},
-  {weight: 3, arbitrary: fc.record({act: fc.constant('look'), to: fc.constantFrom('visible', 'hidden', 'closed')})},
+  {weight: 3, arbitrary: fc.record({act: fc.constant('look'), to: fc.constantFrom('visible', 'hidden', 'closed', 'only called visible')})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('dismiss'), place})},
   {weight: 1, arbitrary: fc.constant({act: 'end worker'})},
   {weight: 1, arbitrary: fc.constant({act: 'restart'})},
@@ -30,7 +30,7 @@ const phoneWith = (delays, shows, keepsOrder) => {
   const slowly = () => pause(delays[taken++ % delays.length])
   const windows = []
   let pages = 0
-  const isVisible = () => windows[0]?.visibilityState === 'visible'
+  const isVisible = () => windows[0]?.visibilityState === 'visible' && !windows[0].pretends
   const phone = device({android: {check: slowly, pass: slowly}, keepsOrder, before: () => (taken % 2 ? undefined : pause(shows[taken % shows.length])), slowly: () => (taken % 3 ? undefined : slowly()), windows})
   /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
   const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
@@ -56,8 +56,10 @@ const phoneWith = (delays, shows, keepsOrder) => {
   const look = to => {
     if ((to === 'visible') !== isVisible()) truth.filter(({cameAt}) => Date.now() - cameAt < APPEARS_MS).forEach(one => { one.isDue = null })
     if (to === 'closed') windows.length = 0
-    else if (windows.length) windows[0].visibilityState = to
-    else windows.push({id: `page ${++pages}`, visibilityState: to})
+    else {
+      if (!windows.length) windows.push({id: `page ${++pages}`})
+      Object.assign(windows[0], {visibilityState: to === 'hidden' ? to : 'visible', pretends: to === 'only called visible'})
+    }
   }
   return {phone, truth, running, left, follow, message, settle, look}
 }
