@@ -17,11 +17,14 @@ import {LastTaps} from './notificationTaps'
 import {MissingTexts} from './missingTexts'
 import {LastPushes} from './lastPushes'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
+import {rememberReminders} from './reminderPush'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
 /** Changes come several times a second, and each try writes about all rooms. */
 const TRY_AGAIN_MS = 10_000
+/** When it looks again for what was read that nobody could tell of before. Each wait is twice the last, up to the longest. */
+const [LOOK_AGAIN_MS, LONGEST_MS] = [1000, 5 * 60_000]
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
@@ -35,6 +38,8 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
+  /** The same, by the time what's left here about reminders last went by it. */
+  let remindedBy = ''
   const reading = () => {
     const {roomId, threadId} = readRoute(location.hash)
     return roomId !== null && isLookedAt() ? {roomId, threadId} : null
@@ -44,18 +49,34 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const place = reading()
     if (place) clearReactions(place.roomId).catch(e => console.warn('Old notifications not cleared', e))
   }
+  const readRooms = () => chat.rooms().map(room => ({
+    ...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null,
+    threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : [])),
+  }))
+  let again: ReturnType<typeof setTimeout> | undefined
+  /** No room changes when achat gets to know that something was read of which it knew nothing. */
+  const takeDownRead = (rooms: ReturnType<typeof readRooms>, before?: ReadonlySet<string>, wait = LOOK_AGAIN_MS) => {
+    clearTimeout(again)
+    const mine = again = setTimeout(() => {
+      // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
+      takeDownRead(readRooms(), chat.live() && isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
+    }, wait)
+    clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
+      .catch(e => console.warn('Old notifications not cleared', e))
+  }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
     const isLive = chat.live()
     if (messagePushState().kind !== 'on') {
       done = null
+      remindedBy = '' // turning them off forgets those too
       pictures.forget()
     }
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive && !mayTryAgain())) return
     done = chat.rooms()
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
-    said = JSON.stringify([...looks])
+    const saying = said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
     const isSure = isLive && isLookedAt()
     const mine: typeof last = last = {}
@@ -65,16 +86,18 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     }).then(async known => {
       if (isLive) await countAgain(isSure, reading())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
-      return closeWhatSaysTooMuch(known)
+      await closeWhatSaysTooMuch(known)
+      if (saying !== remindedBy) await rememberReminders()
+      remindedBy = saying
     }).catch(e => {
       console.warn('Rooms not saved for notifications', e)
       mine.failedAt = Date.now()
     })
-    const rooms = done.map(room => ({...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null, threads: chat.threads.news(room.id).flatMap(({threadId, notifying}) => (notifying > 0 ? [threadId] : []))}))
+    const rooms = readRooms()
     const before = unread
     unread = unreadPlaces(rooms)
     onOpened()
-    clearReadNotifications(rooms, isSure ? undefined : before).catch(e => console.warn('Old notifications not cleared', e))
+    takeDownRead(rooms, isSure ? undefined : before)
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
@@ -98,6 +121,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     document.removeEventListener('visibilitychange', onReturn)
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
+    clearTimeout(again)
     pictures.forget() // or it would go on getting them
   }
 }

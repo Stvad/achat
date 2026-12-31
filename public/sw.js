@@ -480,16 +480,38 @@ const addressFor = ({roomId, eventId, threadId, arrived}, {opensAddress}) => {
   }
 }
 
-// What it's about, only this device knows (src/features/reminderPush.ts).
+/** What the app left here about a reminder (src/features/reminderPush.ts): only this device knows it. Versions before this left it in the browser's cache. */
+const placeOfReminder = async id => {
+  const look = () => stored(openKept(), '/reminders', id)
+  // Twice: the storage may only just be waking up.
+  return await look() ?? await look() ?? await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
+}
+/** Who wrote its message and what, unless the engine has heard that it was deleted. Undefined if this device doesn't know, or not surely enough. */
+const wordsOfReminder = async (id, place, onlyCertain) => {
+  const isDeleted = self.notes.within(READ_MS, self.wasDeleted(place))
+  const said = await stored(openKept(), '/reminded', id)
+  const [who, text] = [self.words.nameOf(said?.who), self.words.oneLine(said?.text)]
+  return who && text && !(onlyCertain && said.isUnsure) && !await isDeleted ? {who, text} : undefined
+}
 const handleReminder = async ({id}) => {
-  const {roomName = 'achat', roomId, eventId} = await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
-  const known = await knownOf(roomId)
-  const {room, show} = known
+  const {words} = self
+  const until = Date.now() + STORAGE_MS
+  const {roomName, roomId, eventId} = await placeOfReminder(id)
+  const known = await surelyKnownOf(roomId, until)
+  const {room, show, onlyCertain} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
-  await self.onScreen.show(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
-    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
-  })
+  const where = isOpen(show && leastOf('name', room.look?.show)) ? words.oneLine(room.look?.title) || words.oneLine(roomName) : undefined
+  // Without its place, nobody could tell whether it was deleted.
+  const said = show === 'message' && roomId && eventId ? await wordsOfReminder(id, {roomId, eventId}, onlyCertain) : undefined
+  // In a group, anyone can take the group's name.
+  const saysWho = title => !!room.person && words.nameOf(title) === said.who
+  const saying = said
+    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
+    : {title: where || 'achat', body: 'Reminder about a message'}
+  const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
+  await self.onScreen.show(saying.title, {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)})
+  if (said) await checkAgain(tag, data)
 }
 
 const READ_MS = 1000
@@ -682,7 +704,7 @@ const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt, reacti
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
  *  src/features/messagePush.ts). Another version of achat may have kept something else, and that must not keep a message from being shown. */
 const knownIn = (counts, threadId) => {
-  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads && (counts.threads[threadId] ?? {left: 0, heard: []})
+  const known = threadId === undefined ? counts?.all : threadId === null ? counts?.room : counts?.threads?.[threadId]
   return Array.isArray(known?.heard) ? known : {heard: []}
 }
 /** How many messages of a notification aren't read. The app's number can lack its newest one, or include others whose own push comes yet:
@@ -856,10 +878,9 @@ const miscounted = async ({isSure, reading}, done) => {
     if (!data?.had || done.has(tag) || coming.has(tag) || isBeingRead(data, reading)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
-    const count = unreadOf(data, known, isSure)
-    // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) await takeDown(tag, data.arrived)
-    // What says too much by now isn't shown again. The app takes it down.
+    // Right after a start, the app hears of what's new in threads only one after the other.
+    const count = unreadOf(data, known, isSure && data.threadId === null)
+    // What says too much by now isn't shown again. The app takes it down, as it does with what was read.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
 }

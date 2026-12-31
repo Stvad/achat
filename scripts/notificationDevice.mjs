@@ -150,9 +150,9 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     vi.stubGlobal('MessageChannel', Channel)
   }
   /** What the app does once it knows what is unread. */
-  const read = async (rooms, before) => {
+  const read = async (rooms, before, areRead = async () => true) => {
     asPage()
-    await clearReadNotifications(rooms, before)
+    return clearReadNotifications(rooms, areRead, before)
   }
   /** Which also takes down what's there (`showInNotifications` in src/features/messagePush.ts). */
   const choose = what => {

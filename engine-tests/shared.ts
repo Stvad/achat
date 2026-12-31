@@ -41,8 +41,8 @@ export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, p
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<{url: string}>
-  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
-  untilKnowsDevice(client: MatrixClient, id: string, deviceId: string): Promise<void>
-  /** On Alice's other app, without comparing anything. */
+  /** `alice` compares emoji with `bob`, in short. */
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
+  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
+  untilKnowsDevice(client: MatrixClient, id: string, deviceId: string): Promise<void>
 }

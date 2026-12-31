@@ -19,6 +19,7 @@ const withNewDevice = async () => {
   const fresh = at(await open())
   await soon(() => expect(fresh.verification.canJoin()).toBe(true))
   await untilKnowsDevice(all.alice, all.alice.getUserId()!, fresh.id)
+  await fresh.achat.untilItHears()
   return {...all, device, fresh}
 }
 /** The engine drops a question from a device that it hasn't heard of yet (#921). */

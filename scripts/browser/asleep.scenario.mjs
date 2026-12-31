@@ -12,7 +12,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
   /** The same in a room and in a thread. */
   const place = (where, name, send) => {
     const timeline = where.locator('.timeline')
-    const newer = where.getByRole('button', {name: 'Go to the newest message'})
+    const newer = where.getByRole('button', {name: /^Go to the newest message|jumped over/})
     let last
     const below = () => timeline.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)
     // How far somebody has read a thread isn't among the first things that a server tells.
@@ -100,8 +100,11 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
     await onScreen(here.line)
     step(`${name}: a few that fit on the screen are all there, and read`)
 
-    await here.say('watching', 30)
-    await here.text('watching 29.').waitFor()
+    // An answer to the app brings twenty at most. If there are more, a thread goes to the first one that was left out, as after a break.
+    for (const what of ['watching', 'still watching', 'watching on']) {
+      await here.say(what, 10)
+      await here.text(`${what} 9.`).waitFor()
+    }
     await until('them to be read', here.isRead)
     assert.ok(await here.below() < 2)
     step(`${name}: what comes while somebody looks still scrolls in`)
@@ -164,7 +167,7 @@ export const run = async ({page, app, context, homeserver, alice, bob, signIn, u
   await thread.isOpen()
   // Whoever is at the end before all replies are there has them counted as read only once they do something.
   await until('the thread to be read', async () => {
-    if (await thread.below() >= 2) await thread.newer.click()
+    if (await thread.newer.count()) await thread.newer.click()
     await thread.timeline.click({position: {x: 5, y: 100}})
     return thread.isRead()
   })

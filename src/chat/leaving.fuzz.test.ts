@@ -7,8 +7,8 @@ import {joiningIn} from './joining.testing'
 const ROOM = '!r:x'
 type State = 'invited' | 'joined' | 'gone'
 const soon = fc.constantFrom(0, 1, 50, 400, 3000)
-/** 6 seconds is longer than achat waits for the engine. */
-const slow = fc.constantFrom(0, 1, 50, 400, 3000, 6000)
+/** The last is longer than achat waits for the engine. */
+const slow = fc.constantFrom(0, 1, 50, 400, 3000, 6000, 29_000, 31_000)
 const scene = fc.record({
   state: fc.constantFrom<State>('invited', 'invited', 'invited', 'joined'),
   /** What syncs bring, each some time after the one before. */
@@ -25,7 +25,7 @@ fuzz('declining takes only a waiting invitation out of the engine that claims no
   try {
     let state = first
     const calls: string[] = []
-    const knowsNoClaim = created.how === 'there' && created.ms < 4000 && opened.how === 'claims nothing' && opened.ms < 4000
+    const knowsNoClaim = created.how === 'there' && created.ms < 30_000 && opened.how === 'claims nothing' && opened.ms < 30_000
     const rpc = {
       members: {kick: async () => {
         calls.push('kick')

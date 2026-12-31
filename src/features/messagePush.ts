@@ -2,6 +2,7 @@
 import '../../public/sw/kept.js'
 import {
   askPermission, closeNotifications, exclusively, holdSubscription, newSubscription, onSubscriptionReplaced, pushManager, pushSupport, releaseSubscription,
+  notificationsThere,
 } from './pushSubscription'
 import {isApple} from './pushTrouble'
 
@@ -129,9 +130,12 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
 /** Leaves the choice for the service worker, and takes down what may say more than that, also if the storage fails just then. */
 const holdTo = async (isStricter: boolean): Promise<void> => {
   try {
-    await rememberShown()
+    const kept = await openKept()
+    await rememberShown(kept)
+    // Those of reminders (reminderPush.ts), also while nobody can read the list of them.
+    if (shownInNotifications() !== 'message') await kept.put('/reminded', Response.json({}))
   } finally {
-    if (isStricter) await closeNotifications(isAboutMessages)
+    if (isStricter) await closeNotifications(saysOfMessages)
   }
 }
 
@@ -242,7 +246,7 @@ export interface KnownRoom {
  *  to this one comes back. */
 export const openKept = (): Promise<Kept> => shared().make()
 /** The same, but makes nothing where nobody has signed in. */
-export const lookAtKept = (): Promise<Pick<Kept, 'match'>> => shared().open()
+export const lookAtKept = (): Promise<Pick<Kept, 'match' | 'put'>> => shared().open()
 export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
 /** All else is what the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms, with their pictures. Whose that is
@@ -250,7 +254,7 @@ export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().fo
 const STAYS = ['/show', '/me']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
-const readKept = async (cache: Kept, path: string): Promise<unknown> => {
+export const readKept = async (cache: Pick<Kept, 'match'>, path: string): Promise<unknown> => {
   const text = await (await cache.match(path))?.text()
   try {
     return text === undefined ? undefined : JSON.parse(text)
@@ -288,14 +292,16 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me:
 /** Takes down those that say more of a room than its `look` wants by now. */
 export const closeWhatSaysTooMuch = async (rooms: readonly Pick<KnownRoom, 'id' | 'look'>[]): Promise<void> => {
   const most = new Map(rooms.flatMap(({id, look}) => (look?.show ? [[id, SAYS.indexOf(look.show)]] : [])))
-  if (most.size) await closeNotifications((tag, data) => {
+  if (most.size) await closeNotifications((_, data) => {
     const {roomId, show} = (data ?? {}) as {roomId?: string; show?: unknown}
-    return isAboutMessages(tag) && SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
+    return SAYS.indexOf(show) > (most.get(roomId ?? '') ?? SAYS.length)
   })
 }
 
 /** Those for messages begin with a room's id (`tagOf` in public/sw.js). Reminders (reminderPush.ts) stay until they're dealt with. */
 const isAboutMessages = (tag: string) => tag.startsWith('!')
+/** Also a reminder that says who wrote or what. Then it has `show`, as a message has. */
+const saysOfMessages = (tag: string, data: unknown) => isAboutMessages(tag) || (data as {show?: unknown} | null)?.show !== undefined
 
 /** The tag of one about reactions (`reactionTag` in public/sw.js), with the room. */
 const REACTIONS = /^(\S+) reactions( |$)/
@@ -313,16 +319,36 @@ export interface ReadRoom {
 export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
   [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
-/** Takes down notifications for rooms and threads with nothing left to read, wherever they were read. With
- *  `before`, only where something was unread by then: the app may not have heard yet of what others announce. */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], before?: ReadonlySet<string>): Promise<void> => {
+/** Whether the browser ended the service worker while it was taking this one down (public/sw/onScreen.js). */
+export const isLeaving = (data: unknown): boolean => (data as {isLeaving?: unknown} | null)?.isLeaving === true
+const roomOf = (tag: string) => tag.split(' ')[0]
+/** What a notification is about, for `areRead` in src/chat/api.ts. */
+interface Messages {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}
+/**
+ * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. What's gone doesn't come back, so for messages
+ * that takes more than a number, which can be too low: they `areRead` for certain. Reactions go by what's `unreadReactions`, and with `before` only
+ * where something was unread by then: the app may not have heard yet of what others announce.
+ *
+ * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
+ */
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
-  // While it isn't known what's a reaction, a number can be too low for a moment, and what's closed doesn't come back.
+  const known = new Set(rooms.map(({id}) => id))
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
-  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag)) && !unsure.has(tag.split(' ')[0])
-  // Or the browser ended the service worker while it was taking this one down (public/sw/onScreen.js).
-  const isLeaving = (data: unknown) => (data as {isLeaving?: unknown} | null)?.isLeaving === true
-  await closeNotifications((tag, data) => isAboutMessages(tag) && (isRead(tag) || isLeaving(data)))
+  /** In a room that somebody has left, nobody can read it any more. */
+  const needsProof = (tag: string) => !REACTIONS.test(tag) && known.has(roomOf(tag))
+  const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !unsure.has(roomOf(tag))
+  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null} | null}] : []))
+  const leaving = there.filter(isLeaving)
+  const read = there.filter(({tag}) => isRead(tag))
+  const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
+  // Not with a message that has come since.
+  const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
+  await Promise.all([close([...leaving, ...certain]), ...toProve.map(async one => {
+    const eventIds = (one.ids ?? [one.arrived]).filter(id => typeof id === 'string')
+    if (await areRead({roomId: roomOf(one.tag), threadId: one.threadId, eventIds}).catch(() => false)) await close([one])
+  })])
+  return toProve.length > 0
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
@@ -342,7 +368,7 @@ const wipe = async (wanted = () => true): Promise<void> => {
   try {
     await forgetKept(wanted)
   } finally {
-    if (wanted()) await Promise.all([closeNotifications(isAboutMessages, wanted), showUnreadCount([])])
+    if (wanted()) await Promise.all([closeNotifications(saysOfMessages, wanted), showUnreadCount([])])
   }
 }
 

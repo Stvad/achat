@@ -2,17 +2,21 @@
 // screens, and the worker. Each has a world of its own here, with what a browser would give it. What's stored belongs to the device, and stays.
 import {Storage, Window} from 'happy-dom'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
+import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 
-const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false}
+const isNews = ({method, url}: Request) => method === 'POST' && new URL(url).pathname.endsWith('/sync')
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
   const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
+  const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
+  /** Resolves with the first news about keys since achat was opened there. */
+  let heard = Promise.withResolvers<void>()
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -42,7 +46,9 @@ export const createDevice = (bundles: Bundles) => {
       if (!connection) throw new TypeError('Failed to fetch')
       ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
       const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      return notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
+      const answer = await notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
+      if (isNews(request)) void answer.clone().json().then(({extensions}: {extensions?: {to_device?: object}}) => { if (extensions?.to_device) heard.resolve() }, () => {})
+      return answer
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
@@ -65,7 +71,7 @@ export const createDevice = (bundles: Bundles) => {
       ...DATABASES, indexedDB: own.indexedDB,
       navigator: {userAgent: 'Node', language: 'en', locks: locks.forClient(id), get onLine() { return !!connection }},
       location: new URL(ORIGIN),
-      caches: {match: async () => undefined, has: async () => false, keys: async () => [], delete: async () => false, open: async () => NOTHING_KEPT},
+      caches: openCaches(whileOpen),
       fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)),
       setTimeout: timed(setTimeout), setInterval: timed(setInterval), clearTimeout: forget, clearInterval: forget,
       BroadcastChannel: class extends BroadcastChannel {
@@ -135,19 +141,23 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
-    /** What's on the device, for tests that look at it or damage it. */
-    databases, localStorage, sessionStorage,
+    /** From then on achat hears of what others do, such as adding a device. */
+    untilItHears: () => heard.promise,
+    /** What's on the device, for tests that look at it or damage it, and for what reads it beside achat, as the service worker does. */
+    databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
-      const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = new Window({url: ORIGIN}) // for the HTML in messages
-      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
+      heard = Promise.withResolvers()
+      const window = new Window({url: ORIGIN})
+      const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = window // for the HTML in messages
+      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {
         pages.delete(page)
         page.end()
       }
-      return {achat, close}
+      return {achat, run: page.run, close}
     },
   }
 }

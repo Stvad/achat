@@ -15,6 +15,7 @@ const aliceWithKeys = async () => {
   await achat.unlock()
   const [aliceId, bobId] = [all.alice.getUserId()!, all.bob.getUserId()!]
   await hasKeysOf(achat, bobId)
+  await achat.untilItHears()
   return {...all, achat, aliceId, bobId, trust: async ({chat}: Achat = achat) => (await chat.identities.look(bobId)).trust}
 }
 /** A chat of two that both know as that. */

@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
@@ -55,8 +56,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 const keepCopies = () => {
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  keepCodeHere()
 }
 const type = (code: string) => act(async () => {
   const field = page.querySelector('textarea')!
@@ -239,6 +239,7 @@ describe('a new version', () => {
     const [{id}] = extensions.own.list()
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(isBrief()).toBe(true)
+    expect(page.textContent).toContain('Like the one you have, it can do everything that you can do in achat.')
     expect([page.querySelector('ins')!.textContent, page.querySelector('del')!.textContent]).toEqual(['New: export default () => [0]', 'Gone: export default () => []'])
     await press('Show all of its code')
     expect(page.querySelector('pre')!.textContent).toBe(`${NEWER}\n`)
