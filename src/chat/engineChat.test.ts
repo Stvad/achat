@@ -330,25 +330,27 @@ it('notes a room that this person leaves, before anyone can invite them again', 
 })
 
 it('puts a chat of one’s own bridge in its place also if the list of rooms came first', async () => {
-  const joining = item('joined', {sender: '@me:x', is_own: true, timestamp: 5000, content: {kind: 'membership', user_id: '@me:x', change: 'invitation_accepted'}})
+  const joining = item('joined', {sender: '@me:x', is_own: true, content: {kind: 'membership', user_id: '@me:x'}})
   const {promise: servers, resolve: answer} = Promise.withResolvers<object>()
   const {engine, emit} = fakeEngine({
-    account: {setReadReceipts: async () => null, data: ({event_type: type}: {event_type: string}) => (type === 'dev.achat.invitations' ? servers : Promise.resolve({}))},
-    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('hello', {sender: '@bea:own.bridge', timestamp: 200}), joining]}), unsubscribe: async () => null, unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: []})},
+    account: {setReadReceipts: async () => null, data: async ({event_type: type}: {event_type: string}) => (type === 'dev.achat.invitations' ? servers : {})},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: [item('hello', {sender: '@bea:own.bridge', timestamp: 200}), joining]}), unsubscribe: async () => null},
   })
   localStorage.setItem('achat.joined-late @me:x !r:x', JSON.stringify({joining: '$joined', at: 100}))
   onTestFinished(() => localStorage.clear())
   const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
   onTestFinished(() => chat.dispose())
+  // Only when told, as the page does.
+  let shown: unknown
+  chat.subscribe(() => { shown = chat.rooms().map(({lastActivity, preview}) => [lastActivity, preview]) })
   await Promise.resolve()
   emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{
-    room_id: '!r:x', display_name: 'Uma', state: 'joined', direct_targets: [], tags: [], counts: {notifying: 0, highlight: 0, marked: false}, notification: {room: null, default: 'all'},
-    latest_event: {sender: '@me:x', own: true, sender_label: null, kind: 'text', body: '', timestamp: 5000, sending: false, event_id: '$joined'},
+    room_id: '!r:x', display_name: 'Uma', state: 'joined', direct_targets: [], tags: [], counts: {}, notification: {},
+    latest_event: {sender: '@me:x', own: true, kind: 'text', body: '', timestamp: 5000, event_id: '$joined'},
   }]}]})
-  const shown = () => chat.rooms().map(({lastActivity, preview}) => [lastActivity, preview])
-  await vi.waitFor(() => expect(shown(), 'by what this device kept, until it’s known which bridges are one’s own').toEqual([[100, '']]))
+  await vi.waitFor(() => expect(shown, 'by what this device kept, until it’s known which bridges are one’s own').toEqual([[100, '']]))
   answer({servers: ['own.bridge']})
-  await vi.waitFor(() => expect(shown()).toEqual([[200, 'Bea: hello']]))
+  await vi.waitFor(() => expect(shown).toEqual([[200, 'Bea: hello']]))
 })
 
 it('says of a new reaction what it’s to, without opening its room', async () => {

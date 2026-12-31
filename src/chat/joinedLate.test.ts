@@ -91,13 +91,15 @@ it.each<[string, TimelineItemView[], string[]]>([
   expect(localStorage).toHaveLength(0)
 })
 it('has the right place at once after the next start, also before it’s known which bridges are one’s own', async () => {
-  const {begin, own} = world({'!r:x': [said('hello'), joining]})
+  const {begin, own, subscribe} = world({'!r:x': [said('hello'), joining]})
   const first = begin()
   first.show()
   await settle()
   own.servers = null
   const {show} = begin()
   expect([show(), show()], 'however often it’s asked').toEqual([['', 100], ['', 100]])
+  await settle()
+  expect(subscribe, 'and until then it doesn’t look').toHaveBeenCalledTimes(1)
   own.servers = [OWN]
   show()
   await settle()

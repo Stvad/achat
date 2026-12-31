@@ -117,9 +117,9 @@ export const run = async ({page, app, gate, homeserver, alice, bob, me, signIn, 
   gate.meddle = async ({path}) => { if (path.endsWith('/account_data/dev.achat.invitations')) await listed }
   await page.reload()
   await page.waitForFunction(() => window.testOrders?.length > 0)
+  gate.meddle = null
   answer()
   await row('Uma').getByText('from last month').waitFor()
-  gate.meddle = null
   const orders = await page.evaluate(() => window.testOrders)
   assert.ok(orders.every(([first]) => first.includes('who brings the map?')), `Hiking above Uma at every moment since the start: ${JSON.stringify(orders)}`)
   await until('the club to be above again', async () => await place('Chess club') === 0)

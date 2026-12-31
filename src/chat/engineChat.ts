@@ -368,7 +368,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     listeners.add(listener)
     return () => void listeners.delete(listener)
   }
-  // `joinedLate` goes by the servers in there.
+  // `roomsChanged`, because the list of rooms goes by these servers, too (`joinedLate`).
   const {noteLeft, ...invitations} = createInvitations({...core, changed: roomsChanged}, {isLive: live.isLive, subscribe, join: joinIf})
   const loaded = {itemsIn: (roomId: string) => open.get(roomId)?.items ?? [], read: (roomId: string, item: TimelineItemView) => readerOf(roomId).own(item)}
   const outbox = createOutbox(core, {...loaded, edits})
