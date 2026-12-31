@@ -187,7 +187,6 @@
     for (const event of onlyCertain ? [] : all.filter(({sender: from}) => from !== sender)) {
       const {sender_key: device} = event.content
       if (!shares.has(device)) shares.set(device, {steps: STEPS_AT_MOST})
-      if (!(shares.get(device).steps > 0)) continue
       const found = await lookIn(event, shares.get(device))
       if (found?.session) return found
     }
