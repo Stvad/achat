@@ -26,7 +26,7 @@ export const aboutNotesKeeper = async (): Promise<string | undefined> => {
   if (!answer) return [waits, 'What shows notifications here didn’t answer. It may be from an older version of achat, which noted less. Close achat completely and open it again.'].filter(Boolean).join(' ')
   const {since, ms, failure} = answer
   return [
-    since !== undefined && `What shows notifications here is from ${new Date(since).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}. The one before may have noted less.`,
+    since !== undefined && `What shows notifications here is from ${new Date(since).toLocaleString([], {dateStyle: 'short', timeStyle: 'short'})}. An earlier one may have noted less.`,
     failure === undefined ? `It can keep notes (${ms} ms).` : `It can’t keep notes now (${ms} ms): ${failure.replace(/\.$/, '')}.`,
     waits,
   ].filter(Boolean).join(' ')

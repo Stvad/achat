@@ -36,6 +36,7 @@
   const sayHowNotesGo = async (port, cache, since) => {
     const from = Date.now()
     const failure = await within(10 * KEEP_MS, cache.then(async kept => {
+      if (!(await self.keptForNotifications.known()).length) return 'nothing is noted without a choice of what to show' // as in `change`
       await kept.put('/tried', Response.json({at: from}))
       const {at} = await read(kept, '/tried') ?? {}
       if (!(at >= from)) return 'not kept' // later if another list has asked, too

@@ -41,7 +41,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, opensAddress, 
     })
     for (const each of waits) await each // more can be added meanwhile
   }
-  return {fire, stored, server, openWindow, showNotification, setAppBadge}
+  return {self, fire, stored, server, openWindow, showNotification, setAppBadge}
 }
 
 it('keeps a report while the server is failing', async () => {
@@ -300,7 +300,7 @@ describe('what Settings hears about the notes', () => {
   }
 
   it('says since when this service worker is the one here, and that it can keep notes, also if several lists ask at once', async () => {
-    const phone = start()
+    const phone = start({show: 'message'})
     const before = Date.now()
     await phone.fire('activate', {})
     const answer = await asked(phone)
@@ -311,8 +311,9 @@ describe('what Settings hears about the notes', () => {
     expect(await asked(phone)).not.toHaveProperty('failure')
   })
 
-  it('says why nothing can be kept', async () => {
-    const phone = start()
+  it('says why nothing can be kept, and names no day if it couldn’t note that', async () => {
+    const phone = start({show: 'message'})
+    phone.stored.set('/since', Response.json({at: 1})) // of the one before
     phone.stored.set = () => { throw new DOMException('Full', 'QuotaExceededError') }
     await phone.fire('activate', {})
     expect(await asked(phone)).toMatchObject({since: undefined, failure: 'QuotaExceededError'})
@@ -320,8 +321,15 @@ describe('what Settings hears about the notes', () => {
     expect(await asked(phone), 'achat’s own words, where a name says nothing').toMatchObject({failure: 'The browser’s storage doesn’t answer.'})
   })
 
+  it('says why also if it can’t even be read, and that nothing is noted where nobody has chosen what to show', async () => {
+    const phone = start({show: 'message'})
+    phone.self.keptForNotifications.known = async () => { throw new DOMException('Unable to open database file on disk', 'UnknownError') }
+    expect(await asked(phone)).toMatchObject({failure: 'UnknownError'})
+    expect(await asked(start())).toMatchObject({failure: 'nothing is noted without a choice of what to show'})
+  })
+
   it('notices if the browser says it kept something, and didn’t', async () => {
-    const phone = start()
+    const phone = start({show: 'message'})
     const set = phone.stored.set.bind(phone.stored)
     phone.stored.set = () => phone.stored
     expect(await asked(phone)).toMatchObject({failure: 'not kept'})

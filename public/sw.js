@@ -16,7 +16,10 @@ const SINCE = '/since'
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', event => {
   // Not waited for: the browser may hold back pages until this is over.
-  void caches.open(CACHE).then(cache => cache.put(SINCE, new Response(JSON.stringify({at: Date.now()})))).catch(() => {})
+  void caches.open(CACHE).then(async cache => {
+    await cache.delete(SINCE) // or it would go on saying since when the one before was here, if this can't be kept
+    await cache.put(SINCE, new Response(JSON.stringify({at: Date.now()})))
+  }).catch(() => {})
   event.waitUntil(self.clients.claim())
 })
 
