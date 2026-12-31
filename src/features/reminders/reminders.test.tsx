@@ -25,6 +25,7 @@ let page: HTMLElement
 let root: Root
 let version: number
 let list: {id: string; revision: number} | null
+let isCopy: boolean
 let device: ReturnType<typeof createDevice>
 
 const changed = () => {
@@ -43,6 +44,7 @@ const chat = standIn({
   get drafts() { return device.reopen() },
   reminders: {
     list: () => reminders,
+    isCopy: () => isCopy,
     version: () => list,
     prepare: vi.fn(async () => {}),
     remove: async (id: string) => {
@@ -63,6 +65,7 @@ beforeEach(() => {
   listeners = new Set()
   version = 0
   list = null
+  isCopy = false
   device = createDevice()
   vi.mocked(messagePushState).mockReturnValue(ON)
   page = document.body.appendChild(document.createElement('div'))
@@ -293,6 +296,19 @@ describe('keeping the server informed, with nothing on the screen', () => {
     dispatchEvent(new Event('online'))
     document.dispatchEvent(new Event('visibilitychange'))
     expect(told()).toHaveLength(3)
+  })
+
+  it('does nothing by a list that may be outdated, until the server has answered', () => {
+    list = {id: 'list', revision: 1}
+    reminders = []
+    isCopy = true
+    start()
+    dispatchEvent(new Event('online'))
+    expect(told()).toEqual([])
+    isCopy = false
+    reminders = [remind('a', HOUR)]
+    changed()
+    expect(told()).toEqual([[['a', HOUR, 'Dinner']]])
   })
 
   it('says nothing while the reminders can’t be read, nor after the end', () => {
