@@ -906,7 +906,7 @@ describe('what somebody jumped over', () => {
     ;[unreadFrom, jumpsTo] = ['$20', 95]
     await open(lines(100))
     await scrollBy(-3 * HEIGHT)
-    expect(shown()).toEqual(['↓67'])
+    expect([shown(), buttons()[0].getAttribute('aria-label')]).toEqual([['↓67'], 'Go to the newest message, 67 new'])
   })
 
   it('is read as far as they were once they’ve gone up past all of it at once', async () => {
@@ -923,14 +923,15 @@ describe('what somebody jumped over', () => {
   })
 
   it('counts again once the chat is marked as unread from there', async () => {
-    await open(lines(100))
+    await open(lines(100), button({run: ({goToId}) => void goToId('$95')}) as never)
     await scrollTo(0)
     await press('↓')
     ;[unreadFrom, markedUnread, told] = ['$20', true, []]
     await load(messages)
     await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
     await pause()
-    expect(told).not.toContain(true)
+    await press('x')
+    expect([isOnScreen(99), told.at(-1)]).toEqual([true, '$27'])
   })
 })
 
