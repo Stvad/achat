@@ -6,8 +6,8 @@ import {ASK_AGAIN_MS} from './opening'
 import {rowsAt, TOP_GAP_PX, type Scroller} from './steadyScroll'
 
 /** The first and the last message on the screen. Half of one has to be there, or of a long one, half of
- *  what's there after a jump to it. */
-const shownIn = (scroller: Element, messages: readonly Message[]): [number, number] | null => {
+ *  what's there after a jump to it. And the last one that isn't cut off below. */
+const shownIn = (scroller: Element, messages: readonly Message[]): {first: number; last: number; whole: number} | null => {
   const frame = scroller.getBoundingClientRect()
   const {rows, first} = rowsAt(scroller, frame.top)
   const cutOff = rowsAt(scroller, frame.bottom).first
@@ -15,11 +15,11 @@ const shownIn = (scroller: Element, messages: readonly Message[]): [number, numb
     const {top, bottom, height} = rows.item(row)?.getBoundingClientRect() ?? {top: 0, bottom: 0, height: Infinity}
     return Math.min(bottom, frame.bottom) - Math.max(top, frame.top) >= Math.min(height, frame.height - TOP_GAP_PX) / 2
   }
-  const [from, to] = [isShown(first) ? first : first + 1, isShown(cutOff) ? cutOff : cutOff - 1].map(row => {
+  const [from, to, whole] = [isShown(first) ? first : first + 1, isShown(cutOff) ? cutOff : cutOff - 1, cutOff - 1].map(row => {
     const id = rows.item(row)?.dataset.id
     return id === undefined ? -1 : messages.findLastIndex(message => message.id === id)
   })
-  return from < 0 || to < from ? null : [from, to]
+  return from < 0 || to < from ? null : {first: from, last: to, whole}
 }
 
 /** Not part of what's drawn: it changes with nearly every bit of scrolling, and only the buttons show it. */
@@ -56,20 +56,37 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
   const [heldAt, setHeldAt] = useState<string | null>(null)
-  /** What was on the screen before, by the server's ids. */
-  const last = useRef<{leaps: number; ids: readonly string[]} | null>(null)
-  /** What lies between that and these rows, if somebody scrolled there. */
-  const wayTo = ([first, end]: [number, number]): [number, number] => {
-    const from = last.current?.leaps === leaps.current ? last.current.ids.map(id => messages.findIndex(({eventId}) => eventId === id)).filter(i => i >= 0) : []
-    last.current = {leaps: leaps.current, ids: messages.slice(first, end + 1).flatMap(({eventId}) => eventId ?? [])}
-    return [Math.min(first, ...from), Math.max(end, ...from)]
+  /** The view before, as long as somebody has looked on since: what was there, what of it was on the screen, and how many of these whole. */
+  const last = useRef<{leaps: number; messages: readonly Message[]; shown: readonly Message[]; whole: number} | null>(null)
+  /** What's on the screen, without one that's cut off below, and what lies between that and the view before if somebody scrolled there.
+   *  Not what has come into the middle since: only at the end does what comes go by. */
+  const wayTo = ({first, last: end, whole}: NonNullable<ReturnType<typeof shownIn>>): readonly Message[] => {
+    const before = last.current
+    last.current = {leaps: leaps.current, messages, shown: messages.slice(first, end + 1), whole: whole + 1 - first}
+    const here = messages.slice(first, whole + 1)
+    if (before?.leaps !== leaps.current) return here
+    const among = (some: readonly Message[]) => {
+      const ids = new Set(some.map(({eventId}) => eventId))
+      return ({eventId}: Message) => eventId !== null && ids.has(eventId)
+    }
+    const top = messages.findIndex(among(before.shown))
+    if (top < 0) return here
+    const from = Math.min(first, top)
+    const way = messages.slice(from, Math.max(whole, messages.findLastIndex(among(before.shown.slice(0, before.whole)))) + 1)
+    if (messages === before.messages) return way
+    const wasThere = among(before.messages)
+    const newest = messages.findLastIndex(wasThere)
+    return way.filter((message, i) => from + i > newest || wasThere(message) || (from + i >= first && from + i <= whole))
   }
   const update = () => {
     setIsLost(isTooFarBack(messages, tracker.get()))
     setHeldAt(messages[readable(messages, tracker.get())]?.eventId ?? null)
-    if (!ready || isPlaceLost() || document.visibilityState !== 'visible') return
+    if (!ready || isPlaceLost() || document.visibilityState !== 'visible') {
+      last.current = null
+      return
+    }
     const rows = shownIn(scroller.current!, messages)
-    if (rows) tracker.set(look(messages, tracker.get(), ...rows, wayTo(rows)))
+    if (rows) tracker.set(look(messages, tracker.get(), rows.first, rows.last, wayTo(rows)))
   }
   const latest = useRef(update)
   // Each time it's drawn: the view may have been moved.

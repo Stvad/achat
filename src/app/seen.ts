@@ -14,7 +14,7 @@ export interface ReadTo {
 export interface Seen {
   /** The server's ids of what was on this screen. */
   shown: ReadonlySet<string>
-  /** Those, and what they scrolled past too quickly for that. */
+  /** What they got to the end of, or scrolled past too quickly for that. */
   passed: ReadonlySet<string>
   /** The newest message when they went to the end or wrote something. That says that all before it is done, except mentions. */
   doneTo: Message | null
@@ -54,22 +54,16 @@ const beginOf = (messages: readonly Message[], {from, upTo}: ReadTo): number | n
 export const isKnownIn = (messages: readonly Message[], {read}: Seen) => read !== null && (read.from ?? read.upTo) !== null && beginOf(messages, read) !== null
 export const isTooFarBack = (messages: readonly Message[], {read}: Seen) => read !== null && beginOf(messages, read) === null
 
-/** When the last message was sent that's known to be read, for who goes on reading from there. Null for somebody who may have
- *  jumped past unread ones: neither the first of these nor the one before it was on the screen. */
-export const readingFrom = ({shown, read}: Seen): number | null => {
-  if (!read) return null
-  const {from, upTo} = read
-  const wasThere = !from || [from, upTo].some(one => one !== null && shown.has(one.eventId!))
-  return !wasThere ? null : upTo ? upTo.sentAt : from ? from.sentAt - 1 : null
-}
+/** When the last message was sent that's known to be read. */
+export const readingFrom = ({read}: Seen): number | null => (read?.upTo ? read.upTo.sentAt : read?.from ? read.from.sentAt - 1 : null)
 
 const withMore = (known: ReadonlySet<string>, messages: readonly Message[]) => {
   const more = messages.flatMap(({eventId}) => (eventId !== null && !known.has(eventId) ? [eventId] : []))
   return more.length ? new Set([...known, ...more]) : known
 }
-/** The messages from `first` to `last` are on the screen, and those from `since` to `until` were passed on the way there. */
-export const look = (messages: readonly Message[], seen: Seen, first: number, last: number, [since, until] = [first, last]): Seen => {
-  const [shown, passed] = [withMore(seen.shown, messages.slice(first, last + 1)), withMore(seen.passed, messages.slice(since, until + 1))]
+/** The messages from `first` to `last` are on the screen, and `way` was passed to get there. */
+export const look = (messages: readonly Message[], seen: Seen, first: number, last: number, way: readonly Message[]): Seen => {
+  const [shown, passed] = [withMore(seen.shown, messages.slice(first, last + 1)), withMore(seen.passed, way)]
   return shown === seen.shown && passed === seen.passed ? seen : {...seen, shown, passed}
 }
 
@@ -101,5 +95,5 @@ export const readable = (messages: readonly Message[], seen: Seen): number => {
   const missed = messages.findIndex((message, i) => i >= begin && (message === skipped || isMissed(seen)(message)))
   return missed < 0 ? messages.length : missed
 }
-/** Up to where they have been, of these. What they jumped over before that can have been read since. */
+/** How many of the messages lie before the end of what they've got to. */
 export const furthest = (messages: readonly Message[], seen: Seen): number => lastPassed(messages, seen) + 1

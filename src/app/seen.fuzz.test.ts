@@ -2,11 +2,12 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import type {Message} from '@/chat/api'
 import {fuzz, mostly} from '@/fuzz.testing'
-import {allUnread, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, unseenIn, type Seen} from './seen'
+import {allUnread, isTooFarBack, look as lookOn, NOTHING_SEEN, readable, readBefore, unseenIn, type Seen} from './seen'
 
 const say = (n: number, over: Partial<Message> = {}) => ({id: `${n}`, eventId: `$${n}`, sentAt: n, mine: false, highlighted: false, ...over}) as Message
 const all = (length: number, mentions: number[] = [], mine: number[] = []) => Array.from({length}, (_, n) => say(n, {highlighted: mentions.includes(n), mine: mine.includes(n)}))
 const beginAt = (messages: readonly Message[], unreadFrom: string | null): Seen => ({...NOTHING_SEEN, read: readBefore(messages, unreadFrom)})
+const look = (messages: readonly Message[], seen: Seen, first: number, last: number, way = messages.slice(first, last + 1)) => lookOn(messages, seen, first, last, way)
 const show = (messages: readonly Message[], seen: Seen) => {
   const {below, mentions} = unseenIn(messages, seen)
   return {below: below.length, mentions: mentions.map(({sentAt}) => sentAt), readable: readable(messages, seen)}
@@ -54,7 +55,7 @@ describe('what somebody hasn’t seen', () => {
 
   it('doesn’t go by the time of a mention, which can be wrong', () => {
     const messages = all(20, [8]).map(message => (message.sentAt === 8 ? {...message, sentAt: -50} : message))
-    const seen = look(messages, beginAt(messages, '$5'), 15, 19, [0, 19])
+    const seen = look(messages, beginAt(messages, '$5'), 15, 19, messages)
     expect(show(messages, seen).mentions).toEqual([-50])
     expect(show(messages.filter(({sentAt}) => sentAt >= 0), seen)).toEqual({below: 0, mentions: [], readable: 19})
   })
@@ -123,7 +124,7 @@ fuzz('a mention is held until it was on the screen, what was jumped over until i
         const first = Math.min(now.from, messages.length - 1)
         const end = first + now.rows - 1
         const way: [number, number] = now.isJump ? [first, end] : [Math.min(first, view), Math.max(end, view)]
-        seen = look(messages, seen, first, end, way)
+        seen = look(messages, seen, first, end, messages.slice(way[0], way[1] + 1))
         messages.slice(way[0], way[1] + 1).forEach(({sentAt}) => werePassed.add(sentAt))
         view = first
         messages.slice(first, first + now.rows).forEach(({sentAt}) => wereShown.add(sentAt))
