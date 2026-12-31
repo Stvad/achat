@@ -2,16 +2,16 @@
 
 > **Status:** current, 2026-12-31. Why: [#808](https://github.com/Stvad/achat/issues/808).
 
-`browser-round.yml` runs all browser tests every three hours, if `main` has changed since the last good round: once as they are, and once with the server's answers held back, in another way each time (`LATE=<number>`). It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
+`browser-round.yml` runs all browser tests every three hours, if `main` has changed since the round before: once as they are, and once with the server's answers held back, in another way each time (`LATE=<number>`). It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
 
-What fails is tried three more times on the same commit. The page of the run says for each: it failed each time again, or only now and then, and the command that repeats it. The log of its part ends with what happened, by seconds. The round only reads, so it writes no issue and tells nobody by itself.
+What fails is tried three more times on the same commit. Each scenario that failed gets an issue with the label `browser round`, or a comment if one is open for it: whether it failed each time again or only now and then, and the command that repeats it. So leave the name in the quotes “…” of its title as it is, and close it once it's settled. The page of the run has the same, and the log of its part ends with what happened, by seconds. The run is green also when tests failed, because the issue says so already. It's red only if the round itself went wrong.
 
 ## When it found something
 
-Each round that found something has to be settled, also if the next one is good: that one holds answers back in another way, and may just not have hit it.
+Each issue has to be settled, also if the next round is good: that one holds answers back in another way, and may just not have hit it.
 
-1. **Is it known?** Look through the open issues for the scenario's name.
-2. **It failed each time again:** a change broke it, or, with `LATE`, the fault is older and nobody had held answers back in this way. So try the same command on the commit of the last good round first. If it fails there, too, go on as in 3. Otherwise `git log <last good round>..<this one>` names the few merges it can be. Try the scenario on the commits between, and tell the session or person whose change it was. If it does harm to somebody, such as with keys, messages or signing in, taking the change back comes first.
+1. **Is it known?** Look through the other open issues for the scenario's name.
+2. **It failed each time again:** a change broke it, or, with `LATE`, the fault is older and nobody had held answers back in this way. So try the same command on the commit of the round before first. If it fails there, too, go on as in 3. Otherwise `git log <round before>..<this one>` names the few merges it can be. Try the scenario on the commits between, and tell the session or person whose change it was. If it does harm to somebody, such as with keys, messages or signing in, taking the change back comes first.
 3. **It failed only now and then:** the test or achat relies on something being quick. The list of what happened shows it, mostly: something came at another moment than the test or achat took for granted. Bring it back with the number it names.
    - If a person with a slow connection would see something wrong, achat is at fault. Repair achat, with a fast test that fails without the repair.
    - If only the test took something for granted, have it wait for what it goes by. Never loosen what it checks, wait for a time, or just try again.

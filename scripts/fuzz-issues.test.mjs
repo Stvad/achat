@@ -4,7 +4,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, it, onTestFinished} from 'vitest'
-import {planIssues, readFinds, writeIssues} from './fuzz-issues.mjs'
+import {KINDS, planIssues, readFinds, writeIssues} from './fuzz-issues.mjs'
 
 const RUN = 'https://github.com/x/y/actions/runs/1'
 const find = (name, text = 'It failed.') => ({name, text})
@@ -54,6 +54,20 @@ it('loses no find when GitHub refuses something, and says what it refused', () =
 it('says so when a report is cut off or there is none, and keeps the others', () => {
   expect(readFinds({'1.json': '[{"na', '2.json': JSON.stringify([find('one')])})).toMatchObject([{text: expect.stringContaining('1.json')}, {name: 'one'}])
   expect(readFinds({})).toMatchObject([{text: expect.stringContaining('no part')}])
+})
+
+it('does the same for the browser tests, apart from the random ones', () => {
+  const calls = []
+  writeIssues(readFinds({'finds.json': JSON.stringify([find('pins'), find('core')])}, KINDS.browser), RUN, (args, input) => {
+    calls.push([args.join(' '), input])
+    return '[{"number": 3, "title": "Browser test fails: “core”"}]'
+  }, KINDS.browser)
+  const [label, list, pins, core] = calls
+  expect(label[0]).toContain('label create browser round')
+  expect(list[0]).toContain('--label browser round')
+  expect(pins).toEqual(['issue create --title Browser test fails: “pins” --label browser round --body-file -', expect.stringContaining('blob/main/docs/browser-rounds.md#when-it-found-something')])
+  expect(core[0]).toBe('issue comment 3 --body-file -')
+  expect(readFinds({}, KINDS.browser)).toMatchObject([{name: 'Browser round'}])
 })
 
 describe('starting the session that looks into it', () => {
