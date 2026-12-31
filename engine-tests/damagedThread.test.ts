@@ -54,9 +54,11 @@ it('opens again, also without a connection, with every answer and what wasn’t 
     await inThread(after).history.loadOlder(roomId) // as the screen does where the beginning isn't there
     expect(says(after).toSorted()).toEqual(['on its way', 'the first answer', 'the second answer', 'the third answer', 'what is this about?'])
   })
-  await soon(() => expect(eventsIn(bob, roomId).filter(event => event.getContent().body === 'on its way')).toHaveLength(1))
+  const arrived = () => new Set(eventsIn(bob, roomId).filter(event => event.getContent().body === 'on its way').map(event => event.getId())).size
+  await soon(() => expect(arrived()).toBeGreaterThan(0))
   await sendInThread(bob, roomId, root, 'the fourth answer')
   await soon(() => expect(says(after)).toContain('the fourth answer'))
   await plainText(bob, other.id, 'said elsewhere')
   await soon(() => expect(after.chat.room(other.id)?.preview).toContain('said elsewhere'))
+  expect(arrived(), 'only once').toBe(1)
 })

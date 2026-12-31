@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import type {Me} from '@/engine/recovery'
-import {noteUnsavedKey} from '@/engine/unsavedKey'
+import {forgetUnsavedKey, noteUnsavedKey} from '@/engine/unsavedKey'
 import {RecoveryBanner} from './RecoveryBanner'
 
 vi.mock('./context', async original => ({...await original<object>(), useFacet: () => []}))
@@ -32,8 +32,16 @@ it('offers a recovery key to a new account, until it’s put off, and then only 
   const second = await start(isNew)
   expect(second.says).toBe('')
   await second.close()
-  noteUnsavedKey('@me:x')
-  const third = await start({verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true})
-  expect(third.says).toContain('Your recovery key isn’t saved yet')
+  const isReady = {verification: 'verified', recovery: 'enabled', cross_signing_ready: true, backup_unlocked: true}
+  const third = await start(isReady)
+  expect(third.says).toBe('')
+  await act(async () => noteUnsavedKey('@me:x')) // on the screen for it, while this is there
+  expect(page.textContent).toContain('Your recovery key isn’t saved yet')
+  await act(async () => forgetUnsavedKey())
+  expect(page.textContent).toBe('')
+  await act(async () => noteUnsavedKey('@me:x'))
   await third.close()
+  const fourth = await start(isReady)
+  expect(fourth.says).toContain('Your recovery key isn’t saved yet')
+  await fourth.close()
 })

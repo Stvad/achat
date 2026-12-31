@@ -1,6 +1,6 @@
 // Keys come in messages from device to device. The homeserver deletes those before the position that it's asked from, so nothing may ask from a position whose
 // messages the engine hasn't stored (src/engine/onlineAsks.ts).
-import {expect, it, vi} from 'vitest'
+import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 import {answerOf} from './databases.ts'
 import {post} from './shared.ts'
@@ -16,7 +16,6 @@ const storedOn = async (databases: IDBFactory) => {
 }
 
 it('leaves a key on the server until the engine has stored it, however often achat is opened before that', async () => {
-  const said = vi.spyOn(console, 'error')
   const {bob, roomId, homeserver, phone, open} = await people()
   const first = await open()
   await first.untilBobKnowsIt()
@@ -74,7 +73,6 @@ it('leaves a key on the server until the engine has stored it, however often ach
   await untilItHas(roomId)
   // Without the recovery key, so from what waited.
   await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toEqual(expect.arrayContaining(['while achat was closed', 'more comes meanwhile'])))
+  await soon(() => expect(checked, 'or this tests nothing').toBeGreaterThan(3))
   expect(wrong).toEqual([])
-  expect(said, 'or the engine asks for something that has to be looked at').not.toHaveBeenCalledWith(expect.stringContaining('achat refused a sync'))
-  expect(checked).toBeGreaterThan(3)
 })

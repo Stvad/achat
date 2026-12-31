@@ -32,7 +32,7 @@ it('leaves keys alone that another app made and this one hasn’t heard of, even
   expect(await keysOf(achat)).toEqual(theirs)
   expect(state(), 'or it has heard of them').toBe('new')
   hearAgain()
-  expect(await achat.recovery.unlockWithRecoveryKey(achat.me, key)).toBe('opened')
+  expect(await achat.unlockWith(key)).toBe('opened')
   await soon(() => expect(state()).toBe('ready'))
 })
 
@@ -42,7 +42,7 @@ it('makes no recovery key for an identity that another app has replaced, before 
   const {phone, open} = dan.device()
   const achat = await open()
   const state = stateOf(achat)
-  await achat.recovery.unlockWithRecoveryKey(achat.me, key)
+  await achat.unlockWith(key)
   await soon(() => expect(state()).toBe('ready'))
   const before = await keysOf(achat)
   deafen(phone)
@@ -51,7 +51,8 @@ it('makes no recovery key for an identity that another app has replaced, before 
     authUploadDeviceSigningKeys: async request => { await request({type: 'm.login.password', identifier: {type: 'm.id.user', user: dan.user}, password: PASSWORD}) },
   })
   const replaced = await keysOf(achat)
-  expect(replaced, 'only the identity, so the backup doesn’t give it away').toEqual({...before, identity: expect.not.stringMatching(before.identity!)})
+  expect(replaced.identity).not.toBe(before.identity)
+  expect(replaced, 'only the identity, so the backup doesn’t give it away').toEqual({...before, identity: replaced.identity})
   await expect(achat.recovery.replaceRecoveryKey(achat.me)).rejects.toThrow('doesn’t have all of your account’s keys')
   expect(await keysOf(achat)).toEqual(replaced)
   expect(state(), 'or it has heard of it').toBe('ready')
@@ -72,5 +73,5 @@ it('leaves keys alone that appear between its look and its own', async () => {
   // Nor is anything left waiting that would go on with a password.
   await expect(achat.recovery.finishStartingOver(achat.me, PASSWORD)).rejects.toThrow()
   expect(await keysOf(achat)).toEqual(theirs)
-  expect(await achat.recovery.unlockWithRecoveryKey(achat.me, key)).toBe('opened')
+  expect(await achat.unlockWith(key)).toBe('opened')
 })

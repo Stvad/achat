@@ -3,15 +3,20 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {Account} from '@/engine/account.testing'
 import type {Engine} from '@/engine/engine'
-import {createRecoveryKey} from '@/engine/recovery'
+import {confirmKeySaved, createRecoveryKey} from '@/engine/recovery'
 import {mayInterrupt} from '../stayOpen'
+import {typeInto} from '../typing.testing'
+import {watchForKeys} from './keptFrom.testing'
 import {RecoveryScreen} from './RecoveryScreen'
 
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
-vi.mock('../context', async original => ({...await original<object>(), useChat: () => ({reminders: {dropUnreadable: async () => {}}, ownExtensions: {dropUnreadable: async () => {}}}), useFacet: () => []}))
+const dropped = vi.hoisted(() => vi.fn<(what: string) => Promise<void>>(async () => {}))
+vi.mock('../context', async original => ({...await original<object>(), useChat: () => ({reminders: {dropUnreadable: () => dropped('reminders')}, ownExtensions: {dropUnreadable: () => dropped('extensions')}}), useFacet: () => []}))
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  dropped.mockClear()
   localStorage.clear()
 })
 
@@ -45,12 +50,13 @@ it('doesn’t offer to start over while a key is still being made, and lets noth
 })
 
 it.each([
-  ['a device without any keys', 'unverified', false, 'use that'],
-  ['one that only lacks the backup', 'verified', true, 'has recovery on'],
-])('tells %s what fits, and offers once to start over', async (_, verification, holdsKeys, advice) => {
+  ['a device without any keys', 'unverified', 'incomplete', false, 'use that'],
+  ['one that only lacks the backup', 'verified', 'incomplete', true, 'has recovery on'],
+  ['one whose account has keys that nobody has', 'unverified', 'disabled', false, 'Your keys aren’t here'],
+])('tells %s what fits, and offers once to start over', async (_, verification, recovery, holdsKeys, advice) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const {me} = new Account().device()
-  const status = async () => ({verification, recovery: 'incomplete', cross_signing_ready: holdsKeys, backup_unlocked: false})
+  const status = async () => ({verification, recovery, cross_signing_ready: holdsKeys, backup_unlocked: false})
   Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -59,6 +65,8 @@ it.each([
   expect(page.textContent).toContain(advice)
   expect(page.textContent.includes('isn’t connected to the backup')).toBe(holdsKeys)
   expect(page.textContent.split('I can’t get my keys back')).toHaveLength(2)
+  await act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'I can’t get my keys back')!.click())
+  expect(page.textContent).toContain('Start over with new keys')
   await act(async () => root.unmount())
 })
 
@@ -87,26 +95,39 @@ it('offers once to start over when a new key failed because the backup was lost 
   await act(async () => root.unmount())
 })
 
-it('makes another key when the last one was never saved', async () => {
+it.each([
+  ['was never saved', 'Your recovery key isn’t saved yet', 'Make a new one'], ['can’t be found', 'Recovery is on', 'Make a new recovery key'],
+])('makes another key when the last one %s, and gives up what it can’t open only once it’s saved', async (_, says, action) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const placesWith = watchForKeys()
   const account = new Account()
   vi.stubGlobal('fetch', account.fetch)
   const {me} = account.device()
   const lost = await createRecoveryKey(me)
+  if (action === 'Make a new recovery key') await confirmKeySaved(me, lost)
   const status = await me.engine.rpc.encryption.status()
   Object.assign(me.engine, {onEvent: () => () => {}})
   Object.assign(me.engine.rpc.encryption, {status: async () => ({...status, recovery: 'enabled'})})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
-  await act(async () => root.render(<RecoveryScreen me={me} />))
-  await act(async () => {})
-  expect(page.textContent).toContain('Your recovery key isn’t saved yet')
-  await act(async () => page.querySelector('button')!.click())
-  await vi.waitFor(async () => {
+  const press = (name: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+  const until = (text: string) => vi.waitFor(async () => {
     await act(async () => {})
-    expect(page.textContent).toContain('Save your recovery key')
+    expect(page.textContent).toContain(text)
   })
-  const key = page.querySelector('.recovery-key')!.textContent.replaceAll(' ', '')
-  expect([account.opens(key), account.opens(lost)]).toEqual([true, false])
+  await act(async () => root.render(<RecoveryScreen me={me} />))
+  await until(says)
+  await press(action)
+  await until('Save your recovery key')
+  const key = page.querySelector('.recovery-key')!.textContent.trim()
+  expect([account.opens(key.replaceAll(' ', '')), account.opens(lost)]).toEqual([true, false])
+  expect(placesWith(key)).toEqual([])
+  await press('I saved it')
+  await act(async () => typeInto(page.querySelector('input')!, key.slice(-4)))
+  expect(dropped, 'they may still need the old key').not.toHaveBeenCalled()
+  await press('Done')
+  await until('You’re all set')
+  expect(dropped.mock.calls.flat().toSorted()).toEqual(['extensions', 'reminders'])
+  expect(placesWith(key)).toEqual([])
   await act(async () => root.unmount())
 })
