@@ -859,3 +859,47 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
     },
   ))
 })
+
+it.each([['takes', false], ['refuses', true]])('gives nobody the login of who signs in during the renewal, if the server %s the old one', async (_, isRefused) => {
+  const server = loginServer()
+  const login = renewedOnce(server)
+  const mine = {...login.tokens, user_id: 'me', device_id: 'mine'}
+  const {renewNow, putOnDisk} = await device({tokens: mine, before: login.before, thereMs: () => 2000, server: {...server, renew: token => (isRefused ? null : server.renew(token))}})
+  const asked = renewNow({account: 'x', userId: 'me', deviceId: 'mine', refresh: mine.refresh_token})
+  setTimeout(() => void putOnDisk({...server.issue(), user_id: 'you', device_id: 'yours'}), 1000) // the engine counts its accounts from one again
+  expect(await asked).toEqual({why: 'signed out'})
+})
+
+it('works after renewals that came late have ended the login twice in a row', async () => {
+  const {server, ...login} = endedLate()
+  let closed
+  const {openAchat} = await device({...login, server: {...server, use: token => {
+    if (!closed || token === login.tokens.access_token) return server.use(token)
+    closed.end() // it has saved its new login, and never uses it
+    closed = undefined
+    return false
+  }}})
+  closed = openAchat()
+  await pass(1000)
+  expect(closed).toBeUndefined()
+  expect(server.renew(login.before.refresh_token)).toBeTruthy()
+  const achat = openAchat()
+  await pass(5000)
+  expect(achat.state).toBe('works')
+})
+
+it('works where nobody sees the other’s lock, and a request is refused only because the other was quicker', async () => {
+  const server = loginServer()
+  let isFirst = true
+  const {openAchat, wakeWorker, renewals} = await device({...renewedOnce(server), server, isApart: true, thereMs: who => {
+    if (who !== 'achat' || !isFirst) return 0
+    isFirst = false
+    return 5000
+  }})
+  server.expireAll()
+  const achat = openAchat()
+  await pass(200)
+  const worker = wakeWorker()
+  await pass(20_000)
+  expect([worker.hasRead, achat.state, renewals.length]).toEqual([true, 'works', 3])
+})
