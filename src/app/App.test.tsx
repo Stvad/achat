@@ -455,6 +455,20 @@ describe('without Settings open', () => {
     expect(closed).toEqual(expect.arrayContaining(['!a:x', '!a:x $new']))
   })
 
+  it('tries again with the next change if what notifications need couldn’t be left', async () => {
+    wantNotifications()
+    let fails = true
+    vi.stubGlobal('keptForNotifications', {open: async () => ({match: async () => undefined}), make: async () => ({match: async () => { if (fails) throw new Error('The browser gave up.') }, delete: async () => {},
+      put: async (path: string, response: Response) => { if (path === '/rooms') names = await response.text() }})})
+    await open()
+    await settle()
+    expect(names).toBeNull()
+    fails = false
+    await changeRooms(chat.rooms) // nothing new in them
+    await settle()
+    expect(names).toContain('Dinner')
+  })
+
   it('takes down only what it knew to be unread until it has heard from the server', async () => {
     const closed: string[] = []
     const counts: number[] = []

@@ -219,6 +219,7 @@ export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().fo
 
 /** What the service worker noted about notifications (public/sw/notes.js). */
 const NOTES = ['/taps', '/texts', '/pushes']
+const OF_ONE_PERSON = [...NOTES, '/rooms']
 /** Undefined if there's nothing, and null if it's broken. Rejects if it can't be read now, such as when an iPad has put achat to sleep in between:
  *  that must not pass for either, or what's there would be deleted. */
 const readKept = async (cache: Kept, path: string): Promise<unknown> => {
@@ -240,8 +241,8 @@ export const rememberRooms = <Room extends KnownRoom>(opened: Promise<Kept>, me:
   const mine = turn.then(async () => {
     const cache = await opened
     await rememberShown(cache)
-    // Somebody else can sign in after the server ended a login, which erases nothing. The notes are the last person's.
-    if (await isSomebodyElses(cache, me)) await Promise.all(NOTES.map(path => cache.delete(path)))
+    // Somebody else can sign in after the server ended a login, which erases nothing. The notes and rooms are the last person's.
+    if (await isSomebodyElses(cache, me)) await Promise.all(OF_ONE_PERSON.map(path => cache.delete(path)))
     await cache.put('/me', Response.json({id: me}))
     const rooms = await make(async () => {
       const kept = await readKept(cache, '/rooms') as Record<string, {looks?: object} | undefined> | null | undefined

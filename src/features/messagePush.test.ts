@@ -81,6 +81,14 @@ it('keeps what an extension wants of a room if that can’t be read just then', 
   expect((await rooms())['!a:x'].looks).toEqual(hidden)
 })
 
+it('leaves the next person nothing of what the last one’s extensions wanted', async () => {
+  await rememberRooms(openKept(), '@me:x', async () => [room({one: {show: 'nothing'}})])
+  await rememberRooms(openKept(), '@you:x', async before => {
+    expect(await before()).toEqual({})
+    return []
+  })
+})
+
 it('has notifications carry their address on iPhones and iPads, also on one that says it’s a Mac', async () => {
   const noted = async (userAgent: string, platform: string, maxTouchPoints: number) => {
     vi.stubGlobal('navigator', {userAgent, platform, maxTouchPoints})
