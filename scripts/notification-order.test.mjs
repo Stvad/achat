@@ -477,3 +477,17 @@ it('takes down many after Chrome was started anew, however long that takes, with
   await read
   expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
 })
+
+it('takes down an empty one that stayed because the service worker was ended, also while achat is in the background', async () => {
+  const phone = phoneOn()
+  await phone.push(text('one'))
+  await phone.read([room(0)])
+  await wait(1000)
+  phone.restartBrowser()
+  await wait(10_000)
+  expect(onScreen(phone)).toEqual([['achat', undefined]])
+  const read = phone.read([room(0)], new Set())
+  await wait(10_000)
+  await read
+  expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
+})
