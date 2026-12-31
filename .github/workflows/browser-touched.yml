@@ -26,11 +26,12 @@ jobs:
         with:
           browser: chromium
       - run: pnpm build --sourcemap
-      - run: mkdir touched
+      # Not beside the app, where a test would count them.
+      - run: mkdir -p touched/assets && cp dist/assets/*.js touched/assets/ && mv dist/assets/*.map touched/assets/
       - run: pnpm test:browser chromium --part ${{ matrix.part }}
+        continue-on-error: true # one that fails isn't recorded, and then always runs
         env:
           TOUCHED: touched
-      - run: cp -r dist/assets touched/assets && rm touched/assets/*.wasm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: touched ${{ strategy.job-index }}

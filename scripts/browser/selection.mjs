@@ -10,8 +10,17 @@ const GOOD_FOR_DAYS = 21
 /** Nothing in there gets into the app that these tests open, unless one of them or the build uses it. */
 const APART = /^(docs|engine-tests|eslint-rules|merge|scripts|worker)\/|^\.github\/workflows\/(?!check\.yml$)|\.md$|^eslint\.config\.js$|\.(test|testing)\.[cm]?[jt]sx?$/
 const RECORDED = /^(src|shared|public\/sw)\/|^public\/sw\.js$/
+/** Starts the real Worker, which it doesn't name as a file beside it. */
+const STARTS_WORKER = 'scripts/local-worker.mjs'
+const IN_WORKER = /^(worker|shared)\//
 /** Only spreads them over the machines. */
 const TIMES = 'scripts/browser/times.json'
+
+/** What `git diff --name-status --no-renames -z` says. Without renames, because a file that was moved counts under both names. */
+export const readChanges = text => {
+  const parts = text.split('\0').slice(0, -1)
+  return parts.flatMap((status, i) => (i % 2 ? [] : [{path: parts[i + 1], isNew: status === 'A'}]))
+}
 
 /** A file and all that it names, and what those name: whatever stands in quotes and is a file beside it. */
 export const usedBy = (file, read) => {
@@ -42,7 +51,7 @@ export const whyRun = ({rare, changed, everywhere, uses, touched, now = Date.now
   else if (now - Date.parse(touched.at) > GOOD_FOR_DAYS * 24 * 3_600_000) run(rare, 'touched.json is too old')
   run(rare.filter(scenario => !touched.scenarios.includes(scenario)), 'touched.json doesn’t know it')
   for (const {path, isNew} of changed ?? []) {
-    run(rare.filter(scenario => uses(scenario).has(path)), `it’s made of ${path}`)
+    run(rare.filter(scenario => uses(scenario).has(path) || (IN_WORKER.test(path) && uses(scenario).has(STARTS_WORKER))), `it’s made of ${path}`)
     if (path === TIMES) continue
     if (everywhere.has(path)) run(rare, `all are made of ${path}`)
     else if (APART.test(path)) continue

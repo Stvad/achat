@@ -83,7 +83,8 @@ const readBuild = folder => {
 
 const readRecorded = folder => Object.fromEntries(readdirSync(folder).filter(name => name.endsWith('.json')).map(name => [name.slice(0, -5), JSON.parse(readFileSync(join(folder, name), 'utf8'))]))
 
-const write = folder => {
+/** `folder` has what the run's machines left, each in its own. */
+export const write = folder => {
   const parts = readdirSync(folder).map(name => join(folder, name))
   const recorded = Object.assign({}, ...parts.map(readRecorded))
   const build = readBuild(parts.find(part => existsSync(join(part, 'assets'))))

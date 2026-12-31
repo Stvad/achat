@@ -9,6 +9,7 @@
 // LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs each hour on `main`: with
 // `--since`, a commit that was checked, it's left out unless what changed since then may touch what it's about (scripts/browser/selection.mjs).
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
+// With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
 // With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
@@ -23,7 +24,7 @@ import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
-import {usedBy, whyRare, whyRun} from './browser/selection.mjs'
+import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 import touched from './browser/touched.json' with {type: 'json'}
@@ -40,9 +41,8 @@ const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
 /** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
-const changedSince = commit => (commit ? git('diff', '--name-status', '--no-renames', '-z', commit, 'HEAD').split('\0').slice(0, -1).reduce((all, text, i) => (i % 2 ? [...all.slice(0, -1), {...all.at(-1), path: text}] : [...all, {isNew: text === 'A'}]), []) : null)
+const changedSince = commit => (commit ? readChanges(execFileSync('git', ['diff', '--name-status', '--no-renames', '-z', commit, 'HEAD'], {encoding: 'utf8', maxBuffer: 2 ** 28})) : null)
 const neededSince = (commit, names) => {
   const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
   const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
@@ -133,6 +133,7 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
+    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return null
   } catch (error) {
@@ -141,7 +142,6 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     await world.shot('failure')?.catch(() => {})
     return messageOf(error)
   } finally {
-    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
     await world.finish()
     await closeBrowser(world.context)
     rmSync(profile, {recursive: true, force: true})

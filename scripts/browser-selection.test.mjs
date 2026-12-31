@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect, it} from 'vitest'
-import {usedBy, whyRun} from './browser/selection.mjs'
+import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 
 const NOW = Date.parse('2027-01-10')
 const touched = {at: '2027-01-01', scenarios: ['place', 'media'], files: {'src/app/keepPlace.ts': ['place'], 'src/features/media/Picture.tsx': ['media'], 'src/chat/api.ts': [], 'public/sw/tap.js': ['media'], 'src/styles.css': ['media', 'place']}}
@@ -18,6 +18,8 @@ it('runs what a change touches: the scenario itself, what it’s made of, and th
   expect(whichRun(['src/app/keepPlace.ts'])).toEqual(['place'])
   expect(whichRun(['src/chat/api.ts'])).toEqual([])
   expect(whichRun(['public/sw/tap.js'])).toEqual(['media'])
+  const withWorker = {uses: scenario => new Set(scenario === 'place' ? ['scripts/local-worker.mjs'] : [])}
+  expect([whichRun(['worker/reminders.ts'], withWorker), whichRun(['worker/index.test.ts'])]).toEqual([['place'], []])
 })
 
 it('runs none for what isn’t part of the app that these tests open', () => {
@@ -36,6 +38,16 @@ it('goes by what uses a new file, because something that changed as well has to'
   expect(whichRun(['+src/app/new.ts'])).toEqual([])
   expect(whichRun(['+src/app/new.ts', 'src/app/keepPlace.ts'])).toEqual(['place'])
   expect(whichRun(['+public/new.js'])).toEqual(ALL)
+})
+
+it('reads what Git says of a change, whatever a file is called', () => {
+  expect(readChanges('M\0src/a.ts\0A\0src/new file.ts\0D\0src/“gone”.ts\0')).toEqual([{path: 'src/a.ts', isNew: false}, {path: 'src/new file.ts', isNew: true}, {path: 'src/“gone”.ts', isNew: false}])
+  expect(readChanges('')).toEqual([])
+})
+
+it('leaves only those to the round that say why', () => {
+  expect(whyRare("import x from './x.mjs'\n\nexport const everyFewHours = 'widths only'\n")).toBe('widths only')
+  for (const text of ['', "// export const everyFewHours = 'widths'", "export const everyFewHours = ''", 'export const everyFewHours = true']) expect(whyRare(text), text).toBeUndefined()
 })
 
 it('finds what a file is made of by the files it names', () => {

@@ -103,6 +103,12 @@ Between four and six it's too close to tell. Five leaves four machines free of p
 
 Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
 
+## Only the browser tests that a change needs
+
+38 of the 131 scenarios, a third of the browser time, are run by an hourly round on `main` as well, and a fault that only they find does no harm until then. Since REPLACE they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
+
+REPLAY
+
 ## What Codex finds
 
 Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".
