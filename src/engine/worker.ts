@@ -20,6 +20,7 @@ import {renewFromDevice, type KeepLogin} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
+import {keepListCopies} from './listCopies'
 import {followUploads} from './uploads'
 import {keepVerificationOrder} from './verificationOrder'
 import '../../public/sw/deliveries.js'
@@ -60,7 +61,7 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
-const heard = watchReceipts(watched, receipts => send({receipts}))
+const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
 self.fetch = answerOnlineAsks(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
