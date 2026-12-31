@@ -218,6 +218,9 @@ describe('a key that achat gets itself while it’s closed', () => {
     await vi.advanceTimersByTimeAsync(2000)
     expect(phone.shown.size).toBe(1)
     expect(phone.history.at(-1).body).toContain('Dinner')
+    Object.defineProperty(phone.kept, '/show', {value: {show: 'name'}, configurable: true})
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(phone.shown.size, 'once it can, and it’s less').toBe(0)
   })
 
   it('fills in the right one of several, whatever came meanwhile', async () => {

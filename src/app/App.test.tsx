@@ -798,9 +798,11 @@ describe('before signing in', () => {
   it('nor when the page was loaded again for that', async () => {
     account.wasSignedOut = true
     sessionStorage.setItem('achat.sign-in-again', 'yes')
+    names = 'Dinner'
     useBrowser({userAgent: 'iPhone'})
     await start()
     expect([homeScreenFirst(), page.querySelector('form')]).toEqual([false, expect.anything()])
+    expect(names, 'the login can come back').toBe('Dinner')
   })
 })
 

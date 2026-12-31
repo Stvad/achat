@@ -430,21 +430,48 @@ it('takes one down later if nobody could tell right after it was shown that it s
   }
 })
 
-it('comes in time for Safari, however slow each look at the storage is', async () => {
+it('does so also after it has corrected a number', async () => {
+  let isBroken = false
+  const made = device({before: async () => { if (isBroken) made.breakAt('/show') }})
+  await made.push({eventId: '$1', ...text('one')})
+  await made.push({eventId: '$2', ...text('two')})
+  isBroken = true
+  await made.tell(GROUP, ['$1', '$2'], 1)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'Bob: two'])
+  Object.defineProperty(made.kept, '/show', {value: {show: 'nothing'}, configurable: true})
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(made.shown.size).toBe(0)
+})
+
+it('comes in time for Safari, however slow each look at the storage is, also with several at once', async () => {
   vi.setSystemTime(1_000_000)
-  const {self, push, history} = device({isQuiet: false, decryptMessage: async () => new Promise(() => {}), fetchKey: () => new Promise(() => {}), before: async () => { shownAt = Date.now() }})
-  let shownAt
-  const {known} = self.keptForNotifications
-  self.keptForNotifications.known = async () => {
+  const shownAt = []
+  const phone = device({isQuiet: false, decryptMessage: () => new Promise(() => {}), fetchKey: () => new Promise(() => {}), before: async () => { shownAt.push(Date.now() - 1_000_000) }})
+  const {known} = phone.self.keptForNotifications
+  phone.self.keptForNotifications.known = async () => {
     await new Promise(resolve => setTimeout(resolve, 1450))
     return known()
   }
-  let over
-  void push({roomId: SECRET, ...encrypted()}, 0).then(() => { over = Date.now() })
-  await vi.advanceTimersByTimeAsync(15_000)
-  expect(history.length).toBeGreaterThan(0)
-  expect(shownAt - 1_000_000).toBeLessThan(6500)
-  expect(over - 1_000_000).toBeLessThan(8500)
+  const overAt = []
+  for (let i = 0; i < 4; i++) void phone.push({roomId: SECRET, ...encrypted()}, 0).then(() => overAt.push(Date.now() - 1_000_000))
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(overAt).toHaveLength(4)
+  expect([Math.max(...shownAt) < 6500, Math.max(...overAt) < 7000]).toEqual([true, true])
+})
+
+it('still looks what was chosen since, however long showing it took', async () => {
+  const made = device({before: async () => {
+    if (made.history.length) return
+    await new Promise(resolve => setTimeout(resolve, 6000))
+    made.kept['/show'] = {show: 'name'}
+  }})
+  const {known} = made.self.keptForNotifications
+  made.self.keptForNotifications.known = async () => {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    return known()
+  }
+  await made.push(text('Are you coming?'), 6600)
+  expect(made.now(GROUP)).toEqual(['Dinner', 'New message from Bob'])
 })
 
 it('waits a second at most for who one is', async () => {

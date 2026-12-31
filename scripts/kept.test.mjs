@@ -193,8 +193,10 @@ it.each([['fails', FAILS], ['never answers', never]])('forgets the rest at signi
   for (const [over, expected] of [[{caches: {delete: async () => instead()}}, [[], 1]], [{indexedDB: {open: asDatabase}}, [null, 0]]]) {
     await (await start().make()).put('/show', Response.json(1))
     await before({'/show': 1})
+    const place = await start().open()
     await wait(6000, start(over).forget())
     expect([await left(), device.stored.size]).toEqual(expected)
+    await expect(place.match('/show'), 'who still has it').rejects.toThrow('signed out')
   }
 })
 
@@ -218,6 +220,12 @@ it('lets nothing of what a version before has left count after signing out, also
   await start({caches: {delete: async () => FAILS()}}).forget().catch(() => {})
   expect([await left(), device.stored.size]).toEqual([[], 1])
   expect([await start().known(), await json(start().open(), '/rooms')]).toEqual([[], undefined])
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const failing = await start({caches: {delete: async () => FAILS()}}).make()
+  expect([await failing.keys(), warn.mock.calls.length]).toEqual([[], 1])
+  warn.mockRestore()
+  await start().forget()
+  await before({'/show': {show: 'message'}})
   const place = await start().make()
   expect([await place.keys(), device.stored.size]).toEqual([[], 0])
 })
@@ -252,12 +260,17 @@ it('tries again what fails for a moment, but not once somebody has signed out', 
   ;[begun, failing] = [0, 0]
   await expect(place.match('/show')).rejects.toThrow('signed out')
   expect(begun).toBe(1)
+  ;[begun, failing] = [0, Infinity]
+  await expect(own.known()).rejects.toThrow()
+  expect(begun, 'it’s no use for ever').toBe(4)
 })
 
 it('makes nothing where nobody has signed in', async () => {
-  const worker = start()
-  expect(await json(worker.open(), '/show')).toBeUndefined()
+  const open = vi.fn((...given) => device.indexedDB.open(...given))
+  const worker = start({indexedDB: {open}})
+  expect([await json(worker.open(), '/show'), await worker.known()]).toEqual([undefined, []])
   await worker.forget()
+  expect(open, 'which would make a file for a moment').not.toHaveBeenCalled()
   expect([await left(), device.stored.size]).toEqual([null, 0])
 })
 
