@@ -2,6 +2,7 @@
 // InviteQuestion.test.tsx and roles.test.ts.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
+import {withSyncs} from './fromElsewhere.ts'
 import {deafen} from './network.ts'
 import {directChats, invitedTo} from './shared.ts'
 
@@ -41,6 +42,34 @@ it('says who sent an invitation, accepts it or declines it, and leaves no other 
   expect([change, remove(bobThere), ban(bobThere)]).toEqual([false, false, false])
   await chat.joining.leave(lake)
   await soon(() => expect([bob.getRoom(lake)!.getMember(me)?.membership, chat.room(lake)]).toEqual(['leave', null]))
+})
+
+it('declines an invitation that’s gone already, without this device knowing, but leaves no other room for one that claimed to replace it', async () => {
+  const {alice, bob, me, roomId, invite, membership, open, phone} = await setUp()
+  const spam = await invite('Not for me', {creation_content: {predecessor: {room_id: roomId, event_id: '$made-up'}}})
+  let change: Parameters<typeof withSyncs>[0] = () => {}
+  phone.network.between = withSyncs(sync => change(sync)) // from the start, because it doesn't reach a sync that's under way
+  let achat = await open()
+  await soon(() => expect(achat.chat.room(spam)?.invited).toBe(true))
+  await achat.chat.joining.leave(spam)
+  await soon(() => expect(achat.chat.room(spam)).toBeNull())
+  // For the last one, the server first hears of the no here.
+  const gone = await Promise.all(['Declined on the laptop', 'Withdrawn', 'Never heard'].map(name => invite(name)))
+  // Whoever invites can say something else the second time. The engine still goes by the first, which claims to replace another room.
+  change = ({rooms = {}}) => rooms[spam]?.invite_state?.forEach(({type, content}) => { if (type === 'm.room.create') delete content?.predecessor })
+  await bob.invite(spam, me)
+  await soon(() => expect([...gone, spam].map(id => achat.chat.room(id)?.invited)).toEqual([true, true, true, true]))
+  // A device can miss that an invitation is gone, and then no sync says it again.
+  change = ({rooms = {}}) => [...gone, spam].forEach(id => delete rooms[id])
+  await alice.leave(gone[0]!)
+  await bob.kick(gone[1]!, me)
+  await Promise.all([...gone, spam].map(id => achat.chat.joining.leave(id)))
+  await soon(() => expect(gone.map(id => achat.chat.room(id))).toEqual([null, null, null]))
+  expect(await Promise.all([spam, roomId].map(membership))).toEqual(['leave', 'join'])
+  await achat.stop()
+  achat = await open()
+  await achat.untilItHas(roomId)
+  await soon(() => expect(achat.chat.rooms().filter(({invited}) => invited).map(({name}) => name), 'the others stay away').toEqual(['Not for me']))
 })
 
 it('makes an encrypted chat with somebody, asks them back into it when they’ve left, and begins anew once she has removed it', async () => {
