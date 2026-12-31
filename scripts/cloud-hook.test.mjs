@@ -582,8 +582,23 @@ describe('when Claude is done', () => {
       expect(reports).toEqual([])
       answers = [{follow_ups: [], stop: true}]
       await stop({last_assistant_message, stop_hook_active: true})
-      expect(reports[0].said.text).toHaveLength(MOST_SAID)
+      expect(reports[0].said.text).toHaveLength(MOST_SAID + 1) // so that our Worker marks it as cut off
     }
+  })
+
+  it('posts the shorter words also if something else still runs', async () => {
+    await begin()
+    const background_tasks = [{id: 'x', type: 'shell'}]
+    expect((await stop({last_assistant_message: 'x'.repeat(50_000), background_tasks})).answer.reason).toContain('still runs')
+    expect((await stop({last_assistant_message: 'x'.repeat(50_000), stop_hook_active: true})).answer.reason).toContain('50000 characters')
+    answers = [{follow_ups: [], stop: true}]
+    await stop({last_assistant_message: 'short', stop_hook_active: true})
+    expect(reports[0].said.text).toBe('short')
+  })
+
+  it.each([['another alphabet', 'あ'.repeat(17_000)], ['many short lines', 'a\n'.repeat(9000)]])('counts what takes more room, such as %s', async (_, words) => {
+    await begin()
+    expect(await run(['answer'], words)).toMatchObject({code: 1, answer: expect.stringContaining('bytes')})
   })
 
   it('posts no answer that doesn’t fit, and says so', async () => {

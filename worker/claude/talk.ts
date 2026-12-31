@@ -8,7 +8,7 @@ import {messageAbout} from './early'
 import {withoutInvisible} from './request'
 import {showSoFar} from './screenshots'
 import {BY_A_FRIEND, type Run} from './runs'
-import {endsInQuestion, inWords, quote, readable, withinMessage} from './words'
+import {endsInQuestion, inWords, quote, withinMessage} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
@@ -34,10 +34,12 @@ export const isListening = (run: Run, now: number): boolean => isThere(run) && i
 /** The session is silent, but may call again. If it doesn't, `reportLost` says so. */
 export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && isRecent(run, now, 3 * 60 * MINUTE)
 
+/** More is no stop, and looking for one would take long. */
+const LONGEST_STOP = 1000
 /** Only one, which is Claude: a “stop” that is also for somebody else may mean something else. */
 const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude(?:(?!\W*stop\b)\S)*/i
 
-export const isStop = (text: string, addressed: boolean): boolean =>
+export const isStop = (text: string, addressed: boolean): boolean => text.length < LONGEST_STOP &&
   (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!`]+/g, '').toLowerCase() === 'stop'
 
 /** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
@@ -105,7 +107,7 @@ const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean>
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
   const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
-  const words = readable(withoutInvisible(withinMessage(text)).trim())
+  const words = withinMessage(withoutInvisible(text).trim())
   const isMidway = midway === true
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)
@@ -124,8 +126,8 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
 const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number): Promise<void> => {
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
-  const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
-  const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
+  const all = extensionsIn(quoted).length ? `${quoted}\n${await behindIt(desk, run)}` : quoted
+  const body = 'formatted_body' in inWords(all) ? all : `The session says:\n${all}`
   const writers = await desk.runs.writers(run, seen)
   if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
   else await tellAsker(desk, run, `said-${id}`, body, writers)

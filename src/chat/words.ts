@@ -6,8 +6,11 @@ import {toOutgoing} from '../../shared/markdown'
 
 /** An event may have 65,536 bytes. Encrypting makes it a third longer, and then there's who sent it and with which keys. */
 const MOST_BYTES = 47_000
+const sizeOf = (content: unknown): number => new TextEncoder().encode(JSON.stringify(content)).length
 /** Whether a text can be sent as one message. It's in there twice, once as HTML, and some characters take six in that. */
-export const fitsInOne = (body: string): boolean => new TextEncoder().encode(JSON.stringify(toOutgoing({body}))).length <= MOST_BYTES
+export const fitsInOne = (body: string): boolean => sizeOf(toOutgoing({body})) <= MOST_BYTES
+/** The same if it goes only once, as text. */
+export const fitsPlain = (body: string): boolean => sizeOf(body) <= MOST_BYTES
 
 const DROPPED = 'script, style, template, textarea, mx-reply, title, noscript, iframe, object, svg, math'
 

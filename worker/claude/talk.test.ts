@@ -2,6 +2,7 @@
 import {extensionsIn} from '../../shared/extension'
 import {MOST_CODE} from '../../shared/workshop'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {isStop} from './talk'
 import {ADMIN, createWorld, FRIEND, OWNER, PNG, STRANGER, type World} from './world.testing'
 
 const MINUTE = 60 * 1000
@@ -167,6 +168,25 @@ describe('what a session says', () => {
     const code = `${start}${'const a = "<b>" && 1\n'.repeat(1000)}`.slice(0, MOST_CODE - 7).trimEnd() + '\n// End'
     await world.session({said: {id: 'first', text: `Here it is.\n\n\`\`\`\n${code}\n\`\`\``}})
     expect(extensionsIn(world.last().body as string)).toEqual([`${code}\n`])
+  })
+
+  it.each([['あ'], ['<'], ['"'], ['a\n'], ['```a\n']])('can always be posted, however much room it takes: %j', async part => {
+    expect(await world.session({said: {id: 'first', text: part.repeat(20_000 / part.length)}})).toMatchObject({stop: false})
+    expect(new TextEncoder().encode(JSON.stringify(world.last().content)).length).toBeLessThan(60_000)
+  })
+
+  it('isn’t slow to tell that something long is no “stop”', () => {
+    const start = performance.now()
+    for (const part of ['!', '[']) expect(isStop(`@claude${part.repeat(20_000)}`, true)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(100)
+  })
+
+  it('gets an answer to a question after many short lines, too', async () => {
+    await world.session({said: {id: 'first', text: `${'a = 1\n'.repeat(2500)}\nIn blue?`}})
+    const {id} = world.last()
+    await world.session({state: 'leaving'})
+    await add(OWNER, 'yes', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
+    expect(world.briefs[1]).toMatchObject({request: 'yes', answers_question: expect.stringMatching(/In blue\?$/), refers_to: expect.arrayContaining([expect.stringMatching(/In blue\?/)])})
   })
 
   it('says whose words they are when they’re too long for formatting, which would show that', async () => {
@@ -502,7 +522,7 @@ describe('a message in the thread', () => {
       await add(FRIEND, 'in red')
       for (let i = 0; i < 3; i++) await add(STRANGER, '"'.repeat(8000))
       await add(OWNER, '@Claude go on')
-      expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'never show the year'}, {text: `${theirs}in red`}]}]})
+      expect(world.briefs[1]).toMatchObject({earlier_requests_in_this_thread: [{said_since: [{who: 'they', text: 'never show the year'}, {text: `${theirs}in red`}, ...Array.from({length: 3}, () => ({text: expect.stringMatching(/^\(by somebody else\) "+…$/) as string}))]}]})
     })
 
     it('leaves room for what the asker answers them, too', async () => {
@@ -1230,7 +1250,7 @@ describe('a new session', () => {
     const brief = world.briefs[before]
     expect(JSON.stringify(brief, null, 2).length).toBeLessThan(65_536)
     expect(brief.request).toBe(`@Claude ${long('c')}`)
-    expect((brief.refers_to as string[]).at(-1)).toMatch(/^like a"{7994}…$/)
+    expect((brief.refers_to as string[]).at(-1)).toMatch(/^like a"{494}…$/)
   })
 
   it.each(['the first message', 'something Claude said', 'something you wrote'])('goes on with an earlier task when you answer %s from the room, in that thread', async what => {

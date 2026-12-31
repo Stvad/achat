@@ -178,6 +178,8 @@ export interface PersonValue {
 export interface OutgoingText {
   /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
+  /** Goes without its formatted version, for one that's too long with both (`fitsInOne`). Not for words that may hide something: everybody sees those then. */
+  plain?: true
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
   /** The message it answers. */

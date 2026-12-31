@@ -19,14 +19,6 @@ const visible = (text: string) =>
 /** Marks every line as somebody else's words. The session wrote them, and may have been talked into anything. */
 export const quote = (text: string): string => visible(text).replace(/\n\s*\n/g, '\n\n').trim().replace(/^/gm, MARK)
 
-/** As much of a session's words as a message can carry. */
-export const withinMessage = (text: string): string => {
-  let most = MOST_SAID
-  while (bytesOf(quote(beginningOf(text, most))) > MOST_BYTES_SAID) most = Math.floor(most * 0.9)
-  const beginning = beginningOf(text, most)
-  return beginning.length < text.length ? `${beginning}…` : text
-}
-
 /** What's left without the lines that `quote` marked: only our own words. */
 export const withoutQuotes = (text: string): string => text.split('\n').filter(line => !line.startsWith(MARK)).join('\n')
 
@@ -49,6 +41,16 @@ const FENCE = /^([ \t]*`{3,})([\w+#-]*)[ \t]*$/gm
 export const readable = (words: string): string => {
   const text = visible(words) // or a character that goes later would keep a language from being recognized
   return text.replace(FENCE, (_, fence: string, language: string) => (language ? `${fence}\n${language}` : fence)) + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
+}
+
+/** As much of a session's words as a message can carry, made `readable`, which can make them longer. */
+export const withinMessage = (words: string): string => {
+  const upTo = (most: number): string => {
+    const beginning = beginningOf(words, most)
+    const text = readable(beginning.length < words.length ? `${beginning}…` : words)
+    return bytesOf(quote(text)) > MOST_BYTES_SAID ? upTo(Math.floor(most * 0.9)) : text
+  }
+  return upTo(MOST_SAID)
 }
 
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation

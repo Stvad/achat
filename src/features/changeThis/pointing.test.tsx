@@ -552,6 +552,16 @@ describe('for an extension that a conversation has', () => {
     expect(page.querySelector('textarea')!.value).toBe('')
   })
 
+  it('goes without formatting if both don’t fit, and not at all if the text alone doesn’t', async () => {
+    await draw(null)
+    await suggest(`/** @name Cake */${'<b>"a"</b>'.repeat(1700)}`)
+    await write('blue')
+    await tapOn(send()!)
+    expect(sent.mock.calls).toEqual([[expect.any(String), {body: expect.stringContaining('<b>'), plain: true}]])
+    await suggest(`/** @name Cake */${'あ'.repeat(17_000)}`)
+    expect(page.textContent).toContain('too long for Claude')
+  })
+
   it('says so if it’s longer than what Claude can send back', async () => {
     await draw(null)
     await suggest(`/** @name Cake */${'x'.repeat(18_000)}`)

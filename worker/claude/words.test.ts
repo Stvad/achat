@@ -57,8 +57,8 @@ it('stays a quotation when the words pretend to be ours', () => {
 })
 
 it('goes without formatting rather than being refused for its size', () => {
-  for (const part of ['> \n- \n', '<', '😀*a* ', '|a', '\n', 'あ', '"', '\\', 'a\n']) {
-    const words = readable(withinMessage(part.repeat(20_000)))
+  for (const part of ['> \n- \n', '<', '😀*a* ', '|a', '\n', 'あ', '"', '\\', 'a\n', '```a\n']) {
+    const words = withinMessage(part.repeat(20_000))
     expect(new TextEncoder().encode(JSON.stringify(inWords(quote(words)))).length, part).toBeLessThan(60_000)
   }
   expect(inWords(quote('<'.repeat(10_000)))).not.toHaveProperty('format')

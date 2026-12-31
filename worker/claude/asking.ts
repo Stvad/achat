@@ -5,7 +5,7 @@ import {afterName, saysStop} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import {fields, Refusal, type MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
-import {hasLink, isVoice, linkedMessages, markSpoken, mayHaveExtension, readRequest, seenText, textOf, type Request} from './request'
+import {hasLink, isVoice, linkedMessages, markSpoken, mayHaveExtension, ownTextOf, readRequest, seenText, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
 import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
@@ -15,8 +15,10 @@ const MINUTE = 60 * 1000
 const MOST_IN_ALL = 65_000
 /** What's left of a text for which there's no room. */
 const SHORT = 500
-/** How much of each text a session starts with, until it all fits: of earlier requests, of what this one refers to, and of itself. */
-const ROOM = [[Infinity, Infinity, Infinity], [SHORT, Infinity, Infinity], [SHORT, 8000, Infinity], [SHORT, SHORT, Infinity], [100, SHORT, 8000]]
+/** How much of each text a session starts with, until it all fits: of earlier requests, of what this one refers to or answers, and of itself. */
+const ROOM = [[Infinity, Infinity, Infinity], [SHORT, Infinity, Infinity], [SHORT, 8000, Infinity], [SHORT, SHORT, Infinity], [100, SHORT, 8000], [100, 100, 1000]]
+/** What's kept free for what was said there, if there's that much: the code of an extension, and some words. */
+const FOR_TALK = 24_000
 /** Of what others said there, and at most half of what's left. Apart, so that they can't crowd out the rest. */
 const MAX_ASIDE = 8_000
 
@@ -24,6 +26,8 @@ const shorten = (text: string, most: number): string => (text.length > most ? `$
 const shortened = <Words extends {text: string; refers_to?: string[]}>(words: Words): Words =>
   ({...words, text: shorten(words.text, SHORT), ...(words.refers_to && {refers_to: words.refers_to.map(text => shorten(text, SHORT))})})
 const encode = (value: unknown): string => JSON.stringify(value, null, 2).replaceAll('<', '\\u003c')
+/** A question stands at the end. */
+const shortenStart = (text: string, most: number): string => (text.length > most ? `…${[...text].slice(-most).join('')}` : text)
 /** Of something that was said, as deep in there as it will be. */
 const lengthOf = (words: unknown): number => encode([[[[words]]]]).length
 
@@ -44,12 +48,13 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
     request_id: run.id,
     request: shorten(run.request, ofRequest),
     refers_to: referred.filter(Boolean).map(text => shorten(text, ofReferred)),
-    ...(run.question !== null && {answers_question: run.question}),
+    ...(run.question !== null && {answers_question: shortenStart(run.question, ofReferred)}),
     ...picturesOf(run.event_id),
     earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request: shorten(request, ofEarlier), asked_by: asker === run.asker ? 'they' : asker === owner ? 'the owner' : 'somebody else', ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
     ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   })
-  const room = ROOM.find(each => write(each).length <= MOST_IN_ALL) ?? ROOM.at(-1)!
+  const forTalk = Math.min(FOR_TALK, newest.reduce((sum, {words}) => sum + lengthOf(words), 0))
+  const room = ROOM.find(each => write(each).length <= MOST_IN_ALL - forTalk) ?? ROOM.at(-1)!
   let left = MOST_IN_ALL - write(room).length
   let leftForAsides = Math.min(MAX_ASIDE, left / 2)
   let isFull = false
@@ -59,7 +64,7 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
     const isOthers = isAside && words.who === 'somebody else'
     if (isFull && !isOthers) continue
     const most = isOthers ? Math.min(leftForAsides, left) : left
-    const fitting = (isOthers ? [words] : [words, shortened(words)]).find(version => lengthOf(version) <= most)
+    const fitting = [words, shortened(words)].find(version => lengthOf(version) <= most)
     if (fitting) {
       fits.set(each, fitting)
       left -= lengthOf(fitting)
@@ -133,7 +138,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const textIn = (message: MatrixEvent) => {
     const {type, sender, content} = message
     if (type !== 'm.room.message') return ''
-    const text = sender === settings.claude ? textOf(content) : seenText(content, settings.claude)
+    const text = sender === settings.claude ? ownTextOf(content) : seenText(content, settings.claude)
     // Whoever asks can point at anything, and must not pass for having said it.
     return text && `${[...unmarked, settings.claude].includes(sender) ? '' : BY_ANOTHER}${markSpoken(message, text)}`
   }
@@ -302,7 +307,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
       return
     }
     // An answer to something else that we said isn't one to the question.
-    if (question && answered?.sender === settings.claude && ![quote(question.text), ANSWER_IT].some(words => textOf(answered.content).includes(words))) question = null
+    if (question && answered?.sender === settings.claude && ![quote(question.text), ANSWER_IT].some(words => ownTextOf(answered.content).includes(words))) question = null
   }
   if (!isInvited)
     return addressed ? refuse('I take requests from the owner and current members invited by the owner.') : undefined

@@ -12,6 +12,7 @@ import {useAttempt} from '../useAttempt'
 import {Named, Theirs} from '../extensions/Shown'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
+import {fitsInOne, fitsPlain} from '@/chat/words'
 import {MOST_CODE, MOST_READ} from '../../../shared/workshop'
 import {canBegin, isLooking, isPointing, pointing, type Picked, type Suggested} from './pointing'
 import {ownNames, pageOf, placeOf, requestFor, suggestionFor, type For} from './request'
@@ -108,7 +109,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
   useEffect(() => workshop.askAgain(), [])
-  if (extension && extension.source.trimEnd().length > MOST_CODE) return <p role="status">This extension is too long for Claude to send back in one message: it has {extension.source.trimEnd().length} characters, and {MOST_CODE} fit. You can still change it yourself, with “Make it yours”.</p>
+  if (extension && (extension.source.trimEnd().length > MOST_CODE || !fitsPlain(extension.source))) return <p role="status">This extension is too long for Claude to send back in one message. About {MOST_CODE.toLocaleString('en')} characters fit, and fewer in some alphabets. You can still change it yourself, with “Make it yours”.</p>
   if (where !== 'in') return <>
     <WhyNot where={where} />
     {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send it to somebody”.</p>}
@@ -123,9 +124,9 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
     </>
   )
   const request = 'source' in about ? suggestionFor({words, source: about.source}) : requestFor({words, whom, ...about}, __APP_VERSION__)
-  const isTooLong = request.length > MOST_READ
+  const isTooLong = request.length > MOST_READ || !fitsPlain(request)
   const send = () => attempt(async () => {
-    await chat.sendText(room.id, {body: request})
+    await chat.sendText(room.id, {body: request, ...(!fitsInOne(request) && {plain: true as const})})
     setUnsent(null)
     onClose()
     closeSheets() // the one they pointed into would lie over what was sent, except "Send files", which stays while there are some
