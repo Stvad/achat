@@ -243,17 +243,19 @@ describe('notifications about reactions', () => {
     expect([reactions.asked, box()?.checked]).toEqual([[], true])
   })
 
-  it('keep a message’s notification while nobody knows whether what’s new is one', async () => {
+  it('stay while nobody knows whether what’s new is one, and a message’s own goes only with its proof', async () => {
     reactions.isSettled = false
     wantNotifications()
-    shown = notices(['!a:x room'], () => { shown = [] })
+    chat.unproven.add('!a:x $unproven')
+    shown = notices(['!a:x room', '!a:x $unproven', '!a:x reactions $mine'], tag => { shown = shown.filter(one => one.tag !== tag) })
+    const tags = () => shown.map(({tag}) => tag)
     chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 0}]
     await open()
-    expect(shown).toHaveLength(1)
+    expect(tags()).toEqual(['!a:x $unproven', '!a:x reactions $mine'])
     reactions.isSettled = true
     await changeRooms([...chat.rooms])
     await settle()
-    expect(shown).toEqual([])
+    expect(tags()).toEqual(['!a:x $unproven'])
   })
 
   it('end with the last device that has notifications on', async () => {
