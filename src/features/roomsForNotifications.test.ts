@@ -9,7 +9,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageNotificationsFeature} from './messageNotifications'
 
-const LAKE = {id: '!lake:x', name: 'Lake', direct: false, unread: 0, unreadInRoom: 0, unreadReactions: [], lastEventId: null, personId: null} as unknown as RoomSummary
+const LAKE = {id: '!lake:x', name: 'Lake', direct: false, unread: 0, unreadInRoom: 0, unreadReactions: [], lastEventId: null, personId: null, picture: null} as unknown as RoomSummary
 /** How the next tries at the storage go: each waits for one of these. */
 let tries: (() => Promise<void>)[]
 /** What was written about rooms, one after the other. */

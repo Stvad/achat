@@ -538,8 +538,9 @@ export interface DeviceList {
 
 /** Two devices of one account show the same emoji if nobody is between them. */
 export type Comparison =
-  /** `asked`: a request is with the other device. If not, it was called off, and `join` asks again. */
-  | {step: 'waiting'; asked: boolean}
+  /** `asked`: a request is with the other device. If not, it was called off, and `join` asks again. `isSlow`: for so long without an
+   *  answer that it may never have shown. The engine drops a request from a device that it hasn't heard of yet. */
+  | {step: 'waiting'; asked: boolean; isSlow?: boolean}
   /** `emoji` is empty if the other device can only show numbers. */
   | {step: 'compare'; emoji: readonly {symbol: string; name: string}[]; numbers: readonly number[]}
   /** Waits for the other device to say the same. `isSlow`: for so long that its answer may have got lost. `isKeyless`: this device
