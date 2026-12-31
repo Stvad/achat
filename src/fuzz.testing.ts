@@ -40,16 +40,18 @@ const endAfter = (ms: number): fc.Plugin<unknown> => () => {
 /**
  * A test that `property` holds. The gate tries `cases` cases, the same ones each time. With
  * `FUZZ_TIME_MS` it goes on with new ones for that long, in rounds of `cases`. The property gets one
- * case at a time and is always waited for, so it may replace globals.
+ * case at a time, so it may replace globals.
  */
 export const fuzz = <T>(name: string, cases: number, property: fc.IProperty<T> | fc.IAsyncProperty<T>, limits = LIMITS_MS): void => {
   const [budget, seed, path] = [number('FUZZ_TIME_MS'), number('FUZZ_SEED'), process.env.FUZZ_PATH || undefined]
   it(name, async ({skip}) => {
     if (budget === undefined || seed !== undefined) return void await fc.assert(property, {numRuns: cases, seed: seed ?? GATE_SEED, path, endOnFailure: path !== undefined, includeErrorInReport: true})
     if (isUnderWay) skip('A case before this never ended.')
+    // It would begin a timer for each synchronous case too, for nothing, and millions of them take a lot of memory.
+    const plugins = [...(property.isAsync() ? [fc.timeout(limits.one)] : []), endAfter(limits.round)]
     const end = now() + budget
     do {
-      await fc.assert(property, {numRuns: cases, plugins: [fc.timeout(limits.one), endAfter(limits.round)], markInterruptAsFailure: true, includeErrorInReport: true})
+      await fc.assert(property, {numRuns: cases, plugins, markInterruptAsFailure: true, includeErrorInReport: true})
       // Memory held weakly, such as happy-dom's documents, is given back only between two tasks.
       await new Promise(resolve => setImmediate(resolve))
     } while (now() < end)
