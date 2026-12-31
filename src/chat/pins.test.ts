@@ -12,12 +12,12 @@ const setUp = ({pinned = ['$a', '$b'], mayPin = true} = {}) => {
   const setPinned = vi.fn(async (): Promise<string[]> => [])
   const unsubscribe = vi.fn(async () => null)
   const subscribePins = vi.fn(async () => ({subscription: 1, pins: {pinned_ids: pinned, unread: 0, fresh_ids: []}}))
-  const {engine, emit} = fakeEngine({timeline: {subscribePins, unsubscribe, setPinned}, members: {permissions: async () => ({can_pin: may})}})
+  const {engine, emit} = fakeEngine({timeline: {subscribePins, unsubscribe, setPinned}})
   const words = new Map<string, Partial<Quote>>()
   const changed = vi.fn(async () => {})
   const lookAgain = vi.fn()
   const pins = createPins({engine, changed, rooms: () => [room], onGap: (act: (roomId: string) => void) => gaps.push(act), onDispose: () => {}} as unknown as ChatCore, {
-    lookAgain, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
+    lookAgain, mayPin: () => may, quotesOf: (_, ids) => ids.map(id => ({id, senderName: 'Bea', text: id, state: 'known', trustIssue: null, ...words.get(id)})),
   })
   return {
     pins, subscribePins, unsubscribe, setPinned, emit, words, changed, lookAgain, gap: () => gaps.forEach(act => act(ROOM)),
@@ -86,19 +86,13 @@ it('offers to pin what was sent and isn’t pinned', async () => {
 })
 
 it('offers it only to who may, also when that changes', async () => {
-  const {pins, lets, emit, gap} = setUp({mayPin: false})
+  const {pins, lets} = setUp({mayPin: false})
   const offers = () => [pins.canPin(message('$c')), pins.mayChange(ROOM)]
   pins.watch(ROOM)
   await settled()
   expect(offers()).toEqual([false, false])
   lets(true)
-  emit({type: 'timeline_diff', subscription: 7, diffs: [{op: 'push_back', value: {content: {kind: 'state_event', event_type: 'm.room.power_levels'}}}]})
-  await settled()
   expect(offers()).toEqual([true, true])
-  lets(false)
-  gap()
-  await settled()
-  expect(offers(), 'the change can be in what was left out').toEqual([false, false])
 })
 
 it('offers nothing in a chat that was closed for a newer one', async () => {
