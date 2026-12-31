@@ -140,8 +140,9 @@ describe('when that session is started', () => {
     mkdirSync(finds)
     writeFileSync(join(finds, 'finds.json'), JSON.stringify([{...find('pins'), mayWait}]))
     writeFileSync(output, '')
-    writeFileSync(join(folder, 'gh'), `#!/bin/sh\n[ "$2" = list ] && echo '${open}'\nexit 0\n`, {mode: 0o755})
-    const {status} = spawnSync(process.execPath, ['scripts/test-issues.mjs', finds, RUN, '--browser'], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: output}})
-    expect([status, readFileSync(output, 'utf8')]).toEqual([0, said])
+    // It reads what it's given, as the real one does, or that can end in a broken pipe.
+    writeFileSync(join(folder, 'gh'), `#!/bin/sh\n[ "$2" = list ] && echo '${open}'\ncat > /dev/null\n`, {mode: 0o755})
+    const {status, stderr} = spawnSync(process.execPath, ['scripts/test-issues.mjs', finds, RUN, '--browser'], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: output}})
+    expect([status, stderr, readFileSync(output, 'utf8')]).toEqual([0, '', said])
   })
 })
