@@ -8,7 +8,8 @@
   const ANSWERS_MS = 30_000
   /** Only browsers made from Chromium have it. */
   const {userAgentData} = self.navigator
-  const canStayBehind = userAgentData?.platform === 'Android'
+  const isAndroid = userAgentData?.platform === 'Android'
+  const canStayBehind = isAndroid
 
   /** By tag, those that this service worker has shown. It never outlives the browser, so the browser can take them down. */
   const shown = new Map()
@@ -43,6 +44,8 @@
     show,
     /** Chrome asks for no notification for a push while achat is visible (`push_messaging_notification_manager.cc`). Safari does. */
     needsNoneWhileVisible: !!userAgentData,
+    /** Whether all that a notification says can be seen. Others than Android show a few lines. */
+    opensUp: isAndroid,
     /** It was on the screen, and the browser can take down what was tapped. */
     wasTapped: ({tag}) => { if (!shown.has(tag)) shown.set(tag, {arrivedBy: 0}) },
     isLeaving,
