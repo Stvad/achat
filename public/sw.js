@@ -935,7 +935,7 @@ self.addEventListener('message', event => {
   if (event.data === 'send-push-reports') event.waitUntil(sendReports())
   if (event.data?.countAgain) event.waitUntil(countAgain(event.data.countAgain).catch(error => console.warn('The number of messages in a notification may be wrong', error)))
   if (event.data === 'deliver') event.waitUntil(self.deliverHere(self.registration).catch(error => console.warn('A file couldn’t be delivered', error)))
-  if (event.data === 'how-notes-go') event.waitUntil(self.notes.sayHowNotesGo(event.ports[0], caches.open(KEPT), stored(CACHE, SINCE, 'at')))
+  if (event.data === 'how-notes-go') event.waitUntil(self.notes.sayHowNotesGo(event.ports[0], openKept(), stored(CACHE, SINCE, 'at')))
   if (event.data === 'keep-newest') event.waitUntil(keepNewest().catch(() => {})) // no connection
   if (typeof event.data?.started === 'string') event.waitUntil(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error)))
 })

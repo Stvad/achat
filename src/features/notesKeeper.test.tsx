@@ -13,7 +13,7 @@ type Port = Pick<MessagePort, 'postMessage'>
 const open = async (List: () => React.ReactNode, {answer, waiting = null, userAgent = 'Browser/1'}: {answer?: (port: Port) => void; waiting?: object | null; userAgent?: string}) => {
   vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('caches', {open: async () => ({match: async () => undefined})})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => undefined})})
   vi.stubGlobal('MessageChannel', class {
     port1: {close: () => void; onmessage?: (event: {data: unknown}) => void} = {close: () => {}}
     port2 = {postMessage: (data: unknown) => this.port1.onmessage?.({data})}
