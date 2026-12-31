@@ -187,7 +187,7 @@ describe('the key that deploys', () => {
     expect(jobs.check).toContain("github.ref == 'refs/heads/main'")
     expect(jobs.upload).toContain('environment: production')
     const read = name => readFileSync(`.github/workflows/${name}`, 'utf8')
-    // The tests at night and every hour have an environment of their own, for a token that can't deploy (test-issues.test.mjs).
+    // The tests at night and the rounds of the browser tests have an environment of their own, for a token that can't deploy (test-issues.test.mjs).
     const ofTests = ['fuzz-nightly.yml', 'browser-round.yml']
     const without = ofTests.map(name => read(name).replace(/^ {4}environment:\n {6}name: fuzz-triage\n|\$\{\{ secrets\.FUZZ_TRIAGE_FIRE_(URL|TOKEN) \}\}/gm, ''))
     const others = readdirSync('.github/workflows').filter(name => !['deploy.yml', ...ofTests].includes(name)).map(read)

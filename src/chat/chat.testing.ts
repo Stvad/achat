@@ -41,7 +41,7 @@ const quiet = (): ChatApi => ({
   outbox: {failed: none, refusedText: none, isHeldUp: none, canRetry: none, retry: none, canDrop: none, drop: none},
   uploads: {of: () => null, stuck: () => null, lost: () => [], sendAgain: async () => {}, giveUp: async () => {}, notes: () => []},
   reactions: {canReact: none, toggle: none, isMine: none, recent: none, frequent: none},
-  reminders: {list: none, version: none, prepare: none, canRemind: none, set: none, move: none, remove: none, dropUnreadable: none},
+  reminders: {list: none, isCopy: () => false, version: none, prepare: none, canRemind: none, set: none, move: none, remove: none, dropUnreadable: none},
   changes: {canEdit: none, losesFormatting: none, edit: none, canCaption: none, setCaption: none, addCaption: none, canDelete: none, delete: none, onDeleteRefused: none},
   marks: {unread: none, favourite: none, lowPriority: none, notify: none},
   pictures: {url: none},

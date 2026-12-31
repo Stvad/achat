@@ -3,7 +3,8 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, menuOf, openRoom, openSettings, plainText, until} from './fixture.mjs'
+import {addExtension, encryption, menuOf, openRoom, openSettings, plainText, pressLong, until, verify} from './fixture.mjs'
+import {contrastOfSigns} from './signs.mjs'
 
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
@@ -15,6 +16,12 @@ const LONG = `/** @name Long one */\nexport default () => [\n${Array.from({lengt
 // Without a grey: Evening's can't be read on this, so in that room this one is left out.
 const NIGHT = `/** @name Night */
 export default ({themesFacet}) => themesFacet.of({id: 'night', colours: {bg: '#101010', panel: '#141414', mine: '#1a1a1a', ink: '#eeeeee', accent: '#f4e6d8', 'on-accent': '#111111'}})`
+/** So near to each other that it's just let through. achat's own red and green couldn't be read on any of it. */
+const FAINT = `/** @name Faint */
+export default ({themesFacet}) => themesFacet.of({id: 'faint/colours', colours: {
+  bg: {light: '#8f949a', dark: '#54595e'}, panel: {light: '#999fa5', dark: '#5b6065'}, mine: {light: '#949aa6', dark: '#525a66'}, ink: {light: '#33383d', dark: '#c9cdd1'},
+  quiet: {light: '#363b40', dark: '#c4c8cc'}, accent: {light: '#23404f', dark: '#b5d0dc'}, 'on-accent': {light: '#cfd5da', dark: '#2b3034'},
+}})`
 const SIZES = [[1700, 1400], [1200, 760], [1000, 420], [701, 500], [390, 844], [390, 500]]
 
 const boxOf = async locator => {
@@ -309,7 +316,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await until('the dark ones', async () => await colourOf('.room') === 'rgb(29, 21, 18)')
   await shot('evening-dark')
   const coloursOf = locator => locator.evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
-  assert.deepEqual(await coloursOf(page.locator('.conversation .trust.warning').first()), ['rgb(240, 160, 142)', 'rgb(31, 33, 35)'], 'that it isn’t encrypted stays readable, whatever the colours')
+  assert.deepEqual(await coloursOf(page.locator('.conversation .trust.warning').first()), ['rgb(240, 160, 142)', 'rgba(0, 0, 0, 0)'], 'that it isn’t encrypted stands on the header, in achat’s own red where that can be read')
   assert.deepEqual(await coloursOf(page.getByRole('link', {name: 'Extensions that are on'})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
   step('one gives its room other colours, for light and dark, and leaves the rest as it was')
 
@@ -323,4 +330,45 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
   assert.notEqual(await bars('.timeline'), await bars('html'), 'nor in the scrollbar')
   step('a theme that doesn’t go with the room’s leaves nothing behind in there')
+
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
+  const {room_id: openId} = await alice.createRoom({name: 'Open to all'})
+  await verify(alice, bob)
+  const {event_id: clear} = await (await plainText(bob, roomId, 'nobody encrypted this')).json()
+  const answering = body => ({msgtype: 'm.text', body, 'm.relates_to': {'m.in_reply_to': {event_id: clear}}})
+  await bob.sendEvent(roomId, 'm.room.message', answering('his answer'))
+  await alice.sendEvent(roomId, 'm.room.message', answering('her answer'))
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body: 'four', 'dev.achat.by_extension': {name: 'Sums'}})
+  await page.getByText('Sent by an extension “Sums”').waitFor()
+  gate.sendsToForbid = 1
+  await message.fill('this can’t go out')
+  await page.getByRole('button', {name: 'Send', exact: true}).click()
+  await page.locator('.not-sent').waitFor()
+  await addExtension(page, app, FAINT)
+  await openRoom(page, /Secret plans/)
+  await page.locator('.not-sent').waitFor()
+  await page.locator('.message.mine', {hasText: 'her answer'}).locator('.quote .trust').waitFor()
+  const assertReadable = async places => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme})
+      const found = await contrastOfSigns(page)
+      for (const place of places) assert.ok(place in found, `${place} is among ${Object.keys(found)}`)
+      for (const [place, contrast] of Object.entries(found)) assert.ok(contrast >= 4.5, `${place}, ${colorScheme}: ${contrast.toFixed(2)}`)
+      await shot(`signs-${places[0].replaceAll(' ', '-')}-${colorScheme}`)
+    }
+  }
+  await assertReadable(['theirs trust', 'theirs quote trust', 'mine quote trust', 'theirs by-extension', 'mine not-sent'])
+  await pressLong(page, page.locator('.message', {hasText: 'nobody encrypted this'}).first().locator('.bubble'))
+  await assertReadable(['theirs sheet quote trust'])
+  await page.getByRole('dialog').getByRole('button', {name: 'Forward'}).click()
+  await page.locator('.pick .encryption').first().waitFor()
+  await assertReadable(['encryption'])
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
+  await page.locator('.panel .verified-sign').waitFor()
+  await assertReadable(['verified-sign'])
+  await page.goto(`${app}/#/room/${encodeURIComponent(openId)}`)
+  await page.locator('.conversation .bar .trust').waitFor()
+  await assertReadable(['bar trust'])
+  await page.emulateMedia({colorScheme: null})
+  step('with a theme that has hardly any contrast, small signs can be read on what’s behind them, wherever they stand')
 }

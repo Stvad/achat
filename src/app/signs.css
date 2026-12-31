@@ -1,0 +1,17 @@
+/* What each small sign, such as “Not encrypted”, stands on: whatever gets a background and can have a sign or `--error` on it belongs in this list.
+   `signs.ts` picks colours that can be read there, and without a theme they're achat's own. Of two that fit, the last counts. Only large pictures
+   are apart (`media.css`): they're always on black. */
+:where(:root, .room, .panel) { --error: var(--error-on-bg, var(--own-error)); --verified: var(--verified-on-bg, var(--own-accent)); --note: var(--note-on-bg, var(--own-quiet)); }
+:where(.bubble, .pinned-line, .thread-replies, .sheet) { --error: var(--error-on-panel, var(--own-error)); --verified: var(--verified-on-panel, var(--own-accent)); --note: var(--note-on-panel, var(--own-quiet)); }
+:where(.mine > .bubble, .rooms a[aria-current], .jump-to:focus-visible) { --error: var(--error-on-mine, var(--own-error)); --verified: var(--verified-on-mine, var(--own-accent)); --note: var(--note-on-mine, var(--own-quiet)); }
+:where(.quote) { --error: var(--error-on-quote, var(--own-error)); --verified: var(--verified-on-quote, var(--own-accent)); --note: var(--note-on-quote, var(--own-quiet)); }
+:where(.mine > .bubble .quote) { --error: var(--error-on-quote-mine, var(--own-error)); --verified: var(--verified-on-quote-mine, var(--own-accent)); --note: var(--note-on-quote-mine, var(--own-quiet)); }
+/* Where no theme counts in a room, one can still count around it. Not by giving everything in the room its colours: that would win over those of a large
+   picture. */
+.room:not([data-themed]) {
+  --error-on-bg: initial; --verified-on-bg: initial; --note-on-bg: initial;
+  --error-on-panel: initial; --verified-on-panel: initial; --note-on-panel: initial;
+  --error-on-mine: initial; --verified-on-mine: initial; --note-on-mine: initial;
+  --error-on-quote: initial; --verified-on-quote: initial; --note-on-quote: initial;
+  --error-on-quote-mine: initial; --verified-on-quote-mine: initial; --note-on-quote-mine: initial;
+}
