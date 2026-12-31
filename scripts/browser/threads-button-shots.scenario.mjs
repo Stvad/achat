@@ -97,7 +97,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot, ga
   await shot('narrow-long-name')
   await size(390, 844)
   await back()
-  await openRoom(page, /Jonas/)
+  await page.locator('.rooms').getByRole('link', {name: /^J? *Jonas/}).click()
   await conversation.getByText('Are you coming').waitFor()
   await take('direct')
   step('pictures')
