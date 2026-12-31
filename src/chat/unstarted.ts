@@ -3,6 +3,7 @@ import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {ChatCore} from './core'
 import {inTime} from './people'
 import {isNameless} from './rooms'
+import {within} from './until'
 
 export interface StateEvent {type?: unknown; state_key?: unknown; sender?: unknown; event_id?: unknown; origin_server_ts?: unknown; content?: {membership?: unknown; additional_creators?: unknown; users?: unknown; [other: string]: unknown}}
 export const membershipIn = (state: readonly StateEvent[], userId: string) => state.find(event => event.type === 'm.room.member' && event.state_key === userId)?.content?.membership ?? 'leave'
@@ -20,7 +21,7 @@ interface Try {
   /** Who else should be in it. The server may still be inviting them. */
   people: readonly string[]
   from: number
-  /** When it failed, or the same as `from` if achat was closed before that. */
+  /** When it was over, or the same as `from` if achat was closed before that. */
   to: number
   /** When the same was last tried, in whichever room. */
   lastAt: number
@@ -28,9 +29,10 @@ interface Try {
   notIt: readonly string[]
   /** Those that somebody has opened here. There may be a draft in it, or a message that waits, which the engine can forget to say. */
   opened: readonly string[]
-  /** What it made. Null if that isn't known. */
+  /** What it made. Null if that isn't known, as when it failed. */
   made: string | null
-  /** It was tried again and that worked. So it's not for trying again, but its room may still turn up. */
+  /** It was tried again and that worked. So it's not for trying again, but its room may still turn up. Never for a chat with
+   *  one person: the same again is still that chat. */
   isOver: boolean
 }
 
@@ -41,6 +43,7 @@ const CLOCKS_MS = 60_000
 const LEAVE_AFTER_MS = 10 * 60_000
 const FORGET_AFTER_MS = 30 * 24 * 3_600_000
 const PATIENCE_MS = 30_000
+const UNCLEAR = 'The server didn’t say whether this chat was begun already. Try again in a moment.'
 /** If the server didn't say, or a chat is being started. */
 const AGAIN_MS = 60_000
 /** Later than any clock says. */
@@ -60,7 +63,7 @@ const isTry = (value: unknown): value is Try => {
   return [from, to, lastAt].every(Number.isFinite) && [people, notIt, opened].every(Array.isArray) && (typeof person === 'string' || typeof group === 'string')
 }
 
-/** The tries of this person on this device that didn't work yet, also from before achat was closed. */
+/** The tries of this person on this device that didn't work, and all for a chat with one person, also from before achat was closed. */
 const createNotes = (userId: string) => {
   const mine = `${KEY}${userId} `
   const tries = new Map<string, Try>()
@@ -106,7 +109,9 @@ const createNotes = (userId: string) => {
 
 const isSame = (a: Wanted, b: Wanted) => ('person' in a ? 'person' in b && a.person === b.person : 'group' in b && a.group === b.group && a.encrypted === b.encrypted)
 
-/** By what's known of a room without asking the server. */
+/** By what's known without asking the server. */
+const couldHaveMade = ({made, notIt}: Try, roomId: string) => (made === null ? !notIt.includes(roomId) : made === roomId)
+/** The same of a room in the list. */
 const mayBeFor = (wanted: Wanted, room: RoomListItemView) => !room.is_direct && ('person' in wanted || room.name === wanted.group)
 
 /** The other person in a direct chat has the same rights as whoever began it. So it says who that is, even if they couldn't be
@@ -122,25 +127,25 @@ const isBegunFor = (personId: string, userId: string, state: readonly StateEvent
  * Until then it isn't in the list, and after a while achat leaves it. Both only while the server says that nobody else was ever
  * in it or invited, and that nothing happened there: whatever can't be found out keeps the room.
  *
- * `changed` is called when `isUnstarted` may say something else.
+ * `changed` is called when `isUnstarted` may say something else. `joinedRooms` asks the server.
  */
-export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatCore, changed: () => void) => {
+export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatCore, joinedRooms: () => Promise<readonly string[]>, changed: () => void) => {
   const notes = createNotes(userId)
   let running = 0
   /** What achat has left. The list of rooms may hear of it later. */
   const left = new Set<string>()
 
-  const isFrom = (one: Try, room: RoomListItemView) => room.state === 'joined' && mayBeFor(one.wanted, room) && !one.notIt.includes(room.room_id)
+  const isFrom = (one: Try, room: RoomListItemView) => room.state === 'joined' && mayBeFor(one.wanted, room) && couldHaveMade(one, room.room_id)
   /** Made by this person for that, and at that time: not long ago, nor in another app since. */
   const isMadeIn = ({wanted, from, to}: Try, state: readonly StateEvent[]) => {
     const isThen = (at: unknown) => typeof at === 'number' && at > from - CLOCKS_MS && at < to + CLOCKS_MS
     return state.some(({type, sender, origin_server_ts: at}) => type === 'm.room.create' && sender === userId && isThen(at))
       && state.some(({type}) => type === 'm.room.encryption') === ('person' in wanted || wanted.encrypted)
-      && (!('person' in wanted) || isBegunFor(wanted.person, userId, state))
+      && ('person' in wanted ? isBegunFor(wanted.person, userId, state) : state.some(({type, content}) => type === 'm.room.name' && content?.name === wanted.group))
   }
 
   /** Nothing was written there. Goes back from the last event to the making of the room: each has to be in its state. */
-  const isUnused = async ({room_id, latest_event: latest}: RoomListItemView, state: readonly StateEvent[]) => {
+  const isUnused = async ({room_id, latest_event: latest}: Pick<RoomListItemView, 'room_id' | 'latest_event'>, state: readonly StateEvent[]) => {
     const timeOf = (id: string | null) => Number(state.find(({event_id}) => id !== null && event_id === id)?.origin_server_ts ?? NaN)
     // What waits to be sent has no id yet.
     if (latest && Number.isNaN(timeOf(latest.event_id))) return false
@@ -158,17 +163,35 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
   }
 
   /** Unless somebody is in it or may still get invited who isn't wanted any more, or it has been used since: whoever is invited
-   *  can read what's there. */
+   *  can read what's there. If the one person it's for is there or invited already, it's their chat, used or not. */
   const findHalfMade = async (wanted: Wanted, people: readonly string[]) => {
     const tries = notes.all().filter(one => !one.isOver && isSame(one.wanted, wanted) && one.people.every(id => people.includes(id)))
-    for (const room of rooms()) {
-      const its = tries.filter(one => isFrom(one, room))
-      if (!its.length || left.has(room.room_id)) continue
-      const state = await rpc.room_state.fullState({room_id: room.room_id}) as StateEvent[]
+    if (!tries.length) return null
+    let unused: {room_id: string; state: readonly StateEvent[]} | null = null
+    for (const room_id of await joinedRooms()) {
+      const its = tries.filter(one => couldHaveMade(one, room_id))
+      const room = rooms().find(one => one.room_id === room_id)
+      // The list can have a room before its name.
+      const isOther = room && (room.join_rule === 'public' || (!isNameless(room) && !mayBeFor(wanted, room)))
+      if (!its.length || left.has(room_id) || isOther) continue
+      const state = await rpc.room_state.fullState({room_id}) as StateEvent[]
       const isForThem = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || id === userId || content?.membership === 'leave' || people.includes(id as string))
-      if (isForThem && membershipIn(state, userId) === 'join' && its.some(one => isMadeIn(one, state)) && await isUnused(room, state)) return {room_id: room.room_id, state}
+      const isOpen = !state.some(({type}) => type === 'm.room.tombstone') && people.every(id => ['join', 'invite', 'leave'].includes(membershipIn(state, id) as string))
+      if (!isForThem || !isOpen || membershipIn(state, userId) !== 'join' || !its.some(one => isMadeIn(one, state))) continue
+      if ('person' in wanted && membershipIn(state, wanted.person) !== 'leave') return {room_id, state}
+      if (!unused && await isUnused({room_id, latest_event: room?.latest_event ?? null}, state)) unused = {room_id, state}
     }
-    return null
+    return unused
+  }
+  /** The same, once the engine knows the room: it does nothing in one that it hasn't heard of. For whoever is in it already, joining changes nothing. */
+  const reachHalfMade = async (wanted: Wanted, people: readonly string[]) => {
+    const work = async () => {
+      const found = await findHalfMade(wanted, people)
+      if (found && !rooms().some(({room_id}) => room_id === found.room_id)) await rpc.rooms.join({address: found.room_id, via: []})
+      return found
+    }
+    // Any other failure would be explained as one of inviting them.
+    return within(PATIENCE_MS, work(), UNCLEAR).catch((cause: unknown) => { throw cause instanceof EngineError && cause.isUnreachable ? cause : new Error(UNCLEAR, {cause}) })
   }
 
   /** The tries that could have left this room behind. */
@@ -178,7 +201,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     const isAlone = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || (id === userId && content?.membership === 'join'))
     const its = triesFor(room).filter(one => isMadeIn(one, state))
     // With nobody else in it, a group that was meant to be like that is just right.
-    if (!isAlone || !state.every(({type}) => FROM_THE_START.has(type as string)) || its.some(({people, made}) => !people.length && (made ?? room.room_id) === room.room_id)) return false
+    if (!isAlone || !state.every(({type}) => FROM_THE_START.has(type as string)) || its.some(({people}) => !people.length)) return false
     return its.some(({to}) => state.every(({origin_server_ts: at}) => (at as number) < to + CLOCKS_MS)) && isUnused(room, state)
   }
 
@@ -247,7 +270,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     }): Promise<string> => {
       const changeSame = (change: (one: Try) => Partial<Try>) => notes.changeAll(one => isSame(one.wanted, wanted), change)
       const goOnOrMake = async () => {
-        const halfMade = await findHalfMade(wanted, people)
+        const halfMade = await reachHalfMade(wanted, people)
         if (halfMade) {
           changeSame(one => (one.people.length ? {people: [...new Set([...one.people, ...people])]} : {}))
           await goOn(halfMade)
@@ -258,9 +281,10 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
         const note = notes.add({wanted, people, from, to: from, lastAt: from, notIt, opened: [], made: null, isOver: false})
         try {
           const roomId = await make()
-          // With nobody in it, a group looks like one that wasn't started. The list of rooms may hear of it only later.
-          if (people.length) note.forget()
-          else note.change({made: roomId})
+          // The engine doesn't say if it couldn't list a chat as one with this person. Then only the note leads back to it.
+          // And with nobody in it, a group looks like one that wasn't started. The list of rooms may hear of it only later.
+          if ('group' in wanted && people.length) note.forget()
+          else note.change({to: Date.now(), made: roomId})
           return roomId
         } catch (error) {
           note.change({to: Date.now()})
@@ -271,8 +295,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
       changeSame(() => ({lastAt: Date.now()}))
       try {
         const roomId = await goOnOrMake()
-        // The same again is something else from now on.
-        changeSame(() => ({isOver: true}))
+        if ('group' in wanted) changeSame(() => ({isOver: true}))
         return roomId
       } finally {
         running--

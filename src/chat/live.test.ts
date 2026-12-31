@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {Engine} from '@/engine/engine'
 import type {ChatCore} from './core'
 import {fakeEngine, item} from './engine.testing'
@@ -196,4 +196,64 @@ it('waits for a thread that may lack replies, also when achat has long been in t
   answer.resolve({added_reply: '$old', complete: true})
   expect(await missed).toBe(true)
   expect(missedIn(thread)).toBeNull()
+})
+
+describe('in a thread that falls behind once more', () => {
+  const NOTHING = {added_reply: null, complete: true}
+  /** `answers` are the server's, one for each time it's asked. A page brings the missing reply. */
+  const setUpThread = async (...answers: {added_reply: string | null; complete: boolean}[]) => {
+    const bring = () => emit({type: 'timeline_diff', subscription: 1, diffs: [{op: 'insert', index: 1, value: item('missed')}]})
+    const {engine, emit} = fakeEngine({timeline: {
+      subscribe: async () => ({subscription: 1, items: [item('old'), item('newest')]}),
+      refreshThread: async () => {
+        const answer = answers.shift() ?? NOTHING
+        if (answer.added_reply) bring()
+        return answer
+      },
+      paginate: async () => {
+        bring()
+        return {reached_end: false, added: true}
+      },
+    }})
+    let hear: (answered: boolean) => void = () => {}
+    engine.onRoomsAnswered = (listener: Parameters<Engine['onRoomsAnswered']>[0]) => {
+      hear = listener
+      return () => {}
+    }
+    const thread = openTimeline(engine, '!r', async () => {}, '$root')
+    const {missedIn} = createLive({engine, onDispose: () => {}, changed: () => {}} as unknown as ChatCore)
+    return {
+      ask: () => missedIn(thread),
+      connect: () => hear(true),
+      untilFound: async () => {
+        await pass(900)
+        expect(thread.isBehind).toBe(false)
+      },
+      fallBehind: () => thread.catchUp(),
+    }
+  }
+
+  it.each([
+    ['the server’s answer', {added_reply: '$missed', complete: true}],
+    ['an older page', {added_reply: null, complete: false}],
+  ])('says that something was missed when it had been found already, with %s', async (_, answer) => {
+    const {ask, connect, untilFound, fallBehind} = await setUpThread(answer)
+    const missed = ask()
+    connect()
+    await untilFound()
+    fallBehind()
+    await pass(5000)
+    expect(await missed).toBe(true)
+  })
+
+  it('says nothing of what was found before anybody asked', async () => {
+    const {ask, connect, untilFound, fallBehind} = await setUpThread({added_reply: '$missed', complete: true})
+    await untilFound()
+    const missed = ask()
+    connect()
+    await pass(100)
+    fallBehind()
+    await pass(5000)
+    expect(await missed).toBe(false)
+  })
 })

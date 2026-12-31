@@ -51,6 +51,8 @@ export interface Timeline {
   /** Resolves once nothing is missing any more, however long that takes, and says whether anything was. Fails
    *  when it's closed before, as after it couldn't be opened. */
   whole(): Promise<boolean>
+  /** How often something was found that had been missing. `whole` says only whether anything was since it last fell behind. */
+  readonly finds: number
   /** The page being loaded has to wait, because the server refused. */
   readonly isHeldUp: boolean
   /** Whether anything changes within this time. */
@@ -102,8 +104,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const waiting = new Set<() => void>()
   let loading: Promise<void> | null = null
   let isBehind = threadId !== null
-  /** Since it fell behind. */
-  let [gotMissing, isWhole] = [false, Promise.withResolvers<void>()]
+  let finds = 0
+  /** When it last fell behind. */
+  let [findsBefore, isWhole] = [0, Promise.withResolvers<void>()]
   /** What was shown before the first older page that was loaded while it's behind. */
   let shownBefore: Set<string | null> | null = null
   let catchingUp: Promise<void> | null = null
@@ -265,7 +268,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       const isShown = () => added === null || items.some(item => item.event_id === added)
       const deadline = Date.now() + PAGE_ARRIVES_MS
       while (!isShown() && Date.now() < deadline) await changesWithin(deadline - Date.now())
-      if (added !== null) gotMissing = true
+      if (added !== null) finds++
       if (!complete) await loadOlder(NEWEST_REPLIES) // fills the gap that's left
       else {
         await loading?.catch(() => {})
@@ -278,7 +281,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
   const catchUp = () => {
     if (threadId === null || !isOpen) return
     if (!isBehind) {
-      [isBehind, gotMissing, isWhole] = [true, false, Promise.withResolvers()]
+      [isBehind, findsBefore, isWhole] = [true, finds, Promise.withResolvers()]
       // Whoever shows it has to see this even if it doesn't last.
       void changed(true)
     }
@@ -290,7 +293,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (onceMore) return
       // A page may have filled the gap, and then the engine finds nothing missing. Not compared once the page is
       // loaded: a receipt can pass for its messages.
-      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) gotMissing = true
+      if (items.some(item => item.event_id && !item.is_own && shownBefore?.has(item.event_id) === false)) finds++
       shownBefore = null
       isBehind = false
       isWhole.resolve()
@@ -327,10 +330,11 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       if (threadId === null) return false
       while (isBehind && isOpen) await isWhole.promise
       if (isBehind) throw new Error('It was closed before anybody knew what’s missing.')
-      return gotMissing
+      return finds > findsBefore
     },
     get reachedStart() { return reachedStart || isCutOff },
     get loads() { return loads },
+    get finds() { return finds },
     get hasNewer() { return hasNewer },
     get isCutOff() { return isCutOff },
     get isBehind() { return isBehind },
