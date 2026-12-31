@@ -112,9 +112,9 @@ it('corrects the number of the newest one, also while an older one that came lat
       before: () => (++shows, isSecond() ? pause(3000) : undefined), after: () => (phone.shown.get(`${SECRET} room`).data.arrived === '$m2' ? pause(1000) : undefined)})
     for (const id of ['m1', 'm2', 'm3']) void phone.push(encrypted(id))
     await vi.advanceTimersByTimeAsync(2500)
-    expect(phone.now(SECRET)).toEqual(['Plans (3)', 'Bob: <m1>\n\u2002\u2002<m2>\n\u2002\u2002<m3>'])
+    expect(phone.counted(SECRET)).toEqual([3, 'Bob: <m1>\n\u200E \u200E \u200E \u200E <m2>\n\u200E \u200E \u200E \u200E <m3>'])
     await vi.advanceTimersByTimeAsync(700)
-    expect(phone.now(SECRET)[0], 'the late one').toBe('Plans (2)')
+    expect(phone.counted(SECRET)[0], 'the late one').toBe(2)
     void phone.tell(SECRET, ['$m1', '$m2', '$m3'], 1)
     await vi.advanceTimersByTimeAsync(5000)
     expect(phone.now(SECRET)).toEqual(['Plans', 'Bob: <m3>'])
@@ -135,7 +135,7 @@ it('puts the newest one back in its place also if it can’t be read just then w
       }})
     for (const id of ['m1', 'm2', 'm3']) void phone.push(encrypted(id))
     await vi.advanceTimersByTimeAsync(20_000)
-    expect(phone.now(SECRET)?.[0]).toBe('Plans (3)')
+    expect(phone.counted(SECRET)?.[0]).toBe(3)
   } finally {
     vi.useRealTimers()
   }
@@ -201,7 +201,7 @@ it.each([['by itself', []], ['with the next message', [['three', 69_700]]]])('ma
     ;[['one', 0], ['two', 61_000], ...more].forEach(([id, at]) => setTimeout(() => void phone.push(encrypted(id)), at))
     await vi.advanceTimersByTimeAsync(120_000)
     expect(phone.history.filter(({silent}) => !silent).map(({data}) => data.arrived)).toEqual(['$one', '$two'])
-    expect(phone.now(SECRET)[0]).toBe(`Plans (${2 + more.length})`)
+    expect(phone.counted(SECRET)[0]).toBe(2 + more.length)
   } finally {
     vi.useRealTimers()
   }

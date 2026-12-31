@@ -76,7 +76,8 @@ describe('the Matrix push gateway', () => {
   })
 
   it('still says who and where if the message doesn’t fit', async () => {
-    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toHaveLength(500)
+    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'é'.repeat(5000)}})).event!.content.body).toBe(`${'é'.repeat(500)}…`)
+    expect((await passedOn({...from, type: 'm.room.message', content: {msgtype: 'm.text', body: 'letters '.repeat(100)}})).event!.content.body, 'up to between two words').toBe(`${'letters '.repeat(61)}letters…`)
     expect(await passedOn({...from, type: 'm.room.encrypted', content: {ciphertext: 'x'.repeat(5000)}})).toEqual({...base, threadId, sender, room})
   })
 

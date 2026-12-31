@@ -11,6 +11,11 @@ export const ICON = `data:image/png;base64,${readFileSync('public/icon-192.png',
 export const ME = '@me:x'
 export const BOB = {id: '@bob:x', name: 'Bob'}
 
+/** What Android 16 makes of a notification's text once that's opened up, as read in its source (`NotificationBigTextNormalizer.java`). */
+export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
+  .map(line => line.replace(/\u034F|[\u200B-\u200D\uFEFF\u2060-\u2065\u206A-\u206F\uFFF9-\uFFFB]/g, '').replace(/[\t\p{Z}]+/gu, ' ').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '')) // eslint-disable-line no-control-regex
+  .filter(Boolean)
+
 /** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
  *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. `android` is for Chrome there, as read in
  *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
@@ -119,9 +124,15 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     return done
   }
   /** What it shows about the room itself or one of its threads. */
-  const now = (roomId, threadId = null) => {
-    const found = [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
+  const about = (roomId, threadId = null) => [...shown.values()].find(({data}) => data.roomId === roomId && (data.threadId ?? null) === threadId)
+  const now = (...place) => {
+    const found = about(...place)
     return found && [found.title, found.body]
+  }
+  /** The same with how many messages of it aren't read, which the title says only if there isn't room for all. */
+  const counted = (...place) => {
+    const found = about(...place)
+    return found && [found.data.count, found.body]
   }
   const asPage = () => {
     vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => self.registration}})
@@ -189,5 +200,5 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     await vi.advanceTimersByTimeAsync(0)
     return done
   }
-  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, choose, read, tell, act, signOut, breakAt, setAppBadge}
+  return {get self() { return self }, start, restartBrowser, tap, remind, isAwake: () => awaited.size > 0, dismiss, push, pushInSeries, kept, shown, screen, history, now, counted, choose, read, tell, act, signOut, breakAt, setAppBadge}
 }

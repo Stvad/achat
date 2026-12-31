@@ -2,11 +2,17 @@
 // written by other people. Phones show it as plain text, so line breaks and spaces are all there is
 // to tell who said what: only what's written here begins at the margin, once there are several people.
 {
-  /** Of one message. A phone shows about ten lines in all. */
-  const [LONGEST, MOST_LINES] = [300, 6]
-  /** Of all. Android cuts what's longer than 1024, and that would be the newest. */
-  const [MESSAGES, ALL_LINES, ALL_CHARS] = [6, 10, 900]
-  const INDENT = '\u2002\u2002'
+  /** How many rows Android shows of a notification that's opened up (`config_notificationLongTextMaxLineCount`, from version 15 on), and about how
+   *  many letters fit in each. It cuts the rest off at the end, where the newest message is, and doesn't say so. */
+  const [ROWS, PER_ROW] = [10, 40]
+  const LONGEST = ROWS * PER_ROW
+  const MESSAGES = 6
+  /** Android takes the spaces at both ends of a line away, makes one of several, and leaves out empty lines (`NotificationBigTextNormalizer.java`).
+   *  It keeps this character, which has no width. */
+  const KEPT = '\u200E'
+  const INDENT = `${KEPT} `.repeat(4)
+  /** As wide as so many letters. */
+  const INDENTED = 2
   // The words of the room list (src/chat/words.ts).
   const KIND = {'m.image': 'Photo', 'm.video': 'Video', 'm.audio': 'Audio', 'm.file': 'File', 'm.location': 'Location'}
 
@@ -20,9 +26,14 @@
   const EDGES = /^[\s\p{Default_Ignorable_Code_Point}]+|\s+$/gu
   /** On one line that begins with something to see, and without what turns the direction of other text around. */
   const tidy = text => text.replace(GAPS, ' ').replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(EDGES, '')
+  /** The beginning, up to between two words, unless the last one is as long as an address. */
+  const beginning = (chars, most) => {
+    const some = chars.slice(0, most).join('')
+    return most >= chars.length || chars[most] === ' ' ? some : some.replace(/ [^ ]{0,30}$/, '')
+  }
   const cut = (text, most) => {
     const chars = [...text]
-    return chars.length > most ? `${chars.slice(0, most).join('')}…` : text
+    return chars.length > most ? `${beginning(chars, most)}…` : text
   }
   const oneLine = text => (typeof text === 'string' ? cut(tidy(text), LONGEST) : '')
   /** For what stands between quotation marks. */
@@ -51,17 +62,17 @@
   const FENCE = /^`{3,}[\w+#-]*$/
   /** How our Claude marks what others say, however it's sent. */
   const CLAUDES = /^\s*│ ?/
-  /** The lines of a text as the writer made them, as many as fit. Each line of a quotation begins with a quotation
-   *  mark, as it does in books, or nobody could tell where it ends. */
+  /** The lines of a text as the writer made them, with one empty line at most between two, and no more than `toBody` could need. Each line of a
+   *  quotation begins with a quotation mark, as it does in books, or nobody could tell where it ends. */
   const inLines = (body, isFormatted) => {
     if (typeof body !== 'string') return ''
     const lines = []
     /** Whether a block of code has begun, and if so, in a quotation or not. */
     let code = null
-    let [left, isCut] = [LONGEST, false]
+    let [length, isApart] = [0, false]
     // Much more than fits, but not so much that somebody could keep the phone busy with it.
     for (const long of body.slice(0, 20 * LONGEST).split(/\r\n?|[\n\v\f\u0085\u2028\u2029]/)) {
-      const line = long.slice(0, 3 * LONGEST)
+      const line = long.slice(0, 2 * LONGEST)
       const words = line.replace(isFormatted && code !== 'plain' ? /^\s*(│|>) ?/ : CLAUDES, '')
       const isQuote = words !== line
       const place = isQuote ? 'quoted' : 'plain'
@@ -70,17 +81,16 @@
         code = code === null ? place : null
         continue
       }
-      const chars = [...tidy(isFormatted && code !== place ? withoutMarks(words) : words)]
-      if (!chars.length) continue
-      isCut = lines.length === MOST_LINES || chars.length > left
-      if (lines.length === MOST_LINES || !left) break
-      lines.push({isQuote, text: chars.slice(0, left).join('')})
-      left -= Math.min(left, chars.length)
-      if (isCut) break
+      const text = tidy(isFormatted && code !== place ? withoutMarks(words) : words)
+      if (!tidy(words)) isApart = true
+      if (!text) continue
+      lines.push({isQuote, isApart, text})
+      isApart = false
+      length += text.length
+      if (lines.length > ROWS || length > 2 * LONGEST) break
     }
-    if (isCut) lines.at(-1).text += '…'
-    return lines.map(({isQuote, text}, i) =>
-      (isQuote ? `“${withoutQuotationMarks(text)}${lines[i + 1]?.isQuote ? '' : '”'}` : text)).join('\n')
+    return lines.map(({isQuote, isApart, text}, i) =>
+      `${i && isApart ? '\n' : ''}${isQuote ? `“${withoutQuotationMarks(text)}${lines[i + 1]?.isQuote ? '' : '”'}` : text}`).join('\n')
   }
 
   /** Whether its sender hid some of the words. `body` has them all, and nothing here can read HTML well enough to say which.
@@ -132,7 +142,7 @@
     let left = count
     for (const {who, text, count: together = 1} of messages.toReversed()) {
       if (left <= 0 && found.length) break
-      found.unshift({who, ...(text ? {text} : {count: Math.min(together, Math.max(left, 1))})})
+      found.unshift({who, ...(text && {text}), count: Math.min(together, Math.max(left, 1))})
       left -= together
     }
     return found
@@ -149,7 +159,7 @@
   const write = (messages, named) => {
     let speaking = null
     return messages.flatMap(({who, text, count}) => {
-      const said = text ? text.split('\n') : [count > 1 ? `${count} new messages` : 'New message']
+      const said = text ? text.split('\n').map(line => line || KEPT) : [count > 1 ? `${count} new messages` : 'New message']
       const goesOn = speaking === who
       if (!goesOn) speaking = text ? who : null
       if (!named || !who) return said
@@ -158,13 +168,49 @@
       return [text ? fromLeft(who, ': ', first) : fromLeft(`${first} from `, who), ...rest.map(line => fromLeft(INDENT, line))]
     })
   }
-  /** The newest, as many as fit under what's `above`. */
-  const toBody = (messages, named, above = []) => {
-    for (let from = 0; ; from++) {
-      const lines = [...above, ...write(messages.slice(from), named)]
-      const body = lines.join('\n')
-      if (from >= messages.length - 1 || (lines.length <= ALL_LINES && body.length <= ALL_CHARS)) return body
+  const WIDE = /[\p{Extended_Pictographic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+  const widthOf = text => [...text].reduce((sum, char) => sum + (WIDE.test(char) ? 2 : 1), 0)
+  /** As much of a text as fits in so many rows, and how many of them are left. `before` is how wide what stands before its first line is. Null if
+   *  nothing fits. */
+  const fit = (text, rows, before) => {
+    const lines = []
+    let left = rows
+    for (const line of text.split('\n')) {
+      const start = lines.length ? INDENTED : before
+      const needed = Math.max(1, Math.ceil((start + widthOf(line)) / PER_ROW))
+      if (needed <= left) {
+        lines.push(line)
+        left -= needed
+        continue
+      }
+      const chars = [...line]
+      let [most, room] = [0, left * PER_ROW - start - 1]
+      while (most < chars.length && room >= widthOf(chars[most])) room -= widthOf(chars[most++])
+      if (most > 0) lines.push(beginning(chars, most))
+      if (!lines.length) return null
+      const last = lines.pop()
+      return {text: [...lines, `${last}…${last.startsWith('“') && !last.endsWith('”') ? '”' : ''}`].join('\n'), left: 0, isCut: true}
     }
+    return {text, left}
+  }
+  /** What there's room for under what's `above`: the newest whole, if it can be, and as much as possible of those before it. Empty lines go once
+   *  it doesn't all fit. `shown` is how many messages that says something of. */
+  const toBody = (messages, named, above = []) => {
+    const choose = all => {
+      const chosen = []
+      let left = ROWS - above.length
+      for (const one of all.toReversed()) {
+        const found = one.text ? fit(one.text, left, named && one.who ? widthOf(`${one.who}: `) : 0) : left > 0 ? {left: left - 1} : null
+        if (!found) return {chosen}
+        chosen.unshift(one.text ? {...one, text: found.text} : one)
+        if (found.isCut) return {chosen}
+        left = found.left
+      }
+      return {chosen, isWhole: true}
+    }
+    const airy = choose(messages)
+    const {chosen} = airy.isWhole ? airy : choose(messages.map(one => (one.text ? {...one, text: one.text.replaceAll('\n\n', '\n')} : one)))
+    return {body: [...above, ...write(chosen, named)].join('\n'), shown: chosen.reduce((sum, {count = 1}) => sum + count, 0)}
   }
 
   const SHORT = 80

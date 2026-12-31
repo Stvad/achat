@@ -1,5 +1,5 @@
-// The number of messages in a notification's title and the line about a mention, with real pushes and notifications. The number is right again
-// once some were read elsewhere.
+// The number of messages in a notification's title, if it has no room for all, and the line about a mention, with real pushes and
+// notifications. What was read elsewhere goes.
 import assert from 'node:assert/strict'
 import {plainText, pretendPush, sendInThread, until} from './fixture.mjs'
 
@@ -65,19 +65,20 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
     const {event_id: eventId} = await (await plainText(bob, id, body)).json()
     sent.push(eventId)
     await push(eventId, body)
-    await shows({room: [`Lake house${sent.length > 1 ? ` (${sent.length})` : ''}`, ['I do.', 'Or not.', 'Who can?'].slice(0, sent.length).map((text, i) => (i ? `\u2002\u2002${text}` : `Bob: ${text}`)).join('\n')]})
+    await shows({room: ['Lake house', ['I do.', 'Or not.', 'Who can?'].slice(0, sent.length).map((text, i) => (i ? `\u200E \u200E \u200E \u200E ${text}` : `Bob: ${text}`)).join('\n')]})
   }
-  for (const body of ['a small one', 'a big one']) {
+  const BIG = Array.from({length: 10}, (_, i) => `${i + 1}.`)
+  for (const body of ['a small one', BIG.join('\n')]) {
     const {event_id: eventId} = await sendInThread(bob, id, root, body)
     await push(eventId, body, root)
     await untilShown()
   }
   assert.equal((await shown()).thread?.[0], 'Thread in Lake house (2)')
-  step('the title says how many there are, in the room and in a thread')
+  step('all of the room’s fit, and the title of the thread says how many there are, because they don’t')
 
   assert.equal((await read(sent[1], 'main')).status, 200)
   await page.goto(app)
-  await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', 'Bob: a small one\n\u2002\u2002a big one']})
+  await shows({room: ['Lake house', 'Bob: Who can?'], thread: ['Thread in Lake house (2)', `Bob: ${BIG.join('\n\u200E \u200E \u200E \u200E ')}`]})
   step('and only those that are left, once achat hears that some were read elsewhere')
 
   assert.equal((await read(sent[2], 'main')).status, 200)
