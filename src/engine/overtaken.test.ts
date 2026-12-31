@@ -1,6 +1,6 @@
 // @vitest-environment node
 // (a request can be read only once there, as in browsers)
-import {expect, it, vi} from 'vitest'
+import {expect, it, onTestFinished, vi} from 'vitest'
 import {askAgainIfOvertaken} from './overtaken'
 
 const QUERY = 'https://hs.example/_matrix/client/v3/keys/query'
@@ -91,7 +91,7 @@ it('goes by whom an answer names, also if the question didn’t', async () => {
   expect(heard.mock.calls.flat()).toEqual(['newer'])
 })
 
-it('asks again about all of them if only one was overtaken, because the engine takes any answer for complete', async () => {
+it('asks again about all of them if only one was overtaken', async () => {
   const {asked, heard, query} = setUp()
   void query('@bob:x', '@carol:x')
   void query('@bob:x')
@@ -206,10 +206,21 @@ it('takes one that’s cut off for none', async () => {
   await vi.waitFor(() => expect(heard.mock.calls.flat()).toEqual(['cut off', 'whole']))
 })
 
-it('lets everything else through as it is', async () => {
-  const {ask, send, asked} = setUp()
-  const answer = ask('https://hs.example/_matrix/client/v3/sync', {method: 'GET'})
-  asked[0]!.answer('news')
-  expect(await (await answer).json()).toMatchObject({says: 'news'})
+it('compares nothing while only one question is out', async () => {
+  const {ask, send} = setUp()
+  send.mockResolvedValueOnce(Response.json({device_keys: {'@bob:x': {}}}))
+  const parse = vi.spyOn(JSON, 'parse')
+  onTestFinished(() => parse.mockRestore())
+  await ask(QUERY, {method: 'POST', body: '{}'})
+  expect(parse).not.toHaveBeenCalled()
+})
+
+it('lets everything else through as it is, and doesn’t read it', async () => {
+  const {ask, send} = setUp()
+  const news = Response.json({device_keys: {}})
+  const copy = vi.spyOn(news, 'clone')
+  send.mockResolvedValueOnce(news)
+  expect(await ask('https://hs.example/_matrix/client/v3/sync', {method: 'GET'})).toBe(news)
+  expect(copy).not.toHaveBeenCalled()
   expect(send).toHaveBeenCalledExactlyOnceWith('https://hs.example/_matrix/client/v3/sync', {method: 'GET'})
 })
