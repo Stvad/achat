@@ -44,14 +44,26 @@ export type SeenTracker = ReturnType<typeof createTracker>
 /** How long it's asked again how far was read, once there's a connection. After that, nobody can say. */
 export const GIVE_UP_MS = 10_000
 
-/** Follows what somebody hasn't seen yet: what's below, and mentions of them. What's on the screen counts as seen only while it's
- *  `ready`, so that nothing counts that nobody looks at. A list that has started over is drawn once before the view leaves it
- *  again, and only `isPlaceLost` knows of that. How far was read is asked as soon as it `mayAsk`, because the buttons
- *  say it before anything counts. Call `update` when they scroll. `heldAt` is the first message that can't count as read, and
- *  `unreadFrom` the first unread one that the conversation opened at, if that `isCurrent`. With
- *  another `search`, nothing holds any more that was known about how far they've read. `marks` counts how often it was marked as
- *  unread, and `leaps` how often the view was sent somewhere: what's in between, nobody has passed. */
-export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, isPlaceLost, leaps, mayAsk, unreadFrom, isCurrent, search, marks}: {ready: boolean; isPlaceLost: () => boolean; leaps: RefObject<number>; mayAsk: boolean; unreadFrom: string | null; isCurrent: boolean; search: string; marks: number}) => {
+interface Watch {
+  /** What's on the screen counts as seen only then, so that nothing counts that nobody looks at. */
+  ready: boolean
+  /** A list that has started over is drawn once before the view leaves it again, and only this knows of that. */
+  isPlaceLost: () => boolean
+  /** How often the view was sent to a message or the end: what's in between, nobody has passed. */
+  leaps: RefObject<number>
+  /** How far was read is asked as soon as this is so, because the buttons say it before anything counts. */
+  mayAsk: boolean
+  /** The first unread message that the conversation opened at, if that `isCurrent`. */
+  unreadFrom: string | null
+  isCurrent: boolean
+  /** With another one, nothing holds any more that was known about how far they've read. */
+  search: string
+  /** How often it was marked as unread. */
+  marks: number
+}
+/** Follows what somebody hasn't seen yet: what's below, what they jumped over, and mentions of them. Call `update` when they scroll,
+ *  and `finish` when they're done with all of it. `heldAt` is the first message that can't count as read. */
+export const useSeen = (roomId: string, scroller: Scroller, messages: readonly Message[], {ready, isPlaceLost, leaps, mayAsk, unreadFrom, isCurrent, search, marks}: Watch) => {
   const chat = useChat()
   const [tracker] = useState(createTracker)
   const [isLost, setIsLost] = useState(false)
@@ -124,10 +136,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     tracker.set({...tracker.get(), read: null})
   }, [tracker, search])
   // What was on the screen before the mark isn't read again by that.
-  useLayoutEffect(() => {
-    last.current = null
-    tracker.set({...tracker.get(), passed: NOTHING_SEEN.passed, doneTo: null})
-  }, [tracker, marks])
+  useLayoutEffect(() => tracker.set({...tracker.get(), passed: NOTHING_SEEN.passed, doneTo: null}), [tracker, marks])
   useEffect(() => {
     if (!mayAsk) return
     let stale = false

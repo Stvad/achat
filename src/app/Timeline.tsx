@@ -11,7 +11,7 @@ import {MessageList} from './MessageList'
 import {LANDING_MS, useOpening} from './opening'
 import {hrefNow, roomHref, routeNow} from './route'
 import {Undrawn} from './Undrawn'
-import {BeforeDrawing, placeIn, rowOf, rowsAt, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
+import {BeforeDrawing, placeIn, rowOf, useSteadyScroll, type Place, type Scroller} from './steadyScroll'
 import {GO_TO_NEWEST, WENT_FAR} from './shortcuts/focus'
 import {afterTaps, useStill} from './still'
 import {TimelineButtons} from './TimelineButtons'
@@ -79,7 +79,7 @@ const isSent = ({status}: Message) => status === 'sent'
 /** Tells the server how far the person has read: everything at the bottom, otherwise the last message
  *  on screen. Not until `ready`: before the view has gone where it should, nothing on it has been read. And not past a mention
  *  of them that they jumped over (`seen`), or no device would tell of it any more. */
-const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
+const useMarkRead = (roomId: string, {atBottom, away, isLost}: Steady, messages: readonly Message[], {ready, unreadFrom, seen, heldAt, isMarked}: {ready: boolean; unreadFrom: string | null; seen: SeenTracker; heldAt: string | null; isMarked: boolean}) => {
   const chat = useChat()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** When the last message was sent that is known to be read. Null until that's known: then only
@@ -121,7 +121,7 @@ const useMarkRead = (roomId: string, scroller: Scroller, {atBottom, away, isLost
       readTo.current = before
       setFailures(n => n + 1)
     })
-  }, [chat, roomId, scroller, atBottom, isLost, ready, unreadFrom, seen])
+  }, [chat, roomId, atBottom, isLost, ready, unreadFrom, seen])
 
   const lastId = messages.at(-1)?.id
   // The count can come after the message, and be what shows that something is still unread.
@@ -321,7 +321,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const isLooking = isInUse && counts
   const ready = isLooking && sure
   const {tracker: seen, update: lookAgain, finish, heldAt} = useSeen(roomId, scroller, messages, {ready: isLooking, isPlaceLost: steady.isLost, leaps: steady.leaps, mayAsk: isLooking || (isInUse && isCurrent), unreadFrom, isCurrent, search, marks})
-  const readSoon = useMarkRead(roomId, scroller, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
+  const readSoon = useMarkRead(roomId, steady, messages, {ready, unreadFrom, seen, heldAt, isMarked})
 
   /** Since the jump was asked for. What was scrolled before can go on by itself for a while. */
   const hasActed = useRef(false)

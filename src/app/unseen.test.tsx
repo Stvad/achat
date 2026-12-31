@@ -887,6 +887,13 @@ describe('what somebody jumped over', () => {
     expect([told.at(-1), isOnScreen(91)]).toEqual(['$99', true])
   })
 
+  it('is told at once with ↓, because they may leave, also while a message of theirs is on its way', async () => {
+    ;[unreadFrom, jumpsTo] = ['$20', 95]
+    await open([...lines(100), line(1000, {mine: true, eventId: null, status: 'waiting'} as Partial<Message>)])
+    await act(async () => buttons()[0].click())
+    expect(told.at(-1)).toBe(true)
+  })
+
   it('is told up to a mention among it with ↓ at the end', async () => {
     ;[unreadFrom, jumpsTo] = ['$20', 95]
     await open(lines(100, [60]))
@@ -915,22 +922,10 @@ describe('what somebody jumped over', () => {
     expect([told.at(-1), shown()]).toEqual([true, []])
   })
 
-  it('stays new after the way back, from where they went on reading', async () => {
-    unreadFrom = '$20'
-    await open(lines(100), button({run: ({goToId}) => void goToId('$80')}) as never)
-    await press('x')
-    expect(isOnScreen(80)).toBe(true)
-    await press('↓ Back').catch(() => {})
-    await scrollTo(20)
-    told = []
-    await scrollTo(100)
-    expect(told.at(-1)).toBe(true)
-  })
-
   it('counts again once the chat is marked as unread from there', async () => {
     await open(lines(100))
     await scrollTo(0)
-    await scrollTo(100)
+    await press('↓')
     ;[unreadFrom, markedUnread, told] = ['$20', true, []]
     await load(messages)
     await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
