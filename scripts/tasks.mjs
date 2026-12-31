@@ -10,7 +10,7 @@ export const run = (name, ...args) =>
     child.stdout.on('data', chunk => (output += chunk))
     child.stderr.on('data', chunk => (output += chunk))
     child.on('close', code => {
-      console.log(`${name} ${code === 0 ? 'passed' : 'FAILED'} (${((performance.now() - started) / 1000).toFixed(1)}s)`)
+      console.log(`${[name, ...args].join(' ')} ${code === 0 ? 'passed' : 'FAILED'} (${((performance.now() - started) / 1000).toFixed(1)}s)`)
       if (code !== 0) console.log(output)
       resolve({name, ok: code === 0})
     })
