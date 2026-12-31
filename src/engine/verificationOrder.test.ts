@@ -18,6 +18,8 @@ beforeEach(() => {
 })
 afterEach(() => void vi.useRealTimers())
 const send = (what: string, id: string) => void ask(at(what, id), {method: 'PUT', body: '{}'}).catch(() => {})
+const sendIn = (room: string, id: string, type = 'm.room.encrypted') =>
+  void ask(`https://x.org/_matrix/client/v3/rooms/${room}/send/${type}/${id}`, {method: 'PUT', body: '{}'}).catch(() => {})
 const say = async (name: string, status = 200) => {
   answers.get(name)!.resolve(new Response('{}', {status}))
   await settle()
@@ -63,4 +65,33 @@ it('lets everything else through at once', async () => {
   send(MAC, '4')
   await settle()
   expect(sent).toEqual(['mac 1', 'cancel 2', 'm.room.encrypted 3', 'mac 4'])
+})
+
+// A comparison with somebody else is in the chat with them, where the server and the worker see only that something is encrypted.
+it('sends what is encrypted in one chat in its order, one after the other', async () => {
+  sendIn('!a', '1')
+  sendIn('!a', '2')
+  sendIn('!a', '3')
+  sendIn('!b', '4')
+  sendIn('!a', '5', 'm.reaction')
+  await settle()
+  expect(sent).toEqual(['m.room.encrypted 1', 'm.room.encrypted 4', 'm.reaction 5'])
+  await say('m.room.encrypted 1')
+  expect(sent.slice(3)).toEqual(['m.room.encrypted 2'])
+  answers.get('m.room.encrypted 2')!.reject(new TypeError('offline'))
+  await settle()
+  expect(sent.slice(4)).toEqual(['m.room.encrypted 3'])
+})
+
+it('waits only so long in a chat, too', async () => {
+  sendIn('!a', '1')
+  sendIn('!a', '2')
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(sent).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(sent).toHaveLength(2)
+  await say('m.room.encrypted 2')
+  sendIn('!a', '3')
+  await settle()
+  expect(sent, 'one that never ends holds back only what came right after it').toHaveLength(3)
 })
