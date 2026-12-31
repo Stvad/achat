@@ -48,18 +48,23 @@
     })
   }
   class SignedOut extends Error {}
+  /** Goes up when this page signs out. What it had begun before that ends then, also what makes the database, which has no mark to go by yet. */
+  let logins = 0
+  /** Until all that this page has begun to make is there, or isn't going to be. */
+  let making = Promise.resolve()
   /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. The next one works. */
   const [TRIES, AGAIN_MS] = [4, 50]
   /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
    *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. `toMake` is
-   *  for one that isn't there. */
-  const act = (mode, work, {toMake, ms, made} = {}) => {
+   *  for one that isn't there. `login` is which of the `logins` it's for. */
+  const act = (mode, work, {toMake, ms, made, login = logins} = {}) => {
     let [isLate, transaction] = [false, null]
     const once = async () => {
       const database = await connect(toMake)
       if (!database) return null
       try {
         if (isLate) return null
+        if (login !== logins) throw new SignedOut('Somebody has signed out.')
         return await new Promise((resolve, reject) => {
           transaction = database.transaction(STORE, mode)
           const store = transaction.objectStore(STORE)
@@ -97,13 +102,13 @@
     })
   }
   /** For who has signed in when it was `made`. */
-  const actIn = async (made, mode, work) => {
-    const done = await act(mode, work, {made})
+  const actIn = async ({made, login}, mode, work) => {
+    const done = await act(mode, work, {made, login})
     if (done === null) throw new SignedOut('Somebody has signed out.')
     return done
   }
-  const placeOf = made => {
-    const here = (mode, work) => actIn(made, mode, work)
+  const placeOf = (made, login = logins) => {
+    const here = (mode, work) => actIn({made, login}, mode, work)
     return {
       match: async path => {
         const text = await here('readonly', store => {
@@ -136,12 +141,12 @@
   const dropOld = async ms => inTime(caches.delete(OLD), ms)
   const stillThere = error => console.warn('What notifications knew before is still there', error)
   /** All or nothing, and only to where there's no choice yet. */
-  const takeOver = async made => {
+  const takeOver = async of => {
     const old = await openOld()
     if (!old) return
     const paths = (await old.keys()).map(({url}) => new URL(url).pathname)
     const all = await Promise.all(paths.map(async path => [path, await (await old.match(path)).text()]))
-    await actIn(made, 'readwrite', store => {
+    await actIn(of, 'readwrite', store => {
       store.get('/show').onsuccess = ({target}) => { if (target.result === undefined) for (const [path, text] of all) store.put(text, path) }
     })
   }
@@ -151,15 +156,17 @@
     /** For the page. Makes it if it isn't there, with what a version before this has left. Rejects if that can't be taken over: written without
      *  it, the next choice would drop what an extension wants of a room (`looks` in src/features/messagePush.ts). */
     make: async () => {
-      const mine = String(Math.random())
-      const {made, isNew} = await act('readwrite', store => {
+      const [mine, login] = [String(Math.random()), logins]
+      const mark = act('readwrite', store => {
         const [made, show] = [store.get(MADE), store.get('/show')]
         made.onsuccess = () => { if (made.result === undefined) store.put(mine, MADE) }
         return () => ({made: made.result, isNew: show.result === undefined})
       }, {toMake: mine})
+      making = Promise.allSettled([making, mark])
+      const {made, isNew} = await mark
       if (!made) await dropOld().catch(stillThere) // what's there still is the last person's
-      else if (isNew) await takeOver(made)
-      return placeOf(made ?? mine)
+      else if (isNew) await takeOver({made, login})
+      return placeOf(made ?? mine, login)
     },
     /** For the service worker. After signing out there's nothing, and nothing is made. */
     open: () => inTime((async () => {
@@ -191,14 +198,20 @@
      *  let go of it, and in WebKit two sets of processes get in each other's way when it's made anew. Each step is tried whatever comes of the
      *  others, and only while it's still `wanted`: after waiting, what's there can be the next login's. */
     forget: async (wanted = () => true) => {
-      const forgetHere = () => act('readwrite', store => { if (wanted()) store.clear() }, {ms: FORGET_MS}).catch(async () => {
+      if (!wanted()) return
+      logins++
+      const empty = async () => {
+        await inTime(making, FORGET_MS / 2).catch(() => {}) // or it would be there with a mark after this
+        await act('readwrite', store => { if (wanted()) store.clear() }, {ms: FORGET_MS})
+      }
+      const forgetHere = () => empty().catch(async () => {
         if (wanted()) await inTime(new Promise((resolve, reject) => {
           const deleting = indexedDB.deleteDatabase(DATABASE)
           deleting.onsuccess = () => resolve()
           deleting.onerror = () => reject(deleting.error)
         }), FORGET_MS)
       })
-      const results = await Promise.allSettled([forgetHere(), wanted() && dropOld(FORGET_MS)])
+      const results = await Promise.allSettled([forgetHere(), dropOld(FORGET_MS)])
       const failed = results.find(({status}) => status === 'rejected')
       if (failed) throw failed.reason
     },
