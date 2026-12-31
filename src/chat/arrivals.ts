@@ -4,8 +4,8 @@ import {inTime} from './people'
 import {fieldsOf} from './raw'
 import {trustIssueIn, UNCHECKED} from './trust'
 
-/** The message is on this device already, so it normally takes no time. */
-const LOOK_MS = 3000
+/** Mostly it takes no time. But the engine asks the server for a message in a thread, and one that isn't checked isn't answered by an extension. */
+const LOOK_MS = 15_000
 
 /** The list of messages can't say which are new: older ones are loaded into it, and missed ones come late. The engine
  *  tells of those that this person would be notified about. */
