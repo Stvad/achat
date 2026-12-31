@@ -102,10 +102,45 @@ it('goes on without a picture that never comes, and after storage failed', async
   expect(Object.keys(icons())).toContain('!c:x')
 })
 
-it('has enough with the rooms that are used', async () => {
-  await follow(Array.from({length: 40}, (_, i) => room(`!${i}:x`, {lastActivity: i})))
-  expect(kept.size).toBe(30)
-  expect(kept.has('/picture/!39%3Ax')).toBe(true)
+it('has them also for hundreds of rooms where nobody has written for long, but not for any number', async () => {
+  await follow(Array.from({length: 510}, (_, i) => room(`!${i}:x`, {lastActivity: i})))
+  expect(kept.size).toBe(500)
+  expect([kept.has('/picture/!10%3Ax'), kept.has('/picture/!9%3Ax')]).toEqual([true, false])
+})
+
+it('gets the pictures of the newest rooms first', async () => {
+  await follow([1, 3, 2].map(at => room(`!${at}:x`, {picture: `mxc://${at}`, lastActivity: at})))
+  expect(urlOf.mock.calls.flat()).toEqual(['mxc://3', 'mxc://2', 'mxc://1'])
+})
+
+it('turns to what changed as soon as it can, not only after all others', async () => {
+  const slow = Promise.withResolvers<string>()
+  urlOf.mockImplementationOnce(() => slow.promise)
+  const [a, b] = [room('!a:x', {picture: 'mxc://a', lastActivity: 2}), room('!b:x', {picture: 'mxc://b'})]
+  const first = follow([a, b])
+  await vi.waitFor(() => expect(urlOf).toHaveBeenCalled())
+  const second = follow([a, b, room('!c:x')])
+  slow.resolve('blob:mxc://a')
+  await Promise.all([first, second])
+  expect(draw.mock.calls.map(([{id}]) => id)).toEqual(['!a:x', '!c:x', '!b:x'])
+})
+
+it('stops asking for a picture that can’t be had, but a missing connection doesn’t count', async () => {
+  const now = [room('!a:x', {picture: 'mxc://a'})]
+  urlOf.mockRejectedValue(new Error('not there'))
+  const tryAgain = async () => {
+    keeper.retry()
+    await follow(now)
+  }
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  for (let i = 0; i < 5; i++) await tryAgain()
+  expect(urlOf).toHaveBeenCalledTimes(5)
+  online.mockRestore()
+  for (let i = 0; i < 9; i++) await tryAgain()
+  expect(urlOf).toHaveBeenCalledTimes(5 + 5)
+  works()
+  await follow([{...now[0], picture: 'mxc://new'}])
+  expect(icons(), 'another one is asked for').toEqual({'!a:x': 'data:blob:mxc://new'})
 })
 
 it('draws the sign that an extension wants there, whatever picture there is, and the picture again without one', async () => {
