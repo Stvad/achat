@@ -32,14 +32,17 @@ it('lets someone without a role, and only for that, until it’s taken back, and
   await expect(roomExtensions.setForEveryone(his, true)).rejects.toThrow()
 })
 
-it('says when to ask again what somebody may do, because right after a room is there the engine doesn’t have its roles yet', async () => {
-  const {open, newRoom} = await people()
+it('says when to ask again: right after a room is there the engine doesn’t have its roles yet, and later another admin can change what everyone may do', async () => {
+  const {alice, open, newRoom} = await people()
   const {id: club} = await newRoom('Garden club')
   const {chat, untilItHas} = await open()
   /** As the page does it: only when something has changed. */
   let shown: unknown
-  const ask = async () => { shown = [(await chat.roomExtensions.forEveryone(club)).mayDecide, await chat.roomExtensions.mayChange(club)] }
+  const ask = async () => { shown = [await chat.roomExtensions.forEveryone(club), await chat.roomExtensions.mayChange(club)] }
   onTestFinished(chat.subscribe(() => void ask().catch(() => {})))
   await untilItHas(club)
-  await soon(() => expect(shown).toEqual([true, true]))
+  await soon(() => expect(shown).toEqual([{isOn: false, mayDecide: true}, true]))
+  const rules = await alice.getStateEvent(club, 'm.room.power_levels', '')
+  await alice.sendStateEvent(club, 'm.room.power_levels' as keyof StateEvents, {...rules, events: {...rules.events, [TYPE]: 0}} as never)
+  await soon(() => expect(shown).toEqual([{isOn: true, mayDecide: true}, true]))
 })
