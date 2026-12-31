@@ -26,17 +26,28 @@ export default ({messageActionsFacet, roomStatusFacet, change, React: {createEle
 ]`
 export const PASSWORD = 'test-password'
 
+/** A check that fails says "not yet", as when a client hasn't heard of the room that it's asked about. If it stays so, that's in the error. */
 export const until = async (what, check, ms = 10_000) => {
   const deadline = Date.now() + ms * PATIENCE
   const note = noteHere()
   note('test', `waits for ${what}`)
+  let last
+  const look = async () => {
+    try {
+      const value = await check()
+      last = undefined
+      return value
+    } catch (error) {
+      last = error
+    }
+  }
   for (let looks = 0; ; looks++) {
-    const value = await (looks ? unnoted(check) : check())
+    const value = await (looks ? unnoted(look) : look())
     if (value) {
       note('test', `has seen ${what}`)
       return value
     }
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`, {cause: last})
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
