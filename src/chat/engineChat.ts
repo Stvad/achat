@@ -174,6 +174,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       // Back to the end of the line, so that what's on screen is never the oldest.
       open.delete(place)
       open.set(place, known)
+      if (threadId === null) moderating.lookAgain(roomId)
       return known
     }
     const own = around !== null ? openAround(roomId, around, place) : openTimeline(engine, roomId, atOnce => {
@@ -394,7 +395,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts,
     replies: replies.api,
-    pins: createPins(core, {quotesOf, lookAgain: replies.lookAgain}),
+    pins: createPins(core, {quotesOf, lookAgain: replies.lookAgain, mayPin: moderating.mayPin}),
     outbox: {
       ...outbox,
       drop: async message => {

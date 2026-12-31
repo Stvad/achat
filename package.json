@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:engine": "vitest run --config engine-tests/vitest.config.ts",
     "test:browser": "node scripts/browser-test.mjs",
     "test:push": "node scripts/push-test.mjs",
     "test:stored-login": "node scripts/stored-login-test.mjs",

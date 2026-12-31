@@ -8,6 +8,6 @@ const {without} = parseArgs({options: {without: {type: 'string', multiple: true,
 const wanted = names => names.filter(name => !without.includes(name))
 
 sumUp('check', (await Promise.all([
-  ...wanted(['typecheck', 'lint', 'test']).map(name => run(name)),
+  ...wanted(['typecheck', 'lint', 'test', 'test:engine']).map(name => run(name)),
   buildThen(wanted(['test:browser', 'test:push', 'test:claude', 'test:merge']).map(name => [name])),
 ])).flat())

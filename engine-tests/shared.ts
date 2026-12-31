@@ -1,0 +1,16 @@
+// What these tests take from the browser scenarios, with types.
+import type {MatrixClient} from 'matrix-js-sdk'
+// @ts-expect-error A script without types.
+import * as fixture from '../scripts/browser/fixture.mjs'
+
+interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
+export const {PASSWORD, encryption, keysInBackup, plainText, sendInThread, setUpPeople, until, untilHeard} = fixture as {
+  PASSWORD: string
+  encryption: {type: string; state_key: string; content: object}
+  keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
+  plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
+  sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
+  setUpPeople(homeserver: string, name: string): Promise<People>
+  until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
+  untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>): Promise<NonNullable<T>>
+}

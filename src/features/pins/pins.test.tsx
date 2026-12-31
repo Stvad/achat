@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider, useJumpTarget} from '@/app/context'
-import {messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
+import {actionsFacet, messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import {startTapping} from '@/app/settled.testing'
 import type {Message, Quote} from '@/chat/api'
@@ -185,4 +185,14 @@ it('marks a pinned message where it was written', async () => {
   expect(page.textContent).toBe('Pinned')
   await mark('$b')
   expect(page.textContent).toBe('')
+})
+
+it.each([
+  ['somebody who may pin', true, ['Pin for everyone'], ['Unpin for everyone']],
+  ['somebody who may not', false, [], []],
+])('offers %s to pin what isn’t pinned, and to unpin what is', (_, may, forOthers, forPinned) => {
+  const chat = standIn({pins: {canPin: ({eventId}) => may && eventId !== '$pinned', mayChange: () => may, isPinned: ({eventId}) => eventId === '$pinned'}})
+  const actions = resolveFacetRuntimeSync(pinsFeature).read(actionsFacet)
+  const offered = (eventId: string) => actions.flatMap(action => (action.about === 'message' && action.applies?.({message: {roomId: ROOM, eventId} as Message, chat} as never) ? [action.label] : []))
+  expect([offered('$other'), offered('$pinned')]).toEqual([forOthers, forPinned])
 })

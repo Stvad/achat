@@ -7,6 +7,7 @@ process.env.LC_ALL = 'en_US.UTF-8' // for dates in words, whatever this computer
 export default mergeConfig(app, defineConfig({
   test: {
     environment: 'happy-dom',
+    setupFiles: ['src/everyFile.testing.ts'],
     testTimeout: 30_000, // only for what hangs: with other checks running, starting a process can take seconds
     // One per line, so that two added at once don't collide.
     include: [
