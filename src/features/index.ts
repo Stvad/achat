@@ -15,6 +15,7 @@ import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
 import {messageLinksFeature} from './messageLinks'
+import {askAboutTapFeature} from './askAboutTap'
 import {messageNotificationsFeature} from './messageNotifications'
 import {newReactionsFeature} from './newReactions'
 import {ownProfileFeature} from './ownProfile'
@@ -72,6 +73,7 @@ export const features: AppExtension[] = [
   messageActionsFeature,
   messageLinksFeature,
   messageNotificationsFeature,
+  askAboutTapFeature,
   newReactionsFeature,
   ownProfileFeature,
   partnerAwayFeature,

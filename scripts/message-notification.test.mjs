@@ -562,6 +562,20 @@ it('leads to the newest message when an older one is sent again, and knows one f
   expect([body, data.arrived]).toEqual([`Bob: Hi\n${IN}Hello?`, '$new'])
 })
 
+it('leaves for an iPhone or iPad where each leads that was shown, and nowhere else', async () => {
+  const apple = device({opensAddress: true, isQuiet: false})
+  await apple.push({eventId: '$one', threadId: '$t', ...text('Hi')})
+  await apple.push({eventId: '$two', roomId: CHAT, ...encrypted()}, 3000)
+  expect(apple.kept['/shown']).toEqual([
+    {at: expect.any(Number), tag: `${GROUP} $t`, roomId: GROUP, threadId: '$t', arrived: '$one'}, {at: expect.any(Number), tag: `${CHAT} room`, roomId: CHAT, arrived: '$two'},
+  ])
+  for (let i = 0; i < 25; i++) await apple.push({eventId: `$${i}`, ...text('Hi')}, 10)
+  expect(apple.kept['/shown']).toHaveLength(20)
+  const other = device()
+  await other.push(text('Hi'))
+  expect(other.kept).not.toHaveProperty('/shown')
+})
+
 it('sets no number after signing out', async () => {
   const {push, signOut, setAppBadge} = device()
   signOut()

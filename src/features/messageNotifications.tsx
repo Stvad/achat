@@ -14,6 +14,7 @@ import {createPictureKeeper} from './notificationPictures'
 import {PushFailure} from './PushFailure'
 import {BLOCKED} from './pushTrouble'
 import {LastTaps} from './notificationTaps'
+import {LastFronts} from './askAboutTap'
 import {MissingTexts} from './missingTexts'
 import {LastPushes} from './lastPushes'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
@@ -182,7 +183,7 @@ const Notifications = () => {
       )}
       {kind === 'on' && <WhatTheyShow busy={busy} choose={show} chooseCertain={showCertain} />}
       <AboutReactions />
-      {kind === 'on' && <><MissingTexts /><LastPushes /><LastTaps /></>}
+      {kind === 'on' && <><MissingTexts /><LastPushes /><LastTaps /><LastFronts /></>}
       <PushFailure failure={failure} />
     </SettingsSection>
   )
