@@ -63,6 +63,8 @@ export const conversationAt = (target: Element | null): HTMLElement | null => {
 
 /** What to send to a `.timeline`, so that it shows its end. */
 export const GO_TO_NEWEST = 'go-to-newest'
+/** Tells a `.timeline` that keys take the view to a message that wasn't in sight. Nobody has seen what's in between. */
+export const WENT_FAR = 'went-far'
 
 export const textBoxIn = (conversation: Element | null) => conversation?.querySelector<HTMLTextAreaElement>('.composer > textarea') ?? null
 export const rowsIn = (conversation: Element | null) => [...conversation?.querySelectorAll<HTMLElement>(ROW) ?? []]
@@ -95,6 +97,8 @@ export const focusRow = (row: HTMLElement) => {
   }
   row.tabIndex = -1
   row.focus({preventScroll: true})
+  const timeline = row.closest<HTMLElement>('.timeline')
+  if (timeline && !isInSightOf(timeline)(row)) timeline.dispatchEvent(new Event(WENT_FAR))
   row.scrollIntoView({block: 'nearest'})
 }
 export const letGoOfRows = () => document.querySelectorAll(`${ROW}[tabindex]`).forEach(row => {

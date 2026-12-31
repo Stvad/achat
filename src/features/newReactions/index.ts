@@ -38,7 +38,7 @@ export const newReactionsFeature = [
       if (!next) return
       const before = presses.get(next.id) ?? 0
       presses.set(next.id, before + 1)
-      if (!await goToId(next.eventId)) throw new Error('Something before that message is still unread, and would count as read.')
+      await goToId(next.eventId)
       // The first time, it counts as seen once it's on the screen. It never was, if somebody has to go there again.
       if (before > 0) at.chat.newReactions.seen(at.roomId, next.eventId)
     },

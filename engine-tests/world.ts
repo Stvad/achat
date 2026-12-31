@@ -2,16 +2,16 @@
 // screens, and the worker. Each has a world of its own here, with what a browser would give it. What's stored belongs to the device, and stays.
 import {Storage, Window} from 'happy-dom'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
+import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 
-const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false}
-
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
-  const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
+  const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
+  const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
@@ -40,13 +40,24 @@ export const createDevice = (bundles: Bundles) => {
     const whileOpen = <T>(work: Promise<T>) => new Promise<T>((resolve, reject) => { work.then(value => { if (!isOver()) resolve(value) }, error => { if (!isOver()) reject(error) }) })
     const send = async (request: Request) => {
       if (!connection) throw new TypeError('Failed to fetch')
+      ended.signal.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
       const signal = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      return notingRequests(note, `device ${device}`, () => fetch(request, {signal}))(request.url, {method: request.method})
+      if (request.url.includes('/sync?')) {
+        const {conn_id: connection, extensions} = JSON.parse(await request.clone().text()) as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
+        note(`device ${device}`, `asks for ${connection} from ${new URL(request.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
+      }
+      return notingRequests(note, `device ${device}`, async () => {
+        const answer = await fetch(request, {signal})
+        if (request.url.includes('/sync?')) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
+        return answer
+      })(request.url, {method: request.method})
     }
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
       if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
-      return network.between ? network.between(request, send) : send(request)
+      if (!network.between) return send(request)
+      const answer = await network.between(request, send)
+      return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // the engine crashes without an address
     }
     const timed = (start: typeof setTimeout | typeof setInterval) => (act: (...given: unknown[]) => void, ms?: number, ...given: unknown[]) => {
       if (isOver()) return
@@ -62,7 +73,7 @@ export const createDevice = (bundles: Bundles) => {
       ...DATABASES, indexedDB: own.indexedDB,
       navigator: {userAgent: 'Node', language: 'en', locks: locks.forClient(id), get onLine() { return !!connection }},
       location: new URL(ORIGIN),
-      caches: {match: async () => undefined, has: async () => false, keys: async () => [], delete: async () => false, open: async () => NOTHING_KEPT},
+      caches: openCaches(whileOpen),
       fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)),
       setTimeout: timed(setTimeout), setInterval: timed(setInterval), clearTimeout: forget, clearInterval: forget,
       BroadcastChannel: class extends BroadcastChannel {
@@ -79,8 +90,8 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
-      // Node has these, and no browser does. Only a page has `localStorage`.
-      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined,
+      // Node has these, and no browser does. Only a page has storage of that kind.
+      process: undefined, Buffer: undefined, global: undefined, localStorage: undefined, sessionStorage: undefined,
       ...more,
     }
     // What isn't given is as in Node: `performance`, `Response` and so on.
@@ -131,20 +142,21 @@ export const createDevice = (bundles: Bundles) => {
   }
 
   return {
-    /** For what reads them beside achat, as the service worker does. */
-    databases,
     network,
+    /** What's on the device, for tests that look at it or damage it, and for what reads it beside achat, as the service worker does. */
+    databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
-      const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = new Window({url: ORIGIN}) // for the HTML in messages
-      const page = createWorld('Window', {localStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement})
+      const window = new Window({url: ORIGIN})
+      const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = window // for the HTML in messages
+      const page = createWorld('Window', {localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
       pages.add(page)
       const achat = page.run(bundles.page) as typeof import('./page.ts')
       const close = () => {
         pages.delete(page)
         page.end()
       }
-      return {achat, close}
+      return {achat, run: page.run, close}
     },
   }
 }

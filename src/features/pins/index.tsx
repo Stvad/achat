@@ -1,6 +1,5 @@
 import {useEffect} from 'react'
-import {useCarefulJump} from '@/app/carefulJump'
-import {useChat, useChatData} from '@/app/context'
+import {useChat, useChatData, useJump} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {panelHref} from '@/app/route'
@@ -16,11 +15,9 @@ const TRIED = 5
 const Pin = () => <svg className="pin" viewBox="0 0 16 16" aria-hidden><path d="M5.5 1.75h5M6.25 1.75v5L4 9.5h8L9.75 6.75v-5M8 9.5v4.75" /></svg>
 
 const ToMessage = ({roomId, quote: {id, senderName, text, trustIssue}}: {roomId: string; quote: Quote}) => {
-  const goTo = useCarefulJump(roomId)
-  // The list has its words, and says why it isn't gone to.
-  const open = async () => { if (!await goTo(id)) location.hash = panelHref(roomId, PANEL) }
+  const jump = useJump()
   return (
-    <button onClick={() => void open()}>
+    <button onClick={() => void jump(roomId, id)}>
       <Pin />
       {/* Apart, so that nobody's name can pass for the words, or push them out. */}
       <span className="pinned-words">{senderName ? <><b>{senderName}</b><span>{text}</span></> : <span>Pinned message</span>}</span>

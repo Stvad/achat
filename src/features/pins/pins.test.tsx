@@ -3,7 +3,6 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider, useJumpTarget} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
-import {panelHref} from '@/app/route'
 import {startTapping} from '@/app/settled.testing'
 import type {Message, Quote} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -24,7 +23,6 @@ let root: Root
 let list: readonly Quote[] | null
 let mayChange: boolean
 let version = 0
-let hasUnread = false
 /** What the timeline was asked to go to. */
 let jump: ReturnType<typeof useJumpTarget>
 const Timeline = () => {
@@ -35,7 +33,7 @@ const load = vi.fn<(message: {linked: readonly Quote[]}) => Promise<void>>(async
 const [unpin, stop] = [vi.fn(async () => {}), vi.fn()]
 const watch = vi.fn(() => stop)
 const chat = standIn({
-  version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null}, messages: () => ['$a', '$b'].map(eventId => ({eventId})), reading: {firstUnread: async () => (hasUnread ? '$a' : null)},
+  version: () => version, live: () => true, replies: {load}, threads: {here: null, of: async () => null},
   pins: {list: () => list, watch, mayChange: () => mayChange, isPinned: ({eventId}: Message) => !!list?.some(({id}) => id === eventId), unpin},
 })
 const show = (what: 'line' | 'panel') => act(async () => {
@@ -110,7 +108,7 @@ it('tries only a few of the newest, however many are pinned', async () => {
   expect(loaded()).toEqual([])
 })
 
-it('leads to a pin, but not past what’s unread', async () => {
+it('leads to a pin from the line and from the list', async () => {
   const clock = startTapping()
   const before = location.hash
   onTestFinished(() => { location.hash = before })
@@ -124,17 +122,9 @@ it('leads to a pin, but not past what’s unread', async () => {
   await tap('.pinned-line button')
   expect(asked()).toBe('$b')
   await act(async () => jump.done(jump.jump!))
-  hasUnread = true
-  await tap('.pinned-line button')
-  expect([asked(), location.hash], 'the list has its words').toEqual([undefined, panelHref(ROOM, 'pinned')])
   await show('panel')
   await tap('.pinned-message')
-  expect(asked()).toBeUndefined()
-  expect(page.querySelector('[role=status]')?.textContent).toMatch(/haven’t read/)
-  hasUnread = false
-  await tap('.pinned-message')
   expect(asked()).toBe('$b')
-  expect(page.querySelector('[role=status]')).toBeNull()
 })
 
 it('lists all of them, and lets only who may unpin, also what’s gone', async () => {

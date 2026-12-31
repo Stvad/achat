@@ -122,7 +122,7 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
   expect(page.querySelector('[data-opening]')).toBeNull()
   // A recording goes out when a finger is lifted that was put down long before.
-  const sent = isSent ? [{...line(960), mine: true, status: 'sending'} as Message] : []
+  const sent = isSent ? [{...line(960), sentAt: Date.now(), mine: true, status: 'sending'} as Message] : []
   await load([...lines(900, 960), ...sent])
   await load([...lines(0, 960), ...sent])
   await act(async () => place.resolve(read.slice(1)))
@@ -153,6 +153,68 @@ it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])(
   const at = topOf(rows().find(row => row.getAttribute('data-event') === first)!)
   if (first === '$500') expect(at).toBe(TOP_GAP_PX)
   else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
+})
+
+it('counts as read what was there when they sent something, also when the word that this is all comes after that', async () => {
+  layOut()
+  missed = Promise.withResolvers()
+  await open()
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  expect(markRead).not.toHaveBeenCalled()
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe('$200')
+  expect(markRead).toHaveBeenCalled()
+})
+
+it.each<[string, object, boolean, string[]]>([
+  ['was on its way before they came', {sentAt: 500}, true, ['$207']],
+  ['is an extension’s answer, which leads past them', {kind: 'm.notice'}, false, []],
+])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere, read) => {
+  layOut()
+  missed = Promise.withResolvers()
+  const theirs = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'sending', eventId: null, ...how} as Message
+  if (isThere) messages = [...messages, theirs]
+  await open()
+  if (!isThere) await load([...messages, theirs])
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe('$200')
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(read)
+})
+
+it('goes to what they sent before the conversation had loaded', async () => {
+  const {rows, topOf, view, height} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBe(view - height)
+})
+
+it('doesn’t take one from before for that, though it comes with the rest only then', async () => {
+  const {rows, topOf, view} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBeGreaterThan(view)
+})
+
+it('counts only what’s on the screen as read of what came while they were away, also when their message goes out by itself', async () => {
+  layOut()
+  firstUnreadId = null
+  const waiting = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'waiting', eventId: null} as Message
+  await open()
+  await load([...lines(0, 500), waiting])
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  isLive = false
+  await load(messages)
+  firstUnreadId = '$501'
+  await load([...lines(0, 500), ...lines(501, 541), {...waiting, status: 'sending'} as Message])
+  isLive = true
+  await load(messages)
+  await act(async () => missed!.resolve(true))
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$508'])
 })
 
 it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
@@ -215,7 +277,8 @@ it('keeps the place when a message comes above it just after somebody scrolled f
   expect(first()).toBe(before)
 })
 
-it.each([null, '$200'])('leaves an open conversation unread that’s marked so elsewhere, until somebody does something in it (from %s)', async from => {
+it.each<[string | null, string]>([[null, 'does something in it'], ['$200', 'has read it from there']])('leaves an open conversation unread that’s marked so elsewhere (from %s), until somebody %s', async from => {
+  layOut()
   firstUnreadId = null
   await open()
   expect(markRead).toHaveBeenCalled()
@@ -226,7 +289,8 @@ it.each([null, '$200'])('leaves an open conversation unread that’s marked so e
   expect(markRead).not.toHaveBeenCalled()
   await touch()
   await load(lines(0, 502))
-  expect(markRead).toHaveBeenCalled()
+  if (from === null) expect(markRead).toHaveBeenCalledWith('!r')
+  else expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
 })
 
 it('looks again for where to begin when the mark comes while it’s still looking', async () => {
@@ -239,6 +303,7 @@ it('looks again for where to begin when the mark comes while it’s still lookin
 })
 
 it('goes on reading a thread when its room is marked', async () => {
+  layOut()
   firstUnreadId = null
   vi.spyOn(chat, 'threads', 'get').mockReturnValue(standIn({threads: {here: '$t', unread: () => 0}}).threads)
   await open()
