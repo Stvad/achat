@@ -1,7 +1,9 @@
 import {useMemo, useState} from 'react'
+import {NOT_ENCRYPTED} from '@/chat/trust'
 import {arrangeRooms} from './arrangeRooms'
 import {useChatData} from './context'
 import {RoomPicture} from './Picture'
+import {WarningWords} from './WarningWords'
 import {Words} from './Words'
 import './roomList.css'
 import {lastWords} from './sentMark'
@@ -24,7 +26,7 @@ export const RoomPicker = ({onPick}: {onPick: (roomId: string) => void}) => {
             <button className="pick" onClick={() => onPick(room.id)}>
               <RoomPicture room={room} />
               <span className="room-name">{room.name}</span>
-              {room.encrypted === false ? <span className="preview"><span className="encryption">Not encrypted</span></span> : <span className="preview"><Words says={lastWords(room)} /></span>}
+              {room.encrypted === false ? <span className="preview"><span className="encryption"><WarningWords text={NOT_ENCRYPTED} /></span></span> : <span className="preview"><Words says={lastWords(room)} /></span>}
             </button>
           </li>
         ))}
