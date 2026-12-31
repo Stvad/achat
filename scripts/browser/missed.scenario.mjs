@@ -26,12 +26,15 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
     return y >= frame.y && y < frame.y + frame.height
   }
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+  /** Before achat has heard that it's read, it opens with the line about what's new again. */
+  const backOnceHeard = async () => {
+    await until('achat to hear of its receipt', () => gate.heardOf(roomId, 'm.receipt').some(content => content[read]?.['m.read']?.[alice.getUserId()]))
+    await back()
+  }
   const readAll = async () => {
     if (await below() >= 2) await page.getByRole('button', {name: 'Go to the newest message'}).click()
     await until('it all to be read', () => isRead(read))
-    // Before that, it opens with the line about what's new again.
-    await until('achat to hear of that', () => gate.heardOf(roomId, 'm.receipt').some(content => content[read]?.['m.read']?.[alice.getUserId()]))
-    await back()
+    await backOnceHeard()
   }
   await openRoom(page, /Holiday/)
   await until('the room to open', showsRoom)
@@ -66,7 +69,8 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
   step('opens with what’s stored, and goes to the first missed message once they’re in')
 
   await missing('few', 3)
-  await readAll()
+  await until('them to be read', () => isRead(read))
+  await backOnceHeard()
   step('a few that fit on the screen are read at once')
 
   await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())

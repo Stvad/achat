@@ -175,8 +175,10 @@ export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const keysTold = new Map()
-  /** By login and position: what a sync brought. */
-  const [brought, heard] = [new Map(), new Map()]
+  /** By login and position: what a sync brought, until achat asks for what comes after it. */
+  const brought = new Map()
+  /** By login: all that came after. */
+  const heard = new Map()
   const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
     /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
     hasShortSyncs: false,
@@ -192,7 +194,8 @@ export const startGate = async homeserver => {
     tokens: [],
     /** The ids of all devices that the server has told a login the keys of. */
     toldOf: token => keysTold.get(token) ?? new Set(),
-    /** What achat has taken in of a room from its syncs, by the type of event. It asks for what comes after a sync only once it has that one. */
+    /** What achat has taken in of a room from its syncs, by the type of event. It asks for what comes after a sync only once it has that one.
+     *  Nothing with `changeSync` or `renamed`. */
     heardOf: (roomId, type, token = gate.tokens[0]) => (heard.get(token) ?? []).flatMap(sync => contentsIn(sync, roomId, type)),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
@@ -243,12 +246,13 @@ export const startGate = async homeserver => {
     if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
     if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
-    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
-    const position = /\/sync\?/.test(incoming.url) && new URL(incoming.url, homeserver).searchParams.get('pos')
-    if (position && brought.has(`${token} ${position}`)) {
-      heard.set(token, [...heard.get(token) ?? [], brought.get(`${token} ${position}`)])
-      brought.delete(`${token} ${position}`)
+    const after = /\/sync\?/.test(incoming.url) && `${token} ${new URL(incoming.url, homeserver).searchParams.get('pos')}`
+    if (brought.has(after)) {
+      if (!heard.has(token)) heard.set(token, [])
+      heard.get(token).push(brought.get(after))
+      brought.delete(after)
     }
+    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
       if (++gate.pagesAsked > 1 && gate.held) {
@@ -287,15 +291,21 @@ export const startGate = async homeserver => {
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
-      const onceSent = act => {
-        const parts = []
-        answer.on('data', part => parts.push(part))
-        response.once('finish', () => act(JSON.parse(Buffer.concat(parts))))
-      }
+      const parts = []
+      if (/\/(keys\/query$|sync\?)/.test(incoming.url) && answer.statusCode === 200) answer.on('data', part => parts.push(part))
       if (/\/keys\/query$/.test(incoming.url) && answer.statusCode === 200) {
-        onceSent(told => keysTold.set(token, new Set([...gate.toldOf(token), ...Object.values(told.device_keys ?? {}).flatMap(Object.keys)])))
+        response.once('finish', () => {
+          const ids = Object.values(JSON.parse(Buffer.concat(parts)).device_keys ?? {}).flatMap(Object.keys)
+          keysTold.set(token, new Set([...gate.toldOf(token), ...ids]))
+        })
       }
-      if (/\/sync\?/.test(incoming.url) && answer.statusCode === 200) onceSent(sync => brought.set(`${token} ${sync.pos}`, sync))
+      if (/\/sync\?/.test(incoming.url) && answer.statusCode === 200) {
+        // Before the page has it, or its next request could be quicker.
+        answer.once('end', () => {
+          const sync = JSON.parse(Buffer.concat(parts))
+          brought.set(`${token} ${sync.pos}`, sync)
+        })
+      }
       answer.pipe(response)
     })
     outgoing.on('error', () => response.destroy())
