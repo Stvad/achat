@@ -427,10 +427,10 @@ it.each(LATE)('never asks a fourth time, after %s', async how => {
   expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
 })
 
-it('still warns that someone may be in between when the engine finds that before any emoji are up', async () => {
+it.each(['The hash commitment did not match.', 'The expected user did not match the verified user'])('still warns that someone may be in between when the engine finds that before any emoji are up: %s', async reason => {
   const {verification, encryption, hear} = await crossLate('the engine refuses')
   await hear('mine1', {phase: 'choose', can_compare: true})
-  await hear('mine1', {phase: 'cancelled', reason: 'The hash commitment did not match.'})
+  await hear('mine1', {phase: 'cancelled', reason})
   expect(verification.current()).toEqual({step: 'ended', why: 'different'})
   expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
 })
@@ -827,18 +827,18 @@ const slowly = ({requestVerification}: Awaited<ReturnType<typeof device>>['encry
   return () => resolve('mine1')
 }
 
-it('doesn’t offer to ask again once the other side has answered, which would call that off', async () => {
+it.each([['codes, too', {phase: 'choose', can_compare: true}], ['only emoji', {phase: 'waiting'}]])('doesn’t offer to ask again once an app that can compare %s has answered, which would call that off', async (_, answer) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
   const early = await device(NEEDS)
   await early.verification.join()
-  await early.hear('mine1', {phase: 'choose', can_compare: true})
+  await early.hear('mine1', answer)
   await vi.advanceTimersByTimeAsync(20_000)
   expect(early.verification.current()).toEqual({step: 'waiting', asked: true})
   const late = await device(NEEDS)
   await late.verification.join()
   await vi.advanceTimersByTimeAsync(20_000)
   expect(late.verification.current()).toMatchObject({isSlow: true})
-  await late.hear('mine1', {phase: 'choose', can_compare: true})
+  await late.hear('mine1', answer)
   expect(late.verification.current()).toEqual({step: 'waiting', asked: true})
 })
 
