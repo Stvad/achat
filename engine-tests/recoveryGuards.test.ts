@@ -1,6 +1,6 @@
 // The keys an account has survive whatever the server and other devices do meanwhile.
 import {expect, it} from 'vitest'
-import {approved, deafen, isUpload, keysOf, newcomer, NOTHING, stateOf} from './accounts.ts'
+import {approved, deafen, isUpload, keysOf, newcomer, NOTHING, stateOf, untilOffered} from './accounts.ts'
 import {soon} from './achat.ts'
 import {PASSWORD} from './shared.ts'
 
@@ -11,6 +11,7 @@ it.each([
 ])('makes no keys while the server can’t say what the account has: %s', async (_, unclear) => {
   const {phone, open} = (await newcomer()).device()
   const achat = await open()
+  await untilOffered(achat)
   phone.network.between = async (request, send) => unclear.test(request.url) ? Response.json({}, {status: 500}) : send(request)
   await expect(achat.recovery.createRecoveryKey(achat.me)).rejects.toThrow()
   phone.network.between = null
@@ -23,7 +24,7 @@ it('leaves keys alone that another app made and this one hasn’t heard of, even
   const {phone, open} = dan.device()
   const achat = await open()
   const state = stateOf(achat)
-  await soon(() => expect(state()).toBe('new'))
+  await untilOffered(achat)
   const hearAgain = deafen(phone, async (request, send) => send(isUpload(request) ? await approved(request, dan.user) : request))
   const {key} = await dan.setUpElsewhere()
   const theirs = await keysOf(achat)
@@ -60,6 +61,7 @@ it('leaves keys alone that appear between its look and its own', async () => {
   const eve = await newcomer()
   const {phone, open} = eve.device()
   const achat = await open()
+  await untilOffered(achat)
   let made: Promise<{key: string; theirs: object}> | undefined
   phone.network.between = async (request, send) => {
     if (isUpload(request)) await (made ??= eve.setUpElsewhere().then(async ({key}) => ({key, theirs: await keysOf(achat)})))

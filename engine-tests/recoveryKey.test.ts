@@ -1,7 +1,7 @@
 // Somebody makes a recovery key, loses one, or has none any more. How it's shown and saved is in src/app/recovery/*.test.tsx.
 import {expect, it, vi} from 'vitest'
 import {decodeRecoveryKey} from '../src/engine/recoveryKey.ts'
-import {approved, isUpload, keysOf, newcomer, reads, seesAsVerified, type Started, stateOf} from './accounts.ts'
+import {approved, isUpload, keysOf, newcomer, reads, seesAsVerified, type Started, untilOffered} from './accounts.ts'
 import {people, soon} from './achat.ts'
 import {encryption, untilHeard} from './shared.ts'
 
@@ -14,6 +14,7 @@ const carolAndBob = async () => {
   const bob = await (await newcomer()).element()
   const {phone, open} = carol.device()
   const achat = await open()
+  await untilOffered(achat)
   const {room_id: roomId} = await bob.createRoom({name: 'Old times', invite: [carol.id], initial_state: [encryption]})
   await achat.untilItHas(roomId)
   await achat.chat.joining.join({address: roomId, via: []})
@@ -25,8 +26,6 @@ it('brings back the messages on a new device with the last key that was made, an
   const {carol, bob, phone, open, achat, roomId} = await carolAndBob()
   await bob.sendTextMessage(roomId, 'written before there was a key')
   await reads(achat, roomId, 'written before there was a key')
-  const state = stateOf(achat)
-  await soon(() => expect(state()).toBe('new'))
   const lost = await achat.recovery.createRecoveryKey(achat.me)
   await achat.stop() // before they show that they saved it
   const again = await open()

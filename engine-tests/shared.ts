@@ -4,13 +4,14 @@ import type {MatrixClient, MatrixEvent} from 'matrix-js-sdk'
 import * as fixture from '../scripts/browser/fixture.mjs'
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
-export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, sendInThread, setUpPeople, setUpRecovery, until, untilHeard} = fixture as {
+export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, post, sendInThread, setUpPeople, setUpRecovery, until, untilHeard} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
   eventsIn(client: MatrixClient, roomId: string): MatrixEvent[]
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
+  post(url: string, token: string | null, body: object): Promise<Response>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
   setUpRecovery(client: MatrixClient, user: string): Promise<string>

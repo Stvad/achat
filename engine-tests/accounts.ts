@@ -4,7 +4,7 @@ import * as scripts from '../scripts/browser/newcomer.mjs'
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, inject, onTestFinished} from 'vitest'
 import {deviceOf, newName, soon} from './achat.ts'
-import {device, PASSWORD, setUpRecovery} from './shared.ts'
+import {device, PASSWORD, post, setUpRecovery} from './shared.ts'
 
 type Phone = ReturnType<typeof deviceOf>['phone']
 export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
@@ -42,6 +42,18 @@ export const stateOf = ({recovery, me}: Started) => {
   return () => state
 }
 
+/** Until a screen offers to make a recovery key, and nobody could tap it sooner: a moment later the server knows this device, without which achat takes no
+ *  word about the account. */
+export const untilOffered = async (achat: Started) => {
+  const state = stateOf(achat)
+  await soon(() => expect(state()).toBe('new'))
+  const {engine, session: {homeserver, user_id: id, device_id: device}} = achat.me
+  const token = await engine.rpc.session.accessToken()
+  await soon(async () => {
+    const {device_keys: known} = await (await post(`${homeserver}/_matrix/client/v3/keys/query`, token, {device_keys: {[id]: []}})).json() as {device_keys: Record<string, object>}
+    expect(known[id]).toHaveProperty(device)
+  })
+}
 /** Opens the room, and waits until it says that. */
 export const reads = async ({chat, untilItHas}: Started, roomId: string, text: string) => {
   await untilItHas(roomId)
