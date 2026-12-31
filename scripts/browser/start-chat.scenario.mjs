@@ -119,7 +119,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await page.getByRole('button', {name: 'Create group'}).click()
   await page.getByRole('heading', {name: 'Film night'}).waitFor()
   const film = (await until('Bob to be invited to the group', () => bob.getRooms().find(room => room.name === 'Film night'))).roomId
-  assert.ok((await mine(film)).hasEncryptionStateEvent(), 'a group is encrypted unless told otherwise')
+  await until('it to be encrypted, as a group is unless told otherwise', async () => (await mine(film)).hasEncryptionStateEvent())
   await bob.joinRoom(film)
   step('a new group is encrypted')
 
