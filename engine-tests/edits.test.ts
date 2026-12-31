@@ -2,7 +2,7 @@
 // What the screen says of a refused one is in src/features/unsent.test.tsx.
 import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
-import {isSend, together} from './together.ts'
+import {isSend, refusal, together} from './together.ts'
 
 const dinner = async () => {
   const all = await together()
@@ -55,4 +55,108 @@ it('gives way to a later change from another device, also when nobody was lookin
   await alice.sendEvent(roomId, 'm.room.message' as never, {msgtype: 'm.text', body: '* dinner at 7', 'm.new_content': {msgtype: 'm.text', body: 'dinner at 7'}, 'm.relates_to': {rel_type: 'm.replace', event_id: eventId}} as never)
   await bobHas('dinner at 7')
   await soon(() => expect(chat.messages(roomId).find(message => message.eventId === eventId)?.body).toBe('dinner at 7'))
+})
+
+const putsOf = (answer: (count: number) => Response | null) => {
+  let count = 0
+  return Object.assign(async (request: Request, send: (request: Request) => Promise<Response>) => (isSend(request) && answer(++count)) || send(request), {count: () => count})
+}
+
+it('takes a refused change back, keeps its words also after a restart, and sends them once somebody goes on with them', async () => {
+  const {achat, open, refuse, bobHas, roomId} = await dinner()
+  refuse(isSend, 1)
+  await achat.edit('dinner at 7', 'dinner at 8')
+  await soon(() => expect(achat.refused()).toEqual(['dinner at 8']))
+  await achat.sent('dinner at 7')
+  await achat.stop()
+
+  const {chat, refused, sent, edit, find} = await open()
+  await sent('dinner at 7')
+  expect([refused(), find('dinner at 8')]).toEqual([['dinner at 8'], undefined])
+  const [change] = chat.outbox.failed(roomId)
+  expect(chat.outbox.canRetry(change!), 'it could go over something newer').toBe(false)
+  await chat.outbox.drop(change!)
+  expect(refused()).toEqual([])
+  await edit('dinner at 7', 'dinner at 8 sharp')
+  await bobHas('dinner at 8 sharp')
+})
+
+it('says nothing of a refused change that a newer one has replaced', async () => {
+  const {achat, open, phone, bobHas} = await dinner()
+  const both = Promise.withResolvers<void>()
+  const puts = putsOf(count => (count === 1 ? refusal(403, 'M_BAD_JSON') : null))
+  phone.network.between = async (request, send) => {
+    if (isSend(request)) await both.promise
+    return puts(request, send)
+  }
+  await achat.edit('dinner at 7', 'dinner at 8')
+  await achat.edit('dinner at 8', 'dinner at 9')
+  expect(achat.find('dinner at 9')?.isChanging).toBe(true)
+  both.resolve()
+  await bobHas('dinner at 9')
+  await achat.stop()
+  const {sent, refused} = await open()
+  await sent('dinner at 9')
+  expect([refused(), puts.count()]).toEqual([[], 2])
+})
+
+// After any refusal but a 403 the engine sends nothing more in this room, until it has let go of what was refused.
+it('goes on with what’s written after a refused change, also if that was refused only after a restart', async () => {
+  const {achat, open, refuse, hold, phone, said, bobHas, roomId} = await dinner()
+  refuse(isSend, 1, 400, 'M_BAD_JSON')
+  await achat.edit('dinner at 7', 'dinner at 8')
+  await soon(() => expect(achat.refused()).toEqual(['dinner at 8']))
+  await achat.say('see you there')
+  await said('see you there')
+  await achat.chat.outbox.drop(achat.chat.outbox.failed(roomId)[0]!)
+
+  hold(isSend) // one is on its way and one waits when achat ends
+  await achat.edit('dinner at 7', 'dinner at 9')
+  await achat.edit('dinner at 9', 'dinner at 10')
+  achat.cutOff()
+  phone.network.between = putsOf(count => (count === 2 ? refusal(400, 'M_BAD_JSON') : null))
+  const {chat, refused, sent, say, stop} = await open()
+  await soon(() => expect(refused()).toEqual(['dinner at 10']))
+  await sent('dinner at 9')
+  await bobHas('dinner at 9')
+  await say('bring a jacket')
+  await said('bring a jacket')
+  await chat.outbox.drop(chat.outbox.failed(roomId)[0]!)
+  await stop()
+  const last = await open()
+  await last.sent('dinner at 9')
+  expect(last.refused()).toEqual([])
+})
+
+// The engine doesn't say so by itself, and sends nothing more in the room. After half a minute with a connection achat asks it.
+it('hears of a refusal also if achat ended just then', async () => {
+  const {achat, open, phone, said} = await dinner()
+  const puts = putsOf(() => refusal(400, 'M_BAD_JSON'))
+  const until = (wanted: string) => new Promise<void>(resolve => { achat.engine.onEditNews(({fate}) => { if (fate === wanted) resolve() }) })
+  const [goesOut, isRefused] = [until('sending'), until('refused')]
+  const answer = Promise.withResolvers<void>()
+  phone.network.between = async (request, send) => {
+    if (isSend(request)) await answer.promise
+    return puts(request, send)
+  }
+  await achat.edit('dinner at 7', 'dinner at 8')
+  await goesOut
+  achat.chat.dispose() // from here on the chat hears nothing
+  answer.resolve()
+  await isRefused
+  await achat.engine.stop()
+  achat.cutOff()
+
+  phone.network.between = null
+  const {engine, refused, sent, say, skip} = await open()
+  const answered = new Promise<void>(resolve => { engine.onRoomsAnswered(is => { if (is) resolve() }) })
+  await sent('dinner at 8')
+  await answered
+  expect(refused(), 'nothing says so').toEqual([])
+  skip(30_000)
+  await soon(() => expect(refused()).toEqual(['dinner at 8']))
+  await sent('dinner at 7')
+  expect(puts.count(), 'it isn’t sent again for that').toBe(1)
+  await say('and a torch')
+  await said('and a torch')
 })
