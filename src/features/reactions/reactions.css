@@ -6,6 +6,12 @@
 .reactions .chip.mine { background: var(--mine); }
 /* It waits a moment, so that a mouse on its way elsewhere doesn't leave a trail. */
 .who-tip { inset: auto; max-width: 16rem; margin: 0; padding: .3rem .6rem; border: 0; border-radius: 8px; background: var(--ink); color: var(--bg); font-size: .85rem; overflow-wrap: anywhere; pointer-events: none; animation: appear .1s .3s backwards; }
+/* A reaction given at once, over its message. In sight also on one that's higher than the screen. */
+.popped { position: absolute; z-index: 1; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.popped > span { position: sticky; top: 30vh; bottom: 30vh; font-size: 3.5rem; line-height: 1; animation: popped .9s ease-out both; }
+@keyframes popped { 0% { opacity: 0; scale: .3; } 20% { opacity: 1; scale: 1.2; } 35%, 70% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1; } }
+@media (prefers-reduced-motion: reduce) { .popped > span { animation-name: popped-still; } }
+@keyframes popped-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .quick-reactions { display: flex; justify-content: space-between; padding: .25rem .75rem .5rem; border-bottom: 1px solid var(--line); }
 .sheet .quick-reactions button { width: 44px; min-height: 44px; padding: 0; border-radius: 99px; font-size: 1.5rem; text-align: center; }
 .sheet .quick-reactions button[aria-pressed=true] { background: var(--mine); }

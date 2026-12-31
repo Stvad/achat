@@ -58,6 +58,49 @@ export const useHold = (onHold: (() => void) | null) => {
   }
 }
 
+/** What can be pressed or picked has that tap for itself, however fast. So does what lies over a message. */
+const TAKES_TAPS = ':is(a, button, input, textarea, select, summary, label, audio, video, dialog, [role=button])'
+interface Tap { x: number; y: number; time: number }
+const isNear = (one: Tap, other: Tap, px: number) => Math.hypot(one.x - other.x, one.y - other.y) <= px
+const TAPS_APART_PX = 40
+
+/** Adds to the props of an element (those of `useHold`) that a finger or a pen can tap it twice. Not a mouse: two clicks select a word.
+ *  Nothing waits for the second tap, so whatever the first one does, it does at once. */
+export const useDoubleTap = (onDoubleTap: () => void, props: ReturnType<typeof useHold>) => {
+  const touch = useRef<Tap & {pointerId: number} | null>(null)
+  /** `nth` of several in a row. Only the second does something, or fast tapping would take it back and do it again. */
+  const last = useRef<Tap & {nth: number} | null>(null)
+  const forget = () => {
+    touch.current = null
+    last.current = null
+  }
+  return {
+    ...props,
+    onPointerDown: (event: PointerEvent) => {
+      props.onPointerDown?.(event)
+      const {pointerId, pointerType, isPrimary, clientX: x, clientY: y, timeStamp: time, target} = event
+      if (pointerType === 'mouse' || !isPrimary || (target as Element).closest(TAKES_TAPS)) return forget()
+      touch.current = {pointerId, x, y, time}
+    },
+    onPointerUp: (event: PointerEvent) => {
+      props.onPointerUp?.()
+      const [began, before] = [touch.current, last.current]
+      if (began?.pointerId !== event.pointerId) return
+      forget()
+      const end = {x: event.clientX, y: event.clientY, time: event.timeStamp}
+      if (end.time - began.time >= HOLD_MS || !isNear(began, end, MOVED_PX)) return
+      const isNext = before && began.time - before.time < SECOND_TAP_MS && isNear(before, end, TAPS_APART_PX)
+      const nth = isNext ? before.nth + 1 : 1
+      last.current = {...end, nth}
+      if (nth === 2) onDoubleTap()
+    },
+    onPointerCancel: () => {
+      props.onPointerCancel?.()
+      forget()
+    },
+  }
+}
+
 const SWIPE_PX = 56
 /** An iPhone goes back when a swipe starts at the edge of the screen. */
 const SCREEN_EDGE_PX = 24

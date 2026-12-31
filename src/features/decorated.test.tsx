@@ -37,7 +37,7 @@ const chat = standIn({
 })
 const all = [
   peopleFeature,
-  actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', inBar: '♥', run: () => done('thanked')}),
+  actionsFacet.of({about: 'message', id: 'thank', label: 'Thank', keys: 't', swipeIcon: '♥', byDoubleTap: true, inBar: '♥', run: () => done('thanked')}),
   change(actionsFacet, 'thank', (thank: MessageAction) => ({...thank, label: 'Thank them', run: at => { done('before'); return thank.run(at) }})),
   change(actionsFacet, 'leave', (leave: RoomAction) => ({...leave, label: 'Go', run: at => { done('before'); return leave.run(at) }})),
 ]
@@ -97,6 +97,35 @@ it('with a swipe also if the menu doesn’t have it', async () => {
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, quiet])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
   expect(row().querySelector('.swipe-icon')!.textContent).toBe('♥')
   expect(document.querySelector('[aria-label="Message options"]')).toBeNull()
+})
+
+let tappedAt = 0
+const tapTwice = async (on: Element) => {
+  tappedAt += 10_000
+  for (const type of ['pointerdown', 'pointerup', 'pointerdown', 'pointerup']) {
+    const event = new PointerEvent(type, {bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch'})
+    await act(async () => void on.dispatchEvent(Object.defineProperty(event, 'timeStamp', {value: tappedAt})))
+  }
+}
+it('with a double tap, by the last one that applies then', async () => {
+  let applies = true
+  const other = actionsFacet.of({about: 'message', id: 'other', label: 'Other', byDoubleTap: true, applies: () => applies, run: () => done('other')})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, other])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol></AppProvider>))
+  await tapTwice(row())
+  expect(done, 'beside the bubble').not.toHaveBeenCalled()
+  await tapTwice(row().querySelector('.bubble')!)
+  expect(done.mock.calls.flat()).toEqual(['other'])
+  applies = false // a setting that changed: nothing is drawn anew
+  await tapTwice(row().querySelector('.text, .bubble > :first-child')!)
+  expect(done.mock.calls.flat()).toEqual(['other', 'before', 'thanked'])
+})
+
+it('says why a double tap didn’t work', async () => {
+  vi.spyOn(console, 'warn').mockReturnValue()
+  const refused = actionsFacet.of({about: 'message', id: 'refused', label: 'Refused', byDoubleTap: true, run: async () => { throw new Error('This chat is closed.') }})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...all, refused])}><ol><MessageList roomId={ROOM} messages={[message]} /></ol><Shortcuts /></AppProvider>))
+  await tapTwice(row().querySelector('.bubble')!)
+  expect(document.querySelector('[role=alert]')!.textContent).toBe('This chat is closed.')
 })
 
 it('writes where the cursor is, also from a menu', async () => {

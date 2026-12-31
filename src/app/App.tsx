@@ -25,6 +25,7 @@ import {wayToInstall} from '@/features/installOffer'
 import {forgetKept, forgetNotifications, lookAtKept} from '@/features/messagePush'
 import {forgetWorkshop} from '@/features/changeThis/workshop'
 import {forgetDevicesQuiet} from '@/features/devices/quiet'
+import {forgetDefaultReaction} from '@/features/reactions/defaultReaction'
 import {forgetQuickReactions} from '@/features/reactions/quick'
 import {forgetSkinTone} from '@/features/reactions/skinTone'
 import {forgetReminderPushes} from '@/features/reminderPush'
@@ -219,7 +220,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
 const RESTART_AGAIN_MS = 10 * 60_000
 
 /** Forgets what features keep outside the engine's databases. */
-const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
+const outsideEngine = [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetMarks, forgetNotifications, forgetQuickReactions, forgetReached, forgetReactions, forgetReminderPushes, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop]
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
 const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. Before anybody signs in again, close achat everywhere, here too, and open it again.'
 /** A page that can't draw asks before it's loaded again. By itself that could go on forever. */

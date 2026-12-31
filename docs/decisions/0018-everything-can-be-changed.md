@@ -46,7 +46,7 @@ From Knowledge Medium come the single description, the one function that runs al
 | | Today, for our own features | To add |
 |---|---|---|
 | How a message looks, what's with it and beside it, and how messages are grouped | Yes | |
-| What people can do: menus, swiping, shortcuts, ⌘K | Yes | |
+| What people can do: menus, swiping, tapping twice, shortcuts, ⌘K | Yes | |
 | Panels, screens, banners, notices, settings | Yes | |
 | Text box | Controls, modes, suggestions, the plus, and other words for what's about to be sent (only for one's own, and shown before) | The box itself |
 | Row in the room list, order of the list, header of a room | What a row says under the name | A few named *parts* of the shell, which `change` can wrap or replace |

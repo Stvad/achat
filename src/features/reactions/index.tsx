@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChat} from '@/app/context'
-import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet} from '@/app/extensionPoints'
+import {backgroundFacet, messageBarFacet, messageExtrasFacet, messageMenuTopFacet, actionsFacet, settingsFacet} from '@/app/extensionPoints'
 import {useHold} from '@/app/gestures'
 import {dropSecondTap} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
@@ -9,24 +9,11 @@ import {loadEarly} from '../loadEarly'
 import {useKnownNames, useNames} from '../names'
 import {REACT_ICON} from '../messageIcons'
 import {useSeenOnScreen, useUnseen} from '../newReactions/seen'
+import {DefaultReactionSetting, Popped, reactAtOnce} from './atOnce'
+import {defaultReaction} from './defaultReaction'
+import {loadPicker, EmojiPicker} from './picker'
 import {asSent, pickToned, quickReactions, yours} from './quick'
 import './reactions.css'
-
-const NotLoaded = () => <p className="pad">The other emoji couldn’t be loaded. <button className="chip" onClick={() => location.reload()}>Reload achat</button></p>
-
-// The list of all emoji is most of this feature's size, so it has a file of its own.
-type Picker = typeof import('./EmojiPicker').default
-let loaded: Picker | undefined
-const loadPicker = async () => loaded ??= (await import('./EmojiPicker')).default
-
-/** Not `lazy`: that shows its fallback the first time even if the file is there, and React then keeps it for 300 ms. */
-const EmojiPicker: Picker = props => {
-  const [Shown, setShown] = useState<Picker | undefined>(() => loaded)
-  useEffect(() => {
-    if (!Shown) loadPicker().then(picker => setShown(() => picker), () => setShown(() => NotLoaded))
-  }, [Shown])
-  return Shown ? <Shown {...props} /> : <p className="quiet pad" aria-busy>Loading…</p>
-}
 
 const warn = (error: unknown) => console.warn('The reaction wasn’t sent', error)
 const pick = (chat: ChatApi, message: Message, key: string) => void pickToned(chat, message, key).catch(warn)
@@ -138,7 +125,13 @@ export const reactionsFeature = [
       Component: ({close}) => <AllEmoji byKeyboard message={message} chat={chat} close={close} />,
     }),
   }),
+  actionsFacet.of({
+    about: 'message', notIn: ['menu'], id: 'default-reaction', after: 'react', label: 'React with your default emoji, or take that back', keys: 'Shift+R', byDoubleTap: true,
+    applies: ({message, chat}) => defaultReaction() !== null && chat.reactions.canReact(message), run: reactAtOnce,
+  }),
+  settingsFacet.of({id: 'default-reaction', Component: DefaultReactionSetting}),
   backgroundFacet.of({id: 'load-emoji', start: loadEarly(loadPicker)}),
   messageExtrasFacet.of({id: 'reactions', place: 'below', Component: Reactions}),
+  messageExtrasFacet.of({id: 'popped-reaction', place: 'below', Component: Popped}),
   messageMenuTopFacet.of({id: 'quick-reactions', applies: (message, chat) => chat.reactions.canReact(message), Component: QuickReactions}),
 ]
