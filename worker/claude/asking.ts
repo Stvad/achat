@@ -304,12 +304,12 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
       await runs.askToStop({id: asking.run_id}, now)
       return refuse('Then I’ll leave it at that.', 'stopping')
     }
-    if (isTheirs || !there) return addressed ? refuse(earlier.every(isBy) ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
+    if (!there || isBy(there)) return addressed ? refuse(earlier.every(isBy) ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
   }
   const running = question ? whoAsked(earlier, question.run_id, now) : there
   if (running && isBy(running) && await passOn(desk, running, event, request, others)) return
   // If it has ended just now, a new one starts.
-  if (running && latest && !isBy(running) && await overhear(desk, latest, running, event, request, others, isInvited, !addressed)) return
+  if (running && latest && !isBy(running) && await overhear(desk, latest, running, event, request, others, isInvited, !addressed || saysToStop)) return
   if (question && text === '')
     return void await say(desk, thread, `wordless-${question.run_id}-${event.sender}`, 'My session here has ended, and I can’t take a picture alone for an answer to its question. Write a few words with it, and a new one goes on with that.', [event.sender])
   if (!addressed && !question) {
@@ -317,7 +317,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     const lastHeard = (run: Run) => run.heard_at ?? run.created_at
     const last = (await runs.inThread(thread)).reduce((a, b) => (lastHeard(b) >= lastHeard(a) ? b : a))
     // Once after each session and for each person, not after every “thanks”. Who stopped it knows.
-    if (last.stop_at === null && (running || earlier.some(isPending))) await say(desk, thread, `over-${lastHeard(last)}-${event.sender}`, 'Nobody has read that, because my session here has ended. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
+    if ((last.stop_at === null || !isBy(last)) && (running || earlier.some(run => isPending(run) || mayCallAgain(run, now)))) await say(desk, thread, `over-${lastHeard(last)}-${event.sender}`, 'Nobody has read that, because my session here has ended. To go on, write “@Claude …” here, which starts a new one.', [event.sender])
     return
   }
 

@@ -677,6 +677,27 @@ describe('a message in the thread', () => {
           expect(world.last().body).toContain('Nobody has read that')
         })
 
+        it('hears that nobody reads it, too, when somebody has stopped the older one', async () => {
+          await add(FRIEND, '@Claude in blue')
+          await world.session({state: 'leaving'})
+          await comeBack()
+          await add(OWNER, '@Claude stop')
+          world.rows("UPDATE claude_runs SET stop_at = NULL WHERE asker = '" + FRIEND + "'")
+          await world.session({key: world.briefs[0].chat_key, state: 'leaving'})
+          pass(1)
+          await add(FRIEND, 'and short')
+          expect(world.last().body).toContain('Nobody has read that')
+        })
+
+        it('has a “stop” with nothing of theirs left to stop reach the other', async () => {
+          await add(FRIEND, '@Claude in blue')
+          await world.session({state: 'leaving'})
+          await world.openPull({state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'})
+          const older = await comeBack()
+          await add(FRIEND, 'stop')
+          expect(await older()).toMatchObject({stop: false, follow_ups: [{text: '(by somebody else who may steer) stop'}]})
+        })
+
         it.each(['stop', '@Claude stop'])('stops their own with “%s”, whichever is the latest', async words => {
           await add(FRIEND, '@Claude in blue')
           const theirs = world.briefs[1].chat_key
@@ -729,6 +750,13 @@ describe('a message in the thread', () => {
       })
       await add(FRIEND, '@Claude in red')
       expect(texts(await world.session({key: world.briefs[0].chat_key}))).not.toContain('@Claude in red')
+    })
+
+    it('starts nothing with “@Claude stop” if the session ends at that moment', async () => {
+      world.invited.set(FRIEND, OWNER)
+      rightBefore('INSERT INTO claude_follow_ups', () => world.session({state: 'leaving'}))
+      await add(FRIEND, '@Claude stop')
+      expect(world.briefs).toHaveLength(1)
     })
 
     it('starts the next one, too, if the session ends at that moment', async () => {
@@ -886,6 +914,16 @@ describe('the end', () => {
       await add(who, 'in blue')
       expect(world.last()).toMatchObject({body: expect.stringContaining('Nobody has read that'), content: {'m.mentions': {user_ids: [who]}}})
     }
+  })
+
+  it('is said also if an older session that is only silent was merged, like the latest', async () => {
+    await world.openPull({state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'})
+    pass(25)
+    await add(OWNER, '@Claude in blue')
+    await world.openPull({number: 13, state: 'closed', merged_at: 'now', merge_commit_sha: 'merge-commit'})
+    await world.session({state: 'leaving'})
+    await add(OWNER, 'make it bold, too')
+    expect(world.last().body).toContain('Nobody has read that')
   })
 
   it('isn’t brought up again after somebody’s “stop”', async () => {
