@@ -18,7 +18,8 @@ it('lets someone without a role, and only for that, until it’s taken back, and
 
   const {chat: {roomExtensions}, untilItHas} = await open()
   await Promise.all([untilItHas(club), untilItHas(his)])
-  expect(await roomExtensions.forEveryone(club)).toEqual({isOn: false, mayDecide: true})
+  await soon(async () => expect(await roomExtensions.forEveryone(club)).toEqual({isOn: false, mayDecide: true}))
+  await soon(async () => expect((await roomExtensions.whoMayChange(his)).map(({id}) => id), 'or nobody would be anything there yet').toEqual([bob.getUserId()]))
   expect(await roomExtensions.forEveryone(his)).toEqual({isOn: false, mayDecide: false})
   await roomExtensions.setForEveryone(club, true)
   expect(await rules(), 'nothing else changes').toEqual({...before, events: {...before.events, [TYPE]: 0}})
