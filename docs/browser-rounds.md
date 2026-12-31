@@ -17,8 +17,8 @@ A scenario says itself that an hourly look is enough, in one line in its own fil
 Such a scenario still runs for a change that may touch what it's about (`scripts/browser/selection.mjs`), and the log of each part says which ones and why:
 
 - **its own file, and what that uses,**
-- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). A stylesheet counts for each that draws what uses it.
-- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs`, for the global stylesheet, the packages and the engine, for a file that was never recorded, and if nobody said since when, or the record is older than three weeks.
+- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`).
+- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs`, for any stylesheet, the packages and the engine, for a file that was never recorded, and if nobody said since when, or the record is older than three weeks.
 
 "Changed" means since the commit that a check compares with, which it names at the end of its title. A deploy counts on a check only if that commit is live by then (`scripts/already-checked.mjs`): what's only on `main` may have failed.
 

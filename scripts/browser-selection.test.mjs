@@ -6,7 +6,7 @@ const NOW = Date.parse('2027-01-10')
 const touched = {at: '2027-01-01', scenarios: ['place', 'media'], files: {'src/app/keepPlace.ts': ['place'], 'src/features/media/Picture.tsx': ['media'], 'src/chat/api.ts': [], 'public/sw/tap.js': ['media'], 'src/styles.css': ['media', 'place']}}
 const uses = scenario => new Set([`scripts/browser/${scenario}.scenario.mjs`, ...(scenario === 'media' ? ['src/chat/photos.testing.ts'] : [])])
 const whichRun = (changed, more = {}) => [...whyRun({
-  rare: ['media', 'place'], changed: changed?.map(path => (path.startsWith('+') ? {path: path.slice(1), isNew: true} : {path, isNew: false})) ?? null,
+  rare: ['media', 'place'], changed: changed.map(path => (path.startsWith('+') ? {path: path.slice(1), isNew: true} : {path, isNew: false})),
   everywhere: new Set(['scripts/browser/fixture.mjs', 'scripts/browser/times.json', 'vite.config.ts', 'shared/used.ts']), uses, touched, now: NOW, ...more,
 }).keys()].sort()
 const ALL = ['media', 'place']
@@ -18,18 +18,15 @@ it('runs what a change touches: the scenario itself, what it’s made of, and th
   expect(whichRun(['src/app/keepPlace.ts'])).toEqual(['place'])
   expect(whichRun(['src/chat/api.ts'])).toEqual([])
   expect(whichRun(['public/sw/tap.js'])).toEqual(['media'])
-  const withWorker = {uses: scenario => new Set(scenario === 'place' ? ['scripts/local-worker.mjs'] : [])}
-  expect([whichRun(['worker/reminders.ts'], withWorker), whichRun(['worker/index.test.ts'])]).toEqual([['place'], []])
 })
 
 it('runs none for what isn’t part of the app that these tests open', () => {
-  expect(whichRun(['docs/vision.md', 'AGENTS.md', 'worker/push.ts', 'scripts/merge.mjs', 'scripts/browser/core.scenario.mjs', 'engine-tests/pins.test.ts', 'src/app/keepPlace.test.tsx', 'src/app/x.fuzz.test.ts', 'eslint.config.js', '.github/workflows/fuzz-nightly.yml', 'scripts/browser/times.json'])).toEqual([])
+  expect(whichRun(['docs/vision.md', 'AGENTS.md', 'worker/push.ts', 'scripts/merge.mjs', 'scripts/browser/core.scenario.mjs', 'engine-tests/pins.test.ts', 'src/app/keepPlace.test.tsx', 'src/app/x.fuzz.test.ts', 'eslint.config.js', '.github/workflows/fuzz-nightly.yml'])).toEqual([])
 })
 
 it('runs all of them in any doubt', () => {
   for (const path of ['scripts/browser/fixture.mjs', 'vite.config.ts', 'shared/used.ts', 'src/engine/worker.ts', 'public/sw.js', 'index.html', 'package.json', 'engine/lock.json', '.github/workflows/check.yml', 'something/new.ts'])
     expect(whichRun([path]), path).toEqual(ALL)
-  expect(whichRun(null), 'nobody said what changed').toEqual(ALL)
   expect(whichRun([], {now: NOW + 13 * 24 * 3_600_000})).toEqual(ALL)
   expect(whichRun([], {touched: {...touched, scenarios: ['place']}}), 'nobody recorded it').toEqual(['media'])
 })

@@ -42,20 +42,20 @@ if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
 /** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
-const changedSince = commit => (commit ? readChanges(execFileSync('git', ['diff', '--name-status', '--no-renames', '-z', commit, 'HEAD'], {encoding: 'utf8', maxBuffer: 2 ** 28})) : null)
+const readChangesSince = commit => readChanges(execFileSync('git', ['diff', '--name-status', '--no-renames', '-z', commit, 'HEAD'], {encoding: 'utf8', maxBuffer: 2 ** 28}))
 const neededSince = (commit, names) => {
   const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
   const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
   const usedByScenario = new Map(rare.map(name => [name, usedBy(`scripts/browser/${name}.scenario.mjs`, read)]))
   const everywhere = new Set(['scripts/browser-test.mjs', 'vite.config.ts'].flatMap(file => [...usedBy(file, read)]))
-  const why = whyRun({rare, changed: changedSince(commit), everywhere, uses: name => usedByScenario.get(name), touched})
+  const why = whyRun({rare, changed: readChangesSince(commit), everywhere, uses: name => usedByScenario.get(name), touched})
   for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
   const left = rare.filter(name => !why.has(name))
   if (left.length) console.log(`browser-test: left to the hourly round, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
   return names.filter(name => !left.includes(name))
 }
 const usualNames = all.filter(name => !APART.includes(name))
-const chosen = only ?? (since === undefined ? usualNames : neededSince(since, usualNames))
+const chosen = only ?? (since ? neededSince(since, usualNames) : usualNames)
 
 const usual = () => partOf(chosen
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))

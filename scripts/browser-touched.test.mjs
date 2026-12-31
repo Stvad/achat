@@ -2,7 +2,7 @@
 import {existsSync, readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 import {whyRare} from './browser/selection.mjs'
-import {filesOf, linksOf} from './browser-touched.mjs'
+import {areOneBuild, filesOf, linksOf} from './browser-touched.mjs'
 
 const RARE = ['place', 'media']
 const USUAL = ['a', 'b', 'c', 'd']
@@ -22,16 +22,19 @@ it('goes by single branches, not only by whole functions', () => {
 })
 
 it('says nothing of a stand-in for another version', () => {
-  expect(linksOf({place: {'other.js': {'0-100': []}}}, RARE, originOf)).toEqual({links: {}, ran: {}, seen: new Set()})
+  expect(linksOf({place: {'other.js': {'0-100': []}}}, RARE, originOf)).toEqual({links: {}, seen: new Set()})
 })
 
 it('knows only files of which it’s sure', () => {
   const files = filesOf({
-    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'src/one.css', 'src/styles.css', 'src/lost.css'],
-    links: {'src/one.ts': new Set(['place'])}, ran: {'src/One.tsx': new Set(['place', 'media'])}, seen: new Set(['src/One.tsx']), elsewhere: new Set(['src/worker.ts']),
-    stylesheets: new Map([['src/one.css', ['src/One.tsx']], ['src/styles.css', ['src/main.tsx']]]),
+    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'public/sw/tap.js', 'public/sw/other.js'],
+    links: {'src/one.ts': new Set(['place', 'media'])}, seen: new Set(['src/one.ts', 'public/sw/tap.js']), elsewhere: new Set(['src/worker.ts']),
   })
-  expect(files).toEqual({'src/one.ts': ['place'], 'src/types.ts': [], 'src/one.css': ['media', 'place']})
+  expect(files).toEqual({'src/one.ts': ['media', 'place'], 'src/types.ts': [], 'public/sw/tap.js': []})
+})
+
+it('takes the machines’ records together only if they had the same build', () => {
+  expect([areOneBuild([['a-1.js', 'b-1.js'], ['b-1.js', 'a-1.js']]), areOneBuild([['a-1.js'], ['a-2.js']])]).toEqual([true, false])
 })
 
 const scenarios = readdirSync('scripts/browser').filter(file => file.endsWith('.scenario.mjs')).map(file => [file.replace('.scenario.mjs', ''), readFileSync(`scripts/browser/${file}`, 'utf8')])
@@ -43,11 +46,4 @@ it('finds every scenario that says so', () => {
 
 it.each(rare)('%s names only tests that there are for why it may wait for the hourly round', (_, reason) => {
   for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(['src/app', 'src/app/shortcuts', 'src/chat', 'scripts'].some(folder => existsSync(`${folder}/${name}`)), name).toBe(true)
-})
-
-it('has recorded what’s left to the round', () => {
-  expect(rare.length).toBeGreaterThan(0)
-  const touched = JSON.parse(readFileSync('scripts/browser/touched.json', 'utf8'))
-  // One that's missing runs always, and one too many is only out of date.
-  expect(touched.scenarios.filter(name => scenarios.some(([scenario]) => scenario === name)).length).toBeGreaterThan(0)
 })

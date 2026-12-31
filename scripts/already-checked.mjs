@@ -23,8 +23,7 @@ const readGitHub = async path => {
 }
 
 /** Why what checks this commit may not be what checked the code that's live, or null. */
-const findChange = async ({merged, read, readLive}) => {
-  const live = await readLive()
+const findChange = async ({merged, read, live}) => {
   if (!/^[0-9a-f]{40}$/.test(live)) return 'it isn’t clear what’s live'
   const {status, files} = await read(`compare/${live}...${merged}`)
   if (status !== 'ahead') return 'it doesn’t have all that’s live'
@@ -86,7 +85,7 @@ const findByPull = async ({before, merged, read, isLive}) => {
 const findReason = async given => {
   const live = await given.readLive()
   const isLive = async commit => ['ahead', 'identical'].includes((await given.read(`compare/${commit}...${live}`)).status)
-  const input = {...given, readLive: async () => live, isLive}
+  const input = {...given, live, isLive}
   const change = await findChange(input)
   if (change) return change
   const own = await findOwn(input)

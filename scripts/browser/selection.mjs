@@ -10,11 +10,6 @@ const GOOD_FOR_DAYS = 21
 /** Nothing in there gets into the app that these tests open, unless one of them or the build uses it. */
 const APART = /^(docs|engine-tests|eslint-rules|merge|scripts|worker)\/|^\.github\/workflows\/(?!check\.yml$)|\.md$|^eslint\.config\.js$|\.(test|testing)\.[cm]?[jt]sx?$/
 const RECORDED = /^(src|shared|public\/sw)\/|^public\/sw\.js$/
-/** Starts the real Worker, which it doesn't name as a file beside it. */
-const STARTS_WORKER = 'scripts/local-worker.mjs'
-const IN_WORKER = /^(worker|shared)\//
-/** Only spreads them over the machines. */
-const TIMES = 'scripts/browser/times.json'
 
 /** What `git diff --name-status --no-renames -z` says. Without renames, because a file that was moved counts under both names. */
 export const readChanges = text => {
@@ -41,18 +36,16 @@ export const usedBy = (file, read) => {
 
 /**
  * Why each of `rare` runs, by scenario. Those that are missing needn't.
- * `changed` is what differs from code that was checked: `{path, isNew}`. Null if that isn't known.
+ * `changed` is what differs from code that was checked: `{path, isNew}`.
  * `everywhere` and `uses` are what the tests as a whole and each scenario are made of, and `touched` is touched.json.
  */
 export const whyRun = ({rare, changed, everywhere, uses, touched, now = Date.now()}) => {
   const why = new Map()
   const run = (scenarios, reason) => scenarios.forEach(scenario => why.has(scenario) || why.set(scenario, reason))
-  if (!changed) run(rare, 'nobody said what changed')
-  else if (now - Date.parse(touched.at) > GOOD_FOR_DAYS * 24 * 3_600_000) run(rare, 'touched.json is too old')
+  if (now - Date.parse(touched.at) > GOOD_FOR_DAYS * 24 * 3_600_000) run(rare, 'touched.json is too old')
   run(rare.filter(scenario => !touched.scenarios.includes(scenario)), 'touched.json doesn’t know it')
-  for (const {path, isNew} of changed ?? []) {
-    run(rare.filter(scenario => uses(scenario).has(path) || (IN_WORKER.test(path) && uses(scenario).has(STARTS_WORKER))), `it’s made of ${path}`)
-    if (path === TIMES) continue
+  for (const {path, isNew} of changed) {
+    run(rare.filter(scenario => uses(scenario).has(path)), `it’s made of ${path}`)
     if (everywhere.has(path)) run(rare, `all are made of ${path}`)
     else if (APART.test(path)) continue
     // Something that changed as well has to use a new file, and counts for it.
