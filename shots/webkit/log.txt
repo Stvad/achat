@@ -1,0 +1,145 @@
+(node:5185) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[webkit] photo-size FAILED AssertionError [ERR_ASSERTION]: 2884358
+    at run (file:///home/runner/work/achat/achat/scripts/browser/photo-size.scenario.mjs:60:10)
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at process.processImmediate (node:internal/timers:541:9)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+} 
+The page said:
+
+---
+‹
+Secret plans
+
+Loading messages…
+
++
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+[webkit] video-size: a video gets smaller by itself, plays the right way up, and says neither where it was taken nor with what
+[webkit] photo-measure: Apple iPhone 5.jpg: High quality, 875 KB | Smaller, 407 KB | Original, 2.4 MB | 3755 ms in webkit
+[webkit] video-size: it can go as it is, without the place
+[webkit] media: several pictures go out in order, with size, blurhash, an encrypted thumbnail and a caption
+[webkit] media: someone can be tagged in a caption
+[webkit] photo-measure: Apple iPhone 6 plus.jpg: High quality, 1.5 MB | Smaller, 724 KB | Original, 3.7 MB | 2269 ms in webkit
+[webkit] video-size: a long one goes on above the text box, holds nothing up, and keeps the place where the chat does
+[webkit] media: a picture has its space before it’s there
+[webkit] photo-measure: Apple iPhone 6.jpg: High quality, 1.1 MB | Smaller, 528 KB | Original, 2.6 MB | 1981 ms in webkit
+[webkit] media: the viewer zooms, swipes between pictures, warns like the conversation, and closes with the back button
+[webkit] video-size: one that achat was closed over is there again, and is made smaller then
+[webkit] media: pictures can be pasted and dropped, and nothing goes out without asking
+[webkit] video-size: it’s tried again when the browser breaks it off, and goes as it is if that doesn’t help
+[webkit] photo-measure: Google Pixel 2.jpg: High quality, 2.0 MB | Smaller, 608 KB | Original, 4.4 MB | 4000 ms in webkit
+[webkit] video-size: what’s chosen in Settings counts for the next video
+browser-test: webkit video-size passed (32.3s)
+[webkit] media: on a computer, what’s typed after pasting a picture is its caption
+[webkit] photo-measure: Samsung GT-I9505 (Galaxy S4).jpg: High quality, 543 KB | Smaller, 240 KB | Original, 1.9 MB | 2399 ms in webkit
+[webkit] photo-measure: Samsung SM-G900F (Galaxy S5).jpg: High quality, 1.5 MB | Smaller, 545 KB | Original, 5.0 MB | 3712 ms in webkit
+[webkit] media: a photo goes without the place it was taken, unless this chat keeps it
+[webkit] photo-measure: Samsung SM-G935L (Galaxy S7 Edge).jpg: High quality, 1.2 MB | Smaller, 340 KB | Original, 4.2 MB | 2718 ms in webkit
+[webkit] media: a PNG goes without a place that is compressed
+[webkit] forward: a picture can be forwarded from its menu, and going back leads to where it was
+[webkit] forward: and from the viewer, where cancelling sends nothing
+[webkit] forward: a forwarded photo gets the same question about its place
+[webkit] media: a picture that may tell where it was taken, in a way that can’t be taken out, goes only after a yes
+[webkit] forward: one from a thread goes to the other conversation itself, and going back leads to the thread
+[webkit] media: while files are looked through, the dialog says so and can be cancelled, and says at once when one is too large
+[webkit] photo-measure: Samsung SM-G950F (Galaxy S8).jpg: High quality, 1.8 MB | Smaller, 671 KB | Original, 23.0 MB | 4942 ms in webkit
+[webkit] forward: a text goes in the text box of the other conversation, as a quote
+browser-test: webkit forward passed (21.0s)
+[webkit] media: a picture stays open while it’s sent
+[webkit] media: an upload shows how far it is, and can be cancelled
+[webkit] photo-measure: Samsung SM-N910F (Galaxy Note 4).jpg: High quality, 1.9 MB | Smaller, 488 KB | Original, 6.5 MB | 3490 ms in webkit
+[webkit] media: a video shows its first frame, and plays
+[webkit] media: a PDF opens in a tab of its own, and what only says that it’s one doesn’t
+browser-test: webkit media passed (59.0s)
+[webkit] photo-measure: Samsung SM-N950F (Note 8).jpg:  | 2807 ms in webkit
+[webkit] drafts: after a reload, a reply is still there with what it answers
+[webkit] share: can’t be shared to, so there’s nothing to test
+browser-test: webkit share passed (1.4s)
+[webkit] drafts: after achat was ended, a change to a message is still there, and so is the draft beside it
+[webkit] drafts: what was typed is the caption of files added after it, and back in the text box without them
+[webkit] drafts: files that were picked are still there, with their caption
+[webkit] drafts: a file that was cancelled or sent never comes back, even when achat ends before it’s deleted
+[webkit] drafts: this build can’t record, so recordings aren’t tested here
+[webkit] drafts: on a device that is full, text says that it isn’t kept, until it is
+[webkit] drafts: files that wait in a thread show outside it, after a reload too, until they’re gone
+[webkit] drafts: a thread keeps what’s half written in it apart from its room
+[webkit] drafts: a draft goes along to another tab and back
+[webkit] photo-measure FAILED locator.click: Timeout 40000ms exceeded.
+Call log:
+  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: 'Cancel' })
+
+    at run (/home/runner/work/achat/achat/scripts/browser/photo-measure.scenario.mjs:21:57)
+    at async attempt (/home/runner/work/achat/achat/scripts/browser-test.mjs:93:5)
+    at async withHomeserver (/home/runner/work/achat/achat/scripts/browser-test.mjs:56:12) {
+  log: [
+    "  - waiting for getByRole('dialog', { name: 'Send files' }).getByRole('button', { name: 'Cancel' })"
+  ],
+  name: 'TimeoutError'
+} 
+The page said:
+
+---
+‹
+Secret plans
+Start of the conversation
+Today
+“bob-webkit-photo-measure” joined
+New messages
+bob-webkit-photo-measure
+written before achat existed
+9:53 AM
+⋯
++
+Failed to load resource: the server responded with a status of 404 (Not Found)
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events:decrypt_room_event{room_id="!Qe8x0fYb48QpSfA3R2LVDtBspMShTB7L1AHAiLs
+Failed to load resource: the server responded with a status of 404 (Not Found)
+WARN rpc{method="auth.login" method=GET method=GET method=GET method=GET}:login{method="identifier and password" method=GET method=GET method=POST method=POST method=GET method=GET method=GET method=GET}:retry_decryption_for_events: matrix_sdk::event_cache::redecryptor: Failed to redecrypt an event 
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+Failed to load resource: the server responded with a status of 404 (Not Found)
+[webkit] drafts: half-filled forms are still there, and so is a time for a reminder
+[webkit] drafts: after the server signed this device out, the draft is there on signing in again
+[webkit] drafts: signing out says that it deletes drafts, and does
+browser-test: webkit drafts passed (65.6s)
+browser-test: FAIL
