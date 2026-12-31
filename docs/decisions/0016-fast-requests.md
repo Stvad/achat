@@ -115,20 +115,20 @@ Two things were tried and brought nothing: more unit tests at once on a machine,
 
 ## Only the browser tests that a change needs
 
-38 of the 123 scenarios, a third of the browser time, are run by the rounds on `main` as well, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
+38 of the 93 scenarios, almost half of the browser time, are run by the rounds on `main` as well, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
 
-Measured by putting the last 160 merges through the rule: a change needs 16 of 101 machine-minutes less on average. 51 of the 160 run at most five of the 38, and 69 run all: 27 for a stylesheet or a file that nobody recorded, 25 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
+Measured by putting the last 160 merges through the rule: a change needs 16 of 76 machine-minutes less on average. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
 
 How many machines are worth it now, from the same kind of replay as above, with today's changes and lengths. Minutes, the median and the slowest tenth:
 
 | Parts for each browser | A check | Before a merge | A deploy |
 |---|---|---|---|
-| 5, all scenarios for each change (before) | 7.1 / 34.1 | 10.3 / 22.9 | 6.2 / 16.5 |
-| 3, one at a time | 9.5 / 58.3 | 8.4 / 13.5 | 7.6 / 10.9 |
-| 3, two at a time | 7.7 / 19.4 | 9.3 / 19.3 | 7.8 / 14.1 |
-| 4, one at a time | 7.0 / 39.7 | 7.9 / 15.3 | 6.3 / 9.7 |
-| **5, one at a time** | 5.8 / 21.9 | 8.4 / 18.6 | 5.6 / 11.2 |
-| 6, one at a time | 5.1 / 22.2 | 8.9 / 23.4 | 5.1 / 12.9 |
+| 5, all scenarios for each change (before) | 5.9 / 23.6 | 7.9 / 22.4 | 5.2 / 12.2 |
+| 3, one at a time | 6.8 / 30.0 | 6.6 / 11.8 | 5.7 / 8.4 |
+| 3, two at a time | 6.0 / 17.3 | 6.8 / 13.4 | 5.8 / 8.9 |
+| 4, one at a time | 5.7 / 20.0 | 6.7 / 15.2 | 5.2 / 8.7 |
+| **5, one at a time** | 5.4 / 18.3 | 6.5 / 17.7 | 5.1 / 9.2 |
+| 6, one at a time | 5.4 / 18.9 | 6.7 / 19.6 | 5.1 / 10.1 |
 
 So it stays at five. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
 
