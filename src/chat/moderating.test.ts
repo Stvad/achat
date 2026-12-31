@@ -12,7 +12,7 @@ const setUp = (...answers: (boolean | Error | Promise<boolean>)[]) => {
   const permissions = vi.fn(async () => {
     const answer = await (answers.length > 1 ? answers.shift()! : answers[0])
     if (answer instanceof Error) throw answer
-    return {can_redact_others: answer}
+    return {can_redact_others: answer, can_pin: !answer}
   })
   const {engine, emit, listeners} = fakeEngine({members: {permissions}})
   let gap: (roomId: string) => void = () => {}
@@ -28,6 +28,16 @@ it('knows whether you may delete what others wrote, once the room is open', asyn
   await vi.waitFor(() => expect(moderating.mayDeleteOthers(ROOM)).toBe(true))
   expect(changed).toHaveBeenCalledOnce()
   expect(moderating.mayDeleteOthers('!other:x')).toBe(false)
+})
+
+it('knows whether you may pin messages, apart from that', async () => {
+  const {moderating, emit} = setUp(false, true)
+  expect(moderating.mayPin(ROOM)).toBe(false)
+  moderating.look(ROOM)
+  await vi.waitFor(() => expect(moderating.mayPin(ROOM)).toBe(true))
+  // The engine can have a room before it has all that says who may do what.
+  emit({type: 'power_levels_changed', room_id: ROOM})
+  await vi.waitFor(() => expect([moderating.mayPin(ROOM), moderating.mayDeleteOthers(ROOM)]).toEqual([false, true]))
 })
 
 it.each<[string, (now: ReturnType<typeof setUp>) => void]>([

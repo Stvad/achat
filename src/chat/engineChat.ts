@@ -394,7 +394,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     places: createPlaces(core),
     drafts,
     replies: replies.api,
-    pins: createPins(core, {quotesOf, lookAgain: replies.lookAgain}),
+    pins: createPins(core, {quotesOf, lookAgain: replies.lookAgain, mayPin: moderating.mayPin}),
     outbox: {
       ...outbox,
       drop: async message => {

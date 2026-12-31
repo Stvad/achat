@@ -1,17 +1,17 @@
 import type {ChatCore} from './core'
 
-/** Whether this account may delete what others wrote, in the rooms that were opened. Known before anyone asks: in a menu
+/** What this account may do to others' messages, in the rooms that were opened: delete them, and pin any for everyone. Known before anyone asks: in a menu
  *  that's open already, "Delete" would come under the finger. */
 export const createModerating = ({engine, engine: {rpc}, changed, onGap, onDispose}: ChatCore) => {
-  const rooms = new Map<string, {may: boolean; asked: number}>()
+  const rooms = new Map<string, {mayDelete: boolean; mayPin: boolean; asked: number}>()
   const ask = async (roomId: string) => {
     const room = rooms.get(roomId)
     if (!room) return
     const mine = ++room.asked
     try {
-      const {can_redact_others: may} = await rpc.members.permissions({room_id: roomId})
-      if (room.asked !== mine || room.may === may) return
-      room.may = may
+      const {can_redact_others: mayDelete, can_pin: mayPin} = await rpc.members.permissions({room_id: roomId})
+      if (room.asked !== mine || (room.mayDelete === mayDelete && room.mayPin === mayPin)) return
+      Object.assign(room, {mayDelete, mayPin})
       void changed()
     } catch (error) {
       console.warn('What you may do in the room isn’t known', error)
@@ -25,9 +25,10 @@ export const createModerating = ({engine, engine: {rpc}, changed, onGap, onDispo
   return {
     /** Call it whenever a room is opened. */
     look: (roomId: string) => {
-      if (!rooms.has(roomId)) rooms.set(roomId, {may: false, asked: 0})
+      if (!rooms.has(roomId)) rooms.set(roomId, {mayDelete: false, mayPin: false, asked: 0})
       void ask(roomId)
     },
-    mayDeleteOthers: (roomId: string) => rooms.get(roomId)?.may ?? false,
+    mayDeleteOthers: (roomId: string) => rooms.get(roomId)?.mayDelete ?? false,
+    mayPin: (roomId: string) => rooms.get(roomId)?.mayPin ?? false,
   }
 }
