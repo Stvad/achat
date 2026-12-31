@@ -4,7 +4,7 @@ import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
 import {type Achat, pause, people, reads, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, isSigned, nowOf, requestsTo, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
-import {deafen, holdBack} from './network.ts'
+import {deafen, hold} from './network.ts'
 import {FOREIGN_BACKUP, post, untilHeard, untilKnowsDevice, verificationStep} from './shared.ts'
 
 const at = (achat: Achat) => ({achat, id: achat.me.session.device_id, verification: achat.chat.verification})
@@ -211,13 +211,13 @@ it('verifies the other device all the same if it’s called off once both said t
   const {alice, roomId, phone, old, fresh, rowOf, ask, compare} = await phoneAndNewDevice()
   await ask()
   await compare()
-  const signing = holdBack(phone, ({url}) => url.includes('/keys/signatures/upload'))
+  const signing = hold(phone, ({url}) => url.includes('/keys/signatures/upload'))
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
   await signing.asked
   expect(nowOf(old.verification)).toEqual({step: 'matched', isSlow: false})
   old.verification.stop()
   expect(await isSigned(alice, alice.getUserId()!, fresh.id)).toBe(false)
-  signing.release()
+  signing()
   await untilHeard(alice, 'the signature', () => isSigned(alice, alice.getUserId()!, fresh.id))
   await soon(async () => expect((await rowOf())?.verified).toBe(true))
   await untilIt(fresh.verification, DONE)

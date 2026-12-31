@@ -1,6 +1,6 @@
 // What the tests here share: people on a homeserver, and achat on a device of Alice's.
 import {afterEach, beforeEach, expect, inject, onTestFinished, vi} from 'vitest'
-import {encryption, PASSWORD, post, setUpPeople, untilHeard} from './shared.ts'
+import {encryption, PASSWORD, post, setUpPeople, untilHeard, untilKnowsDevice} from './shared.ts'
 import {createDevice} from './world.ts'
 
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
@@ -29,7 +29,7 @@ export const deviceOf = (user: string) => {
   const phone = createDevice(bundles)
   /** achat, freshly started there. */
   const open = async () => {
-    const {achat, run, close} = phone.openPage()
+    const {achat, run, close, skip} = phone.openPage()
     onTestFinished(close)
     const engine = achat.startEngine()
     engine.onCrash(why => crashed.reject(new Error(`The engine crashed: ${why}`)))
@@ -51,7 +51,7 @@ export const deviceOf = (user: string) => {
       })
     }
     return {
-      me, engine, chat, recovery: achat.recovery, page: {achat, run}, untilServerKnowsIt, untilItHears: phone.untilItHears,
+      me, engine, chat, recovery: achat.recovery, page: {achat, run}, skip, untilServerKnowsIt, untilItHears: phone.untilItHears,
       unlockWith: async (key: string) => {
         await untilServerKnowsIt()
         return achat.recovery.unlockWithRecoveryKey(me, key)
@@ -70,7 +70,6 @@ export const deviceOf = (user: string) => {
   }
   return {phone, open}
 }
-export type Phone = ReturnType<typeof deviceOf>['phone']
 /** achat, open on somebody's device. */
 export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
 /** Only what the first one sends after that is encrypted for the device of the second. Open that one after `untilItHears` of the first. */
@@ -103,14 +102,17 @@ export const people = async () => {
     const {phone, open: start} = deviceOf(all.me)
     const open = async () => {
       const achat = await start()
-      const {me} = achat
+      const {user_id, device_id} = achat.me.session
+      const untilKnownTo = async (client: typeof bob) => {
+        await achat.untilServerKnowsIt()
+        await untilKnowsDevice(client, user_id, device_id, 20_000) // four times that on GitHub, and still less than a test may take
+      }
       return {
         ...achat,
         /** What he sends before that isn't encrypted for this device. */
-        untilBobKnowsIt: async () => {
-          await achat.untilServerKnowsIt()
-          await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id), 30_000)
-        },
+        untilBobKnowsIt: () => untilKnownTo(bob),
+        /** The same for Alice's other app. */
+        untilHerOtherAppKnowsIt: () => untilKnownTo(alice),
         unlock: () => achat.unlockWith(all.recoveryKey),
       }
     }
@@ -128,4 +130,5 @@ export const people = async () => {
   }
   return {...all, homeserver, phone, open, another, newRoom}
 }
+export type Phone = ReturnType<typeof createDevice>
 export type Achat = Awaited<ReturnType<Awaited<ReturnType<typeof people>>['open']>>

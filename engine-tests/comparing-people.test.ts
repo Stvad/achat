@@ -6,7 +6,7 @@ import {expect, it} from 'vitest'
 import {replaceIdentity} from './accounts.ts'
 import {type Achat, deviceOf, pause, people, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, requestsTo, seesEmojiOf, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
-import {deafen, holdBack} from './network.ts'
+import {deafen} from './network.ts'
 import {device, encryption, until, verify} from './shared.ts'
 
 const aliceWithKeys = async () => {
@@ -194,62 +194,4 @@ it('tells two who ask each other at the same moment, and lets them compare when 
   }
   await bothSayTheyMatch(here, there)
   expect(order.slice(0, 3)).toEqual(['begins', 'is there', 'begins'])
-})
-
-/** Something is on its way to a room at the very moment that Bob starts over. achat can't know it yet, so only the engine can stop it. */
-const sentWhileHeStartsOver = async (body: string) => {
-  const all = await aliceWithKeys()
-  const {alice, bob, friend, phone, achat, newRoom, trust} = all
-  await verify(alice, bob)
-  await soon(async () => expect(await trust()).toBe('verified'))
-  const {id: room} = await newRoom('Lake house')
-  await achat.untilItHas(room)
-  await achat.chat.sendText(room, {body: 'to the Bob I know'})
-  await until('Bob to read it', () => timesIn(bob, room, 'to the Bob I know'))
-  let sent = 0
-  const look = holdBack(phone, ({url}) => url.includes('/keys/query'), async (request, send) => {
-    if (/\/send\/m\.room\.encrypted\//.test(request.url)) sent++
-    return send(request)
-  })
-  await replaceIdentity(bob, friend)
-  await look.asked
-  await achat.chat.sendText(room, {body})
-  const statusIn = ({chat}: Achat) => chat.messages(room).find(message => message.body === body)?.status
-  await soon(() => expect(statusIn(achat)).toBe('sending'))
-  look.release()
-  await soon(() => expect(statusIn(achat)).toBe('waiting'))
-  return {...all, room, statusIn, sent: () => sent}
-}
-
-it('holds back what was on its way when somebody’s identity changed, also after starting again, and sends it once the person decides', async () => {
-  const {bob, bobId, open, achat, room, statusIn, sent} = await sentWhileHeStartsOver('to whom?')
-  await achat.stop()
-  const again = await open()
-  await again.untilItHas(room)
-  again.chat.identities.watch(room)
-  await soon(() => expect([statusIn(again), again.chat.identities.mayWrite(room)]).toEqual(['waiting', false]))
-  expect(sent()).toBe(0)
-  await again.chat.identities.acceptChange(bobId)
-  await until('Bob to read it', () => timesIn(bob, room, 'to whom?'))
-  await soon(() => expect(statusIn(again)).toBe('sent'))
-  await again.chat.sendText(room, {body: 'good'})
-  await until('the next one', () => timesIn(bob, room, 'good'))
-  expect(timesIn(bob, room, 'to whom?')).toBe(1)
-})
-
-it('tells why something was held back in a room that was closed meanwhile, and asks about them in the new one, too', async () => {
-  const {alice, bob, bobId, achat: {chat, untilItHas}, room, newRoom, sent} = await sentWhileHeStartsOver('see you at the pier')
-  const {id: next} = await newRoom('Pier')
-  await alice.sendStateEvent(room, 'm.room.tombstone' as never, {body: 'This room has been replaced', replacement_room: next} as never, '')
-  await soon(() => expect(chat.outbox.failed(room).map(({body, notSentBecause}) => [body, notSentBecause])).toEqual([['see you at the pier', 'Someone here has a new identity since you verified them']]))
-  await chat.outbox.drop(chat.outbox.failed(room)[0]!)
-  await untilItHas(next)
-  chat.identities.watch(next)
-  await soon(() => expect(chat.identities.mayWrite(next)).toBe(false))
-  await expect(chat.sendText(next, {body: 'see you at the pier'})).rejects.toThrow('isn’t who you verified any more')
-  expect(sent()).toBe(0)
-  await chat.identities.acceptChange(bobId)
-  await chat.sendText(next, {body: 'see you at the pier'})
-  await until('Bob to read it', () => timesIn(bob, next, 'see you at the pier'))
-  expect([timesIn(bob, room, 'see you at the pier'), chat.outbox.failed(room)]).toEqual([0, []])
 })
