@@ -137,5 +137,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await until('the room’s colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
   await shot('two-themes')
   assert.equal(await page.locator('.conversation .bar .name').evaluate(element => getComputedStyle(element).color), 'rgb(34, 36, 31)', 'nothing of a theme that was left out')
+  const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
+  assert.notEqual(await bars('.timeline'), await bars('html'), 'nor in the scrollbar')
   step('a theme that doesn’t go with the room’s leaves nothing behind in there')
 }

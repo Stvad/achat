@@ -19,10 +19,11 @@
   --on-accent: var(--own-on-accent);
   --mine: var(--own-mine);
   --error: light-dark(#a3341f, #f0a08e);
-  /* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. */
-  scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent;
   font: 16px/1.45 system-ui, sans-serif;
 }
+/* Not `::-webkit-scrollbar`: with that, a Mac shows one all the time, also where they'd float and fade. Again for a room, because what's inherited
+   is the finished colour. */
+:root, .room { scrollbar-color: color-mix(in srgb, var(--quiet) 55%, transparent) transparent; }
 /* What the text box keeps free at the bottom of the screen. Nothing while a keyboard is there (`keyboardRoom.ts`), although the browser still reports it. */
 html { --below: env(safe-area-inset-bottom); }
 html[data-keyboard] { --below: 0px; }
@@ -281,9 +282,9 @@ label.switch input { flex: none; width: 1.35rem; height: 1.35rem; accent-color: 
   html[data-keyboard=bar] .shell > nav { margin-bottom: calc(-1 * var(--keyboard)); }
 }
 
-/* What a room's theme leaves out is achat's own, as `contrast.ts` judged it. Otherwise it came from the person's theme, also where that one was
-   left out because the two can't be read together. */
-.room[data-themed] {
+/* What themes leave out in a room is achat's own, as `contrast.ts` judged it. `RoomView` puts all that counts there on the room itself, the person's
+   included. Without this, a theme of the person's that was left out there would still come from the page. */
+.room {
   --bg: var(--own-bg);
   --panel: var(--own-panel);
   --ink: var(--own-ink);
