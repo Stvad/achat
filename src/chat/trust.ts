@@ -2,6 +2,8 @@ import type {MessageShieldView} from '@/engine/generated/protocol'
 import type {TrustIssue} from './api'
 import type {ChatCore} from './core'
 
+export const NOT_ENCRYPTED = 'Not encrypted'
+
 const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   authenticity_not_guaranteed: 'Unlocked later, so this device can’t check who wrote it',
   unknown_device: 'Sent from an unknown or deleted device',
@@ -9,7 +11,7 @@ const SHIELD_TEXT: Record<MessageShieldView['code'], string> = {
   unverified_identity: 'You haven’t verified this person',
   verification_violation: 'The sender’s identity changed since you verified it',
   mismatched_sender: 'The sender doesn’t match the device that encrypted this',
-  sent_in_clear: 'Not encrypted',
+  sent_in_clear: NOT_ENCRYPTED,
 }
 
 /** What the sign for a key that came later says once it's tapped, after its text above. The key came from the backup, or

@@ -262,7 +262,7 @@ it('goes away once achat is on the screen', async () => {
   expect(now()).toEqual([])
 })
 
-const proven = async () => true
+const [proven, unproven] = [async () => true, async () => false]
 it('is taken down once it was seen, here or elsewhere, or taken back, and a message’s stays', async () => {
   /** `to` which messages, or null if that isn't known. */
   const room = (unreadReactions, unread = 1) => [{id: GROUP, unread, unreadInRoom: unread, unreadReactions, threads: []}]
@@ -276,12 +276,15 @@ it('is taken down once it was seen, here or elsewhere, or taken back, and a mess
   await seen.act(() => clearReadNotifications(room(['$mine']), proven, unreadPlaces(room(['$mine']))))
   expect(seen.now()).toHaveLength(2)
   await seen.react('👏', {to: '$other'})
-  await seen.act(() => clearReadNotifications(room(null, 0), proven)) // the message’s stays too: until it’s known, the number can be too low
+  await seen.act(() => clearReadNotifications(room(null, 0), unproven)) // the number can be too low
   expect(seen.now()).toHaveLength(3)
   await seen.act(() => clearReadNotifications(room(['$other']), proven))
   expect(seen.now().map(([, body]) => body), 'only the one that was taken back').toEqual(['New message from Ann', 'Ann reacted 👏'])
   await seen.act(() => clearReadNotifications(room([]), proven))
   expect(seen.now().map(([, body]) => body)).toEqual(['New message from Ann'])
+  const unsure = await start()
+  await unsure.act(() => clearReadNotifications(room(null, 0), proven))
+  expect(unsure.now().map(([, body]) => body), 'a message that was surely read has nothing to wait for').toEqual(['Ann reacted 👍\n“I bring the boat”'])
   const early = await start()
   await early.act(() => clearReadNotifications(room([]), proven, new Set()))
   expect(early.now(), 'achat may not have heard of it yet').toHaveLength(2)
