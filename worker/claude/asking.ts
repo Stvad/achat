@@ -184,7 +184,7 @@ const overhear = async (desk: Desk, latest: Run, running: Run | undefined, event
     await runs.waitBecause(running, OTHERS_WORDS) // before the session can get them
     if (await runs.addFollowUp(running, words)) return true
   }
-  if (keeps) await runs.keepAside(latest, words, now)
+  if (keeps) await runs.keepAside(running ?? latest, words, now) // the one that it's marked for
   return keeps
 }
 
@@ -246,32 +246,29 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   const latest = earlier.findLast(({state}) => state !== 'failed')
   if (!latest && !addressed) return
   const isBy = (run: Run | undefined) => owner || run?.asker === event.sender
-  // Its session may be at work, and doesn't have this.
-  if (!earlier.length && !history.every(isBy)) return refuse('Somebody asked for something here before I saw this. Please write it again.')
   const isInvited = await mayAsk(desk, event.sender, event.sentAt)
   /** Whether they can have a new session start here, whoever asked before. It counts as their own request. */
   const mayStart = addressed && isInvited
   const there = whoIsThere(earlier, mayStart, now)
-  // Several people may have asked in one thread. What counts is whose session would get this.
-  const isTheirs = !latest || isBy(there ?? latest)
   // Only what was written after it can answer it, also if somebody has us look at an old message again.
   /** What's said after the name in a voice message. Null if nobody said it, or wrote “@Claude” instead. */
   const spoken = isVoice(event) && text !== null ? afterName(text) : null
   // Whoever speaks says the name before an answer, too. To write “@Claude”, somebody has to mean something new.
   let question = (addressed && spoken === null) || !isBy(latest) ? null : await runs.openQuestion(thread, event.sentAt)
   const isOpen = question !== null || earlier.some(run => run.ended_at === null || isPending(run))
-  if (!isTheirs) {
+  const saysToStop = text !== null && (isVoice(event) ? saysStop(spoken ?? text) || isStop(text, true) : isStop(text, addressed))
+  // Several people may have asked in one thread. What counts is whose session would get this, and if it's an answer or a “stop”, whose it's for.
+  const isTheirs = !latest || question !== null || isBy(there ?? latest)
+    || (saysToStop && isInvited && earlier.some(run => isBy(run) && (run === latest || mayCallAgain(run, now))))
+  if (!isTheirs && !mayStart) {
     if (await runs.byEvent(event.id) || await runs.hasFollowUp(event.id)) return
-    if (!mayStart || there) {
-      const notYours = `Nobody is at work in this thread. The next session here gets what you wrote${isInvited ? '. To start it, write “@Claude …” here.' : ', but only the owner and members invited by the owner can start one.'}`
-      // A silent one may still call, and then gets it. But they shouldn't wait for that.
-      if (addressed && !(there && isListening(there, now))) await refuse(notYours)
-      // Whoever asked here before, and may not know that somebody else has gone on with it. Once for each session.
-      else if (!addressed && !there && isOpen && history.some(run => run.asker === event.sender))
-        await say(desk, thread, `theirs-${history.at(-1)!.id}-${event.sender}`, notYours, [event.sender])
-      // If the session has ended just now, a new one starts below.
-      if (await overhear(desk, latest!, there, event, request, others, isInvited, !mayStart)) return
-    }
+    const notYours = `Nobody is at work in this thread. The next session here gets what you wrote${isInvited ? '. To start it, write “@Claude …” here.' : ', but only the owner and members invited by the owner can start one.'}`
+    // A silent one may still call, and then gets it. But they shouldn't wait for that.
+    if (addressed && !(there && isListening(there, now))) await refuse(notYours)
+    // Whoever asked here before, and may not know that somebody else has gone on with it. Once for each session.
+    else if (!addressed && !there && isOpen && history.some(run => run.asker === event.sender))
+      await say(desk, thread, `theirs-${history.at(-1)!.id}-${event.sender}`, notYours, [event.sender])
+    return void await overhear(desk, latest, there, event, request, others, isInvited)
   }
   if (!addressed && latest) {
     const answered = answers === null ? null : await matrix.event(answers)
@@ -289,14 +286,17 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return addressed ? refuse('I take requests from the owner and current members invited by the owner.') : undefined
 
   // First of all, whatever becomes of it: it may be an objection to a change that would go in by itself.
-  await runs.written(thread, event.id, event.sentAt)
+  if (isTheirs || !there) await runs.written(thread, event.id, event.sentAt)
   const known = await runs.byEvent(event.id)
   if (known) {
     const note = known.answered_at === null ? (await read(desk, event, thread, request.refersTo, others)).note : ''
     return void await answer(desk, known, note && `\n${note}`)
   }
   if (await runs.hasFollowUp(event.id)) return
-  if (text !== null && (isVoice(event) ? saysStop(spoken ?? text) || isStop(text, true) : isStop(text, addressed))) {
+  // By the clock of its homeserver, it's older than somebody else's request, whose session is at work.
+  if (addressed && !there && history.some(run => !earlier.includes(run) && !isBy(run) && isListening(run, now)))
+    return refuse('Somebody else has just started a session here. Please write that again, and it gets it.')
+  if (saysToStop) {
     const stopping = await stop(desk, earlier.filter(isBy))
     if (stopping) return refuse(stopping, 'stopping')
     const asking = question ?? (isBy(latest) ? await runs.openQuestion(thread, event.sentAt) : null)
@@ -304,10 +304,12 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
       await runs.askToStop({id: asking.run_id}, now)
       return refuse('Then I’ll leave it at that.', 'stopping')
     }
-    return addressed ? refuse(isTheirs ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
+    if (isTheirs || !there) return addressed ? refuse(isTheirs ? 'Nothing is running in this thread.' : 'Nothing that you asked for is running in this thread. Only whoever asked for something and the owner can stop it.') : undefined
   }
   const running = question ? whoAsked(earlier, question.run_id, now) : there
-  if (running && await passOn(desk, running, event, request, others)) return
+  if (running && isBy(running) && await passOn(desk, running, event, request, others)) return
+  // If it has ended just now, a new one starts.
+  if (running && latest && !isBy(running) && await overhear(desk, latest, running, event, request, others, isInvited, !addressed)) return
   if (question && text === '')
     return void await say(desk, thread, `wordless-${question.run_id}-${event.sender}`, 'My session here has ended, and I can’t take a picture alone for an answer to its question. Write a few words with it, and a new one goes on with that.', [event.sender])
   if (!addressed && !question) {
@@ -332,7 +334,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     const latest = question && await runs.latest(thread)
     // Or another answer, whose session gets this one too if it may.
     if (latest && latest.id !== question!.run_id) {
-      if ((owner || latest.asker === event.sender) && await passOn(desk, latest, event, together.request, together.others)) return
+      if (isBy(latest) && await passOn(desk, latest, event, together.request, together.others)) return
       return refuse('Another answer came a moment before this one, and a new session works with that. It hasn’t read this one. If you want something else, ask for it with “@Claude …” in the room.')
     }
     if (latest?.stop_at) return // whoever said so has heard

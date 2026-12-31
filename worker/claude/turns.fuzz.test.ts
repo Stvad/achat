@@ -8,6 +8,7 @@ import {ADMIN, createWorld, FRIEND, OWNER, STRANGER} from './world.testing'
 // starts a session if none is there. A session gets as its asker's words only those of whoever started it and the
 // owner's. Nobody else than those two stops it, and no “@Claude” of somebody who may ask gets lost.
 
+const MARKED = /^(\(by somebody else[^)]*\) )?(.*)$/
 const step = fc.record({
   who: fc.constantFrom(OWNER, FRIEND, ADMIN, STRANGER),
   act: fc.constantFrom('ask', 'ask', 'write', 'stop', 'ask to stop', 'call', 'leave', 'leave', 'wait'),
@@ -23,10 +24,11 @@ fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty
     const authors = new Map<string, string>()
     const got = new Set<string>()
     let [asker, seen, isThere] = [first, 0, true]
+    const stopped = () => world.rows('SELECT id, asker FROM claude_runs WHERE stop_at IS NOT NULL') as {id: string; asker: string}[]
     const call = async (state: string) => {
       const {follow_ups: news, stop} = await world.session({seen, state}) as {follow_ups: {id: number; text: string}[]; stop: boolean}
       for (const {id, text} of news) {
-        const [, mark, words] = /^(\(by somebody else[^)]*\) )?(.*)$/.exec(text)!
+        const [, mark, words] = MARKED.exec(text)!
         const by = authors.get(words)!
         expect(mark, text).toBe([asker, OWNER].includes(by) ? undefined : by === STRANGER ? '(by somebody else) ' : '(by somebody else who may steer) ')
         got.add(words)
@@ -46,9 +48,9 @@ fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty
         if (isThere) await call(act === 'leave' ? 'leaving' : 'listening')
         continue
       }
-      const words = act === 'stop' ? 'stop' : act === 'ask to stop' ? '@Claude stop' : `${act === 'ask' ? '@Claude ' : ''}message ${i}`
-      const isStop = act.endsWith('stop')
-      if (isStop && ![asker, OWNER].includes(who)) continue // the unit tests have what it says then
+      // Each one different.
+      const words = `${act.startsWith('ask') ? '@Claude ' : ''}${act.endsWith('stop') ? `stop${'!'.repeat(i)}` : `message ${i}`}`
+      const wasStopped = stopped().map(({id}) => id)
       authors.set(words, who)
       const before = world.briefs.length
       const {id} = await world.write(who, words, {'m.relates_to': {rel_type: 'm.thread', event_id: thread}})
@@ -57,14 +59,21 @@ fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty
       expect(world.briefs.length - before, `${who}: ${words}`).toBe(starts ? 1 : 0)
       if (starts) {
         expect(world.briefs.at(-1)).toMatchObject({request: words})
+        const {earlier_requests_in_this_thread: earlier} = world.briefs.at(-1) as {earlier_requests_in_this_thread: {said_since: {who: string; text: string}[]}[]}
+        for (const {who: whose, text} of earlier.flatMap(({said_since: said}) => said)) {
+          const [, mark, said] = MARKED.exec(text)!
+          const by = authors.get(said)!
+          expect(whose, text).toBe(by === who ? 'they' : by === OWNER ? 'the owner' : 'somebody else')
+          if (by === who) expect(mark, text).toBeUndefined()
+          if (by === STRANGER) expect(mark, text).toBe('(by somebody else) ')
+        }
         got.add(words)
         ;[asker, seen, isThere] = [who, 0, true]
-      } else if (isStop) isThere = false
+      } else if (act.endsWith('stop') && [asker, OWNER].includes(who)) isThere = false
+      for (const run of stopped()) if (!wasStopped.includes(run.id)) expect([run.asker, OWNER], words).toContain(who)
     }
-    const kept = JSON.stringify(world.rows('SELECT text FROM claude_follow_ups'))
+    const kept = (world.rows('SELECT text FROM claude_follow_ups') as {text: string}[]).map(({text}) => MARKED.exec(text)![2])
     for (const [words, who] of authors) if (who !== STRANGER && words.startsWith('@Claude message') && !got.has(words)) expect(kept).toContain(words)
-    for (const {asker: by, stop_at: at} of world.rows('SELECT asker, stop_at FROM claude_runs') as {asker: string; stop_at: number | null}[])
-      if (at !== null) expect([by, OWNER].some(who => steps.some(each => each.who === who && each.act.endsWith('stop')))).toBe(true)
   } finally {
     vi.unstubAllGlobals()
     vi.useRealTimers()
