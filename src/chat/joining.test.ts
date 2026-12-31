@@ -8,6 +8,7 @@ beforeEach(() => localStorage.clear())
 /** As from a server that knows of no direct chats. */
 const data = async () => null
 const membership = (of: string, is: unknown) => ({type: 'm.room.member', state_key: of, content: {membership: is}})
+const named = {type: 'm.room.name', state_key: '', content: {name: 'Holiday'}}
 /** Nothing has happened there since it was made. */
 const timeline = {timestampToEvent: async () => '$made'}
 
@@ -140,7 +141,7 @@ describe('with more than one chat with this person', () => {
     const isOwn = (server: string) => server === SERVER
     const open = (state: unknown[], named = isOwn, friend = FRIEND) => {
       const rpc = {account: {data}, room_state: {fullState: async () => state}, members: {member: async () => ({membership: 'join'})}, rooms: {createDm: async () => '!as-engine:x'}}
-      return joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [chat('!bridged:x', 1, {direct_targets: [friend]})]}, undefined, named).direct(friend)
+      return joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => [chat('!bridged:x', 1, {direct_targets: [friend]})]}, undefined, {isOwnBridge: named}).direct(friend)
     }
     expect(await open(stateOf())).toBe('!bridged:x')
     expect(await open(stateOf({more: [`@third:${SERVER}`]})), 'a third person').toBe('!as-engine:x')
@@ -337,7 +338,7 @@ it('makes no second group after one of them couldn’t be invited, and invites w
     throw new Error('their server doesn’t answer')
   })
   const invite = vi.fn(async () => null)
-  const stateOf = (id: string) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const stateOf = (id: string) => [named, {type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: id === '!old:x' ? 1 : Date.now()}, {type: 'm.room.encryption', state_key: ''}, membership('@me:x', 'join'), membership(BEA, 'invite')]
   const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState: async ({room_id: id}: {room_id: string}) => stateOf(id)}, timeline}}, userId: '@me:x', rooms: () => known})
   const holiday = {name: 'Holiday', people: [BEA, '@c:x'], encrypted: true}
   await expect(group(holiday)).rejects.toThrow('doesn’t answer')
@@ -359,7 +360,7 @@ describe('after making a group failed', () => {
     }
     const create = vi.fn(async () => { throw new Error('no connection') })
     const invite = vi.fn(async () => null)
-    const fullState = async ({room_id}: {room_id: string}) => [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
+    const fullState = async ({room_id}: {room_id: string}) => [named, {type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: made.get(room_id)}, membership('@me:x', 'join')]
     const {group} = joiningIn({engine: {rpc: {rooms: {create, invite}, room_state: {fullState}, timeline}}, userId: '@me:x', rooms: () => known})
     return {add, invite, press: () => group({name: 'Holiday', people: [BEA], encrypted: false})}
   }
@@ -411,7 +412,7 @@ it('makes another group when somebody was left out after the first try, because 
     if (create.mock.calls.length === 1) throw new Error('their server doesn’t answer')
     return '!2:x'
   })
-  const state = [{type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
+  const state = [named, {type: 'm.room.create', event_id: '$made', state_key: '', sender: '@me:x', origin_server_ts: Date.now()}, membership('@me:x', 'join'), membership(BEA, 'invite')]
   const {group} = joiningIn({engine: {rpc: {rooms: {create, invite: async () => null}, room_state: {fullState: async () => state}}}, userId: '@me:x', rooms: () => known})
   await expect(group({name: 'Holiday', people: [BEA, '@c:x'], encrypted: false})).rejects.toThrow('doesn’t answer')
   expect(await group({name: 'Holiday', people: ['@c:x'], encrypted: false})).toBe('!2:x')
@@ -433,6 +434,46 @@ it('asks to verify somebody where they’ve invited this person, also before the
   list()
   expect(await asked).toBe('!theirs:x')
   expect(createDm).not.toHaveBeenCalled()
+})
+
+describe('right after achat was opened or cut off, while its list of rooms may lack something', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const setUp = (known: object[] = []) => {
+    const rooms = [...known]
+    const now = {isLive: false}
+    const createDm = vi.fn(async () => '!new:x')
+    const rpc = {rooms: {createDm}, account: {data, inviteTriage: async () => [{room_id: '!theirs:x', inviter: BEA}]}, members: {member: async () => null}, room_state: {fullState: async () => [membership('@me:x', 'join'), membership(BEA, 'join')]}}
+    const {direct} = joiningIn({engine: {rpc}, userId: '@me:x', rooms: () => rooms}, undefined, {isLive: () => now.isLive})
+    let roomId: string | null = null
+    void direct(BEA).then(id => { roomId = id })
+    return {rooms, now, createDm, found: async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms)
+      return roomId
+    }}
+  }
+  const chat = {room_id: '!ours:x', state: 'joined', is_direct: true, direct_targets: [BEA]}
+
+  it.each([
+    ['an invitation', '!theirs:x', {room_id: '!theirs:x', state: 'invited', room_kind: 'text', is_direct: true, direct_targets: []}],
+    ['a chat', '!ours:x', chat],
+  ])('waits for news before it makes a new one, and leads to %s that comes with it', async (_, id, room) => {
+    const {rooms, now, createDm, found} = setUp()
+    expect(await found(1000)).toBeNull()
+    rooms.push(room)
+    now.isLive = true
+    expect(await found(500)).toBe(id)
+    expect(createDm).not.toHaveBeenCalled()
+  })
+
+  it('makes one after a while if nothing comes', async () => {
+    const {createDm, found} = setUp()
+    await found(3000)
+    expect(createDm).not.toHaveBeenCalled()
+    expect(await found(3000)).toBe('!new:x')
+  })
+
+  it('leads at once to a chat that’s in the list', async () => expect(await setUp([chat]).found(1)).toBe('!ours:x'))
 })
 
 describe('leaving', () => {
