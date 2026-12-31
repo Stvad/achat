@@ -125,7 +125,7 @@
   /** Whether a key from this device is surely `sender`'s. That's the engine's own rule for a new key, by what it has
    *  stored (`from_cross_signed_device` in matrix-sdk-crypto's sender_data.rs): the sender's identity has signed the device. If the person
    *  here verified the sender once, that must still hold, too. */
-  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: {ed25519}, sender_device_keys: about}, curve25519) => {
+  const isTheirs = async (keysIn, sender, me, {sender_device: named, keys: ofSender, sender_device_keys: about}, curve25519) => {
     const deviceId = named ?? about?.device_id
     const [[theirs, mine], devices] = await Promise.all([
       Promise.all([sender, me].map(async id => {
@@ -136,7 +136,7 @@
     ])
     const identity = theirs.Other
     const device = devices.map(unpacked).find(({device_keys: {device_id: id, keys}, deleted}) => !deleted && (deviceId ?? id) === id && keys[`curve25519:${id}`] === curve25519)?.device_keys
-    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ed25519) return false
+    if (!identity || !device || device.user_id !== sender || device.keys[`ed25519:${device.device_id}`] !== ofSender?.ed25519) return false
     if (!await isSignedBy(identity.self_signing_key, device)) return false
     return !identity.previously_verified || (mine.Own?.verified === 'Verified' && isSignedBy(mine.Own.user_signing_key, identity.master_key))
   }
@@ -184,14 +184,13 @@
       const found = await lookIn(event, own)
       if (found) return found
     }
-    // Anybody can send any number that take long, also under the name of another's device. So who sent it, which the homeserver says, is part of whose
-    // share it uses up, and nobody can hide what others have sent. They can also name any number of devices, so there's a limit for all together.
+    // Anybody can send any number that take long, and name any device in them, also another's. So each share is that of who sent it, which the
+    // homeserver says, and nobody can hide what others have sent. There can be many of them, so there's a limit for all together.
     const [shares, ends] = [new Map(), Date.now() + OTHERS_MS]
     for (const event of onlyCertain ? [] : all.filter(({sender: from}) => from !== sender)) {
       if (Date.now() >= ends) break
-      const whose = JSON.stringify([event.sender, event.content.sender_key])
-      if (!shares.has(whose)) shares.set(whose, {steps: STEPS_AT_MOST})
-      const found = await lookIn(event, shares.get(whose))
+      if (!shares.has(event.sender)) shares.set(event.sender, {steps: STEPS_AT_MOST})
+      const found = await lookIn(event, shares.get(event.sender))
       if (found?.session) return found
     }
     // The next ones could only be asked for from a later position, which would delete these.

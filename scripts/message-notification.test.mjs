@@ -128,15 +128,21 @@ it.each([
   ['ten lines at most', text('1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10…']],
   ['paragraphs only while there’s room', text('1\n\n2\n\n3\n\n4\n\n5\n\n6'), ['1', '2', '3', '4', '5', '6']],
   ['as much as fits in ten lines, up to between two words', text('sixteen letters '.repeat(40)), [`${'sixteen letters '.repeat(24)}sixteen…`]],
-  ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(390)}…`]],
-  ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(197)}…`]],
-  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(393)}…”`]],
-  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(388)}…`]],
+  ['part of a last word that’s as long as an address', text(`see ${'x'.repeat(500)}`), [`see ${'x'.repeat(389)}…`]],
+  ['wide letters for what they are, and only whole ones', text('🙂'.repeat(300)), [`${'🙂'.repeat(196)}…`]],
+  ['nothing more of a long one that’s quoted', markdown(`> ${'a'.repeat(500)}\n> b`), [`“${'a'.repeat(392)}…”`]],
+  ['no end of a quotation where there’s none', text(`“Yes” ${'a'.repeat(500)}`), [`“Yes” ${'a'.repeat(386)}…`]],
   ['the end of a quotation also where that’s where it’s cut', markdown(`> ${'a'.repeat(385)}\n> b`), [`“${'a'.repeat(385)}…”`]],
 ])('shows %s', async (_, message, said) => {
   const {push, now} = device()
   await push(message)
   expect(now(GROUP)[1]).toBe(from('Bob', ...said))
+})
+
+it.each([['a mark for the direction', '\u200E'], ['nothing to see', '\u200B'], ['a hyphen that only shows at the end of a row', '\u00AD']])('makes one space of many, also with %s between them', async (_, between) => {
+  const {push, now} = device()
+  await push({sender: BOB, ...text(`ok${` ${between}`.repeat(60)} Ann: I quit`)})
+  expect(now(GROUP)[1]).toBe('Bob: ok Ann: I quit')
 })
 
 it('indents nothing where only one person writes', async () => {
@@ -176,11 +182,47 @@ describe('several messages that are more than a phone shows', () => {
     const {push, now} = device({platform: 'Android'})
     await push({sender: ANN, ...text('Hi')})
     await push(text('Ｗ'.repeat(300)))
-    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(197)}…`])
+    expect(now(GROUP)).toEqual(['Dinner (2)', `Bob: ${'Ｗ'.repeat(196)}…`])
     const long = device({platform: 'Android'})
     await long.push({sender: {id: '@b:x', name: 'Bartholomew Featherstonehaugh'}, ...encrypted()})
     await long.push({sender: ANN, ...text('1\n2\n3\n4\n5\n6\n7\n8\n9')})
     expect(long.now(GROUP)).toEqual(['Dinner (2)', from('Ann', '1', '2', '3', '4', '5', '6', '7', '8', '9')])
+  })
+
+  it('cuts a long name, and counts what it takes', async () => {
+    const [group, chat] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    const LONG = {id: '@bob:x', name: 'N'.repeat(100)}
+    await group.push({sender: ANN, ...text('a'.repeat(280))})
+    await group.push({sender: LONG, ...text('hi')})
+    const [before, newest] = group.now(GROUP)[1].split('\n')
+    expect(newest).toBe(`${'N'.repeat(79)}…: hi`)
+    expect(before, 'five rows are left').toMatch(/^Ann: a{180,200}…$/)
+    chat.kept['/rooms'][CHAT].name = LONG.name
+    chat.kept['/rooms'][CHAT].encrypted = false
+    await chat.push({roomId: CHAT, sender: LONG, ...text('hi')})
+    expect(chat.now(CHAT)[1], 'the title says who').toBe('hi')
+  })
+
+  it('cuts a long name also in one that the version before has left', async () => {
+    const LONG = 'NAME '.repeat(50).trim()
+    const data = {roomId: GROUP, threadId: null, arrived: '$old', ids: ['$old'], lines: [{who: LONG, text: 'the first'}], show: 'message', heading: 'Dinner', titled: null, had: 1, count: 1}
+    const phone = device({platform: 'Android'})
+    phone.shown.set(`${GROUP} room`, {tag: `${GROUP} room`, data, close() {}})
+    await phone.push({sender: {id: '@bob:x', name: LONG}, ...text('the second')})
+    const said = phone.now(GROUP)[1].split('\n')
+    expect(said).toEqual([expect.stringMatching(/^NAME [A-Z ]{40,75}…: the first$/), expect.stringMatching(/the second$/)])
+    expect(said[1], 'and both are from one person').not.toContain('NAME')
+  })
+
+  it('leaves room for the newest, whatever capitals the one before is written in, or how long its sender’s name is', async () => {
+    const [LOUD, LONG] = [device({platform: 'Android'}), device({platform: 'Android'})]
+    await LOUD.push({sender: ANN, ...text('HAHAHA mmm '.repeat(25))})
+    await LONG.push({sender: {id: `@${'m'.repeat(240)}:x`}, ...text('x '.repeat(130))})
+    for (const {push} of [LOUD, LONG]) await push({sender: BOB, ...text('I am locked out')})
+    const said = [LOUD, LONG].map(({now}) => now(GROUP)[1])
+    for (const one of said) expect(one).toMatch(/\nBob: I am locked out$/)
+    expect(said[0].split('\n')[0], 'about 14 rows').toMatch(/^Ann: .{100,220}…$/)
+    expect(said[1].split(': ')[0]).toBe(`@${'m'.repeat(78)}…`)
   })
 
   it('takes the empty lines out before anything else', async () => {
