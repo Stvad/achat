@@ -24,7 +24,7 @@ it('is good only if every part said that all passed', () => {
   expect(sumUp([good, good], 2).isGood).toBe(true)
   expect(show(sumUp([good, good], 2))).toBe('All 2 runs passed.')
   expect(sumUp([good], 2)).toMatchObject({isGood: false, missing: 1})
-  expect(show(sumUp([good], 2))).toContain('1 parts ended before')
+  expect(show(sumUp([good], 2))).toContain('ended before they could say how it went: 1.')
   expect(sumUp([good], 1, 'failure').isGood).toBe(false)
   expect(show(sumUp([good], 1, 'failure'))).toContain('went wrong apart from its tests')
 })

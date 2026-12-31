@@ -30,7 +30,7 @@ const saysOf = ({seed, tries, failedAgain}) => (!tries ? 'It wasn’t tried agai
   : `**Failed ${failedAgain} of ${tries} times again.** It isn’t steady: the test, or achat itself.`)
 
 /** What no scenario can be blamed for, or null. */
-const troubleOf = ({failed, missing, isGood}) => (missing ? `${missing} parts ended before they could say how it went.` : isGood || failed.length ? null : 'A part of the round went wrong apart from its tests. Its log says what.')
+const troubleOf = ({failed, missing, isGood}) => (missing ? `Parts that ended before they could say how it went: ${missing}.` : isGood || failed.length ? null : 'A part of the round went wrong apart from its tests. Its log says what.')
 
 export const show = ({runs, leftOut, failed, ...others}) => [
   failed.length ? `${failed.length} of ${runs} runs failed.` : `All ${runs} runs passed.`,
