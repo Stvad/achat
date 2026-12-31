@@ -32,8 +32,14 @@ const status = (over: Partial<EncryptionStatusView>) =>
 describe('what the engine’s status means', () => {
   it('is ready only when the device is verified and can read the backup', () => {
     expect(status({})).toBe('ready')
-    expect(status({backup_unlocked: false, recovery: 'incomplete'})).toBe('locked')
+    expect(status({backup_unlocked: false, cross_signing_ready: false, recovery: 'incomplete'})).toBe('locked')
     expect(status({verification: 'unverified'})).toBe('locked')
+    expect(status({verification: 'unverified', backup_unlocked: false, recovery: 'incomplete'})).toBe('locked')
+  })
+
+  it('tells a device that only can’t open the backup from one that needs all keys', () => {
+    expect(status({backup_unlocked: false, recovery: 'incomplete'})).toBe('unopened')
+    expect(status({backup_unlocked: false})).toBe('unopened')
   })
 
   it('tells an account without keys from one whose keys are elsewhere', () => {

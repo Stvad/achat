@@ -17,4 +17,8 @@ export const putOff = (userId: string, state: RecoveryState): void => {
     console.warn('“Later” can’t be remembered', error)
   }
 }
+/** What was put off about something else stays. */
+export const forgetPutOffOf = (userId: string, state: RecoveryState): void => {
+  if (isPutOff(userId, state)) localStorage.removeItem(LATER_KEY)
+}
 export const forgetPutOff = async (): Promise<void> => localStorage.removeItem(LATER_KEY)

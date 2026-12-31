@@ -42,3 +42,46 @@ it('doesn’t offer to start over while a key is still being made, and lets noth
   await act(async () => root.unmount())
   expect(mayInterrupt()).toBe(true)
 })
+
+it.each([
+  ['a device without any keys', 'unverified', false, 'use that'],
+  ['one that only lacks the backup', 'verified', true, 'has recovery on'],
+])('tells %s what fits, and offers once to start over', async (_, verification, holdsKeys, advice) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const {me} = new Account().device()
+  const status = async () => ({verification, recovery: 'incomplete', cross_signing_ready: holdsKeys, backup_unlocked: false})
+  Object.assign(me, {engine: {onEvent: () => () => {}, rpc: {encryption: {status}}}})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<RecoveryScreen me={me} />))
+  await act(async () => {})
+  expect(page.textContent).toContain(advice)
+  expect(page.textContent.includes('isn’t connected to the backup')).toBe(holdsKeys)
+  expect(page.textContent.split('I can’t get my keys back')).toHaveLength(2)
+  await act(async () => root.unmount())
+})
+
+it('offers once to start over when a new key failed because the backup was lost meanwhile', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const account = new Account()
+  vi.stubGlobal('fetch', account.fetch)
+  await account.setUpElsewhere()
+  const {me} = account.device()
+  const listeners: ((event: CoreEvent) => void)[] = []
+  const say = (backup: boolean) => act(async () => listeners.forEach(tell => tell({type: 'encryption_status', status: {verification: 'verified', recovery: 'incomplete', cross_signing_ready: true, backup_unlocked: backup}} as CoreEvent)))
+  Object.assign(me.engine, {onEvent: (listener: (typeof listeners)[0]) => { listeners.push(listener); return () => {} }})
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<RecoveryScreen me={me} />))
+  await say(true)
+  await act(async () => page.querySelector('button')!.click())
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(page.textContent).toContain('Nothing was changed')
+  })
+  await say(false)
+  expect(page.textContent).toContain('isn’t connected to the backup')
+  expect(page.textContent).toContain('Nothing was changed')
+  expect(page.textContent.split('I can’t get my keys back')).toHaveLength(2)
+  await act(async () => root.unmount())
+})

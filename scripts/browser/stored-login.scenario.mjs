@@ -89,7 +89,7 @@ export const run = async ({page, app, gate, homeserver, alice, bob, roomId, serv
     for (const text of all) await until(`“${text}” to be there once`, async () => await row(text).count() === 1)
     await shot(`${nr}-${which}`)
     for (const text of all.filter(text => /waited|from her/.test(text))) assert.equal(atBob(text), 1, `Bob has “${text}” once`)
-    assert.equal(await page.getByText('Unlock your encrypted history').count(), 0, 'it’s still unlocked')
+    assert.equal(await page.getByRole('button', {name: 'Enter recovery key'}).count(), 0, 'it’s still unlocked')
     step(`${nr}. the ${which} engine has all ${all.length} messages, and both can write`)
   }
   for (const [i, which] of ['old', 'new', 'old', 'new'].entries()) await visit(which, i + 1)

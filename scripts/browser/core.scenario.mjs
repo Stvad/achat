@@ -74,7 +74,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByText('doesn’t match this account').waitFor()
   await page.getByLabel('Recovery key or passphrase').fill(recoveryKey)
   await page.getByRole('button', {name: 'Unlock'}).click()
-  await page.getByText('Unlock your encrypted history').or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+  await page.getByRole('button', {name: 'Enter recovery key'}).or(page.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   await shot('rooms')
   await page.getByRole('link', {name: /Secret plans/}).click()
   await inConversation(page, 'written before achat existed').waitFor()

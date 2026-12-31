@@ -473,7 +473,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
     await on.getByLabel('Recovery key or passphrase').fill(recoveryKey)
     await on.getByRole('button', {name: 'Unlock'}).click()
-    await on.getByText('Unlock your encrypted history').or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
+    await on.getByRole('button', {name: 'Enter recovery key'}).or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {
     ...people, homeserver, browserName, app, asLive, refuseOnce, answerPush, refusing, answers, serveFrom, gate, context, page, problems, signIn, unlock,

@@ -43,7 +43,7 @@ const Steps = ({me}: {me: Me}) => {
   )
   const startOver = <button className="chip" onClick={() => setDoing('starting-over')}>I can’t get my keys back</button>
   // Making a key can fail for good, and then this must not be the end of the way.
-  const problem = error && <><p className="error" role="alert">{error}</p>{state !== 'locked' && state !== 'stranded' && startOver}</>
+  const problem = error && <><p className="error" role="alert">{error}</p>{state !== 'locked' && state !== 'unopened' && state !== 'stranded' && startOver}</>
 
   if (doing === 'starting-over') return <StartOver me={me} onKey={show} onBack={() => setDoing(null)} />
   if (doing === 'done')
@@ -83,13 +83,17 @@ const Steps = ({me}: {me: Me}) => {
         </div>
       )
     case 'locked':
+    case 'unopened':
       return (
         <div className="recovery">
           <h3>Enter your recovery key</h3>
+          {state === 'unopened' && <p>New messages work here, but this device isn’t connected to the backup of your messages. Older ones may stay locked, and new ones may be lost with this device. If you’ve just compared emoji, first close achat and open it again.</p>}
           {problem}
           <UnlockForm me={me} className="recovery-form" onHold={hold} />
           <h3>Can’t find it?</h3>
-          <p>If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.</p>
+          <p>{state === 'unopened'
+            ? 'If another phone or computer has recovery on, make a new key there and enter it here. In achat, Settings says so under “Recovery”.'
+            : 'If you’re still signed in on another phone or computer, use that. You can also make a new key there. In achat it’s under “Recovery”.'}</p>
           <UnlockWays />
           {startOver}
         </div>
