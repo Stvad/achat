@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {createExtensions} from '@/app/extensions/running'
+import {roomHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {Identity, Message} from '@/chat/api'
@@ -328,6 +329,21 @@ describe('a new version', () => {
     encrypted = false
     await show(block(NEWER), {...ANN, sentAt: 11})
     expect(button('Update and turn on')).toBeDefined()
+  })
+
+  it('leads back to the conversation once that’s done, unlike one that’s new there', async () => {
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {})
+    const pressAsFromThere = async (name: string) => {
+      history.replaceState({before: roomHref('!a:x')}, '')
+      await press(name)
+    }
+    keepCopies()
+    await show(block(CODE), ANN)
+    await pressAsFromThere('Turn on')
+    expect(back).not.toHaveBeenCalled()
+    await show(block(NEWER), {...ANN, sentAt: 11})
+    await pressAsFromThere('Update')
+    expect(back).toHaveBeenCalledOnce()
   })
 
   it('says so if it’s the one they had before', async () => {

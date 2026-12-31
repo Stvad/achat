@@ -89,10 +89,26 @@ export const run = async ({page, app, gate, alice, signIn, unlock, step, shot}) 
   await clickThere(page, offerButton)
   await sheet.waitFor({state: 'detached'})
   await until('the extension’s page of that conversation', async () => /\/extensions$/.test(page.url()))
-  await page.getByRole('region', {name: 'Extensions', exact: true}).getByRole('heading', {name: 'Quiet colours'}).waitFor()
+  const there = page.getByRole('region', {name: 'Extensions', exact: true})
+  await there.getByRole('heading', {name: 'Quiet colours'}).waitFor()
   step('and a click where the button is offers it')
 
   await page.setViewportSize({width: 390, height: 844})
+  await there.getByRole('button', {name: 'New version', exact: true}).click()
+  await there.getByLabel('Its code').fill(CODE.replace(LAST_LINE, `// א 1 ב 2\n${LAST_LINE}`))
+  await there.getByRole('button', {name: 'Next'}).click()
+  const places = await there.locator('.changes ins', {hasText: 'א'}).evaluate(line => {
+    const text = [...line.childNodes].findLast(({nodeType}) => nodeType === Node.TEXT_NODE)
+    return ['א', '1', 'ב', '2'].map(letter => {
+      const range = document.createRange()
+      range.setStart(text, text.data.indexOf(letter))
+      range.setEnd(text, text.data.indexOf(letter) + 1)
+      return range.getBoundingClientRect().left
+    })
+  })
+  assert.deepEqual(places, places.toSorted((a, b) => a - b))
+  step('in what changed in an extension, each character is where it is in the file, whatever the script')
+
   await page.goto(`${app}/#/screen/new-group`)
   const box = page.getByLabel('Find a person')
   await box.fill(`@nobody-has-this:${alice.getDomain()}`)
