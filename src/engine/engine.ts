@@ -69,6 +69,8 @@ export interface Engine {
   onEditNews(listener: (news: EditNews) => void): () => void
   /** Calls back when somebody has read further in a room, also one that isn't open. The engine has stored it by then. */
   onReceipts(listener: (news: readonly ReceiptNews[]) => void): () => void
+  /** Calls back with an entry of the account's data that `sealedData` is about to give from a copy, for want of a connection (listCopies.ts). */
+  onCopy(listener: (type: string) => void): () => void
   /** Calls back when a file on its way to the server gets on, fails or is over. */
   onUpload(listener: (news: UploadNews | DeliveryNews) => void): () => void
   /** For a file that's delivered after its message (deliveries.ts), by its `mxc:` address: stops that, and forgets it. */
@@ -123,6 +125,7 @@ export const startEngine = (): Engine => {
   /** The last of each that isn't over. What an earlier run left goes on at once, and whoever listens comes a moment later. */
   const deliveries = new Map<string, DeliveryNews>()
   const deletionListeners = new Set<(eventId: string) => void>()
+  const copyListeners = new Set<(type: string) => void>()
   /** The engine sends what it still has as soon as it runs, and the chat is there a moment later. */
   const earlyNews: EditNews[] = []
   const receiptListeners = new Set<(news: readonly ReceiptNews[]) => void>()
@@ -177,6 +180,7 @@ export const startEngine = (): Engine => {
       if (!receiptListeners.size) earlyReceipts.push(...data.receipts)
       return receiptListeners.forEach(listener => listener(data.receipts))
     }
+    if ('copyOf' in data) return copyListeners.forEach(listener => listener(data.copyOf))
     if ('askBackground' in data) {
       const {askBackground: address, isTooLong} = data
       return void isInBackground(address, isTooLong).catch(() => false).then(is => ask('inBackground', {kind: 'inBackground', address, is})).catch(() => {})
@@ -232,6 +236,7 @@ export const startEngine = (): Engine => {
       if (roomsAnswered) listener(true)
       return listen(answerListeners, listener)
     },
+    onCopy: listener => listen(copyListeners, listener),
     onEditNews: listener => {
       earlyNews.splice(0).forEach(listener)
       return listen(editListeners, listener)

@@ -140,7 +140,7 @@ it.each([['takes', 'once a keyboard was used', true], ['leaves', 'while there ma
   expect(document.activeElement === box()).toBe(hasKeyboard)
 })
 
-// Where the cursor is then, the `forward` scenario checks: here it's at the end anyway.
+// Where the cursor is then, the scenario `tall-sheet` checks: here it's at the end anyway.
 it('opens with something in it without moving the cursor in a way that could take the focus', async () => {
   const move = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange')
   await act(async () => root.render(null))

@@ -48,15 +48,26 @@ export const createIdentities = (core: ChatCore): ChatApi['identities'] & {
   const everVerified = createEverVerified(userId)
   let looks = 0
 
+  /** Who somebody is. achat's own memory of whom the person has verified counts as well as the engine's. */
+  const securityOf = async (personId: string) => {
+    const ask = (id: string) => rpc.encryption.userSecurity({user_id: id})
+    const isInDoubt = ({verification, verification_violation: isBroken}: Awaited<ReturnType<typeof ask>>) => verification === 'unverified' && !isBroken && everVerified.has(personId)
+    const now = await ask(personId)
+    if (!isInDoubt(now) || (await ask(userId).catch(() => null))?.verification !== 'verified') return now
+    const again = await ask(personId) // the first can be from before the account's own keys were here, when nobody is verified
+    return isInDoubt(again) ? {...again, verification_violation: true} : again
+  }
+
   const look = async (personId: string): Promise<Identity> => {
     const mine = ++looks
     latest.set(personId, mine)
     try {
-      const {verification, verification_violation: isBroken, devices} = await rpc.encryption.userSecurity({user_id: personId})
+      const {verification, verification_violation: isBroken, devices} = await securityOf(personId)
       const trust = isBroken ? 'changed' : verification === 'verified' ? 'verified' : verification === 'unverified' ? 'unverified' : 'none'
       const found: Identity = {trust, unconfirmed: devices.filter(({cross_signed}) => !cross_signed).map(({device_id, display_name}) => display_name || device_id)}
+      if (latest.get(personId) !== mine) return found
       if (isWatched(found)) everVerified.add(personId)
-      if (latest.get(personId) === mine && !isSame(known.get(personId), found)) {
+      if (!isSame(known.get(personId), found)) {
         known.set(personId, found)
         void changed()
       }

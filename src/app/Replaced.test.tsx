@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider, composersOf} from './context'
 import {Conversation} from './Conversation'
 import {carriersFacet} from './extensionPoints'
+import {Replaced} from './Replaced'
 import {roomHref} from './route'
 import {startTapping} from './settled.testing'
 
@@ -177,4 +178,15 @@ it('goes there once it says so, also if that takes a moment', async () => {
   await press('Join')
   await come(true)
   expect([isLeft(), composers.read('!new').text]).toEqual([true, 'half a thought'])
+})
+
+it('says in a thread only that the room is closed, and leads to where the rest is said', async () => {
+  const look = vi.fn(async () => FOUND)
+  const thread = {id: '!old', replaced: true}
+  const chat = standIn({room: () => thread, rooms: () => [], live: () => true, identities: {mayWrite: () => true, doubts: () => []}, replaced: {by: () => CLOSED, before: () => null}, joining: {look}, threads: {here: '$t'}})
+  composersOf(chat).setText('!old', 'mine leaks')
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Replaced roomId="!old" /></AppProvider>))
+  expect(page.textContent).toContain('This chat goes on in a new room.')
+  expect(page.querySelector('blockquote')?.textContent).toBe('mine leaks')
+  expect([page.querySelector('a')?.textContent, page.querySelector('a')?.getAttribute('href'), button('Join'), look.mock.calls.length]).toEqual(['See where', roomHref('!old'), undefined, 0])
 })

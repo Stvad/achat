@@ -2,7 +2,7 @@
 // An issue for each random test that failed at night, or a comment on the one that's open for it. For
 // .github/workflows/fuzz-nightly.yml, with the folder that has the reports of its parts:
 //   node scripts/test-issues.mjs <folder> <address of the run> [--browser] [--dry-run]
-// With --browser the same for the browser tests every hour (.github/workflows/browser-round.yml).
+// With --browser the same for the rounds of all browser tests (.github/workflows/browser-round.yml).
 import {execFileSync} from 'node:child_process'
 import {appendFileSync, existsSync, readdirSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url'
 /** `noName` is for what no test can be blamed for. */
 export const KINDS = {
   fuzz: {label: 'fuzz', means: 'Found by the nightly random tests', title: 'Random test fails', by: 'a nightly run', whatToDo: 'docs/fuzzing.md#when-one-fails', noName: 'Nightly fuzz'},
-  browser: {label: 'browser round', means: 'Found by the browser tests every hour', title: 'Browser test fails', by: 'a round of all browser tests', whatToDo: 'docs/browser-rounds.md#when-it-found-something', noName: 'Browser round'},
+  browser: {label: 'browser round', means: 'Found by a round of all browser tests on main', title: 'Browser test fails', by: 'a round of all browser tests', whatToDo: 'docs/browser-rounds.md#when-it-found-something', noName: 'Browser round'},
 }
 /** GitHub takes titles of up to 256 characters. */
 const MAX_NAME = 200

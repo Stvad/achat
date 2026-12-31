@@ -18,7 +18,7 @@ const Changed = ({person}: {person: Doubt['person']}) => {
   return (
     <aside className="doubt" role="alert">
       <b>Is this still {name}?</b>
-      <p>You verified {name}, but that doesn’t hold any more, because their identity or yours has changed. That happens when someone starts over without their recovery key. It can also mean that someone else has got into the account, or reads along. Nothing can be sent from here until you decide.</p>
+      <p>You verified {name}, but that doesn’t hold any more. Their identity or yours may have changed. That happens when someone starts over without their recovery key. It can also mean that someone else has got into the account, or reads along. Nothing can be sent from here until you decide.</p>
       {error && <p className="error">{error}</p>}
       <span className="choices"><button className="chip" onClick={accept}>Write anyway</button><a className="chip" href={verifyHref(person.id)}>Verify again</a></span>
     </aside>

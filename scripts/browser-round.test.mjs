@@ -78,9 +78,42 @@ it('takes a report that was cut off for one that isn’t there', () => {
 it.each([
   ['a good one', report(run('core')), 0, null],
   ['one with a test that failed', report(run('pins', 'no')), 0, ['pins']],
-  ['one that wasn’t whole, and that commit gets another', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
+  ['one that wasn’t whole', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
 ])('ends well or not for %s', (_, first, code, names) => {
   const [parts, out] = [inFolder({'part-0.json': JSON.stringify(first)}), join(inFolder({}), 'finds.json')]
   const {status} = spawnSync(process.execPath, ['scripts/browser-round.mjs', parts, '1', 'success', out], {encoding: 'utf8', env: {...process.env, GITHUB_SHA: 'abc'}})
   expect([status, existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).map(({name}) => name) : null]).toEqual([code, names])
+})
+
+const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
+
+it('starts with each push to main, one after another, and none is cancelled', () => {
+  expect(workflow).toMatch(/\non:\n {2}push:.*\n {4}branches: \[main\]\n {2}workflow_dispatch:\n\n/)
+  expect(workflow).toContain('\nconcurrency:\n  group: browser-round\n  queue: max\n\n')
+})
+
+it.each([
+  ['that’s still the newest', 'push', 'echo mine', 'yes'], ['that isn’t the newest any more', 'push', 'echo newer', 'no'],
+  ['of which nobody can tell', 'push', 'exit 1', 'yes'], ['that somebody started by hand', 'workflow_dispatch', 'echo newer', 'yes'],
+])('has a round for a commit %s: %s, %s → %s', (_, event, answer, is) => {
+  const [, script] = /^ {6}- id: look\n {8}run: \|\n((?: {10}.*\n)+)/m.exec(workflow)
+  const folder = inFolder({output: ''})
+  writeFileSync(join(folder, 'gh'), `#!/bin/sh\n${answer}\n`, {mode: 0o755})
+  const {status} = spawnSync('bash', ['-e', '-c', script], {env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: join(folder, 'output'), GITHUB_REPOSITORY: 'a/b', GITHUB_EVENT_NAME: event, GITHUB_SHA: 'mine'}})
+  expect([status, readFileSync(join(folder, 'output'), 'utf8')]).toEqual([0, `is=${is}\n`])
+})
+
+it('holds answers back in one browser each time, in turns', () => {
+  const [, without] = /^ {10}- browser: \$\{\{ (.*) \}\}\n {12}how: held back$/m.exec(workflow)
+  const leftOut = run_number => new Function('github', 'endsWith', `return ${without}`)({run_number}, (text, end) => String(text).endsWith(end))
+  expect(Array.from({length: 12}, (_, i) => leftOut(i + 20))).toEqual(Array.from({length: 6}, () => ['chromium', 'webkit']).flat())
+})
+
+it('has each job wait for those whose results it asks for, or it would be skipped without a word', () => {
+  const jobs = workflow.split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(job => /^\w+:\n/.test(job))
+  expect(jobs).toHaveLength(5)
+  for (const job of jobs) {
+    const waitsFor = /^ {4}needs: (.*)$/m.exec(job)?.[1].match(/\w+/g) ?? []
+    for (const [, asked] of job.matchAll(/\bneeds\.(\w+)/g)) expect(waitsFor, job.split(':', 1)[0]).toContain(asked)
+  }
 })
