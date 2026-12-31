@@ -3,7 +3,7 @@
 // it's told to press.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {addExtension, encryption, openRoom, until} from './fixture.mjs'
+import {addExtension, encryption, menuOf, openRoom, until} from './fixture.mjs'
 
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
@@ -240,4 +240,27 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
   assert.notEqual(await bars('.timeline'), await bars('html'), 'nor in the scrollbar')
   step('a theme that doesn’t go with the room’s leaves nothing behind in there')
+
+  await page.clock.install()
+  await page.goto(`${app}/#/room/${encodeURIComponent(evening)}`)
+  await page.reload()
+  await (await menuOf(page, 'shall we?')).getByRole('button', {name: 'Remind me'}).click()
+  await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
+  await page.locator('.message', {hasText: 'shall we?'}).getByRole('link', {name: /⏰/}).waitFor()
+  await page.clock.fastForward('01:01:00')
+  const due = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
+  await due.waitFor()
+  await until('it to take taps', () => due.evaluate(banner => !banner.parentElement.hasAttribute('data-settling')))
+  assert.deepEqual(await due.evaluate(banner => {
+    const holder = banner.parentElement
+    const [button, {left, top, width, height}] = [banner.querySelector('button'), banner.getBoundingClientRect()]
+    const spot = button.getBoundingClientRect()
+    const at = (x, y) => document.elementFromPoint(x, y)
+    const before = button.contains(at(spot.x + spot.width / 2, spot.y + spot.height / 2))
+    holder.setAttribute('data-settling', '')
+    const during = [at(spot.x + spot.width / 2, spot.y + spot.height / 2), at(left + width / 2, top + height / 2)].map(hit => hit === banner)
+    holder.removeAttribute('data-settling')
+    return [before, ...during]
+  }), [true, true, true])
+  step('while what lies over the conversation takes no taps, they don’t reach what’s behind it')
 }
