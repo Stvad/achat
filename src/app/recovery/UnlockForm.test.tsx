@@ -5,6 +5,7 @@ import {Account, type Turn} from '@/engine/account.testing'
 import {EngineError, type Engine} from '@/engine/engine'
 import {RecoveryBanner} from '../RecoveryBanner'
 import {mayInterrupt} from '../stayOpen'
+import {typeInto} from '../typing.testing'
 
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
@@ -45,11 +46,7 @@ const unlocked = async ({says, change, turn}: {says: string; change: (account: A
   await act(async () => root.render(<RecoveryBanner me={me} />))
   await say(false, false)
   await press('Enter recovery key')
-  const box = page.querySelector('input')!
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, key)
-    box.dispatchEvent(new Event('input', {bubbles: true}))
-  })
+  await act(async () => typeInto(page.querySelector('input')!, key))
   await press('Unlock')
   await shows(says)
   return {account, key, say}

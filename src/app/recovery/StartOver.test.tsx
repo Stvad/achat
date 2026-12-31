@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {Account} from '@/engine/account.testing'
+import {typeInto} from '../typing.testing'
 import {StartOver} from './StartOver'
 
 afterEach(() => {
@@ -42,10 +43,11 @@ const APPROVE = {step: 'approve', url: 'https://account.example/'}
 it('calls off what is waiting for an approval when the person leaves', async () => {
   const cancelIdentityReset = vi.fn(async () => null)
   const continueIdentityReset = vi.fn(() => new Promise(() => {}))
-  const {click, until, leave, onKey} = await open({cancelIdentityReset, resetIdentity: async () => APPROVE, continueIdentityReset})
+  const {page, click, until, leave, onKey} = await open({cancelIdentityReset, resetIdentity: async () => APPROVE, continueIdentityReset})
   await click(/^Start over/)
   await click(/^Open account\.example/)
   await until(() => expect(continueIdentityReset).toHaveBeenCalled())
+  expect(page.querySelector('a')!.href).toBe(APPROVE.url)
   expect(cancelIdentityReset).not.toHaveBeenCalled()
   await leave()
   expect(cancelIdentityReset).toHaveBeenCalledOnce()
@@ -62,11 +64,7 @@ it('begins again after it stopped half-way, instead of trying what can’t work 
 
 it('asks again after a wrong password, and gives the new key after the right one', async () => {
   const {page, until, click, onKey} = await open()
-  const type = (text: string) => act(async () => {
-    const box = page.querySelector('input')!
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text)
-    box.dispatchEvent(new Event('input', {bubbles: true}))
-  })
+  const type = (text: string) => act(async () => typeInto(page.querySelector('input')!, text))
   await click(/^Start over/)
   await until(() => expect(page.querySelector('input')).not.toBeNull())
   await type('wrong')

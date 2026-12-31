@@ -77,7 +77,7 @@ it('gets out of a set-up that nobody has the keys of, because the server took th
   await recovery.confirmKeySaved(me, key)
   expect((await keysOf(achat)).identity).not.toBe(orphan.identity)
   const fresh = await gil.device().open()
-  expect(await fresh.recovery.unlockWithRecoveryKey(fresh.me, key)).toBe('opened')
+  expect(await fresh.unlockWith(key)).toBe('opened')
 })
 
 // The server can accept both, and the last one counts. What the devices store after that gets into each other's way, so that sometimes neither key works.
@@ -102,10 +102,10 @@ it('calls a key saved only if it opens the account, when two devices made one at
   }))
   for (const [i, one] of made.entries()) if (one.key) one.isSaved = await pair[i]!.recovery.confirmKeySaved(pair[i]!.me, one.key).then(() => true, () => false)
   expect(arrived.size, 'or this tests nothing').toBe(2)
-  const {recovery, me} = await hal.device().open()
+  const {unlockWith} = await hal.device().open()
   const saved = made.filter(({isSaved}) => isSaved)
   expect(saved.length).toBeLessThan(2)
-  for (const {key} of saved) expect(await recovery.unlockWithRecoveryKey(me, key!)).toBe('opened')
+  for (const {key} of saved) expect(await unlockWith(key!)).toBe('opened')
   if (saved.length) return
   const [last] = pair
   const key = await last!.recovery.createRecoveryKey(last!.me).catch(async () => {
@@ -113,5 +113,5 @@ it('calls a key saved only if it opens the account, when two devices made one at
     return outcome.step === 'done' ? outcome.recovery_key : last!.recovery.finishStartingOver(last!.me, PASSWORD)
   })
   await last!.recovery.confirmKeySaved(last!.me, key)
-  expect(await recovery.unlockWithRecoveryKey(me, key)).toBe('opened')
+  expect(await unlockWith(key)).toBe('opened')
 })

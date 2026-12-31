@@ -1,6 +1,6 @@
 // What the tests here share: people on a homeserver, and achat on a device of Alice's.
-import {beforeEach, inject, onTestFinished, vi} from 'vitest'
-import {encryption, PASSWORD, setUpPeople, untilHeard} from './shared.ts'
+import {afterEach, beforeEach, expect, inject, onTestFinished, vi} from 'vitest'
+import {encryption, PASSWORD, post, setUpPeople, untilHeard} from './shared.ts'
 import {createDevice} from './world.ts'
 
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
@@ -8,6 +8,13 @@ let crashed = Promise.withResolvers<never>()
 beforeEach(() => {
   crashed = Promise.withResolvers()
   crashed.promise.catch(() => {})
+  vi.spyOn(console, 'error')
+})
+afterEach(() => {
+  const said = vi.mocked(console.error)
+  const refused = said.mock.calls.map(([text]) => String(text)).filter(text => text.startsWith('achat refused a sync'))
+  said.mockRestore()
+  expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
 })
 
 /** Waits for what comes by itself, once the server and the engine are through with it. */
@@ -29,9 +36,23 @@ export const deviceOf = (user: string) => {
       session = await engine.rpc.session.restore()
     }
     const me = {engine, session: session!}
-    const chat = achat.createEngineChat(engine, {userId: me.session.user_id, deviceId: me.session.device_id})
+    const {homeserver: server, user_id: userId, device_id: deviceId} = me.session
+    const chat = achat.createEngineChat(engine, {userId, deviceId})
+    /** That's a moment after it has signed in, and sooner than anybody can type or tap. Before, not even its owner can verify this device, and others can't send
+     *  it keys: it hands in its own ones first, and then those that others use up. */
+    const untilServerKnowsIt = async () => {
+      const token = await engine.rpc.session.accessToken()
+      await soon(async () => {
+        const {one_time_key_counts: counts} = await (await post(`${server}/_matrix/client/v3/keys/upload`, token)).json() as {one_time_key_counts: Record<string, number>}
+        expect(counts.signed_curve25519, 'keys for others').toBeGreaterThan(0)
+      })
+    }
     return {
-      me, engine, chat, recovery: achat.recovery,
+      me, engine, chat, recovery: achat.recovery, untilServerKnowsIt,
+      unlockWith: async (key: string) => {
+        await untilServerKnowsIt()
+        return achat.recovery.unlockWithRecoveryKey(me, key)
+      },
       /** Only then can somebody open it. */
       untilItHas: (roomId: string) => soon(() => { if (!chat.room(roomId)) throw new Error('The room isn’t in the list') }),
       /** As when somebody closes it, and everything gets saved. */
@@ -68,8 +89,11 @@ export const people = async () => {
       return {
         ...achat,
         /** What he sends before that isn't encrypted for this device. */
-        untilBobKnowsIt: () => untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id)),
-        unlock: () => achat.recovery.unlockWithRecoveryKey(me, all.recoveryKey),
+        untilBobKnowsIt: async () => {
+          await achat.untilServerKnowsIt()
+          await untilHeard(bob, 'Bob’s app to hear of this device', async () => (await bob.getCrypto()!.getUserDeviceInfo([me.session.user_id])).get(me.session.user_id)?.has(me.session.device_id))
+        },
+        unlock: () => achat.unlockWith(all.recoveryKey),
       }
     }
     return {phone, open}

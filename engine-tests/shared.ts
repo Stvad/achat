@@ -21,7 +21,7 @@ export const {PASSWORD, device, encryption, eventsIn, keysInBackup, plainText, p
   eventsIn(client: MatrixClient, roomId: string): MatrixEvent[]
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
-  post(url: string, token: string | null, body: object): Promise<Response>
+  post(url: string, token: string | null, body?: object): Promise<Response>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
   setUpRecovery(client: MatrixClient, user: string): Promise<string>
