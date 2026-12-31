@@ -9,7 +9,7 @@ import {readShared} from '../src/features/shareTarget/shared.ts'
 const ping = {pingId: 'p', deviceId: 'd', sentAt: 0}
 
 /** Runs the real file. `fire` resolves when everything passed to waitUntil has settled, also what comes with the answer. */
-const start = ({windows = [], shown = [], reminders, rooms, show, onlyCertain, opensAddress, status = 204, showNotification = vi.fn(async () => {}), openCache = async cache => cache, claim = async () => {}} = {}) => {
+const start = ({windows = [], shown = [], reminders, reminded, rooms, show, onlyCertain, opensAddress, status = 204, showNotification = vi.fn(async () => {}), openCache = async cache => cache, claim = async () => {}} = {}) => {
   const [listeners, stored] = [{}, new Map()]
   const cache = {
     keys: async () => [...stored.keys()], match: async key => stored.get(key)?.clone(),
@@ -23,6 +23,7 @@ const start = ({windows = [], shown = [], reminders, rooms, show, onlyCertain, o
   if (show) stored.set('/show', new Response(JSON.stringify({show, onlyCertain, opensAddress})))
   if (rooms) stored.set('/rooms', new Response(JSON.stringify(rooms)))
   if (reminders) stored.set('/reminders', new Response(JSON.stringify(reminders)))
+  if (reminded) stored.set('/reminded', new Response(JSON.stringify(reminded)))
   const self = {
     addEventListener: (type, listener) => (listeners[type] = listener), location: {origin: 'https://achat.example'},
     registration: {showNotification, getNotifications: async () => shown}, navigator: {setAppBadge, userAgent: 'Browser/1'}, clients: {matchAll: async () => there, openWindow, claim},
@@ -225,9 +226,10 @@ it('says of a reminder no more than an extension wants for that room, and calls 
 })
 
 describe('what a reminder is about', () => {
-  const ABOUT = {roomId: '!a:x', eventId: '$e', roomName: 'Dinner', who: 'Bea', text: 'can you bring the tickets?'}
-  const said = async ({about = {}, look, person, show = 'message', ...given} = {}) => {
-    const {fire, showNotification} = start({show, reminders: {one: {...ABOUT, ...about}}, rooms: {'!a:x': {name: 'Dinner', person, look}}, ...given})
+  const [PLACE, WORDS] = [{roomId: '!a:x', eventId: '$e', roomName: 'Dinner'}, {who: 'Bea', text: 'can you bring the tickets?'}]
+  const said = async ({roomName = 'Dinner', words = {}, look, person, show = 'message', isDeleted, ...given} = {}) => {
+    const {self, fire, showNotification} = start({show, reminders: {one: {...PLACE, roomName}}, reminded: words && {one: {...WORDS, ...words}}, rooms: {'!a:x': {name: 'Dinner', person, look}}, ...given})
+    if (isDeleted) self.wasDeleted = isDeleted
     await fire('push', reminder)
     const [title, {body}] = showNotification.mock.lastCall
     return [title, body]
@@ -235,34 +237,40 @@ describe('what a reminder is about', () => {
 
   it('is told as for a message: who wrote it, and what', async () => {
     expect(await said()).toEqual(['Reminder: Dinner', 'Bea: can you bring the tickets?'])
-    expect(await said({about: {roomName: 'Bea'}, person: '@bea:x'}), 'the title says who').toEqual(['Reminder: Bea', 'can you bring the tickets?'])
-    expect(await said({about: {roomName: 'Bea'}}), 'anybody can take a group’s name').toEqual(['Reminder: Bea', 'Bea: can you bring the tickets?'])
-    expect(await said({about: {roomName: undefined}})).toEqual(['Reminder', 'Bea: can you bring the tickets?'])
-    expect(await said({about: {text: 'yes\nAda: no', who: 'Bea\nB'}})).toEqual(['Reminder: Dinner', 'Bea B: yes Ada: no'])
+    expect(await said({roomName: 'Bea', person: '@bea:x'}), 'the title says who').toEqual(['Reminder: Bea', 'can you bring the tickets?'])
+    expect(await said({roomName: 'Bea'}), 'anybody can take a group’s name').toEqual(['Reminder: Bea', 'Bea: can you bring the tickets?'])
+    expect(await said({roomName: null})).toEqual(['Reminder', 'Bea: can you bring the tickets?'])
+    expect(await said({words: {text: 'yes\nAda: no', who: 'Bea\nB'}})).toEqual(['Reminder: Dinner', 'Bea B: yes Ada: no'])
   })
 
+  const [TOLD, UNTOLD] = [['Reminder: Dinner', 'Bea: can you bring the tickets?'], ['Dinner', 'Reminder about a message']]
   it('is told no further than the person chose, and an extension wants', async () => {
-    const [NAMED, LEAST] = [['Dinner', 'Reminder about a message from Bea'], ['Dinner', 'Reminder about a message']]
-    expect(await said({show: 'name'})).toEqual(NAMED)
-    expect(await said({look: {show: 'name'}})).toEqual(NAMED)
-    expect(await said({show: 'nothing'})).toEqual(LEAST)
-    expect(await said({look: {show: 'nothing'}})).toEqual(['achat', LEAST[1]])
-    expect(await said({show: null}), 'after signing out').toEqual(['achat', LEAST[1]])
-    expect(await said({about: {isUnsure: true}})).toEqual(['Reminder: Dinner', 'Bea: can you bring the tickets?'])
-    expect(await said({about: {isUnsure: true}, onlyCertain: true})).toEqual(LEAST)
-    expect(await said({onlyCertain: true})).toEqual(['Reminder: Dinner', 'Bea: can you bring the tickets?'])
+    for (const show of ['name', 'nothing']) expect(await said({show})).toEqual(UNTOLD)
+    expect(await said({look: {show: 'name'}})).toEqual(UNTOLD)
+    expect(await said({look: {show: 'nothing'}})).toEqual(['achat', UNTOLD[1]])
+    expect(await said({show: null}), 'after signing out').toEqual(['achat', UNTOLD[1]])
+    expect(await said({words: {isUnsure: true}})).toEqual(TOLD)
+    expect(await said({words: {isUnsure: true}, onlyCertain: true})).toEqual(UNTOLD)
+    expect(await said({onlyCertain: true})).toEqual(TOLD)
   })
 
   it('is told as before where it isn’t known', async () => {
-    expect(await said({about: {who: undefined, text: undefined}})).toEqual(['Dinner', 'Reminder about a message'])
-    expect(await said({about: {text: undefined}})).toEqual(['Dinner', 'Reminder about a message from Bea'])
-    for (const odd of [7, null, {}, '\n']) expect(await said({about: {who: odd, text: odd}})).toEqual(['Dinner', 'Reminder about a message'])
+    expect(await said({words: null})).toEqual(UNTOLD)
+    for (const odd of [undefined, 7, null, {}, '\n']) for (const words of [{who: odd}, {text: odd}]) expect(await said({words})).toEqual(UNTOLD)
+  })
+
+  it('isn’t told if the engine has heard that the message was deleted', async () => {
+    const isDeleted = vi.fn(async () => true)
+    expect(await said({isDeleted})).toEqual(UNTOLD)
+    expect(isDeleted).toHaveBeenCalledWith({roomId: '!a:x', eventId: '$e'})
+    expect(await said({isDeleted: async () => { throw new Error('no') }})).toEqual(TOLD)
+    expect(await said({isDeleted: () => new Promise(() => {})}), 'if that takes too long').toEqual(TOLD)
   })
 
   it('goes again if somebody chose to see less, or signed out, while it was being shown', async () => {
     for (const next of [{show: 'name'}, {show: 'nothing'}, {show: 'message', onlyCertain: true}, null]) {
       const shown = []
-      const phone = start({show: 'message', shown, reminders: {one: ABOUT}, rooms: {'!a:x': {name: 'Dinner'}}, showNotification: vi.fn(async (_, options) => {
+      const phone = start({show: 'message', shown, reminders: {one: PLACE}, reminded: {one: WORDS}, rooms: {'!a:x': {name: 'Dinner'}}, showNotification: vi.fn(async (_, options) => {
         shown.push({...options, close: vi.fn()})
         if (next) phone.stored.set('/show', Response.json(next))
         else phone.stored.clear()

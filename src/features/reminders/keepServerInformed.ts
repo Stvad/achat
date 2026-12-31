@@ -7,7 +7,7 @@ const plan = (chat: ChatApi): string | null => {
   const all = chat.reminders.list()
   const version = chat.reminders.version()
   return all && JSON.stringify(version && {
-    ...version, reminders: all.map(({id, at, roomId, eventId}) => ({id, at, roomId, eventId, roomName: chat.room(roomId)?.name})),
+    ...version, reminders: all.map(({id, at, roomId, eventId, senderName, text, trustIssue}) => ({id, at, roomId, eventId, roomName: chat.room(roomId)?.name, senderName, text, trustIssue})),
   } satisfies PlannedReminders | null)
 }
 

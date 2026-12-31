@@ -8,12 +8,15 @@ import type {RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageNotificationsFeature} from './messageNotifications'
+import {forgetReminderPushes, syncReminderPushes} from './reminderPush'
 
 const LAKE = {id: '!lake:x', name: 'Lake', direct: false, unread: 0, unreadInRoom: 0, unreadReactions: [], lastEventId: null, personId: null, picture: null} as unknown as RoomSummary
 /** How the next tries at the storage go: each waits for one of these. */
 let tries: (() => Promise<void>)[]
 /** What was written about rooms, one after the other. */
 let written: Record<string, {look?: {show?: string}}>[]
+/** The words of reminders that are there now. */
+let reminded: string
 let end = () => {}
 beforeEach(() => {
   vi.useFakeTimers({now: 1_000_000})
@@ -25,8 +28,14 @@ beforeEach(() => {
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
   vi.stubGlobal('keptForNotifications', {make: async () => ({
-    match: async (path: string) => { if (path === '/me') await tries.shift()?.() }, delete: async () => {}, keys: async () => [],
-    put: async (path: string, value: Response) => { if (path === '/rooms') written.push(await value.json() as typeof written[number]) },
+    match: async (path: string) => {
+      if (path === '/me') await tries.shift()?.()
+      return path === '/rooms' && written.length ? Response.json(written.at(-1)) : undefined
+    }, delete: async () => {}, keys: async () => [],
+    put: async (path: string, value: Response) => {
+      if (path === '/rooms') written.push(await value.json() as typeof written[number])
+      if (path === '/reminded') reminded = await value.text()
+    },
   })})
 })
 afterEach(() => {
@@ -95,4 +104,22 @@ it('tries no more if a later try worked while the failing one took long', async 
   await pass(20_000)
   await change()
   expect(written).toHaveLength(1)
+})
+
+it('leaves the words of a reminder only while no extension hides its chat, also if that could be kept only later', async () => {
+  vi.stubGlobal('caches', {delete: async () => false})
+  vi.stubGlobal('fetch', async () => Response.json({devices: []}))
+  const reminder = {id: 'one', at: 2_000_000, roomId: LAKE.id, eventId: '$e', senderName: 'Bea', text: 'bring the boat', trustIssue: null}
+  await syncReminderPushes({id: 'list', revision: 1, reminders: [reminder]}, {session: 'DEVICE1', registeredKeys: async () => []})
+  expect(reminded).toBe('{}')
+  const {hide, change} = await start()
+  expect(reminded).toContain('bring the boat')
+  tries = [fails]
+  await hide()
+  expect(reminded).toContain('bring the boat')
+  await pass(10_000)
+  await change()
+  expect(reminded).toBe('{}')
+  vi.stubGlobal('keptForNotifications', {open: async () => ({put: async () => {}})})
+  await forgetReminderPushes(() => true)
 })

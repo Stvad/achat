@@ -129,7 +129,10 @@ export const turnOffMessagePush = (registrar: Registrar): Promise<void> =>
 /** Leaves the choice for the service worker, and takes down what may say more than that, also if the storage fails just then. */
 const holdTo = async (isStricter: boolean): Promise<void> => {
   try {
-    await rememberShown()
+    const kept = await openKept()
+    await rememberShown(kept)
+    // Those of reminders (reminderPush.ts), also while nobody can read the list of them.
+    if (shownInNotifications() !== 'message') await kept.put('/reminded', Response.json({}))
   } finally {
     if (isStricter) await closeNotifications(saysOfMessages)
   }
@@ -242,7 +245,7 @@ export interface KnownRoom {
  *  to this one comes back. */
 export const openKept = (): Promise<Kept> => shared().make()
 /** The same, but makes nothing where nobody has signed in. */
-export const lookAtKept = (): Promise<Pick<Kept, 'match'>> => shared().open()
+export const lookAtKept = (): Promise<Pick<Kept, 'match' | 'put'>> => shared().open()
 export const forgetKept = (wanted?: () => boolean): Promise<void> => shared().forget(wanted)
 
 /** All else is what the service worker noted about notifications (public/sw/notes.js), and what it knows of rooms, with their pictures. Whose that is

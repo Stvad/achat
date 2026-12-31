@@ -17,6 +17,7 @@ import {LastTaps} from './notificationTaps'
 import {MissingTexts} from './missingTexts'
 import {LastPushes} from './lastPushes'
 import {AboutReactions, keepReactionNotifications, turnOffNotifications} from './reactionNotifications'
+import {rememberReminders} from './reminderPush'
 import {useAttempt} from './useAttempt'
 import './messageNotifications.css'
 
@@ -35,6 +36,8 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const countsOf = createCounts()
   /** What was said about how they look. */
   let said = ''
+  /** The same, by the time what's left here about reminders last went by it. */
+  let remindedBy = ''
   const reading = () => {
     const {roomId, threadId} = readRoute(location.hash)
     return roomId !== null && isLookedAt() ? {roomId, threadId} : null
@@ -55,7 +58,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     done = chat.rooms()
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
-    said = JSON.stringify([...looks])
+    const saying = said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
     const isSure = isLive && isLookedAt()
     const mine: typeof last = last = {}
@@ -65,6 +68,8 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     }).then(async known => {
       if (isLive) await countAgain(isSure, reading())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
+      if (saying !== remindedBy) await rememberReminders()
+      remindedBy = saying
       return closeWhatSaysTooMuch(known)
     }).catch(e => {
       console.warn('Rooms not saved for notifications', e)

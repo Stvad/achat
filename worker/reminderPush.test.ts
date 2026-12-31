@@ -16,7 +16,7 @@ const OFF = JSON.stringify({wanted: false})
 const LIST = 'list'
 const achat = (pushkey: string) => ({app_id: 'dev.achat.web', pushkey})
 const planned = (...reminders: ReturnType<typeof reminder>[]) => ({id: LIST, revision: 1, reminders})
-const reminder = (id: string, at = NOW + 1) => ({id, at, roomId: '!r:x', eventId: '$e', roomName: 'Dinner'})
+const reminder = (id: string, at = NOW + 1) => ({id, at, roomId: '!r:x', eventId: '$e', roomName: 'Dinner', senderName: 'Bea', text: 'hello', trustIssue: null})
 let told: {path: string; body: Record<string, unknown>}[]
 let online: boolean
 /** Push keys of the devices that the Worker wakes for this list. */
@@ -29,6 +29,22 @@ let shown: string[]
 let clearReadNotifications: typeof MessagePush.clearReadNotifications
 let sync: (planned: ReminderPush.PlannedReminders | null, now?: () => number) => Promise<void>
 let forgetReminderPushes: typeof ReminderPush.forgetReminderPushes
+
+/** Goes up when somebody signs out. */
+let login = 0
+/** Whoever has a place from before that can't write in the next one, as in public/sw/kept.js. `act` can take its time. */
+const placeOf = (mine: number, act = async <T>(does: () => T): Promise<T> => does()) => ({
+  match: (path: string) => act(() => (cached.has(path) ? new Response(cached.get(path)) : undefined)),
+  put: async (path: string, response: Response) => {
+    const text = await response.text()
+    await act(() => {
+      if (mine !== login) throw new Error('Somebody has signed out.')
+      cached.set(path, text)
+    })
+  },
+})
+/** What the service worker finds, by path (public/sw/kept.js). */
+const left = () => Object.fromEntries([...cached].filter(([, text]) => text !== '{}').map(([path, text]) => [path, JSON.parse(text) as object]))
 
 /** As after closing and reopening the app: what's stored survives. */
 const openApp = async () => {
@@ -61,10 +77,9 @@ beforeEach(async () => {
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
   vi.stubGlobal('Notification', {permission: 'granted'})
-  vi.stubGlobal('caches', {
-    open: async (name: string) => ({put: async (_: string, response: Response) => void cached.set(name, await response.text())}),
-    delete: async (name: string) => cached.delete(name),
-  })
+  vi.stubGlobal('caches', {delete: async () => true})
+  cached.set('/rooms', '{}')
+  vi.stubGlobal('keptForNotifications', {make: async () => placeOf(login), open: async () => placeOf(login)})
   vi.stubGlobal('navigator', {userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration}})
   vi.stubGlobal('fetch', async (path: string, {body}: {body: string}) => {
     if (!online) throw new TypeError('Failed to fetch')
@@ -77,7 +92,7 @@ beforeEach(async () => {
 it('tells the server when, and keeps what it’s about on this device', async () => {
   await sync(planned(reminder('one')))
   expect(told).toEqual([{path: '/push/reminders/sync', body: {list: LIST, revision: 1, reminders: [{id: 'one', at: NOW + 1}], subscription: SUBSCRIPTION}}])
-  expect(JSON.parse(cached.get('achat-reminders-v1')!)).toEqual({one: {roomId: '!r:x', eventId: '$e', roomName: 'Dinner'}})
+  expect(left()).toEqual({'/reminders': {one: {roomId: '!r:x', eventId: '$e', roomName: 'Dinner'}}})
 })
 
 it('still names one that has just become due, which the server may be about to send', async () => {
@@ -130,7 +145,7 @@ it('leaves nothing behind when signing out, even offline', async () => {
   shown = ['reminder:one']
   online = false
   await forgetReminderPushes(() => true)
-  expect([[...stored.keys()], cached.size, shown]).toEqual([['achat.notifications'], 0, []])
+  expect([[...stored.keys()], left(), shown]).toEqual([['achat.notifications'], {}, []])
   online = true
   await sync(planned(reminder('one')))
   await forgetReminderPushes(() => true)
@@ -158,7 +173,7 @@ it('also ends what a change still running told the server while signing out', as
   sent.resolve()
   await Promise.all([forgotten, saving])
   expect(told.map(({path}) => path)).toEqual(['/push/reminders/forget', '/push/reminders/sync', '/push/reminders/forget'])
-  expect([stored.has('achat.reminder-push'), cached.size]).toEqual([false, 0])
+  expect([stored.has('achat.reminder-push'), left()]).toEqual([false, {}])
 })
 
 it.each(['the same person', 'someone else'])('leaves the next login of %s its reminders, although the tab in which someone signed out was frozen', async who => {
@@ -183,7 +198,7 @@ it.each(['the same person', 'someone else'])('leaves the next login of %s its re
   shown = ['reminder:two']
   wake()
   await forgotten
-  expect([[...stored], cached.size, shown]).toEqual([kept, 1, ['reminder:two']])
+  expect([[...stored], Object.keys(left()), shown]).toEqual([kept, ['/reminders'], ['reminder:two']])
   // The server still has those of the one who signed out, if they aren't the ones of now.
   expect(told.map(({body}) => body.list)).toEqual(who === 'someone else' ? [LIST] : [])
 })
@@ -191,7 +206,7 @@ it.each(['the same person', 'someone else'])('leaves the next login of %s its re
 it.each(['nobody', 'someone else'])('a change that was still running when the tab was frozen does nothing more on waking, with %s signed in by then', async who => {
   let frozen = 0
   for (let steps = 0, isOver = false; !isOver; steps++) {
-    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map(), [], []]
+    ;[stored, cached, told, shown] = [new Map([['achat.notifications', ON]]), new Map([['/rooms', '{"!r:x": {}}']]), [], []]
     await openApp()
     await sync({...planned(reminder('old')), id: 'an older list'})
     const {promise: awake, resolve: wake} = Promise.withResolvers<void>()
@@ -200,18 +215,21 @@ it.each(['nobody', 'someone else'])('a change that was still running when the ta
       if (left-- <= 0) await awake
       return act()
     }
-    const [storage, browser, server] = [caches, navigator, fetch]
-    vi.stubGlobal('caches', {...storage, open: (name: string) => slowly(() => storage.open(name))})
+    const [browser, server] = [navigator, fetch]
+    const {keptForNotifications: storage} = globalThis as unknown as {keptForNotifications: object}
+    const open = () => slowly(() => placeOf(login, slowly))
+    vi.stubGlobal('keptForNotifications', {make: open, open})
     vi.stubGlobal('navigator', {...browser, serviceWorker: {...browser.serviceWorker, getRegistration: () => slowly(() => browser.serviceWorker.getRegistration())}})
     vi.stubGlobal('fetch', (...given: Parameters<typeof fetch>) => slowly(() => server(...given)))
     const saving = sync(planned(reminder('one'))).then(() => { isOver = true })
     for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
     if (isOver) break
-    vi.stubGlobal('caches', storage)
+    vi.stubGlobal('keptForNotifications', storage)
     vi.stubGlobal('navigator', browser)
     const forgotten = forgetReminderPushes(() => false)
     vi.stubGlobal('fetch', server)
     // In another tab.
+    login++
     await openApp()
     await forgetReminderPushes(() => true)
     if (who === 'someone else') await sync({...planned(reminder('two')), id: 'their list'})

@@ -1,7 +1,7 @@
 // Has our server wake this person's devices when a reminder is due, even with achat closed. No UI framework, so
 // it works under any interface. The server hears random ids and times (worker/reminders.ts); what a
 // reminder is about stays in the browser's storage on this device, for the service worker.
-import {messagePushState, registeredKey} from './messagePush'
+import {lookAtKept, messagePushState, openKept, registeredKey, shownInNotifications, showsOnlyCertain, type KnownLook} from './messagePush'
 import {closeNotifications, exclusively, inTime, pushManager} from './pushSubscription'
 
 /** What this needs to know about a person's reminders. */
@@ -17,6 +17,10 @@ export interface PlannedReminders {
     eventId: string
     /** Missing while the room hasn't loaded. */
     roomName?: string
+    senderName: string
+    text: string
+    /** Why it may not be what its sender wrote. A `warning` is more than that nobody can check it. */
+    trustIssue: {level: string} | null
   }[]
 }
 
@@ -55,12 +59,44 @@ const post = async (path: string, body: object): Promise<Response> => {
   return response
 }
 
-const NOTES = 'achat-reminders-v1'
 /** Before the name of a notification, which for messages is the room's id. Also in public/sw.js. */
 const TAG = 'reminder:'
 
-const toNotes = (reminders: PlannedReminders['reminders']) =>
-  new Response(JSON.stringify(Object.fromEntries(reminders.map(({id, roomId, eventId, roomName}) => [id, {roomId, eventId, roomName}]))))
+/** Where versions before this left what reminders are about, in the browser's cache. An iPad can't see there what's new (public/sw/kept.js). */
+const OLD_NOTES = 'achat-reminders-v1'
+/** What the service worker goes by, by reminder: where it leads, and apart from that who wrote the message and what. */
+const [PLACES, WORDS] = ['/reminders', '/reminded']
+type Planned = PlannedReminders['reminders']
+const byId = (reminders: Planned, about: (reminder: Planned[number]) => object) => Response.json(Object.fromEntries(reminders.map(one => [one.id, about(one)])))
+
+/** The last ones that this tab heard of. None once it forgets them: if it was frozen meanwhile, what it opens can be the next login's. */
+let last: Planned | null = null
+/** Those with words that a notification may show. Not before it's known of the room whether an extension hides it. */
+const tellable = (rooms: Record<string, {look?: KnownLook} | undefined>) => (last ?? []).filter(({roomId, text, trustIssue}) =>
+  text !== '' && roomId in rooms && !rooms[roomId]?.look?.show && trustIssue?.level !== 'warning' && !(trustIssue && showsOnlyCertain()))
+let writing: Promise<unknown> = Promise.resolve()
+/** Leaves on this device what the reminders are about, for their notifications: nothing while those are off, and words only as far as they show them.
+ *  Also for when that changes. */
+export const rememberReminders = (): Promise<void> => {
+  const isOn = messagePushState().kind === 'on'
+  const opened = isOn ? openKept() : lookAtKept() // at once: if somebody signs out meanwhile, nothing gets to the next login
+  opened.catch(() => {})
+  const mine = writing.then(async () => {
+    const kept = await opened
+    const rooms = await (await kept.match('/rooms'))?.json().catch(() => null) as Parameters<typeof tellable>[0] | null
+    if (!last) return
+    await kept.put(WORDS, byId(isOn && shownInNotifications() === 'message' ? tellable(rooms ?? {}) : [], ({senderName, text, trustIssue}) => ({who: senderName, text, ...(trustIssue && {isUnsure: true})})))
+    await kept.put(PLACES, byId((isOn && last) || [], ({roomId, eventId, roomName}) => ({roomId, eventId, roomName})))
+    await caches.delete(OLD_NOTES)
+  })
+  writing = mine.catch(() => {})
+  return mine
+}
+const forgetNotes = async (wanted: () => boolean) => {
+  last = null
+  const kept = await lookAtKept()
+  if (wanted()) await Promise.all([WORDS, PLACES].map(path => kept.put(path, Response.json({}))))
+}
 
 /** Goes up when this tab forgets them. */
 let forgotten = 0
@@ -79,11 +115,12 @@ let forgotten = 0
 export const syncReminderPushes = (planned: PlannedReminders | null, homeserver: Homeserver, now: () => number = Date.now): Promise<void> => {
   const before = forgotten
   const isOver = () => forgotten !== before
+  const reminders = planned?.reminders ?? []
+  last = reminders
+  const noted = rememberReminders().catch(error => console.warn('What the reminders are about isn’t there for their notifications', error))
   return exclusively(async () => {
-    const reminders = planned?.reminders ?? []
-    const notes = await caches.open(NOTES)
+    await noted
     if (isOver()) return
-    await notes.put('/reminders', toNotes(reminders))
     const due = new Set(reminders.filter(({at}) => at <= now()).map(({id}) => TAG + id))
     await closeNotifications(tag => tag.startsWith(TAG) && !due.has(tag), () => !isOver())
     const subscription = messagePushState().kind === 'on' ? (await (await pushManager()).getSubscription())?.toJSON() : undefined
@@ -135,7 +172,9 @@ export const forgetReminderPushes = async (wanted: () => boolean): Promise<void>
   localStorage.removeItem(LIST_KEY)
   const tellServer = async () => { if (told) await post('forget', told) }
   await Promise.all([
-    caches.delete(NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted),
+    // Signing out empties all of that anyway, and says so if it can't (`forgetNotifications`).
+    forgetNotes(wanted).catch(error => console.warn('What the reminders are about may still be there', error)),
+    caches.delete(OLD_NOTES), closeNotifications(tag => tag.startsWith(TAG), wanted),
     tellServer().catch(() => {}), // now, because somebody can close achat before its turn comes
     // Its turn comes after a change that may still be telling the server.
     told && exclusively(async () => {

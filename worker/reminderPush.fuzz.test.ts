@@ -71,7 +71,8 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
   })
   vi.stubGlobal('window', {PushManager: class {}, Notification: class {}})
   vi.stubGlobal('matchMedia', () => ({matches: false}))
-  vi.stubGlobal('caches', {open: async () => ({put: async () => {}}), delete: async () => true})
+  vi.stubGlobal('caches', {delete: async () => true})
+  vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => undefined, put: async () => {}}), open: async () => ({match: async () => undefined, put: async () => {}})})
   vi.stubGlobal('Notification', {permission: 'granted'})
   vi.stubGlobal('navigator', {userAgent: 'Android', platform: 'Linux', maxTouchPoints: 5, serviceWorker: {ready: Promise.resolve(registration), getRegistration: async () => registration}})
   vi.spyOn(Date, 'now').mockReturnValue(NOW)
@@ -128,7 +129,7 @@ fuzz('the server wakes the devices that want it, for what is still to come', 60,
       else if (act === 'restart') await start()
       if (isChange) {
         before = newest
-        newest = {...(act === 'new list' ? {id: crypto.randomUUID(), revision: 1} : {id: before.id, revision: before.revision + 1}), reminders: [...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e'}))}
+        newest = {...(act === 'new list' ? {id: crypto.randomUUID(), revision: 1} : {id: before.id, revision: before.revision + 1}), reminders: [...list].map(([id, at]) => ({id, at, roomId: '!r', eventId: '$e', senderName: 'Bea', text: 'hello', trustIssue: null}))}
       }
       register()
       await sync(late && !isChange ? before : newest)
