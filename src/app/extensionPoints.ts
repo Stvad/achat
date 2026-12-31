@@ -86,6 +86,23 @@ export interface TextLinks {
 }
 export const textLinksFacet = listFacet<TextLinks>('text-links', 'room', {find: asks(list(shape<TextLink>({start: number, end: number, href: text})), [])})
 
+/** What a stretch of code is, which decides its colour. `added` and `removed` are lines of a diff. */
+export type CodeColour = 'comment' | 'keyword' | 'string' | 'number' | 'name' | 'type' | 'added' | 'removed'
+export interface CodePart {
+  start: number
+  end: number
+  colour: CodeColour
+}
+/** Colours the blocks of code in messages. */
+export interface CodeColours {
+  id: string
+  /** What isn't in the answer stays plain. `language` is what the sender called it, such as `js`. Without a name for it, nobody is
+   *  asked. With no parts, the next one is: the one contributed last comes first. */
+  find(code: string, language: string): Promise<readonly CodePart[]>
+}
+const codePart = shape<CodePart>({start: number, end: number, colour: word('comment', 'keyword', 'string', 'number', 'name', 'type', 'added', 'removed')})
+export const codeColoursFacet = listFacet<CodeColours>('code-colours', 'room', {find: finds(list(codePart))})
+
 /** Something shown with every message it applies to, such as what it replies to. Return null when
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it.
  *

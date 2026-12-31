@@ -38,6 +38,7 @@ import {sharedFeature} from './shared'
 import {shareTargetFeature} from './shareTarget'
 import {spacesFeature} from './spaces'
 import {startChatFeature} from './startChat'
+import {codeColoursFeature} from './codeColours'
 import {textFeature} from './text'
 import {threadsFeature} from './threads'
 import {timelineButtonsFeature} from './timelineButtons'
@@ -54,6 +55,7 @@ import {voiceFeature} from './voice'
  *  same message the later one wins, so the fallback comes first. */
 export const features: AppExtension[] = [
   textFeature,
+  codeColoursFeature,
   acceptInvitationsFeature,
   bridgedChatsFeature,
   captionsFeature,

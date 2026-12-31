@@ -3,6 +3,7 @@ import {useChat} from '@/app/context'
 import {personHref, useRoute} from '@/app/route'
 import type {Mention} from '@/chat/api'
 import {mentionedUser, parseFormatted} from '@/chat/words'
+import {Coloured} from '../codeColours/Coloured'
 import './text.css'
 
 /** A stretch of a text that leads somewhere. */
@@ -202,12 +203,19 @@ const drawAll = (parent: Node, look: Look, depth: number): ReactNode[] => [...pa
 /** There a mention would look like a button, and lead where the link does. A parser takes a link within a link, in a table for example. */
 const isInLink = (node: Element) => !!node.parentElement?.closest('a')
 
+const LANGUAGE = /(?:^|\s)language-([\w+#-]{1,40})(?:\s|$)/
+/** What the sender says a block of code is written in. Null if there's anything but words in it, such as a link. */
+const languageOf = (node: Element): string | null =>
+  (node.parentElement?.localName === 'pre' && !node.childElementCount && LANGUAGE.exec(node.className)?.[1].toLowerCase()) || null
+
 const draw = (node: Node, look: Look, depth: number): ReactNode => {
   if (node.nodeType === Node.TEXT_NODE) return drawText(node.textContent ?? '', look.parts.get(node) ?? [])
   if (depth > DEEPEST) return node.textContent
   if (!(node instanceof Element)) return null
   const tag = node.localName
   const children = () => drawAll(node, look, depth)
+  const language = tag === 'code' && languageOf(node)
+  if (language) return <code><Coloured roomId={look.roomId} code={node.textContent} language={language} /></code>
   if (SAME.has(tag)) return createElement(tag, null, ...children())
   switch (tag) {
     case 'br': return <br />

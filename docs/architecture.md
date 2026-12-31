@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the package `mediabunny`, `src/chat/api`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -54,6 +54,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 |---|---|
 | `messageRenderersFacet` | How one kind of message looks, and how wide its bubble gets at most (`bubbleWidth`), so that the caption of a picture wraps under it |
 | `textLinksFacet` | What becomes a link in the text of messages, such as #12 |
+| `codeColoursFacet` | The colours in a block of code that says its language, such as ` ```js `. achat's own come from highlight.js, in a worker that's ended if it takes too long |
 | `messageExtrasFacet` | Something above, below or under every message it applies to, such as reactions, or beside the first of several by the same person in a group, such as their face |
 | `messageMarksFacet` | A small sign beside the time of a message, such as ✓✓ for one that was read. It has a word for screen readers, and can lead to an action by its id |
 | `messageGroupsFacet` | A reason to begin a new group of messages, such as a pause. Another person or day always begins one, whatever extensions say |
