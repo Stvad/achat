@@ -15,7 +15,7 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
 export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
-export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, uploadEncrypted, verify} = fixture as {
+export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string, options?: {register?: boolean; named?: string}): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
@@ -27,7 +27,6 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   receiptsIn(client: MatrixClient, roomId: string): Promise<Record<string, Record<string, Record<string, {thread_id?: string}>>>>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
-  setUpRecovery(client: MatrixClient, user: string): Promise<string>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<EncryptedFile>
@@ -35,6 +34,7 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   decrypted(client: MatrixClient, file: EncryptedFile, waitMs?: number): Promise<Buffer | null>
   /** `alice` compares emoji with `bob`, in short. */
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
+  untilKnowsDevice(client: MatrixClient, id: string, deviceId: string, ms?: number): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
 }
 

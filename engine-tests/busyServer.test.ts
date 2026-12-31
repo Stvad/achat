@@ -2,10 +2,9 @@
 // src/app/opening.test.tsx and src/app/keepPlace.test.tsx.
 import {expect, it} from 'vitest'
 import {type Achat, soon} from './achat.ts'
+import {refusal} from './network.ts'
 import {plainText, sendInThread} from './shared.ts'
-import {refusal, together} from './together.ts'
-
-const REFUSED_FOR_NOW = () => Response.json({errcode: 'M_LIMIT_EXCEEDED', error: 'Too many requests', retry_after_ms: 300}, {status: 429})
+import {together} from './together.ts'
 
 it('shows what’s here of a thread while the server is busy, says that some may be missing, and gets the rest once it can', async () => {
   const MISSED = 30 // more than the first sync brings
@@ -29,7 +28,7 @@ it('shows what’s here of a thread while the server is busy, says that some may
   phone.network.between = async (request, send) => {
     if (!isBusy || !request.url.includes('/relations/')) return send(request)
     refusals++
-    return REFUSED_FOR_NOW()
+    return refusal(429, 'M_LIMIT_EXCEEDED', {retry_after_ms: 300})
   }
   const again = await open()
   await again.untilItHas(roomId)

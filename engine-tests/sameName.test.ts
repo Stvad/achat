@@ -1,11 +1,7 @@
 // Somebody takes the name of a person who has left. How names are told apart is in src/chat/people.test.ts and lookalike.test.ts.
-import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it, onTestFinished} from 'vitest'
-// @ts-expect-error A script without types.
-import * as fixture from '../scripts/browser/fixture.mjs'
 import {people, soon} from './achat.ts'
-
-const {device} = fixture as {device(homeserver: string, user: string, options: {register: true}): Promise<MatrixClient>}
+import {device} from './shared.ts'
 
 it('says whose each message is, also of whoever isn’t there any more, and gives the picture of who has one', async () => {
   const {alice, bob, homeserver, open} = await people()

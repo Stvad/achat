@@ -2,7 +2,8 @@
 // What the screen says of a refused one is in src/features/unsent.test.tsx.
 import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
-import {isSend, refusal, together} from './together.ts'
+import {isSend, refusal} from './network.ts'
+import {together} from './together.ts'
 
 /** Answers the sends for which `answer` gives something, by their number. All else goes to the server. */
 const answerSends = (answer: (count: number) => Response | null) => {

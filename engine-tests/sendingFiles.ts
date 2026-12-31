@@ -1,8 +1,9 @@
 // Files from Alice's achat to Bob, and what gets in their way.
 import {expect} from 'vitest'
 import {soon} from './achat.ts'
+import {refusal} from './network.ts'
 import {decrypted, type EncryptedFile} from './shared.ts'
-import {refusal, together} from './together.ts'
+import {together} from './together.ts'
 
 /** What puts a file on the server once its message is out. */
 export const isDelivery = ({method, url}: Request) => method === 'PUT' && /\/media\/v3\/upload\//.test(url)

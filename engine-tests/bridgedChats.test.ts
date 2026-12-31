@@ -3,7 +3,7 @@
 import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
 import {bridgeSays, goByOwnServers, renaming} from './fromElsewhere.ts'
-import {holdBack} from './network.ts'
+import {hold} from './network.ts'
 import {directChats, PASSWORD} from './shared.ts'
 
 const SERVER = 'bridge.example.org'
@@ -158,7 +158,7 @@ it('has a chat that was full before she joined go by its last message, but anoth
 
   await achat.stop()
   // Which bridges are her own is known only after the list was there, as with a slow connection.
-  const bridges = holdBack(phone, ({url}) => url.includes('/account_data/dev.achat.invitations'), asElsewhere)
+  const letBridgesGo = hold(phone, ({url}) => url.includes('/account_data/dev.achat.invitations'), {rule: asElsewhere})
   achat = await start()
   // Every order of the two since the start, because looking from here is often too late.
   const orders = new Set<string>()
@@ -172,7 +172,7 @@ it('has a chat that was full before she joined go by its last message, but anoth
     note()
     expect(orders.size).toBeGreaterThan(0)
   })
-  bridges.release()
+  letBridgesGo()
   await soon(() => expect([places(), achat.chat.room(late)!.preview]).toEqual([['Chess club', 'Hiking', 'Uma'], expect.stringContaining('from last month')]))
   note() // what's there can be seen a moment before anybody is told
   expect([...orders], 'what’s above').toEqual(['Hiking'])

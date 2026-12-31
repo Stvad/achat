@@ -1,6 +1,7 @@
 // Her own name and picture, and what somebody else then sees. How a picture is cut needs a browser, and is in scripts/browser/tall-sheet.scenario.mjs.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
+import {refusal} from './network.ts'
 import {uploadEncrypted} from './shared.ts'
 
 it('has others see her new name and that her picture is gone, and keeps why a change failed until the next one', async () => {
@@ -24,7 +25,7 @@ it('has others see her new name and that her picture is gone, and keeps why a ch
   const refused = expect(ownProfile.rename('Alice again')).rejects.toThrow('Names are closed today')
   await asked.promise
   expect(ownProfile.saving()).toEqual({now: true, error: ''})
-  answer.resolve(Response.json({errcode: 'M_FORBIDDEN', error: 'Names are closed today'}, {status: 403}))
+  answer.resolve(refusal(403, 'M_FORBIDDEN', {error: 'Names are closed today'}))
   await refused
   expect(ownProfile.saving()).toEqual({now: false, error: expect.stringContaining('Names are closed today')})
   expect(ownProfile.current()!.name).toBe('Alice the Great')

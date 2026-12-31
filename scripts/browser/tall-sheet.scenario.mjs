@@ -158,10 +158,10 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   step('what a stranger calls a space doesn’t push the rooms away')
 
   const you = (await openSettings(page)).getByRole('region', {name: 'You'})
-  const pick = you.getByLabel('Add a picture')
-  await pick.setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture')})
+  const ownPicture = you.getByLabel('Add a picture')
+  await ownPicture.setInputFiles({name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture')})
   await you.getByRole('alert').getByText('isn’t a picture').waitFor()
-  await pick.setInputFiles('public/icon-192.png')
+  await ownPicture.setInputFiles('public/icon-192.png')
   await until('the picture', () => you.locator('img').evaluate(image => image.naturalWidth === 192).catch(() => false))
   assert.match((await bob.getProfileInfo(alice.getUserId())).avatar_url, /^mxc:/)
   step('a picture of one’s own is cut and shown, and what isn’t one is refused')

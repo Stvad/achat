@@ -1,14 +1,14 @@
 // Places on the wire, and live ones. How they look, and how achat finds where somebody is, is in src/features/places/places.test.tsx.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {refusing} from './refusing.ts'
+import {isSend, refusal} from './network.ts'
 
 const BEACON_INFO = 'org.matrix.msc3672.beacon_info'
 
 it('sends one encrypted, as other apps read it, tries a refused one again, and reads what Element sends', async () => {
   const {bob, roomId, open, phone} = await people()
   let isRefusing = false
-  phone.network.between = async (request, send) => (isRefusing && request.method === 'PUT' && /\/send\//.test(request.url) ? refusing(request, 403, {errcode: 'M_FORBIDDEN', error: 'Not allowed'}) : send(request))
+  phone.network.between = async (request, send) => (isRefusing && isSend(request) ? refusal(403, 'M_FORBIDDEN') : send(request))
   const {chat, untilItHas, untilBobKnowsIt} = await open()
   await Promise.all([untilItHas(roomId), untilBobKnowsIt()])
   chat.messages(roomId)

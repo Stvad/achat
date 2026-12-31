@@ -1,7 +1,8 @@
 // What becomes of a message that the server refuses, and of what was on its way when achat ended. What the screen says of it is in src/features/unsent.test.tsx.
 import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
-import {isSend, isUpload, together} from './together.ts'
+import {isSend, isUpload} from './network.ts'
+import {together} from './together.ts'
 
 it('says of a refused message that it wasn’t sent, holds up no others, and sends it when asked to, also after achat was closed', async () => {
   const {start, got, refuse, roomId} = await together()

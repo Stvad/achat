@@ -1,12 +1,8 @@
 // What the list of rooms goes by, as the real engine counts it. How the list shows that is in src/app/RoomList.test.tsx, and in which order in arrangeRooms.test.ts.
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
-// @ts-expect-error A script without types.
-import * as fixture from '../scripts/browser/fixture.mjs'
 import {type Achat, people, soon} from './achat.ts'
 import {encryption, plainText} from './shared.ts'
-
-const {untilKnowsDevice} = fixture as {untilKnowsDevice(client: MatrixClient, id: string, deviceId: string): Promise<void>}
 
 const roomBy = async (bob: MatrixClient, alice: MatrixClient, options: object) => {
   const {room_id: id} = await bob.createRoom({invite: [alice.getUserId()!], ...options})
@@ -53,7 +49,7 @@ it('doesn’t take what an extension answers by itself for reading, also after a
   await alice.setAccountData('m.direct' as never, {[bob.getUserId()!]: [direct]} as never)
   let achat = await open()
   // Her other app answers here, too, and what it sends before it knows this device can't be read on it.
-  await Promise.all([achat.untilItHas(direct), achat.untilBobKnowsIt(), untilKnowsDevice(alice, alice.getUserId()!, achat.me.session.device_id)])
+  await Promise.all([achat.untilItHas(direct), achat.untilBobKnowsIt(), achat.untilHerOtherAppKnowsIt()])
   await soon(() => expect(achat.chat.room(direct)).toMatchObject({direct: true, personId: bob.getUserId()}))
   const isNew = (unread: number, preview: string) => soon(() => expect(newIn(achat, direct)).toMatchObject({unread, preview: expect.stringContaining(preview)}))
 

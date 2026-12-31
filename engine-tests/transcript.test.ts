@@ -7,7 +7,6 @@ import * as fixture from '../scripts/browser/fixture.mjs'
 import {createTranscriptions, type SentMessage} from '../src/features/transcription/transcriptions.ts'
 import type {Transcriber} from '../src/features/transcription/transcriber.ts'
 import {people, soon} from './achat.ts'
-import {untilHeard} from './shared.ts'
 
 const {sendVoice} = fixture as {sendVoice(client: MatrixClient, roomId: string): Promise<{event_id: string}>}
 
@@ -17,9 +16,9 @@ it('is on the message as it was heard, in open rooms and encrypted ones, and tha
   const {room_id: workshop} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
   await bob.joinRoom(workshop)
   const {id: locked} = await newRoom('Private')
-  const {chat, me: {session}, untilBobKnowsIt, untilItHas} = await open()
+  const {chat, untilBobKnowsIt, untilHerOtherAppKnowsIt, untilItHas} = await open()
   // Or her voice message isn't encrypted for this device. Bob isn't needed here, but what he waits for on the server is.
-  await Promise.all([untilBobKnowsIt(), untilHeard(alice, 'Alice’s other app to hear of this device', async () => (await alice.getCrypto()!.getUserDeviceInfo([session.user_id])).get(session.user_id)?.has(session.device_id))])
+  await Promise.all([untilBobKnowsIt(), untilHerOtherAppKnowsIt()])
 
   /** Puts these words on a voice message of hers, and gives what Bob gets, and what achat then shows. */
   const transcribe = async (room: string, heard: string) => {

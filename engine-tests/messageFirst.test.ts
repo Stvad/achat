@@ -4,7 +4,7 @@ import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
 import {asksForAddress, bytes, fileOf, isDelivery, sendingFiles} from './sendingFiles.ts'
 import {PASSWORD, post, uploadEncrypted} from './shared.ts'
-import {isSend, refusal} from './together.ts'
+import {isSend, refusal} from './network.ts'
 
 it('brings the message of a large file and what’s written after it at once, and the file after them', async () => {
   const {open, got, hold, fetched, arrives, contents, roomId} = await sendingFiles()

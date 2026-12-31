@@ -2,7 +2,7 @@
 // and the draft that comes back after a change in src/app/composers.test.ts.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {refusing} from './refusing.ts'
+import {isSend, refusal} from './network.ts'
 
 const start = async () => {
   const all = await people()
@@ -36,8 +36,7 @@ it('edits and deletes a message for everybody, and edits only one’s own', asyn
 it('goes on trying while the server says to slow down', async () => {
   const {phone, roomId, chat, atBob} = await start()
   let refused = 0
-  phone.network.between = async (request, send) => (refused < 2 && request.method === 'PUT' && /\/send\//.test(request.url) && refused++ < 2
-    ? refusing(request, 429, {errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}) : send(request))
+  phone.network.between = async (request, send) => (isSend(request) && refused < 2 && ++refused ? refusal(429, 'M_LIMIT_EXCEEDED', {retry_after_ms: 200}) : send(request))
   await chat.sendText(roomId, {body: 'a little patience'})
   await soon(() => expect(atBob().map(event => event.getContent().body)).toContain('a little patience'))
   expect([refused, chat.outbox.failed(roomId)]).toEqual([2, []])

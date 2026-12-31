@@ -97,9 +97,9 @@ export const untilHeard = (client, what, check, ms) => {
 }
 
 /** Waits until `client` knows somebody's device. What it sends before that isn't encrypted for the device, so it could never be read there. */
-export const untilKnowsDevice = async (client, id, deviceId) => {
+export const untilKnowsDevice = async (client, id, deviceId, ms) => {
   const known = () => devicesKnownTo(client, id)
-  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId)).catch(async error => {
+  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId), ms).catch(async error => {
     const keys = await client.downloadKeysForUsers([id]).then(({device_keys: of}) => Object.keys(of?.[id] ?? {}), ({message}) => message)
     throw new Error(`${error.message}: ${deviceId}. It has ${await known()} and is ${client.getSyncState()}. The server has keys of ${keys}.`)
   })
@@ -161,7 +161,7 @@ export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const keysTold = new Map()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
     /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
@@ -207,12 +207,6 @@ export const startGate = async homeserver => {
     if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
-    if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
-      gate.sendsToRefuse--
-      incoming.resume()
-      return response.writeHead(429, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
-        .end(JSON.stringify({errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}))
-    }
     if (gate.sendsToForbid > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
       gate.sendsToForbid--
       incoming.resume()

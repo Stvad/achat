@@ -2,8 +2,9 @@
 import {expect, it} from 'vitest'
 import type {Message} from '../src/chat/api.ts'
 import {soon} from './achat.ts'
+import {refusal} from './network.ts'
 import {encryption} from './shared.ts'
-import {refusal, together} from './together.ts'
+import {together} from './together.ts'
 
 const isDeletion = ({url}: Request) => url.includes('/redact/')
 /** Alice made this room, so she may. */

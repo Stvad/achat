@@ -1,6 +1,7 @@
 // Spaces: making one, putting rooms in, inviting somebody, and being invited. What the screens say is in src/features/spaces.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
+import {refusal} from './network.ts'
 
 it('makes a space, puts a room in and takes it out again, and somebody else can be invited to it', async () => {
   const {alice, bob, roomId, open} = await people()
@@ -52,7 +53,7 @@ it('shows an invitation to a space, joins its rooms but doesn’t change them wi
   await untilItHas(talk)
   expect(await spaces.roomsIn(club)).toMatchObject([{id: talk, access: 'joined'}])
 
-  phone.network.between = async (request, send) => (request.url.includes('/hierarchy') ? Response.json({errcode: 'M_FORBIDDEN', error: 'Not today'}, {status: 403}) : send(request))
+  phone.network.between = async (request, send) => (request.url.includes('/hierarchy') ? refusal(403, 'M_FORBIDDEN', {error: 'Not today'}) : send(request))
   await expect(spaces.roomsIn(club)).rejects.toThrow('Not today')
   expect(await chat.people.inRoom(club), 'the rest of it is there all the same').toHaveLength(2)
   phone.network.between = null

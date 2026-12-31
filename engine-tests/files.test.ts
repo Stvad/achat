@@ -5,7 +5,7 @@ import {jpeg as fromParis} from '../src/chat/photos.testing.ts'
 import {soon} from './achat.ts'
 import {fileOf, sendingFiles} from './sendingFiles.ts'
 import {decrypted, type EncryptedFile} from './shared.ts'
-import {isUpload, refusal} from './together.ts'
+import {isUpload, refusal} from './network.ts'
 
 describe('without a connection', () => {
   it('keeps files and voice messages over a restart, and sends them once, in order, a photo without its place', async () => {

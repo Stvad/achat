@@ -3,7 +3,7 @@
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
-import {holdBack} from './network.ts'
+import {hold, isSend} from './network.ts'
 import {encryption, eventsIn} from './shared.ts'
 
 const setUp = async () => {
@@ -68,15 +68,15 @@ it('keeps what a closed room refused, also after a restart, until somebody lets 
   await untilItHas(lake)
   await soon(() => expect(chat.room(lake)!.encrypted).toBe(true))
   chat.messages(lake)
-  const {asked, release} = holdBack(phone, ({url}) => url.includes('/send/m.room.'))
+  const letGo = hold(phone, isSend)
   await chat.sendText(lake, {body: 'look at this'})
-  await asked
+  await letGo.asked
   // Closing alone keeps nobody from writing there. Element also asks for more rights.
   const rights = await bob.getStateEvent(lake, 'm.room.power_levels', '')
   await bob.sendStateEvent(lake, 'm.room.power_levels' as never, {...rights, events_default: 50} as never, '')
   await close(bob, lake, 'Lake house')
   await soon(() => expect(chat.room(lake)!.replaced).toBe(true))
-  release()
+  letGo()
   const refused = (of: typeof chat) => of.outbox.failed(lake).map(({body}) => body)
   await soon(() => expect(refused(chat)).toEqual(['look at this']))
   phone.network.between = null

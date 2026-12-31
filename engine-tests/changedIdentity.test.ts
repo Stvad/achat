@@ -1,8 +1,9 @@
 // The identity of somebody verified changes at the very moment that something is sent. achat can't know yet, so only the engine can stop it.
 import {expect, it} from 'vitest'
 import {type Achat, soon} from './achat.ts'
+import {isSend} from './network.ts'
 import {encryption, PASSWORD, untilHeard, verify} from './shared.ts'
-import {isSend, together} from './together.ts'
+import {together} from './together.ts'
 
 it('sends nothing to an identity that changed while it was being sent, also after a restart and in the room that takes its place, until somebody decides', async () => {
   const {start, got, phone, newRoom, alice, bob, friend, roomId} = await together()

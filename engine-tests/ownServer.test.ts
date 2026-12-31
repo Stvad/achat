@@ -4,7 +4,7 @@
 import {expect, it} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
 import {bridgeSays, goByOwnServers, withSyncs} from './fromElsewhere.ts'
-import {deafen} from './network.ts'
+import {deafen, refusal} from './network.ts'
 import {accountData, directChats} from './shared.ts'
 
 const [BRIDGE, OTHER] = ['bridge.example.org', 'example.org']
@@ -63,7 +63,7 @@ it('accepts all that wait from a server once she names it, one after the other, 
     if (/\/(receipt|read_markers)/.test(pathname)) receipts.push(pathname)
     if (!pathname.includes('/join/')) return asSent(request, send)
     joins.push(pathname)
-    if (joins.length === 4) return Response.json({errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}, {status: 429})
+    if (joins.length === 4) return refusal(429, 'M_LIMIT_EXCEEDED', {retry_after_ms: 200})
     most = Math.max(most, ++now)
     return send(request).finally(() => now--)
   }
