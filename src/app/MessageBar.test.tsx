@@ -9,7 +9,7 @@ import {actionsFacet, messageBarFacet, messageExtrasFacet, type MessageAction} f
 import {MessageList} from './MessageList'
 import {roomHref, threadHref} from './route'
 import {SECOND_TAP_MS} from './settled'
-import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
+import {HALF_TO_HALF_MS, passTime, pressAt, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
 import {expectFocus, focusRow, takeFocus} from './shortcuts/focus'
 import {shellShortcuts} from './shortcuts/shell'
@@ -141,21 +141,19 @@ it('leaves the focus where someone was typing', async () => {
 
 it('still gives the cursor to a thread that isn’t drawn yet at the second half of a double click', async () => {
   await point('[data-id=one] .bubble')
-  const press = (type: string, timeStamp: number, clientX = 50) => Object.defineProperty(new PointerEvent(type, {bubbles: true, clientX, clientY: 50}), 'timeStamp', {value: timeStamp})
-  await act(async () => void page.querySelector('[aria-label=leads]')!.dispatchEvent(press('click', 20_000)))
+  await act(async () => void page.querySelector('[aria-label=leads]')!.dispatchEvent(pressAt('click', 20_000)))
   expectFocus()
-  page.dispatchEvent(press('pointerdown', 20_100))
+  page.dispatchEvent(pressAt('pointerdown', 20_100))
   expect(takeFocus()).toBe(true)
   expectFocus()
-  page.dispatchEvent(press('pointerdown', 20_200, 500))
+  page.dispatchEvent(pressAt('pointerdown', 20_200, {clientX: 500}))
   expect(takeFocus(), 'somebody went on elsewhere').toBe(false)
 })
 
 it.each([['leads', true, 1000], ['reply', false, 9000]])('takes the second half of a double click on “%s” from what’s there then: %s', async (id, isDropped, clickedAt) => {
   await point('[data-id=one] .bubble')
-  const press = (type: string, timeStamp: number) => Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50}), 'timeStamp', {value: timeStamp})
-  await act(async () => void page.querySelector(`[aria-label=${id}]`)!.dispatchEvent(press('click', clickedAt)))
-  const second = press('mousedown', clickedAt + 100)
+  await act(async () => void page.querySelector(`[aria-label=${id}]`)!.dispatchEvent(pressAt('click', clickedAt)))
+  const second = pressAt('mousedown', clickedAt + 100)
   page.dispatchEvent(second)
   expect(second.defaultPrevented).toBe(isDropped)
 })

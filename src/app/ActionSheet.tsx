@@ -30,7 +30,7 @@ export const ActionList = ({actions, onDone = () => {}}: {actions: readonly Shee
       <ul className="actions">
         {ordered.map(action => (
           <li key={action.id}><button className={action.destructive ? 'destructive' : undefined} data-action={action.id} onClick={event => {
-            if (event.detail > 0) dropSecondTap(event) // it would be for what lies under the sheet
+            if (event.detail > 0) dropSecondTap(event) // or it would run this again, or hit what comes in its place. A key isn't over anything
             void run(action)
           }}>{action.label}{action.keys && <kbd aria-hidden>{action.keys}</kbd>}</button></li>
         ))}

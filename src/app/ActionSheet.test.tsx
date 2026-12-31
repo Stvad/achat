@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {ActionList} from './ActionSheet'
+import {pressAt} from './settled.testing'
 
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
 afterEach(() => void vi.unstubAllGlobals())
@@ -25,10 +26,9 @@ it('takes the second half of a double click from what the sheet was over, and no
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<ActionList actions={[{id: 'write', label: 'Write', run: () => {}}]} />))
-  const press = (type: string, timeStamp: number, detail: number) => Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 50, clientY: 50, detail}), 'timeStamp', {value: timeStamp})
   const goesOn = (at: number, detail: number) => {
-    page.querySelector('button')!.dispatchEvent(press('click', at, detail))
-    return document.body.dispatchEvent(press('mousedown', at + 100, 1)) // or the focus would go
+    page.querySelector('button')!.dispatchEvent(pressAt('click', at, {detail}))
+    return document.body.dispatchEvent(pressAt('mousedown', at + 100)) // or the focus would go
   }
   expect([goesOn(1000, 1), goesOn(9000, 0)]).toEqual([false, true])
   await act(async () => root.unmount())
