@@ -11,6 +11,8 @@ import {freePort} from '../homeserver.mjs'
 import {startWorker} from '../local-worker.mjs'
 import {inConversation, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 
+export const everyFewHours = 'each part has tests of its own'
+
 export const channel = 'chromium'
 const phone = await createPhone()
 

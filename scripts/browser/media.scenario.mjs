@@ -6,6 +6,8 @@ import {dirname, join} from 'node:path'
 import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
 import {jpeg as fromParis, png, pngText} from '../../src/chat/photos.testing.ts'
 
+export const everyFewHours = 'that a photo goes without its place has fast tests (attachments.test.ts)'
+
 const decrypted = async (client, {url, key, iv}) => {
   const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
   const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])

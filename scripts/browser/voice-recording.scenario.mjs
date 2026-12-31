@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {hold, menuOf, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'a recording that doesn’t begin says so'
+
 export const prepare = context => context.addInitScript(() => {
   const {play} = HTMLMediaElement.prototype
   HTMLMediaElement.prototype.play = function () {

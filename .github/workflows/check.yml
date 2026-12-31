@@ -1,11 +1,23 @@
 # `pnpm check`, spread over several machines. scripts/check.test.mjs sees to it that nothing is left out.
 name: Check
+# From which commit on it looked at what changed, or that it left nothing to the hourly round. scripts/already-checked.mjs goes by the end of this.
+run-name: ${{ github.event.pull_request.title || github.ref_name }} · ${{ (inputs.since || github.event.pull_request.base.sha) && format('since {0}', inputs.since || github.event.pull_request.base.sha) || 'all' }}
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review] # a draft gets draft.yml instead
   workflow_call: # before a deploy, so it isn't needed again for a push to main
+    inputs:
+      since:
+        description: A commit that's live. Browser tests that the hourly round has as well then run only if what changed since may touch them. All run without it.
+        type: string
+        default: ''
   workflow_dispatch: # for a merge before it's put on main (scripts/merge.mjs)
+    inputs:
+      since: # the same
+        description: A commit that's live. Browser tests that the hourly round has as well then run only if what changed since may touch them. All run without it.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -71,6 +83,8 @@ jobs:
     concurrency:
       group: browser-${{ matrix.browser }}-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
       queue: max
+    env:
+      SINCE: ${{ inputs.since || github.event.pull_request.base.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -80,7 +94,8 @@ jobs:
         with:
           browser: ${{ matrix.browser }}
       - run: pnpm build
-      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}
+      - run: '[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'
+      - run: pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --since "$SINCE"
 
   # Says whether all of it passed. Runs whatever happened to the others, because a job that is skipped counts as passed.
   check:

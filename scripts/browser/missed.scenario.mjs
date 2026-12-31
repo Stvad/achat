@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {hold, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
+export const everyFewHours = 'where a chat opens: nothing gets lost'
+
 export const run = async ({page, app, gate, context, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)

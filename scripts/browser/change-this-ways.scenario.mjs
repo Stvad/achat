@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
 import {menuOf, openRoom, pressLong, shotInBothColours, until, untilPointing} from './fixture.mjs'
 
+export const everyFewHours = 'an extra that nobody depends on for hours'
+
 const SIZES = [['phone', {width: 390, height: 844}], ['computer', {width: 1280, height: 800}]]
 
 export const run = async ({page, app, alice, bob, signIn, unlock, answers, step, shot}) => {

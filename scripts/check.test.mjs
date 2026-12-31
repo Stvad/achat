@@ -16,7 +16,7 @@ it('leaves nothing out on GitHub', () => {
   expect(commandsOf(jobCalled('rest'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --without test --without test:browser'])
   expect(commandsOf(jobCalled('unit'))).toEqual(['pnpm test --shard ${{ matrix.part }}'])
   const browser = jobCalled('browser')
-  expect(commandsOf(browser)).toEqual(['pnpm build', 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}'])
+  expect(commandsOf(browser)).toEqual(['pnpm build', `'[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'`, 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --since "$SINCE"'])
   expect(listIn(browser, 'browser')).toEqual(['chromium', 'webkit'])
   for (const job of [jobCalled('unit'), browser]) {
     const parts = listIn(job, 'part')
@@ -38,6 +38,21 @@ it('gives the small machines only what they can finish: GitHub ends their jobs a
     .map(([name, job]) => [name, Number(/^ {4}timeout-minutes: (\d+)/m.exec(job)?.[1] ?? Infinity)])
   expect(small.length).toBeGreaterThan(0)
   expect(small.filter(([, minutes]) => minutes > 15)).toEqual([])
+})
+
+it('leaves browser tests to the hourly round only by what changed since a commit that it names, and says which one', () => {
+  const commit = 'a'.repeat(40)
+  const evaluate = (expression, github, inputs) => new Function('github', 'inputs', 'format', `return ${expression}`)(github, inputs, (text, value) => text.replace('{0}', value))
+  const [, title] = /^run-name: (.*)$/m.exec(workflow)
+  const [, since] = /^ {6}SINCE: \$\{\{ (.*) \}\}$/m.exec(jobCalled('browser'))
+  const says = (event, inputs) => {
+    const github = {ref_name: 'main', event}
+    return [title.replaceAll(/\$\{\{ (.*?) \}\}/g, (_, expression) => evaluate(expression, github, inputs)), evaluate(since, github, inputs) ?? '']
+  }
+  expect(says({pull_request: {title: 'Emoji', base: {sha: commit}}}, {})).toEqual([`Emoji · since ${commit}`, commit])
+  expect(says({pull_request: {}}, {since: commit})).toEqual([`main · since ${commit}`, commit])
+  expect(says({pull_request: {base: {}}}, {since: ''})).toEqual(['main · all', ''])
+  expect(readFileSync('.github/workflows/deploy.yml', 'utf8')).toMatch(/uses: \.\/\.github\/workflows\/check\.yml\n {4}with:\n {6}since: \$\{\{ needs\.same\.outputs\.live \}\}\n/)
 })
 
 it('never has a run that leaves everything out cancel one that doesn’t', () => {

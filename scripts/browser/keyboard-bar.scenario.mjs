@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'an iPad’s bar over the text box: a fault shows, and loses nothing'
+
 export const prepare = context => context.addInitScript(() => {
   Object.defineProperty(navigator, 'platform', {get: () => 'iPad'})
   Object.defineProperty(navigator, 'standalone', {get: () => window.isInTab !== true})

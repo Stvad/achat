@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {addExtension, encryption, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'what’s in sight: a fault shows at once'
+
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
 const CODE = `/** @name Quiet colours */

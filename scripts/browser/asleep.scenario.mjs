@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {assertStill, onScreen, openRoom, plainText, receiptsIn, rowsInSight, sendInThread, until} from './fixture.mjs'
 
 export const failsLate = 'https://github.com/Stvad/achat/issues/878'
+export const everyFewHours = 'where the view stands after a sleep: a fault shows, and loses nothing'
 
 export const run = async ({page, app, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})

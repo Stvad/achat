@@ -1,0 +1,38 @@
+# Records which code of achat each browser test runs, started by hand. From that, scripts/browser-touched.mjs writes which files the tests that
+# are left to the hourly round are about, so that a change to one of those has them run (docs/browser-rounds.md).
+name: Browser touched
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    name: record ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # GitHub gives twenty machines, and changes go first
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        timeout-minutes: 4 # it takes half a minute
+        with:
+          browser: chromium
+      - run: pnpm build --sourcemap
+      - run: mkdir touched
+      - run: pnpm test:browser chromium --part ${{ matrix.part }}
+        env:
+          TOUCHED: touched
+      - run: cp -r dist/assets touched/assets && rm touched/assets/*.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: touched ${{ strategy.job-index }}
+          path: touched
+          retention-days: 7

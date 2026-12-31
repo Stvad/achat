@@ -79,8 +79,8 @@ const run = async (options = {}, on = {}) => {
       if (commit === pull.headRefOid) return runs.pull ?? passed
       return on.together ?? passed
     },
-    startCheck: async branch => {
-      started.push({branch, commit: git(origin, 'rev-parse', branch)})
+    startCheck: async (branch, since) => {
+      started.push({branch, commit: git(origin, 'rev-parse', branch), since})
       on.duringCheck?.()
     },
     pushMain: on.pushMain ?? (commit => ours('push', '-q', origin, `${commit}:refs/heads/main`)),

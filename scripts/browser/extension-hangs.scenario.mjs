@@ -1,6 +1,8 @@
 // An extension that never comes back from its work. Nobody may be kept from their messages by it.
 import {openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = '?safe helps meanwhile'
+
 const CODE = `/** @name Hangs */
 export default ({textLinksFacet}) => textLinksFacet.of({id: 'hangs', find: () => { for (;;); }})`
 

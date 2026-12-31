@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {addExtension, keptPaths, pretendPush, signOut, until} from './fixture.mjs'
 
+export const everyFewHours = 'a missing picture for some hours'
+
 export const prepare = async (context, about) => {
   await pretendPush(context, about)
   await context.addInitScript(() => {

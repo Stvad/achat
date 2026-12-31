@@ -123,7 +123,7 @@ const watch = async (commit, tools) => {
 
 /** Without `approved`, it asks. */
 export const merge = async ({number, dryRun = false, approved = null}, tools) => {
-  const {git, readPull, startCheck, pushMain, confirm, wait, say} = tools
+  const {git, readPull, readLive, startCheck, pushMain, confirm, wait, say} = tools
   /** Asks again if there's no answer. */
   const ask = question => until(PATIENCE.answer, wait, question)
   const readOpen = async () => {
@@ -166,7 +166,9 @@ export const merge = async ({number, dryRun = false, approved = null}, tools) =>
     try {
       git(...PUSH, 'origin', `${commit}:refs/heads/${branch}`)
       await ask(async () => {
-        await startCheck(branch)
+        // What's live was checked. What's only on main may not have passed yet.
+        const live = await readLive()
+        await startCheck(branch, /^[0-9a-f]{40}$/.test(live) ? live : '')
         return true
       })
       say('Main has moved since, so GitHub checks both together. That takes five to eight minutes.')
@@ -227,7 +229,7 @@ const start = async () => {
     git: gitIn(store),
     readPull: async () => JSON.parse(gh('pr', 'view', number, '--json', 'title,state,isDraft,baseRefName,headRefOid,url,author,body')),
     findRun: async (workflow, commit) => latestOf(JSON.parse(gh('run', 'list', '--workflow', workflow, '--commit', commit, '--limit', '10', '--json', 'status,conclusion,url'))),
-    startCheck: async branch => { gh('workflow', 'run', 'check.yml', '--ref', branch) },
+    startCheck: async (branch, since) => { gh('workflow', 'run', 'check.yml', '--ref', branch, '-f', `since=${since}`) },
     pushMain: commit => gitIn(store, {GIT_SSH_COMMAND: `ssh -F none -i '${KEY}' -o IdentitiesOnly=yes`})(...PUSH, `git@github.com:${REPOSITORY}.git`, `${commit}:refs/heads/main`),
     readLive: async () => (await (await fetch(`${APP}/version.txt?${Date.now()}`, {signal: AbortSignal.timeout(20_000)})).text()).trim(),
     confirm: askOn(process.stdin, process.stdout),
