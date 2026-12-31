@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {Account, type Turn} from './account.testing'
 import {EngineError} from './engine'
 import type {EncryptionStatusView} from './generated/protocol'
@@ -107,13 +107,62 @@ describe('a new recovery key for a new account', () => {
   it.each([
     ['an error', new Response('{}', {status: 500})],
     ['nothing', Response.json({})],
-    ['no word about this device', Response.json({device_keys: {'@me:x': {}}, failures: {}})],
     ['something else', Response.json(null)],
   ])('is never made when the server answers with %s', async (_, response) => {
     const {me, calls} = newAccount().device()
     vi.stubGlobal('fetch', async () => response)
     await expect(createRecoveryKey(me)).rejects.toThrow('didn’t say what your account has')
     expect(changes(calls)).toEqual([])
+  })
+
+  describe('while the server doesn’t have this device’s own keys yet', () => {
+    beforeEach(() => void vi.useFakeTimers())
+    afterEach(() => void vi.useRealTimers())
+    /** `after` as many looks, the server has them. */
+    const newDevice = (account: Account, after: number) => {
+      let looks = 0
+      vi.stubGlobal('fetch', async (...asked: Parameters<Account['fetch']>) => {
+        const answer = await account.fetch(...asked)
+        return ++looks > after ? answer : Response.json({...await answer.json(), device_keys: {'@me:x': {}}, failures: {}})
+      })
+      return account.device()
+    }
+
+    it('waits for them, as they’re on their way right after signing in', async () => {
+      const account = newAccount()
+      const {me} = newDevice(account, 3)
+      const key = createRecoveryKey(me)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(account.opens(await key)).toBe(true)
+    })
+
+    it('asks for everything again after that, and leaves alone what another device made meanwhile', async () => {
+      const account = newAccount()
+      const {me, calls} = newDevice(account, 3)
+      const refused = expect(createRecoveryKey(me)).rejects.toThrow('already has encryption keys')
+      await vi.advanceTimersByTimeAsync(0)
+      account.backup = {}
+      await vi.advanceTimersByTimeAsync(5000)
+      await refused
+      expect(changes(calls)).toEqual([])
+    })
+
+    it('doesn’t wait to start over, because who has left the screen by then doesn’t want that any more', async () => {
+      const {me, calls} = newDevice(newAccount(), 1)
+      const refused = expect(startOver(me)).rejects.toThrow('didn’t say what your account has')
+      await vi.advanceTimersByTimeAsync(0)
+      await refused
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(changes(calls)).toEqual([])
+    })
+
+    it('makes nothing if they never come', async () => {
+      const {me, calls} = newDevice(newAccount(), Infinity)
+      const refused = expect(createRecoveryKey(me)).rejects.toThrow('didn’t say what your account has')
+      await vi.advanceTimersByTimeAsync(60_000)
+      await refused
+      expect(changes(calls)).toEqual([])
+    })
   })
 
   it('leaves the keys alone that another device made since we looked', async () => {
