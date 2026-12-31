@@ -2,6 +2,7 @@ import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
+import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
@@ -12,6 +13,7 @@ export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 export type {QuotedPicture} from './quotedPictures'
+export type {ReminderPicture} from './reminderPictures'
 export type {SharedItem, SharedKind} from './shared'
 export type {UploadNote, UploadTry} from './uploadNotes'
 
@@ -157,8 +159,12 @@ export interface Reminder {
   at: number
   /** The message as it was when the reminder was set. Looking it up later would tell the server which one it is. */
   senderName: string
-  /** The beginning of it. Empty for one that can't be shown. */
+  /** Null in one that an earlier version of achat has set. */
+  senderId: string | null
+  /** The beginning of it. Empty for one that can't be shown, or whose sender is ignored. */
   text: string
+  /** If it's a photo or a video that was on the screen then, and its sender didn't hide it. */
+  picture: ReminderPicture | null
   trustIssue: TrustIssue | null
 }
 

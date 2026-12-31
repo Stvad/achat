@@ -30,7 +30,7 @@ const changed = () => {
   version++
   listeners.forEach(listener => listener())
 }
-const remind = (id: string, at: number, roomId = '!r'): Reminder => ({id, roomId, eventId: `$${id}`, at, senderName: 'Bea', text: `about ${id}`, trustIssue: null})
+const remind = (id: string, at: number, roomId = '!r'): Reminder => ({id, roomId, eventId: `$${id}`, at, senderId: '@bea:x', senderName: 'Bea', text: `about ${id}`, picture: null, trustIssue: null})
 const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
@@ -135,6 +135,15 @@ it('shows the message’s warning with it', async () => {
   reminders = [{...remind('a', 0), trustIssue: {text: 'Not encrypted', level: 'warning'}}]
   await show()
   expect(page.textContent).toContain('Not encrypted')
+})
+
+it('shows the little picture of a photo, which it has with it', async () => {
+  reminders = [{...remind('a', 0), picture: {kind: 'm.video', jpeg: 'AAAA'}}]
+  await show()
+  expect(page.querySelector('.reminded img')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+  expect(page.querySelector('.reminded svg'), 'a play sign').not.toBeNull()
+  await act(async () => { reminders = [remind('a', 0)]; changed() })
+  expect(page.querySelector('.tiny-picture')).toBeNull()
 })
 
 const choose = (props: {onPick: (at: number) => Promise<void>; onDone: () => void}) =>

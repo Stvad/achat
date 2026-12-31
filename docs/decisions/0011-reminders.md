@@ -10,6 +10,11 @@ In your Matrix account's data, as one list, encrypted with the key that your rec
 
 - **No recovery key, no reminders.** Without the key the list could only be saved readable, so achat asks for the key instead.
 - **The message's sender, its first 140 characters and its warning are in the list too**, as they were when you set the reminder. Asking for the message later could tell the homeserver which one it is. It also works offline. The cost: if someone deletes or edits the message, your reminder still has the old words until you're done with it.
+- **A reminder about a photo or a video has a tiny picture of it with it** (since 2026-12-31): a JPEG of 64 by 64 pixels, 1.5 to 3.6 KB. It's made from what's on the screen when you set the reminder. If the photo isn't loaded then, or its sender hid it, there's none. The cost: the homeserver sees the list grow by that much, so it can guess that a reminder is about a picture, though not which.
+- **Rejected: keeping the photo's address and key, and loading it as a quote does.** It's sharper and takes less room. But each device that doesn't have the photo would ask the server for exactly that one when the reminder shows.
+- **The sender's Matrix id is in there too**, so that of someone you ignore by now, achat shows only that there's a reminder, whose message it's about and where, but none of its words. Until the server has said whom you ignore, that goes for everybody. Those set before have only the name, so their words always show.
+- **When the list gets long, pictures go first**, those of the latest reminders before others, and never a reminder or its words. An event may have 64 KB, and achat lets the list have 60,000 bytes as it's sent, encrypted (`src/chat/sentSize.ts`). That's room for about 15 pictures.
+- **An achat from before that** reads the list, and writes it without pictures and ids if something is changed there. No reminder and no words are lost.
 - **Rejected: room account data**, as for the setting about places in photos. The server would read which message, and when.
 - **Rejected: only on the device.** It's simplest, but a reminder set on the phone would be missing on the laptop, and lost with the phone.
 
