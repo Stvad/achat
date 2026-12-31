@@ -366,7 +366,7 @@ A browser gives an app one subscription, so everything that sends notifications 
 
 ### Reminders
 
-A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`), with the beginning of the message and, for a photo, a tiny picture (`src/chat/reminderPictures.ts`). A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
+A reminder is an entry in an encrypted list in the account's data (`src/chat/reminders.ts`), with the beginning of the message and, for a photo, a tiny picture (`src/chat/reminderPictures.ts`). Without a connection, the engine opens this device's encrypted copy of it, which the worker keeps (`src/engine/listCopies.ts`). That's only for showing. A device with notifications on also asks our Worker to wake it (`src/features/reminderPush.ts`, `worker/reminders.ts`). One with notifications off tells the Worker of changes for the sake of the others, and any device tells it which others were signed out. [Decision 11](decisions/0011-reminders.md) has the reasons.
 
 The notification says who wrote the message and how it begins. For that, the page leaves both readable on the device, in the database that notifications go by (`rememberReminders`). The service worker looks at the person's choice again before it shows them, and in the engine's database whether the message was deleted (`wasDeleted` in `public/sw/decrypt.js`). When they're kept, and until when, is in [decision 11](decisions/0011-reminders.md#what-the-notification-says).
 

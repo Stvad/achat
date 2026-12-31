@@ -4,14 +4,13 @@ import {Storage, Window} from 'happy-dom'
 import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
-import {createDatabases, DATABASES, openDatabases} from './storage.ts'
+import {createCaches, createDatabases, DATABASES, openDatabases} from './storage.ts'
 
-const NOTHING_KEPT = {match: async () => undefined, put: async () => {}, keys: async () => [], delete: async () => false}
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
   const [device, note] = [++count, noteHere()]
-  const [locks, databases, localStorage] = [createLocks(), createDatabases(), new Storage()]
+  const [locks, databases, caches, localStorage] = [createLocks(), createDatabases(), createCaches(), new Storage()]
   const pages = new Set<{hear(event: string): void}>()
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
@@ -62,7 +61,7 @@ export const createDevice = (bundles: Bundles) => {
       ...DATABASES, indexedDB: own.indexedDB,
       navigator: {userAgent: 'Node', language: 'en', locks: locks.forClient(id), get onLine() { return !!connection }},
       location: new URL(ORIGIN),
-      caches: {match: async () => undefined, has: async () => false, keys: async () => [], delete: async () => false, open: async () => NOTHING_KEPT},
+      caches,
       fetch: (...given: Parameters<typeof ask>) => whileOpen(ask(...given)),
       setTimeout: timed(setTimeout), setInterval: timed(setInterval), clearTimeout: forget, clearInterval: forget,
       BroadcastChannel: class extends BroadcastChannel {
@@ -132,7 +131,7 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     /** For what reads them beside achat, as the service worker does. */
-    databases,
+    databases, caches,
     network,
     /** achat's page, freshly loaded. */
     openPage: () => {

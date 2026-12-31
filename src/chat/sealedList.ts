@@ -3,6 +3,7 @@ import type {ChatCore} from './core'
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
 const ANSWER_MS = 15_000
+const OFFLINE = 'You’re offline. Try again when achat is connected.'
 
 /** For reading: the engine can wait for minutes, as after sleep, and every later change waits for this one. Not for
  *  saving, because nobody could say then whether it worked. */
@@ -48,6 +49,9 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   const {account, session} = core.engine.rpc
   /** Undefined while the list can't be read, null when there's none. */
   let known: SealedList<Item> | null | undefined
+  /** Whether that's only a copy from this device, because the server couldn't be asked. It's shown, and nothing is ever made from it. */
+  let isCopy = false
+  let copies = 0
   let own: SealedList<Item> | null = null
   /** What `own` was made from, and everything this device saved. Hearing of those again says nothing new. */
   let before: string | undefined
@@ -81,16 +85,25 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     // And none at all counts only with a connection that works.
     return state === 'plain' && can_seal && await isLive() ? null : undefined
   }
-  /** What counts now, and what the server has. */
+  /** What counts now, and what the server has. Rejects if it can't be asked. */
   const read = async () => {
     const mine = ++reads
+    const copiesBefore = copies
     const synced = await fromServer()
+    // Also if it was for another look at the same time: nobody can tell which one got it.
+    if (copies !== copiesBefore) {
+      if (synced && known === undefined && mine === reads) {
+        ;[known, isCopy] = [synced, true]
+        void core.changed()
+      }
+      throw new Error(OFFLINE)
+    }
     const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
     if (own && synced && (isNews || synced.revision >= own.revision)) own = null
     const now = synced === undefined ? undefined : own ?? synced
     // An earlier look can take longer.
     if (mine === reads) {
-      known = now
+      ;[known, isCopy] = [now, false]
       void core.changed()
     }
     return {now, synced}
@@ -104,8 +117,9 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     if (!asked) return
     if (event.type === 'account_data_changed' && event.event_type === TYPE) void refresh()
     // Entering the recovery key makes it readable.
-    if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && known === undefined) void refresh()
+    if ((event.type === 'encryption_status' || (event.type === 'sync_status' && event.state === 'live')) && (known === undefined || isCopy)) void refresh()
   }))
+  core.onDispose(core.engine.onCopy(type => { if (type === TYPE) copies++ }))
 
   /** One after the other, each starting from the one before. */
   const inTurn = (act: () => Promise<void>): Promise<void> => {
@@ -117,7 +131,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   const update = (make: (now: SealedList<Item> | null) => SealedList<Item> | null): Promise<void> =>
     inTurn(async () => {
       asked = true
-      if (!(await connected())) throw new Error('You’re offline. Try again when achat is connected.')
+      if (!(await connected())) throw new Error(OFFLINE)
       const {now, synced} = await read()
       if (now === undefined) throw new Error(locked)
       const made = make(now)
