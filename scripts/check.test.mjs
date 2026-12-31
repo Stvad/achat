@@ -58,6 +58,12 @@ it('checks a draft with the same commands, only without browsers, and never as a
   expect(draftJobs.some(job => job.startsWith('check:'))).toBe(false)
 })
 
+it('ends what still runs for a draft once it’s ready, or the check would wait behind the same tests', () => {
+  const draft = readFileSync('.github/workflows/draft.yml', 'utf8')
+  expect(draft).toContain('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]')
+  expect(draft).toContain('\nconcurrency:\n  group: draft-${{ github.ref }}\n  cancel-in-progress: true\n')
+})
+
 it('passes on GitHub only if every job did', () => {
   const others = jobs.map(job => job.split(':', 1)[0]).filter(name => name !== 'check')
   const last = jobCalled('check')

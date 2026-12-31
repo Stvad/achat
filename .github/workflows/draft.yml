@@ -2,7 +2,9 @@
 # can take it for the check that a merge needs. scripts/check.test.mjs sees to it that the jobs are the same as there, turns included.
 name: Draft
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review] # the last one runs nothing, but ends the run before it
 
 permissions:
   contents: read

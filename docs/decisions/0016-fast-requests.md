@@ -85,6 +85,7 @@ By 2026-12-31 there were 133 browser scenarios instead of 23, still on three mac
 - **Parts that take equally long.** They went by name, and the slowest took one and a half times as long as the fastest. Now each scenario's time in earlier runs decides (`scripts/browser/times.json`, written by `node scripts/browser-times.mjs <run>...`). One without a time counts as the longest. Old times only make the parts less even: nothing is left out.
 - **Five parts for each browser instead of three, and the browser tests of one pull request at a time instead of two.** Each check is done sooner. But when many wait in a row, those at the end wait longer than before: the sixth is done after 29 minutes instead of 23.
 - **The unit tests have machines of their own,** two of them. They were most of `rest`: over 200 seconds on a machine that did all the rest too. They and `rest` still have two turns, because drafts need nothing else.
+- **Marking a pull request as ready ends its run as a draft.** Most sessions push and mark it right after, and then the check waited behind that run, which did the same tests. It cost more than a minute in the first check with all of this.
 
 So pull requests take sixteen machines at most, and one check takes thirteen. A deploy or a check before a merge never waits for a turn, but on a busy day some of its jobs wait for a machine. That's why merges get hardly any faster.
 
