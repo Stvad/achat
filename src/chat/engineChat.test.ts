@@ -78,6 +78,16 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   chat.dispose()
 })
 
+it('sends a text without its formatted version if it’s asked to', async () => {
+  const send = vi.fn(async () => null)
+  const {engine} = fakeEngine({messages: {send}})
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  await chat.sendText('!r:x', {body: '**a**'})
+  await chat.sendText('!r:x', {body: '**a**', plain: true})
+  expect(send.mock.calls).toEqual([[expect.objectContaining({formatted: '<strong>a</strong>'})], [expect.objectContaining({body: '**a**', formatted: null})]])
+  chat.dispose()
+})
+
 it('tells somebody who left from somebody who took their name, also in a thread and where one is quoted', async () => {
   const [before, now] = [{sender: '@left:x', sender_name: 'Bea'}, {sender: '@new:x', sender_name: 'bea'}]
   const room = [item('1', before), item('2', now), item('3', {sender: '@kim:x', sender_name: 'Kim', in_reply_to: {event_id: '$1'}})]
