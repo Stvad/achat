@@ -37,7 +37,7 @@ type Forget = ((wanted: () => boolean) => Promise<void>)[]
 const alone = async () => true
 const wipe = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.wipe(engine, {atOnce, atTheEnd: forget}, isMine)
 const signOut = (engine: Engine, forget: Forget, isMine = alone, atOnce: Forget = []) => device.signOut(engine, {atOnce, atTheEnd: forget}, isMine)
-const finishErasing = (forget: Forget, isMine = alone) => device.finishErasing({atOnce: [], atTheEnd: forget}, isMine)
+const finishErasing = (forget: Forget, isMine = alone, atOnce: Forget = []) => device.finishErasing({atOnce, atTheEnd: forget}, isMine)
 
 // In Safari the note is kept by the process that also has the databases, and goes when that ends.
 it.each(['ending the engine', 'deleting'])('doesn’t take a note that got lost while %s for the end of erasing', async when => {
@@ -246,16 +246,25 @@ it.each(['signing out', 'erasing'])('has what can’t wait forgotten at once whe
   expect(done).toEqual(['at once: true', 'the server or the engine', 'at once: true', 'the rest'])
 })
 
-it('isn’t done before what it began at once is over', async () => {
+it.each(['signing out', 'erasing'])('isn’t done with %s before what it began at once is over', async how => {
   databasesNamed()
   const over = Promise.withResolvers<void>()
   const runs = [over.promise, Promise.resolve()]
-  const ended = signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, [() => runs.shift()!])
+  const atOnce: Forget = [() => runs.shift()!]
+  const ended = how === 'erasing' ? wipe(stopped, [], alone, atOnce) : signOut(signedIn({logout: async () => {}, listAccounts: async () => []}), [], alone, atOnce)
   await new Promise(resolve => setTimeout(resolve))
   expect(isErasing()).toBe(true)
   over.resolve()
   await ended
   expect(isErasing()).toBe(false)
+})
+
+it('forgets both what goes at once and the rest when it finishes on the next start', async () => {
+  databasesNamed()
+  localStorage.setItem('achat.erasing', 'a note')
+  const done: string[] = []
+  await finishErasing([async () => void done.push('the rest')], alone, [async () => void done.push('at once')])
+  expect(done).toEqual(['at once', 'the rest'])
 })
 
 it('stops what was to be forgotten at once when another tab has finished erasing', async () => {

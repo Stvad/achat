@@ -236,6 +236,25 @@ describe('message notifications', () => {
     expect([late, stored.has('achat.notifications'), subscription]).toEqual([[], false, null])
   })
 
+  it('leaves the next login’s choice alone when the homeserver answers late', async () => {
+    await messages.turnOnMessagePush(registrar)
+    const [asked, answered] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+    const stop = messages.keepMessagePushWorking({...registrar, register: () => {
+      asked.resolve()
+      return answered.promise
+    }})
+    await asked.promise
+    // This tab was frozen then. Another one finished signing out, and somebody signed in there and said no.
+    let isWanted = true
+    const forgotten = messages.forgetNotifications(() => isWanted)
+    isWanted = false
+    stored.set('achat.notifications', '{"wanted":false}')
+    answered.resolve()
+    await forgotten
+    stop()
+    expect(stored.get('achat.notifications')).toBe('{"wanted":false}')
+  })
+
   it('isn’t turned on again by a choice that waited for its turn', async () => {
     await messages.turnOnMessagePush(registrar)
     const off = messages.turnOffMessagePush(registrar)

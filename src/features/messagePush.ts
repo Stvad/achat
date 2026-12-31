@@ -103,6 +103,7 @@ const connect = async (registrar: Registrar, isOver: () => boolean): Promise<voi
   await rememberShown().catch(error => console.warn('What notifications show couldn’t be saved', error))
   if (isOver()) return
   await registrar.register({endpoint: endpoint!, key, auth: keys!.auth, contents: shownInNotifications() !== 'nothing'})
+  if (isOver()) return // what's kept by now can be the next login's
   holdSubscription('messages')
   save({wanted: true, registered: {key, session: registrar.session}})
   if (before && before.key !== key && before.session === registrar.session) await registrar.unregister(before.key)
