@@ -106,8 +106,8 @@ export const run = async ({page, context, browserName, app, homeserver, alice, b
   step('the room list counts messages, not reactions')
 
   await openRoom(page, /Lake house/)
-  await until('those about this room to go', async () => (await shown()).length === 1)
-  assert.equal((await shown())[0][0], 'Secret plans')
+  await until('those about this room to go', async () => (await shown()).every(([title]) => title !== 'Lake house'))
+  assert.deepEqual((await shown()).map(([title]) => title), ['Secret plans'], 'the one about another room stays')
   await until('the message to count as read', async () => me in ((await receiptsIn(alice, lake))[last]?.['m.read'] ?? {}))
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await until('nothing to be unread', async () => await badge(/Lake house/).count() === 0)
