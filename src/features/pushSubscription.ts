@@ -127,7 +127,11 @@ const takeDown = (worker: ServiceWorker, which: readonly {tag: string; arrived: 
     clearTimeout(limit)
     limit = setTimeout(end, DONE_MS, false)
   }
-  worker.postMessage({takeDown: which}, [port2])
+  try {
+    worker.postMessage({takeDown: which}, [port2])
+  } catch {
+    end(false) // Safari throws if it has ended
+  }
 })
 
 /** Takes down the notifications on screen that this says yes to. `data` is what the service worker noted with them. It does that itself where it can:

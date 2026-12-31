@@ -373,3 +373,90 @@ it('takes down a reminder that was only just shown so that it’s gone', async (
     expect([onScreen(phone), phone.shown.size], time).toEqual([[], 0])
   }
 })
+
+describe('in Safari, which keeps several with the same tag', () => {
+  const says = ({shown}) => [...shown.values()].map(({body}) => body)
+
+  it('takes them all down once the chat is read, and what comes just then stays', async () => {
+    const phone = device({isSafari: true})
+    for (const id of ['one', 'two', 'three']) await phone.push({eventId: `$${id}`, ...text(id)})
+    expect(phone.shown.size).toBe(3)
+    const read = phone.read([room(0)])
+    const last = phone.push({eventId: '$four', ...text('four')})
+    await wait(1000)
+    await Promise.all([read, last])
+    expect(says(phone)).toEqual([expect.stringContaining('four')])
+  })
+
+  it('takes down each that was shown while achat is on the screen', async () => {
+    const phone = device({isSafari: true, windows: [{visibilityState: 'visible'}]})
+    for (const id of ['one', 'two']) await phone.push({eventId: `$${id}`, ...text(id)})
+    await wait(100)
+    expect([phone.history.length, says(phone)]).toEqual([2, []])
+  })
+
+  it('leaves no text after signing out while a message is being shown', async () => {
+    let ms = 0
+    const phone = device({isSafari: true, before: () => after(ms)()})
+    await phone.push({eventId: '$one', ...text('one')}, 10)
+    ms = 1000
+    const second = phone.push({eventId: '$two', ...text('two')})
+    await wait(500)
+    for (const path of Object.keys(phone.kept)) delete phone.kept[path]
+    const closed = phone.act(() => closeNotifications(tag => tag.startsWith('!')))
+    await wait(10_000)
+    await Promise.all([second, closed])
+    expect(says(phone)).toEqual(['New message'])
+  })
+})
+
+it('takes down one that was corrected, and not the message that came while it looked', async () => {
+  const looking = []
+  const phone = phoneOn({slowly: () => looking.length && after(looking.shift())()})
+  await phone.push({eventId: '$one', ...text('one')})
+  await phone.push({eventId: '$two', ...text('two')})
+  await phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
+  await wait(5000)
+  looking.push(2500)
+  const told = phone.tell(GROUP, ['$one', '$two'], 0, {isSure: true})
+  await wait(100)
+  const third = phone.push({eventId: '$three', ...text('three')}, 10)
+  await wait(20_000)
+  await Promise.all([told, third])
+  expect(onScreen(phone)[0]?.[1]).toContain('three')
+})
+
+it('shows a message with less in it although it was taken down for saying more, also while an older one hangs', async () => {
+  const showing = [9000, 500]
+  const phone = phoneOn({before: () => after(showing.shift() ?? 0)()})
+  const pushes = [phone.push({eventId: '$one', ...text('one')})]
+  await wait(100)
+  pushes.push(phone.push({eventId: '$two', ...text('two')}))
+  await wait(2200)
+  phone.kept['/show'] = {show: 'name'}
+  await wait(3000)
+  expect(onScreen(phone)).toEqual([['Dinner', 'New message from Bob']])
+  await wait(20_000)
+  await Promise.all(pushes)
+})
+
+it('leaves a message on the screen that came before the empty one was there', async () => {
+  const showing = [0, 5000]
+  const phone = phoneOn({before: () => after(showing.shift() ?? 0)()})
+  await phone.push({eventId: '$one', ...text('one')}, 10)
+  const read = phone.read([room(0)])
+  await wait(100)
+  const second = phone.push({eventId: '$two', ...text('two')})
+  await wait(20_000)
+  await Promise.all([read, second])
+  expect(onScreen(phone)).toEqual([[expect.stringContaining('Dinner'), expect.stringContaining('two')]])
+  expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
+})
+
+it('has the page close them itself if the service worker can’t be asked', async () => {
+  const close = vi.fn()
+  const postMessage = () => { throw new DOMException('It has ended', 'InvalidStateError') }
+  vi.stubGlobal('navigator', {serviceWorker: {getRegistration: async () => ({active: {postMessage}, getNotifications: async () => [{tag: '!a:x', data: null, close}]})}})
+  await closeNotifications(() => true)
+  expect(close).toHaveBeenCalledOnce()
+})

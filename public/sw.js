@@ -703,19 +703,19 @@ const compose = (push, {room, told, show = 'nothing', onlyCertain = false, last}
 const races = new Map()
 /** What a notification that's there should say: an older one can have got over it, which isn't put right yet. */
 const newestOf = one => one && (self.onScreen.isLeaving(one) ? one.data : races.get(one.tag)?.there?.data ?? one.data)
-/** Takes down the notification with this tag, or only that of the message that `arrived`. */
+/** Takes down the notifications with this tag, or only those of the message that `arrived`. Safari keeps several with the same tag. */
 const takeDown = async (tag, arrived) => {
   if (arrived && races.has(tag)) races.get(tag).over = arrived
-  let one, isOfThisRun, before
+  let these, areOfThisRun, before
   do {
     before = given
-    ;[one] = await self.registration.getNotifications({tag})
-    isOfThisRun = !!one && await self.onScreen.isOfThisRun(one)
+    these = (await self.registration.getNotifications({tag})).filter(({data}) => !arrived || data?.arrived === arrived)
+    areOfThisRun = await Promise.all(these.map(self.onScreen.isOfThisRun))
   } while (given !== before) // One that came later didn't wait for this any more, and mustn't go in its place.
-  if (!one || (arrived && one.data?.arrived !== arrived)) return
-  given++ // whoever has just looked has to look again
-  const {gone} = await self.onScreen.takeDown(one, isOfThisRun) ?? {}
-  if (gone) goOnWith(gone)
+  await Promise.all(these.map((one, at) => inOrder(tag, async () => {
+    const {gone} = await self.onScreen.takeDown(one, areOfThisRun[at]) ?? {}
+    if (gone) goOnWith(gone)
+  })))
 }
 /** Those that the app wants gone (`closeNotifications` in src/features/pushSubscription.ts). In turn, or one could be shown again just then. */
 const takeDownAll = which => inTurn(async () => {
@@ -735,24 +735,37 @@ const putRight = async (tag, race) => {
   await give(tag, data, {...options, renotify: false, silent: true})
   if (!await mayStillSay(data)) await takeDown(tag)
 }
-/** A newer one replaces the last with this tag, also if the browser is done with the older one later. */
-const give = async (tag, data, options) => {
+/** Does something that changes what's there with this tag, and may say what that is then. A newer one stays, also if the browser is done with this
+ *  one later. */
+const inOrder = async (tag, act) => {
   const number = ++given
-  onItsWay.set(tag, data)
   const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
-  const {title, body} = sayingOf(data)
   try {
-    await self.onScreen.show(title, {...options, body, tag, data})
+    const there = await act()
     if (race.there?.number > number) await putRight(tag, race)
-    else {
-      race.there = {number, data, options}
-      if (race.over === data.arrived) await takeDown(tag, data.arrived) // while it was being shown
+    else if (there) {
+      race.there = {number, ...there}
+      if (race.over === there.data.arrived) await takeDown(tag, race.over) // while it was being shown
     }
   } finally {
-    if (onItsWay.get(tag) === data) onItsWay.delete(tag)
     if (!--race.running) races.delete(tag)
+  }
+}
+/** A newer one replaces the last with this tag. */
+const give = async (tag, data, options) => {
+  onItsWay.set(tag, data)
+  const {title, body} = sayingOf(data)
+  const race = races.get(tag)
+  if (race && race.over === data.arrived) race.over = null // it's wanted again, such as with less in it
+  try {
+    await inOrder(tag, async () => {
+      await self.onScreen.show(title, {...options, body, tag, data})
+      return {data, options}
+    })
+  } finally {
+    if (onItsWay.get(tag) === data) onItsWay.delete(tag)
   }
 }
 
@@ -767,7 +780,7 @@ const miscounted = async ({isSure, reading}, done) => {
     const known = knownIn(counts, data.threadId)
     const count = unreadOf(data, known, isSure)
     // The app takes down what was read, but one that's shown again just then would stay. Others the app may never have counted.
-    if (known.left === 0 && data.isCorrected) await takeDown(tag)
+    if (known.left === 0 && data.isCorrected) await takeDown(tag, data.arrived)
     // What says too much by now isn't shown again. The app takes it down.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }

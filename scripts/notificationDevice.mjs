@@ -13,8 +13,9 @@ export const BOB = {id: '@bob:x', name: 'Bob'}
 /** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
  *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. `android` is for Chrome there, as read in
  *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
- *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`. */
-export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
+ *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
+ *  `isSafari` keeps several with the same tag, the newest last, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). */
+export const device = ({isSafari = false, isQuiet = !isSafari, isChromium = isQuiet, android = null, fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
@@ -71,13 +72,15 @@ export const device = ({isQuiet = true, isChromium = isQuiet, android = null, fe
           await before(tag)
           if (isOver) return
           history.push({title, body, icon, silent, renotify, actions, data, navigate})
-          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : shown.get(tag) === one && shown.delete(tag))}
-          shown.set(tag, one)
+          const key = isSafari ? `${tag} ${history.length}` : tag
+          const close = () => shown.get(key) === one && shown.delete(key)
+          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : isSafari ? void setTimeout(close, 20) : close())}
+          shown.set(key, one)
           if (android) arrive(one)
           await after()
         }),
         getNotifications: whileRunning(async ({tag} = {}) => {
-          const found = tag === undefined ? [...shown.values()] : [shown.get(tag)].filter(Boolean)
+          const found = [...shown.values()].filter(one => tag === undefined || one.tag === tag)
           await slowly(tag)
           return found
         }),

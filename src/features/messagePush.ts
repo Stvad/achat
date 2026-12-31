@@ -309,13 +309,16 @@ export const forgetNotifications = async (wanted: () => boolean): Promise<void> 
     exclusively(async () => {
       if (!wanted()) return
       forget()
-      try {
-        await wipe(wanted)
-      } finally {
+      const release = async () => {
         if (await navigator.serviceWorker?.getRegistration() && wanted()) await releaseSubscription('messages', wanted)
       }
+      // At the same time, because the service worker can take long to answer, and signing out doesn't wait for ever.
+      throwFirst(await Promise.allSettled([wipe(wanted), release()]))
     }),
   ])
+  throwFirst(results)
+}
+const throwFirst = (results: readonly PromiseSettledResult<unknown>[]): void => {
   const failure = results.find(result => result.status === 'rejected')
   if (failure) throw failure.reason
 }
