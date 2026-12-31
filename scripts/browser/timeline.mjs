@@ -70,13 +70,14 @@ export const broughtBy = (path, body) => {
 const tellOf = (path, answer) => {
   if (answer?.errcode) return `${answer.errcode} ${answer.error ?? ''}`
   if (path.endsWith('/keys/query')) return Object.entries(answer?.device_keys ?? {}).map(([who, devices]) => `${who.split(':')[0]} has ${Object.keys(devices).join(', ') || 'nothing'}`).join('; ')
+  if (path.endsWith('/keys/signatures/upload')) return Object.keys(answer?.failures ?? {}).length ? `refused: ${JSON.stringify(answer.failures).slice(0, 300)}` : 'took them all'
   if (!path.endsWith('/sync')) return ''
   const changed = (answer?.device_lists ?? answer?.extensions?.e2ee?.device_lists)?.changed ?? []
   const inRooms = Object.entries(Object.groupBy(eventsIn(answer), ({room}) => room)).map(([room, all]) => `${room || 'account'}: ${counted(all.map(({what}) => what))}`)
   return [...(changed.length ? [`devices of ${changed.map(who => who.split(':')[0]).join(', ')}`] : []), ...inRooms].join('; ') || 'no events'
 }
 
-const isTelling = url => /\/(sync|keys\/query)(\?|$)/.test(url)
+const isTelling = url => /\/(sync|keys\/query|keys\/signatures\/upload)(\?|$)/.test(url)
 const decoded = path => { try { return decodeURIComponent(path) } catch { return path } }
 const inShort = url => decoded(new URL(url, 'http://x').pathname).replace(/^\/_matrix\/(client|media)\/(unstable\/)?/, '').replace(/([!$][^/:]{8})[^/]*/g, '$1…')
 
