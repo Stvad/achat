@@ -1,0 +1,32 @@
+// An admin lets everyone in a conversation offer extensions there, and takes that back. The switch and its question are in src/features/extensions/extensions.test.tsx.
+import type {StateEvents} from 'matrix-js-sdk'
+import {expect, it} from 'vitest'
+import {people} from './achat.ts'
+
+const TYPE = 'dev.achat.room.extension'
+
+it('lets someone without a role, and only for that, until it’s taken back, and only an admin decides it', async () => {
+  const {alice, bob, open, newRoom} = await people()
+  const {id: club} = await newRoom('Garden club')
+  const {room_id: his} = await bob.createRoom({name: 'Elsewhere', invite: [alice.getUserId()!]})
+  await alice.joinRoom(his)
+  const rules = () => alice.getStateEvent(club, 'm.room.power_levels', '')
+  const offer = (id: string) => bob.sendStateEvent(club, TYPE as keyof StateEvents, {} as never, id)
+  const refused = expect.objectContaining({errcode: 'M_FORBIDDEN'})
+  const before = await rules()
+  await expect(offer('a')).rejects.toEqual(refused)
+
+  const {chat: {roomExtensions}, untilItHas} = await open()
+  await Promise.all([untilItHas(club), untilItHas(his)])
+  expect(await roomExtensions.forEveryone(club)).toEqual({isOn: false, mayDecide: true})
+  expect(await roomExtensions.forEveryone(his)).toEqual({isOn: false, mayDecide: false})
+  await roomExtensions.setForEveryone(club, true)
+  expect(await rules(), 'nothing else changes').toEqual({...before, events: {...before.events, [TYPE]: 0}})
+  await offer('a')
+  expect(await roomExtensions.forEveryone(club)).toEqual({isOn: true, mayDecide: true})
+
+  await roomExtensions.setForEveryone(club, false)
+  expect((await rules()).events[TYPE]).toBe(50)
+  await expect(offer('b')).rejects.toEqual(refused)
+  await expect(roomExtensions.setForEveryone(his, true)).rejects.toThrow()
+})
