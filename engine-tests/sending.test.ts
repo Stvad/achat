@@ -68,3 +68,30 @@ it('sends at the next start what was on its way when the system ended achat: a m
   await soon(() => expect(bob.getRoom(roomId)!.relations.getChildEventsForEvent(question, 'm.annotation', 'm.reaction')?.getRelations().map(event => event.getSender())).toEqual([`@${me}:localhost`]))
   expect(events().filter(event => event.getContent().msgtype === 'm.file')).toHaveLength(1)
 })
+
+it('has a message once that the server got just before achat closed, though nobody heard of that', async () => {
+  const {start, got, phone, roomId} = await together()
+  const before = await start()
+  const answer = Promise.withResolvers<void>()
+  let asked = 0
+  phone.network.between = async (request, send) => {
+    const answered = await send(request)
+    if (!isSend(request)) return answered
+    asked++
+    await answer.promise
+    return answered
+  }
+  await before.say('on my way')
+  await soon(() => expect(got('on my way')).toBe(1))
+  await before.sent('on my way') // it came back with a sync
+  before.cutOff()
+
+  const {chat, say, sent} = await start()
+  await soon(() => expect(asked, 'the engine sends it again').toBe(2))
+  const mine = () => chat.messages(roomId).filter(({body}) => body === 'on my way').map(({status}) => status)
+  await soon(() => expect(mine()).toEqual(['sent']))
+  answer.resolve()
+  await say('see you')
+  await sent('see you')
+  expect([mine(), got('on my way')]).toEqual([['sent'], 1])
+})
