@@ -7,8 +7,9 @@
 // it gets another kind of Chromium: the usual one refuses all notifications, for example.
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 // `--again` runs those many more times that changed since a commit (scripts/browser/again.mjs).
+// With BROWSER_REPORT it writes how each run went to that file (scripts/browser-nights.mjs).
 import assert from 'node:assert/strict'
-import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
+import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -38,7 +39,7 @@ const LONGEST = ['recovery-unfinished', 'replies', 'message-actions', 'reading',
 const usual = all.filter(name => !APART.includes(name))
 const once = (only ?? [...usual]).sort((a, b) => LONGEST.indexOf(b) - LONGEST.indexOf(a))
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
-  .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null})))
+  .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, time, seed: process.env.LATE ? Number(process.env.LATE) + time : null})))
 const wanted = [...once, ...(again ? runsAgain(changedSince(again), usual, browserNames) : [])]
   .filter((_, i) => i % parts === nth - 1)
 if (!wanted.length) throw new Error('That’s nothing to test.')
@@ -98,6 +99,7 @@ const inTime = (work, seconds = LIMIT_S) => Promise.race([work, sleep(seconds * 
 /** More than the longest that a test usually waits for something. */
 const SHOWN_MS = 15_000 * PATIENCE + 10_000
 const seeded = seed => seed === null ? '' : ` with LATE=${seed}`
+/** Gives what failed, or null. */
 const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
@@ -108,12 +110,12 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
     await inTime(run(world))
     assert.deepEqual(world.problems, [])
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
-    return true
+    return null
   } catch (error) {
     timeline.note('test', `failed: ${error.message}`)
     console.error(`[${browserName}] ${scenario}${seeded(seed)} FAILED`, error, `\nThe page said:\n${await world.describe()}\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
     await world.shot('failure')?.catch(() => {})
-    return false
+    return error.message
   } finally {
     await world.finish()
     await closeBrowser(world.context)
@@ -129,11 +131,12 @@ const tryOne = async which => {
     return await withHomeserver(`${browserName} ${scenario}`, homeserver => inTime(timeline.during(() => late(() => attempt(which, homeserver, timeline))), LIMIT_S + 60))
   } catch (error) {
     console.error(`[${browserName}] ${scenario}${seeded(seed)} could not start`, error, `\nWhat happened, by seconds:\n${timeline.read(SHOWN_MS)}`)
-    return false
+    return error.message
   }
 }
-const results = await runCrowd(wanted.map(which => () => tryOne(which)))
+const results = await runCrowd(wanted.map(which => async () => ({...which, failed: await tryOne(which)})))
+if (process.env.BROWSER_REPORT) writeFileSync(process.env.BROWSER_REPORT, JSON.stringify(results))
 await inTime(stop(), 10).catch(console.error) // a browser that doesn't close ends with us
-const passed = results.length === wanted.length && results.every(Boolean)
+const passed = results.length === wanted.length && results.every(({failed}) => failed === null)
 console.log(passed ? 'browser-test: PASS' : 'browser-test: FAIL')
 process.exit(passed ? 0 : 1)
