@@ -38,10 +38,9 @@ it('becomes a mention in an open room, in a message that’s still a voice messa
   const {edit, shown} = await transcribe(workshop, 'Hey Claude, make the dates 2 *times* as bold.')
   expect(shown).toBe(words)
   expect(edit).toMatchObject({msgtype: 'm.audio', body: expect.stringContaining('@Claude, make')})
-  const now = edit['m.new_content'] as Record<string, unknown>
-  expect(now).toMatchObject({msgtype: 'm.audio', body: words, 'm.mentions': {user_ids: [bob.getUserId()]}, 'org.matrix.msc3245.voice': {}, filename: 'Voice message.ogg'})
-  expect(now, 'nobody typed those asterisks').not.toHaveProperty('formatted_body')
+  expect(edit['m.new_content']).toMatchObject({msgtype: 'm.audio', body: words, 'm.mentions': {user_ids: [bob.getUserId()]}, 'org.matrix.msc3245.voice': {}, filename: 'Voice message.ogg'})
+  expect(edit['m.new_content'], 'nobody typed those asterisks').not.toHaveProperty('formatted_body')
 
   const {edit: secret} = await transcribe(locked, 'Hey Claude, make it blue.')
-  expect((secret['m.new_content'] as {body: string}).body).toBe('Hey Claude, make it blue.')
+  expect(secret).toMatchObject({'m.new_content': {body: 'Hey Claude, make it blue.'}})
 })

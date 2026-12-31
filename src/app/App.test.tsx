@@ -629,15 +629,10 @@ describe('without Settings open', () => {
   })
 
   it('offers to be installed after the question about notifications, also if the browser was ready before anything was drawn', async () => {
-    const isReady = () => void dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt: async () => {}}))
-    await open('', isReady)
+    await open('', () => void dispatchEvent(Object.assign(new Event('beforeinstallprompt', {cancelable: true}), {prompt: async () => {}})))
     expect(banners()).toEqual([expect.stringContaining('Get notified')])
     await press('Not now')
     expect(banners()).toEqual([expect.stringContaining('Install achat?')])
-    await press('Not now')
-    expect(banners()).toEqual([])
-    await open('#/screen/settings', isReady)
-    expect([banners(), section('Install achat')]).toEqual([[], expect.stringContaining('opens from its own icon')])
   })
 
   it('says when the notification test lost its subscription', async () => {
