@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {Message} from './api'
+import {forgetIgnored} from './ignored'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import type {LoadedPictures} from './reminderPictures'
@@ -30,7 +31,7 @@ const setUp = ({content = null as unknown, state = 'plain', can_seal = true, syn
   const changed = vi.fn(async () => {})
   /** What there's of a photo that was loaded. */
   const forReminder = vi.fn(async (): ReturnType<LoadedPictures['forReminder']> => null)
-  const reminders = createReminders({engine, changed, onDispose: () => {}} as unknown as ChatCore, {note: () => {}, forReminder})
+  const reminders = createReminders({engine, changed, onDispose: () => {}, userId: '@me:x'} as unknown as ChatCore, {note: () => {}, forReminder})
   reminders.list() // as achat does at its start
   return {reminders, forReminder, server, setSealedData, setData, emit, changed, engine}
 }
@@ -39,7 +40,10 @@ const read = (reminders: ReturnType<typeof setUp>['reminders']) => vi.waitFor(()
   expect(list).not.toBeNull()
   return list!
 })
-afterEach(() => void vi.useRealTimers())
+afterEach(() => {
+  localStorage.clear()
+  vi.useRealTimers()
+})
 
 it('keeps one reminder for each message, soonest first', async () => {
   const {reminders, server} = setUp()
@@ -316,7 +320,17 @@ describe('of someone who’s ignored', () => {
     await vi.waitFor(() => expect(shownIn(reminders)).toEqual(SHOWN))
   })
 
-  it('takes everybody for ignored while the server doesn’t say, and asks again once there’s a connection', async () => {
+  it('goes by what the server said last while it doesn’t say, also if that was nobody', async () => {
+    for (const [ignored, shown] of [[['@bea:x'], HIDDEN], [[], SHOWN]] as const) {
+      await read(setUp({...list, ignored: [...ignored]}).reminders)
+      const {reminders} = setUp({...list, ignoredUsers: () => new Promise(() => {})})
+      expect(await read(reminders).then(() => shownIn(reminders))).toEqual(shown)
+    }
+    await forgetIgnored()
+    expect(localStorage).toHaveLength(0)
+  })
+
+  it('takes everybody for ignored while the server has never said, and asks again once there’s a connection', async () => {
     const ignoredUsers = vi.fn(async () => [] as string[]).mockRejectedValueOnce(new Error('offline'))
     const {reminders, emit, changed} = setUp({...list, ignoredUsers})
     await read(reminders)

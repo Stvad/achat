@@ -1,6 +1,6 @@
 import type {ChatApi, Message, Reminder, TrustIssue} from './api'
 import {eventIdOf, remembered, type ChatCore} from './core'
-import {inTime} from './people'
+import {createIgnored} from './ignored'
 import {parseReminderPicture, type LoadedPictures} from './reminderPictures'
 import {createSealedList} from './sealedList'
 import {sentSize} from './sentSize'
@@ -12,7 +12,6 @@ const MOST_TEXT = 140
 /** Of what's sent, with room for what an event has besides. */
 const MOST_SENT = 60_000
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
-const IGNORED_MS = 10_000
 const LEVELS: readonly unknown[] = ['warning', 'note', 'sign'] satisfies TrustIssue['level'][]
 
 const parseReminder = (value: unknown): Reminder | null => {
@@ -41,36 +40,13 @@ const withRoom = (reminders: readonly Reminder[]): Reminder[] => {
   return kept
 }
 
-/** Reminders about messages of those whom this says yes to, without words. */
-const without = (isIgnored: (personId: string) => boolean) => remembered((reminders: readonly Reminder[]): readonly Reminder[] =>
-  reminders.map(one => (one.senderId !== null && isIgnored(one.senderId) ? {...one, text: '', picture: null} : one)))
+/** Reminders about messages of those whom this says yes to, without words. What's saved keeps them, for when that changes. */
+const without = remembered((isIgnored: (personId: string) => boolean) => remembered((reminders: readonly Reminder[]): readonly Reminder[] =>
+  reminders.map(one => (one.senderId !== null && isIgnored(one.senderId) ? {...one, text: '', picture: null} : one))))
 
 /** The person's reminders, the same on all of their devices (`createSealedList`). */
 export const createReminders = (core: ChatCore, pictures: LoadedPictures): ChatApi['reminders'] => {
-  /** What's shown of the list, by who is ignored. Null for a moment at first, and as if everybody were while the server can't be asked. What's saved keeps
-   *  the words, for when that changes. */
-  let shownOf: ReturnType<typeof without> | null = null
-  /** How often that was asked, and the last question that has its answer. */
-  let [asked, answered] = [0, 0]
-  const show = (isIgnored: (personId: string) => boolean) => {
-    shownOf = without(isIgnored)
-    void core.changed()
-  }
-  const askWhomIsIgnored = () => {
-    const mine = ++asked
-    const answer = core.engine.rpc.account.ignoredUsers().then(ids => {
-      if (mine !== asked) return
-      answered = mine
-      const ignored = new Set(ids)
-      show(id => ignored.has(id))
-    })
-    // The answer still counts after that.
-    void inTime(answer, undefined, IGNORED_MS).then(() => { if (!shownOf) show(() => true) })
-  }
-  core.onDispose(core.engine.onEvent(event => {
-    const isNews = event.type === 'account_data_changed' && event.event_type === 'm.ignored_user_list'
-    if (asked && (isNews || (answered !== asked && event.type === 'sync_status' && event.state === 'live'))) askWhomIsIgnored()
-  }))
+  const ignored = createIgnored(core)
   const saved = createSealedList(core, {
     type: TYPE, field: 'reminders', parseItem: parseReminder, inOrder,
     locked: 'Enter your recovery key first, in Settings under “Recovery”. Reminders are saved encrypted with it, so that all your devices have them and the server can’t read them.',
@@ -78,9 +54,8 @@ export const createReminders = (core: ChatCore, pictures: LoadedPictures): ChatA
   const change = (make: (now: readonly Reminder[]) => Reminder[]) => saved.change(now => withRoom(make(now)))
   return {
     list: () => {
-      if (!asked) askWhomIsIgnored()
-      const all = saved.list()
-      return shownOf && all && shownOf(all)
+      const [isIgnored, all] = [ignored(), saved.list()]
+      return isIgnored && all && without(isIgnored)(all)
     },
     version: saved.version,
     prepare: saved.prepare,
