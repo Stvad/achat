@@ -38,18 +38,21 @@ export const answerOnce = ({roomId, trustIssue}: Pick<Arrival, 'roomId' | 'trust
     if (Date.now() - heard > SOON_MS) throw new ExtensionError('It’s too late to answer this message.')
     return name
   }
-  return async (text: unknown): Promise<void> => {
+  const answer = async (text: unknown): Promise<void> => {
     if (typeof text !== 'string') throw new ExtensionError('An answer is text.')
     if (answersAs(roomId) === null) tell('It wanted to answer a message by itself, and may not do that here.')
     const by = nameNow()
     if (isDone) throw new ExtensionError('An extension can answer each message once.')
     isDone = true
-    if (trustIssue) tell('A message wasn’t answered, because this device can’t be sure who wrote it.')
     try {
       await send(text, by, () => void nameNow())
     } catch (error) {
-      console.warn('An extension’s answer wasn’t sent', error) // most of them don't look at that themselves
+      if (trustIssue) tell('A message wasn’t answered, because this device can’t be sure who wrote it.')
       throw error
     }
   }
+  return text => answer(text).catch((error: unknown) => {
+    console.warn('An extension’s answer wasn’t sent', error) // most of them don't look at that themselves
+    throw error
+  })
 }

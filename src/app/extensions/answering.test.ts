@@ -66,10 +66,14 @@ it('says when it isn’t certain who wrote a message, because nobody would know 
   await expect(answer('at six')).rejects.toThrow('not certain')
   expect(tell).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('who wrote it'))
   expect(warned).toHaveBeenCalledWith(expect.stringContaining('wasn’t sent'), expect.objectContaining({message: 'not certain'}))
-  const sure = start()
-  await sure.answer('at six')
-  expect(sure.tell).not.toHaveBeenCalled()
+  const [sure, sent] = [start(), start('Away', UNSURE)]
+  for (const each of [sure, sent]) {
+    await each.answer('at six')
+    expect(each.tell, 'nothing to say of one that was sent').not.toHaveBeenCalled()
+  }
   expect(warned).toHaveBeenCalledTimes(1)
+  await expect(sure.answer('or seven')).rejects.toThrow('once')
+  expect(warned, 'any other reason, too').toHaveBeenCalledTimes(2)
 })
 
 it('can’t finish an answer once that isn’t allowed any more, or it’s too late', async () => {
