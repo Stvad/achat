@@ -24,7 +24,7 @@ jobs:
     steps:
       - id: look
         run: |
-          good=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow browser-round.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha')
+          good=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow browser-round.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha') || true # in doubt it runs
           if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$good" = "$GITHUB_SHA" ]; then echo is=no; else echo is=yes; fi >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
