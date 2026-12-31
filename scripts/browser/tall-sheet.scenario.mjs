@@ -417,4 +417,28 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await assertReadable(['bar trust'])
   await page.emulateMedia({colorScheme: null})
   step('with a theme that has hardly any contrast, small signs can be read on what’s behind them, wherever they stand')
+
+  await page.setViewportSize({width: 390, height: 844})
+  await page.clock.install()
+  await page.goto(`${app}/#/room/${encodeURIComponent(evening)}`)
+  await page.reload()
+  await (await menuOf(page, 'shall we?')).getByRole('button', {name: 'Remind me'}).click()
+  await page.getByRole('region', {name: 'Remind me'}).getByRole('button', {name: /In an hour/}).click()
+  await page.locator('.message', {hasText: 'shall we?'}).getByRole('link', {name: /⏰/}).waitFor()
+  await page.clock.fastForward('01:01:00')
+  const due = page.getByRole('main').getByRole('complementary', {name: 'Reminder'})
+  await due.waitFor()
+  await page.locator('.room-banners[data-settling]').waitFor({state: 'detached'})
+  await shot('reminder')
+  assert.ok(await lies(due.getByRole('button').first()))
+  assert.deepEqual(await due.evaluate(banner => {
+    banner.parentElement.setAttribute('data-settling', '')
+    const hit = [banner.querySelector('button'), banner].map(element => {
+      const {x, y, width, height} = element.getBoundingClientRect()
+      return document.elementFromPoint(x + width / 2, y + height / 2) === banner
+    })
+    banner.parentElement.removeAttribute('data-settling')
+    return hit
+  }), [true, true])
+  step('while what lies over the conversation takes no taps, they don’t reach what’s behind it')
 }
