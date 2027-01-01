@@ -131,7 +131,7 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await about.getByRole('button', {name: 'Add people'}).or(about.getByRole('link', {name: 'Add people'})).first().focus()
   await page.keyboard.press('Escape')
   await about.waitFor({state: 'detached'})
-  await until('the focus in the thread', () => page.evaluate(() => document.activeElement === document.querySelector('.thread .composer > textarea')))
+  await until('the focus in the conversation, where the file was taken away', () => box.evaluate(element => element === document.activeElement))
   step('the list of threads leads to one in the same place, and other pages cover only that')
 
   const typingIn = where => where.locator('.typing', {hasText: 'is typing'})

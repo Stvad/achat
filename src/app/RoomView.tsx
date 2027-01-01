@@ -1,7 +1,7 @@
 import {useEffect, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
 import {BackToRooms} from './BackToRooms'
-import {useRoomBeside} from './beside'
+import {hasRoomBeside, useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {AroundProvider, composersOf, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump, useStepsBack} from './context'
 import {Conversation} from './Conversation'
@@ -23,7 +23,8 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
         <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={tap => {
-          dropSecondTap(tap) // what comes into sight can have the same button in the same place
+          // There, what comes into its place can have the same button. Elsewhere two taps lead back two steps.
+          if (hasRoomBeside()) dropSecondTap(tap)
           onBack()
         }}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>

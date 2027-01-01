@@ -354,6 +354,14 @@ it('the arrows go through the results, and Escape closes the search', async () =
   expect(readRoute(location.hash)).toMatchObject({threadId: '$450', panel: null})
 })
 
+it('on a phone two quick taps lead back two steps', async () => {
+  window_.isWide = false
+  await open(threadHref(ROOM, '$450'))
+  await open(panelHref(ROOM, 'about', undefined, '$450'))
+  for (const selector of ['[data-panel=about] .back', '.thread .back']) await act(async () => void one(selector)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 20, clientY: 30})))
+  expect(location.hash).toBe(room)
+})
+
 it('where there’s no space for it, a result leads away from the search, and going back brings that back', async () => {
   window_.isWide = false
   await openSearch()
