@@ -2013,27 +2013,23 @@ describe('long code, which the account has as a file', () => {
 
   it('of a conversation doesn’t weigh its copy in the account as much as a yes to the next version on another device', async () => {
     account.server.inRoom.set('$1', LONG)
-    for (const next of ['a', 'b', 'c', 'd', 'e', 'f']) {
-      const device = account.createDevice()
-      const {extensions, own} = await device.open()
-      if (own.asking()) await own.accept(own.asking()!, new Set())
-      extensions.follow(ROOM, [poll])
-      const upload = Promise.withResolvers<void>()
-      account.server.uploading = upload.promise
-      await extensions.turnOn(ROOM, poll, LONG)
-      await vi.waitFor(() => expect(own.isUntold()).toBe(false))
-      // Right before this device writes, another one says yes to the next version.
-      const hash = await hashOf(next)
-      account.server.meanwhile = async () => {
-        const list = account.server.lists.at(-1)!
-        account.server.lists.push({...list, revision: list.revision + 1, items: list.items.map(each => ({...each, hash, at: '', carried: {...each.carried!, eventId: '$2'}, changes: each.changes + 1}))})
-      }
-      upload.resolve()
-      await settle()
-      expect(account.server.lists.at(-1)!.items[0].hash).toBe(hash)
-      account.close()
-      account.server.lists.push(null)
+    // One that would lose if both weighed the same: the first in this order counts.
+    const mine = await hashOf(LONG)
+    const hash = (await Promise.all(Array.from({length: 50}, (_, n) => hashOf(`next ${n}`)))).find(each => each > mine)!
+    const {extensions, own} = await account.createDevice().open()
+    extensions.follow(ROOM, [poll])
+    const upload = Promise.withResolvers<void>()
+    account.server.uploading = upload.promise
+    await extensions.turnOn(ROOM, poll, LONG)
+    await vi.waitFor(() => expect(own.isUntold()).toBe(false))
+    // Right before this device writes, another one says yes to the next version.
+    account.server.meanwhile = async () => {
+      const list = account.server.lists.at(-1)!
+      account.server.lists.push({...list, revision: list.revision + 1, items: list.items.map(each => ({...each, hash, at: '', carried: {...each.carried!, eventId: '$2'}, changes: each.changes + 1}))})
     }
+    upload.resolve()
+    await settle()
+    expect(account.server.lists.at(-1)!.items[0].hash).toBe(hash)
   })
 
   it('of a conversation that was refused takes no room in the account', async () => {
