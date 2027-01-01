@@ -40,6 +40,8 @@ const setUp = () => {
     if (!isFine) await fails()
     return answer
   }
+  /** The short one for keys, for a message that the engine can't read yet. */
+  const look = () => sync('', 'encryption', undefined, undefined, 3000)
   /** As an engine does that can't use the answers: at once, until the time is over. */
   const repeat = async (ms: number, position: string | number = 1, lastRoom?: number, connection?: string) => {
     const end = Date.now() + ms
@@ -67,7 +69,7 @@ const setUp = () => {
     await vi.advanceTimersByTimeAsync(server.takes)
     return answer
   }
-  return {sent, told, messages, server, fetch, sync, fails, repeat, again, next}
+  return {sent, told, messages, server, fetch, sync, look, fails, repeat, again, next}
 }
 
 it('lets an engine that gets on ask as often as it likes', async () => {
@@ -517,39 +519,82 @@ it('has the sync for keys wait for nobody after a single failure, because withou
 })
 
 describe('the short sync for keys, for a message that can’t be read yet', () => {
-  const SHORT = 3000
   it('waits for no rooms, because the engine asks for none before it’s through', async () => {
-    const {sent, server, sync, again} = setUp()
+    const {sent, server, look, again} = setUp()
     Object.assign(server, {status: 502, takes: 5})
     await again(2, 'encryption')
     await again(1, 'room-list', 19)
     for (let i = 0; i < 2; i++) {
-      void sync('', 'encryption', undefined, undefined, SHORT)
+      void look()
       await vi.advanceTimersByTimeAsync(5)
     }
     sent.splice(0)
-    void sync('', 'encryption', undefined, undefined, SHORT)
+    void look()
     await vi.advanceTimersByTimeAsync(1)
     expect(sent.length).toBe(1)
   })
 
   it('is slowed down if it goes on failing', async () => {
-    const {sent, server, sync} = setUp()
+    const {sent, server, look} = setUp()
     Object.assign(server, {status: 502, takes: 5})
-    let isOver = false
-    const loop = async () => { while (!isOver) await sync('', 'encryption', undefined, undefined, SHORT) }
+    const end = Date.now() + 60_000
+    const loop = async () => { while (Date.now() < end) await look() }
     const done = loop()
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(sent.length).toBeLessThan(15)
-    isOver = true
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(120_000)
     await done
+    expect(sent.length).toBeLessThan(15)
+  })
+
+  it('is slowed down if it stays at the same position', async () => {
+    const {sent, sync} = setUp()
+    const end = Date.now() + 6000 // the engine goes on for so long
+    const loop = async () => { while (Date.now() < end) await sync(1, 'encryption', undefined, undefined, 3000) }
+    const done = loop()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await done
+    expect(sent.length).toBeLessThan(10)
+  })
+
+  it('goes at once again after the usual one has worked, however often it failed before', async () => {
+    const {sent, server, sync, look} = setUp()
+    Object.assign(server, {status: 502, takes: 5})
+    for (let i = 0; i < 9; i++) {
+      void look()
+      await vi.advanceTimersByTimeAsync(20_000)
+    }
+    Object.assign(server, {status: 200, quiet: 1})
+    void sync(1, 'encryption')
+    await vi.advanceTimersByTimeAsync(30_000)
+    server.status = 502
+    void look()
+    await vi.advanceTimersByTimeAsync(5)
+    sent.splice(0)
+    void look()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent.length).toBe(1)
+  })
+
+  it('is ended after 10 seconds, also in the middle of an answer, because no rooms are asked for meanwhile', async () => {
+    const fetch = brakeSyncs(async input => new Response(new ReadableStream({
+      start: async body => {
+        const {signal} = input as Request
+        signal.addEventListener('abort', () => body.error(signal.reason))
+        while (!signal.aborted) {
+          body.enqueue(new TextEncoder().encode(' '))
+          await new Promise(resolve => setTimeout(resolve, 1000))
+        }
+      },
+    })), () => {})
+    const ended = expect(fetch('https://x/sync?timeout=3000', {method: 'POST', body: JSON.stringify({conn_id: 'encryption'})})).rejects.toThrow('didn’t answer')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await ended
+    await vi.advanceTimersByTimeAsync(1000)
   })
 
   it('is never slowed down or called stuck while it’s answered, though each begins anew', async () => {
-    const {sent, told, sync, fails} = setUp()
+    const {sent, told, look, fails} = setUp()
     for (let i = 0; i < 10; i++) {
-      void sync('', 'encryption', undefined, undefined, SHORT)
+      void look()
       await vi.advanceTimersByTimeAsync(10)
       await fails() // of the usual ones
     }
@@ -557,10 +602,10 @@ describe('the short sync for keys, for a message that can’t be read yet', () =
   })
 
   it('doesn’t make the usual one wait when it fails', async () => {
-    const {sent, server, sync} = setUp()
+    const {sent, server, sync, look} = setUp()
     Object.assign(server, {status: 502, takes: 5})
     for (let i = 0; i < 2; i++) {
-      void sync('', 'encryption', undefined, undefined, SHORT)
+      void look()
       await vi.advanceTimersByTimeAsync(5)
     }
     Object.assign(server, {status: 200, takes: 2000})

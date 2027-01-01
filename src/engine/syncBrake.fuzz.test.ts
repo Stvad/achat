@@ -67,6 +67,8 @@ const SHORT_MS = 3000
 const LOOKS_MS = 6000
 /** The longest that one which goes on failing is held back. */
 const HELD_MS = 15_000
+/** And how long it gets for its answer. */
+const ENDED_MS = 10_000
 /** What's said for less time isn't shown (`src/app/connection.ts`). */
 const SHOWN_MS = 5000
 /** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. It's said a
@@ -272,7 +274,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const lookForKey = async () => {
     const until = performance.now() + LOOKS_MS
     for (let position = 0; !isOver && performance.now() < until;) {
+      const began = performance.now()
       const answer = await send(KEYS, position, 0, SHORT_MS)
+      if (performance.now() - began > HELD_MS + ENDED_MS) wrong.add('looking for a key takes very long, and no rooms are asked for meanwhile')
       const said = answer?.ok ? await answer.json().catch(() => null) as Said | null : null
       if (said === null || said === 'unreadable') return
       if (said === 'news' || !position) position++ // the first answer always brings one
