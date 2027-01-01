@@ -1,7 +1,7 @@
 // Comparing emoji on two of Alice's own devices, which hands her keys to the new one: that whoever shouldn't gets nothing, and that nobody
 // is left without a way to get them. What it says meanwhile is in src/features/devices.
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished} from 'vitest'
 import {type Achat, pause, people, reads, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, isSigned, nowOf, requestsTo, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
 import {deafen, hold} from './network.ts'
@@ -9,6 +9,8 @@ import {FOREIGN_BACKUP, post, untilHeard, untilKnowsDevice, verificationStep} fr
 
 const at = (achat: Achat) => ({achat, id: achat.me.session.device_id, verification: achat.chat.verification})
 const status = async ({engine, recovery}: Achat) => recovery.toEncryptionStatus(await engine.rpc.encryption.status())
+/** Whether it has the key for reminders and the like, which other apps know nothing of. */
+const opensAccountData = async ({engine}: Achat) => (await engine.rpc.encryption.status()).account_data_key
 const readsHistory = (achat: Achat, roomId: string) => reads(achat, roomId, 'written before achat existed')
 
 /** A new device of Alice's, without any keys, beside her other app. That one knows it: from a device that it hasn't heard of yet it drops every
@@ -174,9 +176,10 @@ it('sends its confirmation before the end, however slow that is to go out', asyn
   await bothSayTheyMatch(old.verification, fresh.verification)
   expect(sent).toEqual(['mac', 'done'])
   await readsHistory(fresh.achat, roomId)
+  await soon(async () => expect(await opensAccountData(fresh.achat)).toBe(true))
 })
 
-it('can start again after another app sent its last two messages in the wrong order, and gets the keys', async () => {
+it('can start again after another app sent its last two messages in the wrong order, and gets the keys that such an app has', async () => {
   const {alice, roomId, fresh} = await withNewDevice()
   const asked = requestsTo(alice)
   const {http} = alice
@@ -205,12 +208,19 @@ it('can start again after another app sent its last two messages in the wrong or
   await Promise.all([fresh.verification.match(), second.confirm()])
   await untilIt(fresh.verification, DONE)
   await readsHistory(fresh.achat, roomId)
+  expect(await opensAccountData(fresh.achat), 'the other app has no key for reminders').toBe(false)
+  await fresh.achat.unlock()
+  await soon(async () => expect(await opensAccountData(fresh.achat)).toBe(true))
 })
 
 it('verifies the other device all the same if it’s called off once both said that they match, which gives it the keys', async () => {
   const {alice, roomId, phone, old, fresh, rowOf, ask, compare} = await phoneAndNewDevice()
   await ask()
   await compare()
+  /** As an open list of devices does: it looks again only when it's told to. */
+  let listed = (await rowOf())?.verified
+  onTestFinished(old.achat.chat.devices.watch(() => void rowOf().then(row => { listed = row?.verified })))
+  expect(listed).toBe(false)
   const signing = hold(phone, ({url}) => url.includes('/keys/signatures/upload'))
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
   await signing.asked
@@ -219,7 +229,7 @@ it('verifies the other device all the same if it’s called off once both said t
   expect(await isSigned(alice, alice.getUserId()!, fresh.id)).toBe(false)
   signing()
   await untilHeard(alice, 'the signature', () => isSigned(alice, alice.getUserId()!, fresh.id))
-  await soon(async () => expect((await rowOf())?.verified).toBe(true))
+  await soon(() => expect(listed).toBe(true))
   await untilIt(fresh.verification, DONE)
   await readsHistory(fresh.achat, roomId)
 })

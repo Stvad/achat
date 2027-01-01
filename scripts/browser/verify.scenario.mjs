@@ -1,12 +1,86 @@
-// Getting the keys onto a new device by comparing emoji: from Element's library, and from another achat.
+// Comparing emoji, through all the screens: to get the keys onto a new device, from Element's library and from another achat, and with another person, whose
+// identity then changes. Whatever can go wrong meanwhile is in engine-tests/comparing-devices.test.ts and comparing-people.test.ts.
 import assert from 'node:assert/strict'
 import {ClientEvent} from 'matrix-js-sdk'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {isBesideRooms, openRoom, openSettings, until, untilHeard} from './fixture.mjs'
+import {eventsIn, isBesideRooms, openRoom, openSettings, PASSWORD, until, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, emojiOn, ownDevice, seesAsVerified} from './newcomer.mjs'
 
+/** With Bob, who uses Element's library. In Chromium alone: nothing in here is up to the browser. */
+const withSomebodyElse = async ({page, app, alice, bob, friend, roomId, step, shot}) => {
+  const bobId = bob.getUserId()
+  const asked = []
+  bob.on(CryptoEvent.VerificationRequestReceived, request => asked.push(request))
+  const screen = page.getByRole('region', {name: 'Who is this?'})
+  const about = page.getByRole('region', {name: 'About'})
+  const him = about.getByRole('button', {name: new RegExp(bobId)})
+  const box = page.getByLabel('Message', {exact: true})
+  const isTrusted = async () => (await alice.getCrypto().getUserVerificationStatus(bobId)).isCrossSigningVerified()
+
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
+  await him.click()
+  await shot('person-menu')
+  await page.getByRole('button', {name: 'Verify', exact: true}).click()
+  await screen.getByRole('button', {name: /^Ask/}).click()
+  await screen.getByText(/^Waiting for/).waitFor()
+  const invited = await until('Bob to be invited to a chat of two', () => bob.getRooms().find(room => room.getMyMembership() === 'invite'))
+  await bob.joinRoom(invited.roomId)
+  const request = await until('Bob to be asked', () => asked[0])
+  await request.accept()
+  const verifier = await until('the comparison', () => request.verifier)
+  const shown = new Promise(resolve => verifier.on('show_sas', resolve))
+  void verifier.verify().catch(() => {})
+  const theirs = verifier.getShowSasCallbacks() ?? await shown
+  assert.deepEqual(await emojiOn(page), theirs.sas.emoji.map(([symbol]) => symbol))
+  await shot('person-emoji')
+  await page.getByRole('button', {name: 'They match', exact: true}).click()
+  await screen.getByText(/has to say so too/).waitFor()
+  assert.ok(!await isTrusted(), 'one side alone verifies nobody')
+  const hasHers = () => eventsIn(bob, invited.roomId).some(event => event.getType() === 'm.key.verification.mac' && event.getSender() === alice.getUserId())
+  await untilHeard(bob, 'Bob’s app to have that', hasHers) // or its last two messages can change places (engine-tests/comparing-devices.test.ts)
+  await theirs.confirm()
+  await screen.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
+  await until('Alice’s other device to see it', isTrusted)
+  await screen.getByRole('button', {name: 'Done'}).click()
+  await him.getByRole('img', {name: 'Verified', exact: true}).waitFor()
+  await page.goto(`${app}/#/room/${encodeURIComponent(invited.roomId)}`)
+  await page.getByRole('link', {name: 'Verified', exact: true}).waitFor()
+  await box.fill('still here')
+  await shot('person-chat')
+  step('two people verify each other, once both say that the emoji match')
+
+  await bob.getCrypto().bootstrapCrossSigning({
+    setupNewCrossSigning: true,
+    authUploadDeviceSigningKeys: send => send({type: 'm.login.password', identifier: {type: 'm.id.user', user: friend}, password: PASSWORD}),
+  })
+  await bob.sendTextMessage(invited.roomId, 'I have a new phone') // achat looks at once who wrote that, and otherwise only every 15 seconds
+  await page.getByText(/^Is this still /).waitFor({timeout: 40_000})
+  await box.waitFor({state: 'detached'})
+  await page.getByRole('link', {name: 'No longer verified'}).waitFor()
+  await shot('person-changed')
+  await page.reload()
+  await page.getByText(/^Is this still /).waitFor()
+  assert.equal(await box.count(), 0)
+  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
+  await page.getByRole('heading', {name: 'Secret plans', exact: true}).waitFor() // the other chat has the same warning
+  await page.getByText(/^Is this still /).waitFor()
+  assert.equal(await box.count(), 0)
+  step('when the identity of somebody verified changes, there’s no place to write in any chat with them, also after starting again')
+
+  await page.goto(`${app}/#/room/${encodeURIComponent(invited.roomId)}`)
+  await page.getByText(/^Is this still /).waitFor()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', {name: 'Write anyway'}).click()
+  await box.waitFor()
+  assert.equal(await box.inputValue(), 'still here')
+  assert.equal(await page.getByRole('link', {name: /erified/}).count(), 0)
+  await page.getByRole('button', {name: 'Send'}).click()
+  await until('Bob to read it', () => eventsIn(bob, invited.roomId).some(event => event.getContent().body === 'still here'))
+  step('somebody can go on without verifying, with what they had begun to write, and then nothing says verified')
+}
+
 export const run = async world => {
-  const {page, app, alice, homeserver, me, signIn, step, shot} = world
+  const {page, app, alice, homeserver, me, browserName, signIn, step, shot} = world
   const id = alice.getUserId()
   const asked = []
   alice.on(CryptoEvent.VerificationRequestReceived, request => asked.push(request))
@@ -33,7 +107,7 @@ export const run = async world => {
   await page.getByRole('button', {name: 'They match', exact: true}).click()
   await page.getByText('The other device has to say so too').waitFor()
   assert.ok(!(await seesAsVerified(alice, id, first)), 'one side alone verifies nothing')
-  await untilHeard(alice, 'the other device to have that', () => steps.includes('m.key.verification.mac')) // or its last two messages can change places (verify-lost-element)
+  await untilHeard(alice, 'the other device to have that', () => steps.includes('m.key.verification.mac')) // or its last two messages can change places (engine-tests/comparing-devices.test.ts)
   await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await untilHeard(alice, 'the server to have the signature', () => seesAsVerified(alice, id, first))
@@ -96,4 +170,5 @@ export const run = async world => {
   await recoveryThere.getByText('For reminders').waitFor({state: 'detached'})
   step('achat gives another achat all of them, with a device picked from the list')
   await close()
+  if (browserName === 'chromium') await withSomebodyElse(world)
 }
