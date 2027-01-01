@@ -65,6 +65,8 @@ const USUAL_MS = 30_000
 const SHORT_MS = 3000
 /** How long that one goes on at least. */
 const LOOKS_MS = 6000
+/** The longest that one which goes on failing is held back. */
+const HELD_MS = 15_000
 /** What's said for less time isn't shown (`src/app/connection.ts`). */
 const SHOWN_MS = 5000
 /** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. It's said a
@@ -202,6 +204,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const query = new URL(url).searchParams
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
     if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
+    if (Number(timeout) === SHORT_MS && performance.now() - Number(since) > HELD_MS) wrong.add('looking for a key is held up, and no rooms are asked for meanwhile')
     const isRecent = (at: number) => at > performance.now() - 60_000
     asked = [...asked.filter(isRecent), performance.now()]
     connected = connected.filter(isRecent)
