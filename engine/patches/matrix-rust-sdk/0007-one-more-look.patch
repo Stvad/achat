@@ -327,7 +327,7 @@ index 31df1ff51b5e87db45a7a4e6471d45870022eae6..432dda2def875b723d2df91d85ff651a
 +            Some(identity) if identity.has_verification_violation() => {
 +                changed.push(user_id.to_owned());
 +            }
-             Some(identity) if identity.was_previously_verified() => {}
+             Some(identity) if identity.was_previously_verified() || identity.is_verified() => {}
              _ => {
 -                others.insert(user_id);
 +                found.insert(user_id.to_owned());
