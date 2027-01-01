@@ -5,6 +5,7 @@ import {approved, isUpload, keysOf, newAccount, newcomer} from './accounts.ts'
 import {people, type Phone, reads, soon, type Started} from './achat.ts'
 import {answerOf} from './databases.ts'
 import {encryption, seesAsVerified, untilHeard} from './shared.ts'
+import {withholdAccountDataKey} from './storage.ts'
 
 const DOESNT_FIT = 'doesn’t match this account'
 const UNSAVED = 'achat.recovery-key-unsaved'
@@ -115,6 +116,44 @@ it('makes another key for the same account, which opens all that the old one did
   expect(await laptop.unlockWith(key)).toBe('opened')
   await soon(() => expect(remindersOf(laptop)()).toEqual(['written before achat existed']))
   await reads(laptop, roomId, 'written before achat existed')
+})
+
+it('keeps the reminders when it can’t read their key just while it makes a recovery key, which isn’t called saved then, and the next one opens them', async () => {
+  const {roomId, open, another} = await people()
+  const achat = await open()
+  await achat.unlock()
+  await reads(achat, roomId, 'written before achat existed')
+  await remindOf(achat, roomId, 'written before achat existed')
+  const {recovery, me, chat} = achat
+  const withheld = withholdAccountDataKey()
+  const incomplete = await recovery.replaceRecoveryKey(me)
+  expect(withheld.missed()).toBeGreaterThan(0)
+  await expect(chat.reminders.dropUnreadable(), 'not knowing isn’t the same as lost').rejects.toThrow('couldn’t be read just now')
+  withheld.end()
+  await expect(recovery.confirmKeySaved(me, incomplete)).rejects.toThrow('go back and make another')
+  await chat.reminders.dropUnreadable() // as the screen would, if it took the key for saved
+  await soon(() => expect(remindersOf(achat)()).toEqual(['written before achat existed']))
+  const key = await recovery.replaceRecoveryKey(me)
+  await recovery.confirmKeySaved(me, key)
+  await achat.stop()
+  const laptop = await another().open()
+  expect(await laptop.unlockWith(key)).toBe('opened')
+  await soon(() => expect(remindersOf(laptop)()).toEqual(['written before achat existed']))
+})
+
+it('shows the reminders again by itself once it can read their key', async () => {
+  const {roomId, open} = await people()
+  const first = await open()
+  await first.unlock()
+  await reads(first, roomId, 'written before achat existed')
+  await remindOf(first, roomId, 'written before achat existed')
+  await first.stop()
+  const withheld = withholdAccountDataKey()
+  const achat = await open()
+  expect(remindersOf(achat)()).toBeUndefined()
+  await soon(() => expect(withheld.missed()).toBeGreaterThan(0))
+  withheld.end()
+  await soon(() => expect(remindersOf(achat)()).toEqual(['written before achat existed']))
 })
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'

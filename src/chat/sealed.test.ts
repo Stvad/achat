@@ -1,6 +1,6 @@
 import {expect, it, vi} from 'vitest'
 import {EngineError} from '@/engine/engine'
-import {saveSealed} from './sealed'
+import {askSealed, saveSealed} from './sealed'
 
 const LOCKED = 'Enter your recovery key first.'
 const save = (setSealedData: () => Promise<null>, can_seal = true) => saveSealed({setSealedData} as never, 'dev.achat.list', {}, {can_seal}, LOCKED)
@@ -12,7 +12,16 @@ it('says what’s missing when something can’t be sealed, whether that’s kno
   await expect(save(async () => { throw new EngineError('account.set_sealed_data', '{"code":"document_locked"}') })).rejects.toThrow(LOCKED)
 })
 
-it('leaves every other error as it is', async () => {
-  const error = new EngineError('account.set_sealed_data', '{"code":"rate_limited"}')
+it('says that the key couldn’t be read, and not that it’s missing', async () => {
+  const unread = async () => { throw new EngineError('account.sealed_data', '{"code":"unavailable"}') }
+  await expect(askSealed({sealedData: unread} as never, 'dev.achat.list')).rejects.toThrow('couldn’t be read just now')
+  await expect(save(unread)).rejects.toThrow('couldn’t be read just now')
+})
+
+it.each([
+  ['rate_limited', null], ['unavailable', {status: null, errcode: null}], ['unavailable', {status: 502, errcode: null}],
+])('leaves every other error as it is: %s %o', async (code, http) => {
+  const error = new EngineError('account.set_sealed_data', JSON.stringify({code, ...(http && {report: {frames: [], http}})}))
   await expect(save(async () => { throw error })).rejects.toBe(error)
+  await expect(askSealed({sealedData: async () => { throw error }} as never, 'dev.achat.list')).rejects.toBe(error)
 })
