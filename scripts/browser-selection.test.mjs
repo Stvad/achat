@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {existsSync} from 'node:fs'
 import {expect, it} from 'vitest'
-import {ABOUT_ALL, usedBy, whyRare, whyRun} from './browser/selection.mjs'
+import {ABOUT_ALL, KEEP_THE_LOGIN, usedBy, usualNames, whyRare, whyRun} from './browser/selection.mjs'
 
 const NOW = Date.parse('2027-01-10')
 const MANY = ['drafts', 'media', 'opening', 'place', 'reading', 'search']
@@ -23,6 +23,13 @@ it('goes only by files that few scenarios have to do with: what most go through 
   expect(whichRun(['scripts/browser/asleep.mjs'])).toEqual(FEW)
   expect(whichRun(['src/app/Timeline.tsx', 'scripts/browser/fixture.mjs'])).toEqual([])
   expect(whichRun(['src/app/Timeline.tsx', 'src/app/keepPlace.ts'])).toEqual(['place'])
+})
+
+it('runs all about the login for what keeps it, though many more go through that', () => {
+  const rare = [...MANY, 'key-fetching-late', 'key-fetching-old']
+  for (const path of KEEP_THE_LOGIN) expect(whichRun([path], {rare, touched: {...touched, scenarios: rare, files: {[path]: rare}}}), path).toEqual(['key-fetching-late', 'key-fetching-old'])
+  expect(KEEP_THE_LOGIN.filter(path => !existsSync(path)), 'they’re still called that').toEqual([])
+  expect(usualNames.filter(name => name.startsWith('key-fetching-')).length).toBeGreaterThan(2)
 })
 
 it('leaves to the round what nothing is known about', () => {

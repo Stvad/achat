@@ -18,6 +18,8 @@ const GOOD_FOR_DAYS = 21
 const FEW = 5
 /** What's in these reaches every part of achat, nothing says which, and only a browser shows what comes of it. */
 export const ABOUT_ALL = ['engine/lock.json', 'pnpm-lock.yaml', 'vite.config.ts', 'public/_headers']
+/** A fault in these can sign somebody out. Most scenarios go through them, but only `key-fetching-…` are about that. */
+export const KEEP_THE_LOGIN = ['public/sw/login.js', 'src/engine/renewals.ts', 'src/engine/savedSession.ts', 'src/engine/soleTab.ts']
 
 /** A file and all that it names, and what those name: whatever stands in quotes and is a file beside it. */
 export const usedBy = (file, read) => {
@@ -50,6 +52,7 @@ export const whyRun = ({rare, changed, uses, touched, now}) => {
   run(rare.filter(scenario => !touched.scenarios.includes(scenario)), 'touched.json doesn’t know it')
   for (const path of changed) {
     if (ABOUT_ALL.includes(path)) run(rare, `${path} is about all`)
+    if (KEEP_THE_LOGIN.includes(path)) run(rare.filter(scenario => scenario.startsWith('key-fetching-')), `${path} keeps the login`)
     runIfFew(rare.filter(scenario => uses(scenario).has(path)), `it’s made of ${path}`)
     runIfFew(rare.filter(scenario => touched.files[path]?.includes(scenario)), `it’s about ${path}`)
   }

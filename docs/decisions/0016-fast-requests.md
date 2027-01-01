@@ -80,6 +80,8 @@ GitHub gives this account twenty machines at a time, and a check took seven. On 
 
 ## Six times as many browser tests
 
+**Since 2027-01-01 the number of machines follows from what runs: [below](#only-what-few-have-to-do-with).** This is how it was before.
+
 By 2026-12-31 there were 133 browser scenarios instead of 23, still on three machines for each browser, and a check took 8.6 minutes again (median since 28 December, waiting included). What changed (#871):
 
 - **Parts that take equally long.** They went by name, and the slowest took one and a half times as long as the fastest. Now each scenario's time in earlier runs decides (`scripts/browser/times.json`, written by `node scripts/browser-times.mjs <run>...`). One without a time counts as the longest. Old times only make the parts less even: nothing is left out.
@@ -172,36 +174,45 @@ With this, in the same replay and with the lengths of that evening, a check take
 
 The next day the owner asked why checks weren't much faster. In the 15 checks before a merge that had the rule, 4660 of 4941 seconds of scenarios ran on average, and in 9 of them all. The files that change most often are linked to most scenarios (`public/sw.js` to 76 of 77, `src/engine/worker.ts` to 69, `engineChat.ts` and `Timeline.tsx` to 57), 67 of the last 160 merges started all, mostly for `fixture.mjs` or a stylesheet, and a check before a merge compares several changes at once, so one of them is enough.
 
-So now a file counts only if at most five scenarios have to do with it. Each that waits says why a fault in it is bearable for some hours, and the rule takes that at its word. Compared with the last 160 merges one by one, with those 15 checks, and with 47 failures of browser tests from 25 to 31 December that weren't a one-off (in both browsers, or again on the same branch; 13 of them are one engine update):
+So now a file counts only if at most five scenarios have to do with it. Each that waits says why a fault in it is bearable for some hours, and the rule takes that at its word. Compared with the last 160 merges one by one, with those 15 checks, and with 47 failures of browser tests from 25 to 31 December that weren't a one-off (in both browsers, or again on the same branch):
 
-| What counts | A merge, mean / median | Those 15 checks, mean / median | Would run, of 47 |
+| What counts | Seconds for a merge, mean / median | For those 15 checks | Would run, of 47 |
 |---|---|---|---|
-| all that are linked (before) | 3491 / 4728 s | 4660 / 4941 s | 47 |
-| files that add up: each counts for 1 by the number of its links, together at least 1/8 | 1234 / 721 s | 1987 / 1118 s | 44 |
-| files with at most 12 links | 1053 / 719 s | 1755 / 1025 s | 40 |
-| files with at most 5 | 901 / 610 s | 1586 / 739 s | 38 |
-| **the same, and less that starts all** | 846 / 593 s | 1320 / 739 s | 38 |
-| files with at most 3 | 856 / 560 s | 1575 / 739 s | 37 |
-| only the scenario's own file | 575 / 494 s | 801 / 494 s | 20 |
-| only those that always run | 494 s | 494 s | 3 |
+| all that are linked (before) | 3491 / 4728 | 4660 / 4941 | 47 |
+| files that add up: each counts for 1 by the number of its links, together at least 1/8 | 1234 / 721 | 1987 / 1118 | 44 |
+| files with at most 12 links | 1053 / 719 | 1755 / 1025 | 40 |
+| files with at most 5 | 901 / 610 | 1586 / 739 | 38 |
+| **the same, less that starts all, and the login** | 821 / 583 | 1293 / 712 | 39 |
+| files with at most 3 | 856 / 560 | 1575 / 739 | 37 |
+| only the scenario's own file | 575 / 494 | 801 / 494 | 20 |
+| only those that always run | 494 | 494 | 3 |
 
-- **Nine of the 47 would now be found only by the round.** Three were probably the change's own fault (`reading`, `search`, `key-fetching-old`). Two aren't explained (`thread-news`, `opening`), and the other four look like chance or an older fault. That's from the logs; none was repeated. Adding up to 1/8 would have run six of the nine for 37% more time, and then nobody can tell by looking at a change what it starts.
-- **Of the 36 pairs of a file and the scenario that would notice harm, it keeps 13.** For the others, what does harm rests on the fast tests that each scenario names, until the round.
-- **Fewer alarms for nothing.** Of 153 failures that came once and never again on that branch, the rule before would have run 134, and this one 64.
-- **What starts all** is only what reaches every part without saying which, and what only a browser shows: another engine, other packages, `vite.config.ts` and `public/_headers`. That was 5 of 160 merges. `package.json` isn't there, because it mostly changes for a new command.
-- **Those that always run stay as they are.** They take 494 seconds. Without the two newest it would be about 90 less, but no check would be done sooner, because `core` is the longest.
+**What's now found later than before.** A fault that a change brings into code that many tests go through, or into how things look, is live until the next round finds it, so up to about three hours.
 
-**Two parts for each browser instead of five.** The slowest browser job by a model (three scenarios at once, 55 seconds to set up), which says 237 seconds for everything on ten machines, where it really was 178 to 287:
+- **39 of 47 sounds better than it is.** 14 are one update of the engine, which starts all anyway. In 17 of the other 33 the change had edited the very scenario that failed. Of the 16 that are left, half would now be found only by the round.
+- **Two of those eight were faults of achat that came with the change:** the text that somebody was reading jumped by 61 pixels (`sync-trouble`, #659), and what lies under a line could be tapped (`reading`). In `search` the test had to follow a change that was meant. `change-this` and `message-bar` look like known chance. `thread-news`, `opening` and one of `key-fetching-old` aren't explained. None was about lost messages, keys or a login. That's from the logs and the repairs; no failure was repeated.
+- **Left out of the 47:** 22 failures of scenarios that are gone, and failures in runs that passed when repeated. And the record is today's, for changes that are up to a week old.
+- **Of the 36 pairs of a file and the scenario that would notice harm** that the 34 above are from, it keeps 15. For the others, what does harm rests on the fast tests that each scenario names, until the round.
+- **The login is an exception.** Four files keep it, and a fault there can sign somebody out. Up to 73 scenarios are linked to them, so they'd have started none. They start the four that are about it, `key-fetching-…`. That's 6 of 160 merges.
 
-| Machines for the browser tests | Median | Slowest tenth | When all run |
+Adding up would have run five of the eight, for half as much time again, and then nobody can tell by looking at a change what it starts. Fewer runs also mean fewer failures that come once and never again on their branch: of 153, the rule before would have run 134, and this one 62.
+
+**What starts all** is only what reaches every part without saying which, and what only a browser shows: another engine, other packages, `vite.config.ts` and `public/_headers`. That was 5 of 160 merges. `package.json` isn't there, because it mostly changes for a new command. A new file, or one that changed since the record, starts nothing by itself: nobody knows which few it's about.
+
+**Those that always run stay as they are,** 467 seconds with `left-alone` timed (the table counts it as the longest). Without the two newest it would be about 90 less, but no check would be done sooner, because `core` is the longest.
+
+**The number of machines follows from what runs:** two for each browser, one more for each 1000 seconds of scenarios, and five at most (`partsFor` in `scripts/browser/parts.mjs`). A small job of its own says so first. By a model (three scenarios at once, 55 seconds to set up), the slowest browser job takes:
+
+| Machines | A merge: median / slowest tenth | Those 15 checks | When all run |
 |---|---|---|---|
-| 10, the rule before | 229 s | 237 s | 237 s |
-| 10 | 134 s | 180 s | 237 s |
-| 6 | 134 s | 180 s | 354 s |
-| **4** | 134 s | 180 s | 503 s |
-| 2 | 160 s | 259 s | 918 s |
+| 10, the rule before | 229 / 237 s | 237 / 237 s | 237 s |
+| 10 | 134 / 180 s | 134 / 180 s | 228 s |
+| 4 | 134 / 180 s | 134 / 315 s | 484 s |
+| **4 to 10**, 4.2 for a merge and 4.7 for those checks on average | 134 / 180 s | 134 / 230 s | 228 s |
 
-In those checks the slowest job without a browser took 212 to 310 seconds, so that's now what a check waits for. Only a check in which all run takes longer than before, about eight and a half minutes, and the daily one of a new engine is such a one. A pull request takes seven machines instead of 13, and all pull requests together at most ten.
+MEASURED
+
+In those 15 checks the slowest job without a browser took 212 to 310 seconds, so mostly that's what a check waits for now. A pull request takes seven machines instead of 13, and all of them together ten, or sixteen when one runs everything.
 
 ## What Codex finds
 
