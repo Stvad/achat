@@ -143,10 +143,10 @@ it('goes to the open app when a notification is tapped, or opens it', async () =
 
 const message = {data: {json: () => ({type: 'message', roomId: '!a:x', unread: 3})}}
 
-it('still shows one while the app is on screen, as iPhones require, but takes it down again', async () => {
+it('still shows one for the open chat, as iPhones require, but takes it down again', async () => {
   const shown = [{close: vi.fn()}]
-  const {fire, showNotification} = start({windows: [{visibilityState: 'visible', postMessage: (_, [port]) => port.postMessage('drawn')}], shown})
-  await fire('push', message)
+  const {fire, showNotification} = start({windows: [{visibilityState: 'visible', postMessage: (_, [port]) => port.postMessage({open: [{roomId: '!a:x', threadId: null}]})}], shown})
+  await fire('push', {data: {json: () => ({...message.data.json(), threadId: null})}})
   expect(showNotification).toHaveBeenCalledWith('achat', expect.objectContaining({silent: true}))
   expect(shown[0].close).toHaveBeenCalledOnce()
 })
