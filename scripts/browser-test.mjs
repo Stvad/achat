@@ -28,7 +28,7 @@ import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 import touched from './browser/touched.json' with {type: 'json'}
-import {startRecording} from './browser/touched.mjs'
+import {RECORDED_WITH, startRecording} from './browser/touched.mjs'
 
 const {values: {only, part, times, since, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, since: {type: 'string'}, again: {type: 'string'}, shots: {type: 'string'},
@@ -102,7 +102,7 @@ const withHomeserver = async (what, settings, use) => {
 const contexts = new Set()
 const openBrowser = (browserName, profile, channel) => async options => {
   const context = browserName === 'webkit' ? await playwright.webkit.launchPersistentContext(profile, options)
-    : await (await playwright[browserName].launch({channel: process.env.REAL_SPEECH ? browserName : channel})).newContext(options) // the usual one has no graphics chip
+    : await (await playwright[browserName].launch({channel: process.env.REAL_SPEECH ? browserName : channel, ...(process.env.TOUCHED && {args: RECORDED_WITH})})).newContext(options) // the usual one has no graphics chip
   contexts.add(context)
   return context
 }

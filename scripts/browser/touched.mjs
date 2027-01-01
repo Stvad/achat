@@ -6,6 +6,8 @@ const ASKED_EVERY_MS = 300
 const LEAVES = ['goto', 'reload', 'goBack', 'goForward', 'close']
 /** One that has ended may give no answer. */
 const PATIENCE_MS = 2000
+/** Until they're recorded, or what runs at their start would be missing. */
+const WORKERS_WAIT = {autoAttach: true, waitForDebuggerOnStart: true, flatten: false}
 
 /** Which pieces of a function didn't run. Of the ranges around a place, the smallest says so: after a wait, a function that itself wasn't
  *  called again has ranges in it that ran. */
@@ -21,20 +23,33 @@ const idleIn = ranges => {
   return idle
 }
 
-/** What never ran, by file and by function (`start-end`), as positions in the file. Functions that never ran at all are missing. */
+/** For the browser that's recorded: V8 uses what it compiled for the page before again, and that has no counters for branches. */
+export const RECORDED_WITH = ['--js-flags=--no-compilation-cache']
+
+/** By file and by function (`start-end`), as positions in the file: `idle` is what surely never ran, null if nobody could tell, and it's `unsure`
+ *  if the function also ran where only that much is known. Functions that never ran at all are missing. */
 export const startRecording = () => {
   const ran = {}
   const asking = new Map()
+  const beginning = new Set()
+  /** What runs before this is through isn't recorded, so nothing is loaded until then. */
+  const begin = work => {
+    const one = work.catch(() => {}).finally(() => beginning.delete(one))
+    beginning.add(one)
+  }
   const note = ({url, functions}) => {
     const path = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/(?:assets\/|sw)[^?#]*\.js)$/.exec(url)?.[1]
     if (!path) return
     ran[path] ??= {}
-    for (const {ranges} of functions) {
+    for (const {ranges, isBlockCoverage} of functions) {
       if (ranges.every(({count}) => !count)) continue
-      const name = `${ranges[0].startOffset}-${ranges[0].endOffset}`
+      const one = ran[path][`${ranges[0].startOffset}-${ranges[0].endOffset}`] ??= {idle: null}
+      if (!isBlockCoverage) {
+        one.unsure = true
+        continue
+      }
       const now = idleIn(ranges)
-      const before = ran[path][name]
-      ran[path][name] = before?.flatMap(([from, to]) => now.flatMap(([start, end]) => (Math.max(from, start) < Math.min(to, end) ? [[Math.max(from, start), Math.min(to, end)]] : []))) ?? now
+      one.idle = one.idle?.flatMap(([from, to]) => now.flatMap(([start, end]) => (Math.max(from, start) < Math.min(to, end) ? [[Math.max(from, start), Math.min(to, end)]] : []))) ?? now
     }
   }
   /** `send` is for a page or a worker. */
@@ -50,7 +65,8 @@ export const startRecording = () => {
     asking.set(ask, stop)
     return stop
   }
-  const askAll = () => Promise.race([Promise.allSettled([...asking.keys()].map(ask => ask())), new Promise(resolve => setTimeout(resolve, PATIENCE_MS))])
+  const inTime = work => Promise.race([work, new Promise(resolve => setTimeout(resolve, PATIENCE_MS))])
+  const askAll = () => inTime(Promise.all(beginning).then(() => Promise.allSettled([...asking.keys()].map(ask => ask()))))
   const askBefore = (one, names) => {
     for (const name of names) {
       const leave = one[name].bind(one)
@@ -71,25 +87,25 @@ export const startRecording = () => {
       waiting.delete(id)
     })
     devtools.on('Target.attachedToTarget', ({sessionId, targetInfo: {type}}) => {
-      if (!['worker', 'service_worker', 'shared_worker'].includes(type)) return
-      void follow((method, params = {}) => new Promise((resolve, reject) => {
+      const send = (method, params = {}) => new Promise((resolve, reject) => {
         waiting.set(++last, (result, error) => (error ? reject(new Error(error.message)) : resolve(result)))
         devtools.send('Target.sendMessageToTarget', {sessionId, message: JSON.stringify({id: last, method, params})}).catch(reject)
-      })).then(stop => stops.set(sessionId, stop)).catch(() => {})
+      })
+      const isOurs = ['worker', 'service_worker', 'shared_worker'].includes(type)
+      void (isOurs ? follow(send).then(stop => stops.set(sessionId, stop)) : Promise.resolve()).catch(() => {}).then(() => send('Runtime.runIfWaitingForDebugger')).catch(() => {})
     })
     devtools.on('Target.detachedFromTarget', ({sessionId}) => stops.get(sessionId)?.())
   }
   const followPage = async (context, page) => {
     const devtools = await context.newCDPSession(page)
     followWorkers(devtools)
-    await devtools.send('Target.setAutoAttach', {autoAttach: true, waitForDebuggerOnStart: false, flatten: false})
+    await devtools.send('Target.setAutoAttach', WORKERS_WAIT)
     await follow((method, params) => devtools.send(method, params))
   }
   const followServiceWorkers = async browser => {
     const devtools = await browser.newBrowserCDPSession()
     followWorkers(devtools)
-    devtools.on('Target.targetCreated', ({targetInfo: {type, targetId}}) => { if (type === 'service_worker') devtools.send('Target.attachToTarget', {targetId, flatten: false}).catch(() => {}) })
-    await devtools.send('Target.setDiscoverTargets', {discover: true})
+    await devtools.send('Target.setAutoAttach', {...WORKERS_WAIT, filter: [{type: 'service_worker'}]})
   }
   return {
     watch: context => {
@@ -97,12 +113,12 @@ export const startRecording = () => {
         askBefore(one, ['close'])
         one.on('page', page => {
           askBefore(page, LEAVES)
-          void followPage(one, page).catch(() => {})
+          begin(followPage(one, page))
         })
       }
       watch(context)
       context.browser().on('context', watch) // those that a scenario opens itself
-      void followServiceWorkers(context.browser()).catch(() => {})
+      begin(followServiceWorkers(context.browser()))
     },
     read: async () => {
       await askAll()
