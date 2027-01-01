@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {isSomebodyThere, THERE_MS} from '@/app/attendance'
 import {AppProvider} from '@/app/context'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -66,6 +67,26 @@ it('says of a video that was tapped that it’s loading, and whether it’s stil
   await tap()
   await tap()
   expect(page.querySelector('[role=status]')?.textContent, 'nobody has asked again yet').toBe('Loading…')
+})
+
+it('counts whoever watches a video as being there, until it’s paused, over or gone', async () => {
+  media.mockResolvedValueOnce(new Blob(['x']))
+  await show(file('1', 'm.video', null))
+  await tap()
+  const says = (what: string) => act(async () => void page.querySelector('video')!.dispatchEvent(new Event(what)))
+  const now = vi.spyOn(Date, 'now')
+  const isThereLater = () => {
+    now.mockReturnValue(Date.now() + THERE_MS)
+    return isSomebodyThere()
+  }
+  await says('play')
+  expect(isThereLater()).toBe(true)
+  await says('pause') // also what browsers say at the end
+  expect(isThereLater()).toBe(false)
+  await says('play')
+  expect(isThereLater()).toBe(true)
+  await show(file('1', 'm.video', 'the end of the film')) // an edit hides it
+  expect(isThereLater()).toBe(false)
 })
 
 it('neither shows, loads nor names a photo that its sender hid, until someone taps it', async () => {
