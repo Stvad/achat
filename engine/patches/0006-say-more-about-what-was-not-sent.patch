@@ -1,18 +1,18 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index 74220cdfa4452c8cf1fd320d68257699b77b9f01..34c3b72fc234d80a09781582350f05978705ec70 100644
+index 199d521dbc516d63dea6fa0d0b58d7e60d8368db..35bc262dc7c2c9dbdedc445fc191a92a671b4308 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
-@@ -603,6 +603,10 @@
-             .withdraw_verification()
-             .await
-             .or_failed(session.core(), "withdraw_verification")?;
-+        // What was held back because of them needn't wait for its next try.
-+        if !session.core().activity.account_locked() {
-+            session.client().send_queue().set_enabled(true).await;
-+        }
-         Ok(())
-     }
+@@ -478,6 +478,10 @@
+         .withdraw_verification()
+         .await
+         .or_failed(session.core(), "withdraw_verification")?;
++    // What was held back because of them needn't wait for its next try.
++    if !session.core().activity.account_locked() {
++        session.client().send_queue().set_enabled(true).await;
++    }
+     Ok(())
  }
+ 
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
 index a10df033a20ffccd7b60a7b3c369d842ff502da7..e84fa634cc8db72ee073ba352d5ae91d09c99401 100644
 --- a/crates/sable-core/src/errors.rs
@@ -60,10 +60,10 @@ index a10df033a20ffccd7b60a7b3c369d842ff502da7..e84fa634cc8db72ee073ba352d5ae91d
          return Some(if rejects_session(refresh) {
              Expected::new(
 diff --git a/crates/sable-core/src/messages.rs b/crates/sable-core/src/messages.rs
-index e086fa1216238a1ab107e35ed0b75290319bbca6..9315f29a45afc84fe18ec0dd1d5d259dfac2a6d8 100644
+index 9bb229673e2e0624c4bc6e65de4c79bf12b037f6..ab44dd0b6e8af60593aba9fd6d8a6d0b09e2ae32 100644
 --- a/crates/sable-core/src/messages.rs
 +++ b/crates/sable-core/src/messages.rs
-@@ -834,8 +834,8 @@
+@@ -906,8 +906,8 @@
              None
          };
          let encryption = match event.encryption_info() {
@@ -75,10 +75,10 @@ index e086fa1216238a1ab107e35ed0b75290319bbca6..9315f29a45afc84fe18ec0dd1d5d259d
          Ok(EventSourceOk {
              source: pretty_json(event.raw().json().get()),
 diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
-index afcc437be9a52c3b174af09d178656b0767fb4a8..bfe8704bd7a20ec2ae401de974404de4d1b79ada 100644
+index 3a93be9eb7b7468a6c82c93c719cc56753839770..54b877cf5a67f6f921bdc1b008b5d6f7a005be01 100644
 --- a/crates/sable-core/src/protocol.rs
 +++ b/crates/sable-core/src/protocol.rs
-@@ -140,6 +140,10 @@
+@@ -198,6 +198,10 @@
      BackupPaused,
      /// Secret storage no longer matches the account's identity.
      KeyStorageOutOfSync,
@@ -89,7 +89,7 @@ index afcc437be9a52c3b174af09d178656b0767fb4a8..bfe8704bd7a20ec2ae401de974404de4
      /// Static: safe to hide UI.
      Unsupported,
      /// Retryable: keep UI.
-@@ -2808,6 +2812,9 @@
+@@ -2882,6 +2886,9 @@
      pub emotes: Vec<PreviewEmote>,
      pub timestamp: Option<u64>,
      pub sending: bool,
@@ -99,20 +99,20 @@ index afcc437be9a52c3b174af09d178656b0767fb4a8..bfe8704bd7a20ec2ae401de974404de4
      pub event_id: Option<OwnedEventId>,
  }
  
-diff --git a/crates/sable-core/src/view/room.rs b/crates/sable-core/src/view/room.rs
-index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67ead5deef4 100644
---- a/crates/sable-core/src/view/room.rs
-+++ b/crates/sable-core/src/view/room.rs
-@@ -381,7 +381,7 @@
+diff --git a/crates/sable-core/src/room_view.rs b/crates/sable-core/src/room_view.rs
+index 8ab8d4811b3faf54b1a83352806d53b6c612883d..1f3bd00d0df09dfb95ed9428ae2cf49d7b13c47f 100644
+--- a/crates/sable-core/src/room_view.rs
++++ b/crates/sable-core/src/room_view.rs
+@@ -375,7 +375,7 @@
  
  /// Cached, so this costs one deserialization and no request.
- pub(super) fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
+ fn latest_event(item: &RoomListItem) -> Option<LatestEventView> {
 -    let view = |sender, preview: Option<Preview>, timestamp: Option<u64>, sending, event_id| {
 +    let view = |sender, preview: Option<Preview>, timestamp: Option<u64>, event_id| {
          let preview = preview.unwrap_or_else(|| Preview::text(""));
          LatestEventView {
              sender,
-@@ -391,7 +391,8 @@
+@@ -385,7 +385,8 @@
              body: preview.body,
              emotes: preview.emotes,
              timestamp,
@@ -122,7 +122,7 @@ index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67e
              event_id,
          }
      };
-@@ -402,7 +403,6 @@
+@@ -396,7 +397,6 @@
              event.sender(),
              remote_preview(&event),
              event.timestamp().map(|at| at.0.into()),
@@ -130,7 +130,7 @@ index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67e
              event.event_id().map(ToOwned::to_owned),
          )),
  
-@@ -410,26 +410,34 @@
+@@ -404,26 +404,34 @@
              inviter,
              Some(Preview::text("invited you")),
              None,
@@ -173,7 +173,7 @@ index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67e
              Some(event_id),
          )),
      }
-@@ -1077,6 +1085,7 @@
+@@ -1130,6 +1138,7 @@
              emotes: Vec::new(),
              timestamp: None,
              sending: false,
@@ -182,10 +182,10 @@ index 6a20193c7802c38d64d85b41771b659dc0939fcf..4347f00877e7b8938e784ef2a891d67e
          };
          let bob = LatestSender {
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index f966ca5b1131104816017edaa285186b00ed2813..893cf73c0f140031a2f16fc82c5c6931b6035b7d 100644
+index 9b6d56eb5feaa3a6c8d18aa8ff88b6249fcf69bb..bfb431b571d2edbed58a26ec419af2e840905a9a 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -667,6 +667,11 @@
+@@ -688,6 +688,11 @@
  	emotes: PreviewEmote[],
  	timestamp: number | null,
  	sending: boolean,
@@ -197,7 +197,7 @@ index f966ca5b1131104816017edaa285186b00ed2813..893cf73c0f140031a2f16fc82c5c6931
  	event_id: string | null,
  };
  
-@@ -1745,6 +1750,8 @@
+@@ -1794,6 +1799,8 @@
  { code: "backup_paused" } |
  /**  Secret storage no longer matches the account's identity. */
  { code: "key_storage_out_of_sync" } |
