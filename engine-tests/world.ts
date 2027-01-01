@@ -16,6 +16,8 @@ export const createDevice = (bundles: Bundles) => {
   const [locks, databases, localStorage, sessionStorage] = [createLocks(), createDatabases(), new Storage(), new Storage()]
   const openCaches = createCaches()
   const pages = new Set<{hear(event: string): void}>()
+  /** Resolves with the first news about keys since achat was opened there. */
+  let heard = Promise.withResolvers<void>()
   let ahead = 0
   /** What time it is for achat's page. */
   const Clock = class extends Date {
@@ -69,7 +71,7 @@ export const createDevice = (bundles: Bundles) => {
       sayIfHeld('')
       const send = async (asked: Request) => {
         clearTimeout(held)
-        const isSync = asked.url.includes('/sync?')
+        const isSync = new URL(asked.url).pathname.endsWith('/sync')
         if (isSync) {
           const {conn_id: list, extensions} = JSON.parse(await asked.clone().text() || '{}') as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
           note(`device ${device}`, `asks for ${list} from ${new URL(asked.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
@@ -77,7 +79,11 @@ export const createDevice = (bundles: Bundles) => {
         over.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
         const answered = await notingRequests(note, `device ${device}`, async () => {
           const answer = await fetch(asked, {signal: over})
-          if (isSync) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
+          if (isSync) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => {
+            const messages = got.extensions?.to_device
+            note(`device ${device}`, `got ${got.pos}, messages up to ${messages?.next_batch} (${messages?.events?.length ?? 'none'})`)
+            if (messages) heard.resolve()
+          }, () => {})
           return answer
         })(asked.url, {method: asked.method})
         clearTimeout(held) // a test can send it again
@@ -194,12 +200,15 @@ export const createDevice = (bundles: Bundles) => {
 
   return {
     network,
+    /** From then on achat hears of what others do, such as adding a device. */
+    untilItHears: () => heard.promise,
     /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */
     putClockOn: (ms: number) => { ahead += ms },
     /** What's on the device, for tests that look at it or damage it, and for what reads it beside achat, as the service worker does. */
     databases, localStorage, sessionStorage, caches: openCaches(),
     /** achat's page, freshly loaded. */
     openPage: () => {
+      heard = Promise.withResolvers()
       const window = new Window({url: ORIGIN})
       const {document, DOMParser, Node, NodeFilter, Element, HTMLElement} = window // for the HTML in messages
       const page = createWorld('Window', {Date: Clock, localStorage, sessionStorage, document, DOMParser, Node, NodeFilter, Element, HTMLElement, history: window.history, matchMedia: window.matchMedia.bind(window)})
