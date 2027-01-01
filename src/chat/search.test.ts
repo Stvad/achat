@@ -108,11 +108,13 @@ describe('when a search may find something else', () => {
     expect(changed, 'the index may not have the first yet').not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2900)
     expect(search.index()!.changes, 'nor the others').toBe(2)
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(20_000)
     expect(search.index()!.changes).toBe(3)
     expect(changed).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(search.index()!.changes, 'once more, if the index was held up').toBe(4)
     learn()
-    expect(search.index()!.changes).toBe(4)
+    expect(search.index()!.changes).toBe(5)
   })
 
   it('does nothing for that while nobody has searched, nor after the end', async () => {
