@@ -754,6 +754,10 @@ describe('has what says that achat didn’t start, public/start.js,', () => {
     const phone = await phoneWithHelp()
     expect(await help(phone)).toBe('help 2')
     await turns(10)
+    const kept = phone.stored.get('/start.js')
+    await help(phone)
+    await turns(10)
+    expect(phone.stored.get('/start.js'), 'or there’d be a moment without it at each start').toBe(kept)
     phone.world.isOnline = false
     expect(await help(phone)).toBe('help 2')
   })

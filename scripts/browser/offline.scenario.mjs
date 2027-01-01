@@ -137,6 +137,6 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await page.getByRole('link', {name: /Secret plans/}).waitFor()
   step('and says so, with a button, when the browser has lost a part of the one that’s kept')
 
-  // WebKit calls it an error of the page that a script isn't there.
-  problems.splice(0, Infinity, ...problems.filter(problem => ![own, '/assets/index-newer.js'].some(path => problem.includes(path))))
+  // WebKit calls it an error of the page that a script isn't there. At the first start without a connection, nothing that helps is kept yet.
+  problems.splice(0, Infinity, ...problems.filter(problem => ![own, '/assets/index-newer.js', '/start.js'].some(path => problem.includes(path))))
 }

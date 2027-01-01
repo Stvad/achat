@@ -31,13 +31,12 @@
   }
   /** Whether the service worker has a version that it opens without a connection. This page can be a newer one, of which not all has come. */
   const isKept = async () => !!await (await caches.match('/', {cacheName: 'achat-shell-v1'}))?.text()
-  /** How often in a row the server couldn't be asked. A single request can get lost. */
+  /** How often the server couldn't be asked. A single request can get lost. */
   let unanswered = 0
   /** Whether achat may start if the page is loaded again: all that the newest one begins with can be loaded now, or there's no connection, but a version that's kept. */
   const mayStart = async () => {
     const page = await soon(fetch('/', {cache: 'no-store'}).then(response => response.text()))
-    unanswered = page === null ? unanswered + 1 : 0
-    if (page === null) return unanswered > 1 && await soon(isKept())
+    if (page === null) return ++unanswered > 1 && await soon(isKept())
     const paths = [...page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(([, path]) => path)
     const right = await Promise.all(paths.map(async path => await isRight(path, 'force-cache') || isRight(path, 'reload')))
     return right.length > 0 && right.every(Boolean)
