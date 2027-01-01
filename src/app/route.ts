@@ -36,6 +36,9 @@ export const verifyHref = (personId: string) => screenHref(VERIFY_PERSON, person
 export const PERSON = 'person'
 export const personHref = (roomId: string, personId: string, threadId: string | null) => panelHref(roomId, PERSON, personId, threadId)
 
+/** All threads of a room. A panel. */
+export const THREADS = 'threads'
+
 /** Opens a room at a message, given the server's id. It leads on to the room itself, so going back skips it. */
 const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
