@@ -1088,8 +1088,9 @@ export interface ChatApi {
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */
     messages(text: string, options?: {roomId?: string}): Promise<SearchPage>
-    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive. */
-    index(): {reach: SearchReach; messages: number} | null
+    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive.
+     *  `changes` goes up when the same words may find something else, also if there are as many as before. */
+    index(): {reach: SearchReach; messages: number; changes: number} | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {
