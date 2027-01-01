@@ -389,9 +389,11 @@ describe('unlocking where the key doesn’t open the backup', () => {
   })
 
   it('doesn’t call it done when another device made a newer one meanwhile', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout']}).setTimerTickMode('nextTimerAsync')
     const {account, key} = await withBackupFromElsewhere()
     const {me} = account.device(async call => { if (call === 'store answered') account.backup = {} })
     await expect(turnOnBackup(me, key)).rejects.toThrow('isn’t on yet')
+    vi.useRealTimers()
   })
 
   it('gets to a key that opens the backup, although two devices turned it on at once', async () => {
