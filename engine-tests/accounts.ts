@@ -1,7 +1,8 @@
 // For the tests about an account's keys: somebody who has only ever used achat, what the server has of theirs, and what comes in between.
 import type {MatrixClient} from 'matrix-js-sdk'
-import {expect, inject, onTestFinished} from 'vitest'
+import {expect, onTestFinished} from 'vitest'
 import {deviceOf, newName, soon, type Started} from './achat.ts'
+import {homeserver} from './homeserver.ts'
 import {device, keysOnServer, PASSWORD, register, setUpRecovery} from './shared.ts'
 
 export const NOTHING = {identity: undefined, backup: undefined, recoveryKey: undefined}
@@ -11,7 +12,6 @@ export const keysOf = async ({me: {engine, session}}: Started) => keysOnServer(s
 
 /** Somebody whose account has no keys yet. */
 export const newcomer = async () => {
-  const homeserver = inject('homeserver')
   const {user, id} = await register(homeserver, `carol-${newName()}`)
   /** Another app of theirs, such as Element. */
   const element = async () => {

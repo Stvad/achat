@@ -1,8 +1,9 @@
 // A login that runs out after some minutes, as on matrix.org. The test server's own doesn't, so the login server of the browser tests stands before it.
-import {inject, onTestFinished} from 'vitest'
+import {onTestFinished} from 'vitest'
 // @ts-expect-error A script without types.
 import * as auth from '../scripts/browser/authServer.mjs'
 import {soon, tokensOnServer} from './achat.ts'
+import {homeserver} from './homeserver.ts'
 import {PASSWORD, post} from './shared.ts'
 import {together} from './together.ts'
 
@@ -24,7 +25,6 @@ const {CLIENT, startAuthServer} = auth as {CLIENT: string; startAuthServer(about
 export const withTokens = async () => {
   const all = await together()
   const {me, phone} = all
-  const homeserver = inject('homeserver')
   const {access_token: token, device_id, user_id} = await (await post(`${homeserver}/_matrix/client/v3/login`, null, {type: 'm.login.password', identifier: {type: 'm.id.user', user: me}, password: PASSWORD})).json() as Record<'access_token' | 'device_id' | 'user_id', string>
   tokensOnServer.set(phone, token)
   const gate: Gate = {url: homeserver, meddle: null}

@@ -107,6 +107,17 @@ const LOG = {
   root: {level: 'WARNING', handlers: ['console']},
 }
 
+/** Synapse, with nothing that waits for the disk: a machine that loses power may lose all of it. */
+const SYNAPSE = `
+from synapse.storage.engines.sqlite import Sqlite3Engine
+as_usual = Sqlite3Engine.on_new_connection
+def on_new_connection(self, db_conn):
+    as_usual(self, db_conn)
+    db_conn.execute('PRAGMA synchronous = OFF')
+Sqlite3Engine.on_new_connection = on_new_connection
+from synapse.app.homeserver import main
+main()`
+
 /** Runs Python code in `dir` until our end of its input closes. The system does that however we end,
  *  so neither a process nor its folder is left behind. */
 export const runInFolder = (python, dir, code, args = []) => {
@@ -137,7 +148,7 @@ export const startHomeserver = async (more = {}, {from, hasFile = false} = {}) =
   // JSON is YAML too.
   writeFileSync(join(dir, CONFIG), JSON.stringify({...settings(port, socket), ...before, ...more}))
   writeFileSync(join(dir, 'log.yaml'), JSON.stringify(LOG))
-  const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', CONFIG])
+  const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, SYNAPSE, ['--config-path', CONFIG])
   let log = ''
   server.stdout.on('data', chunk => (log += chunk))
   server.stderr.on('data', chunk => (log += chunk))

@@ -200,7 +200,7 @@ it('tells two who ask each other at the same moment, and lets them compare when 
   const {alice, bob, phone, his, aliceId, bobId, here, there} = await bothWithAchat()
   // Their other apps hear the requests too, and call off the next one while they take one of these for open.
   const others = [requestsTo(alice), requestsTo(bob)]
-  const both = [phone, his].map(device => deafen(device))
+  const both = [phone, his].map(device => deafen(device, undefined, {areKeysFirst: true})) // the other way round, both would wait in vain (#1089)
   await Promise.all([here.start(bobId), there.start(aliceId)])
   await Promise.all(others.map(({nth}) => nth(0))) // or one that's called off meanwhile stays open there for good
   both.forEach(hearAgain => hearAgain())

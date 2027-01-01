@@ -32,6 +32,11 @@ export default tseslint.config(
     rules: {'tests/no-waiting': 'error', 'tests/whole-chat': 'error'},
     linterOptions: {reportUnusedDisableDirectives: 'error'},
   },
+  {
+    files: ['engine-tests/**/*.ts'],
+    ignores: ['**/*.test.ts', 'engine-tests/watched.ts', 'engine-tests/untilTimeIsUp.ts'],
+    rules: {'no-restricted-syntax': ['error', {selector: 'Program > ExpressionStatement > CallExpression[callee.name=/^(before|after|around)(Each|All)$/]', message: 'This would be only for the first file in a process. Call it from engine-tests/watched.ts, which runs again for each.'}]},
+  },
   {files: ['eslint-rules/**'], rules: {'no-irregular-whitespace': ['error', {skipComments: true}]}},
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
