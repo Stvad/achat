@@ -10,9 +10,11 @@ import {passTime, stopClock} from '@/app/settled.testing'
 import type {ExtensionCode, Identity, OwnExtensionList, RoomExtension, RoomPerson} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
+import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pointing} from '../changeThis/pointing'
+import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
 
 const ROOM = '!a:x'
@@ -59,14 +61,15 @@ const chat = standIn({
   },
   version: () => version, room: (id: string) => ({id, name: 'Lunch', encrypted}), get drafts() { return drafts },
   ownExtensions: {
-    list: () => account, load: async () => { throw new Error('not there') }, save: async () => {}, forget: async () => {},
+    list: () => account, load: async () => { throw new Error('not there') }, isKept: async () => false, save: async () => {}, forget: async () => {},
     update: async (make: (now: OwnExtensionList | null) => OwnExtensionList | null) => { account = make(account ?? null) ?? account },
   }, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
     list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who, forEveryone: async () => everyone, setForEveryone,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]}),
+    load: async (_: string, {eventId}: RoomExtension) => codeOf(eventId), look: async (_: string, {eventId}: RoomExtension) => codeOf(eventId),
   },
 })
+const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], name: readClaims(sources[eventId]).name, hash: await hashOf(sources[eventId]), writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
 let hashing = 0
 const settle = () => act(async () => {
@@ -421,6 +424,50 @@ it('changes nothing in a conversation’s list during a tap', async () => {
   expect(page.querySelectorAll('h3')).toHaveLength(2)
 })
 
+describe('one whose file the server has lost', () => {
+  const reopen = async () => {
+    await act(async () => root.render(null))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+    await settle()
+  }
+  const lose = (why: Error = new Gone()) => vi.spyOn(chat.roomExtensions, 'load').mockRejectedValue(why)
+
+  it('says so, and who could offer it again, to somebody who doesn’t have it', async () => {
+    lose()
+    await reopen()
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('The server has lost the code of this extension. Anybody who has it on still has it')
+    expect(button('Turn on')).toBeUndefined()
+  })
+
+  it('stays on for whoever has it, and they can offer it again with a tap', async () => {
+    mayChange = true
+    await press('Turn on')
+    lose()
+    await reopen()
+    expect(page.querySelector('pre')!.textContent).toBe(sources.$1)
+    await press('Offer it again')
+    await press('Next')
+    await press('Update')
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: sources.$1}, 'b', [one('b', '$1')])
+  })
+
+  it('isn’t called lost when the server only doesn’t answer', async () => {
+    await press('Turn on')
+    lose(new Error('Try again in a moment.'))
+    await reopen()
+    expect(page.querySelector('pre')!.textContent).toBe(sources.$1)
+    expect(page.textContent).not.toContain('has lost')
+  })
+
+  it('isn’t shown with the code that somebody has if its message names other code by now', async () => {
+    await press('Turn on')
+    lose()
+    over.$1 = {hash: await hashOf(sources.$2), version: 'other', writtenBy: 'Eve'}
+    await reopen()
+    expect([page.querySelector('pre'), page.textContent!.includes('Eve')]).toEqual([null, false])
+  })
+})
+
 describe('a new version in a conversation', () => {
   const lines = (last: string) => code('Links', `\nexport default () => [\n  'one',\n  'two',\n  '${last}',\n]`)
   /** On in a version by Ann, whom the person has verified, in an encrypted conversation, which then gets the next one. */
@@ -565,7 +612,7 @@ describe('a new version in a conversation', () => {
     vi.spyOn(chat.roomExtensions, 'load').mockRejectedValueOnce(new Error('Its code can’t be read.'))
     await press('Update')
     expect(put).not.toHaveBeenCalled()
-    expect(page.textContent).toContain('got another version meanwhile, which can’t be read on this device.')
+    expect(page.textContent).toContain('got another version meanwhile, and achat couldn’t read it.')
     await press('Update')
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
   })

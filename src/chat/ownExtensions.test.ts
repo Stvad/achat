@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto'
-import {expect, it, vi} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import type {OwnExtension} from './api'
 import type {ChatCore} from './core'
+import {Gone} from './codeFiles'
+import {keepFiles} from './codeFiles.testing'
 import {fakeEngine} from './engine.testing'
 import {createOwnExtensions} from './ownExtensions'
 
@@ -17,13 +19,15 @@ const setUp = (kept = new Map<string, Kept>()) => {
     return null
   }
   const setSealedData = vi.fn(write('sealed'))
+  const about = {can_seal: true}
+  const server = keepFiles()
   const device = () => createOwnExtensions({
-    engine: fakeEngine({
-      account: {sealedData: async ({event_type}: {event_type: string}) => ({...kept.get(event_type) ?? {state: 'plain', content: null}, can_seal: true}), setSealedData, setData: write('plain')},
+    engine: {...server, ...fakeEngine({
+      account: {sealedData: async ({event_type}: {event_type: string}) => ({...kept.get(event_type) ?? {state: 'plain', content: null}, ...about}), setSealedData, setData: write('plain')},
       session: {syncStatus: async () => ({state: 'live'})},
-    }).engine, changed: async () => {}, onDispose: () => {},
+    }).engine}, changed: async () => {}, onDispose: () => {},
   } as unknown as ChatCore)
-  return {kept, setSealedData, device}
+  return {kept, setSealedData, device, server, about}
 }
 const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', from: null, hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
 const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
@@ -100,8 +104,78 @@ it('starts a change from the last answer of the server before it saves, because 
   expect(asked.filter(at => at > made[0] && at < saved[0])).toEqual([])
 })
 
-it('refuses what’s too long', async () => {
-  const {device, setSealedData} = setUp()
-  await expect(device().save('p1', 'x'.repeat(45_000))).rejects.toThrow('too long')
-  expect(setSealedData).not.toHaveBeenCalled()
+describe('code that’s too long for an entry', () => {
+  const LONG = `/** @name Long */${'"'.repeat(30_000)}`
+  const from = {at: 'p1', hash: createHash('sha256').update(LONG).digest('hex')}
+
+  it('is a file that the server can’t read, and the entry leads to it', async () => {
+    const {device, kept, server} = setUp()
+    await device().save('p1', LONG)
+    const [[, {state, content}]] = kept
+    expect([state, Object.keys(content as object)]).toEqual(['sealed', ['file']])
+    expect(JSON.stringify(content).length).toBeLessThan(1000)
+    expect([...server.files.values()].map(file => Buffer.from(file).includes('@name'))).toEqual([false])
+    const own = device()
+    expect(await own.load(from)).toBe(LONG)
+    expect(await own.isKept(from)).toBe(true)
+    await expect(own.load({...from, hash: 'other'})).rejects.toThrow('hasn’t arrived')
+  })
+
+  it('is there or not by the server’s own word, and isn’t fetched to find that out', async () => {
+    const {device, server} = setUp()
+    const own = device()
+    await own.save('p1', LONG)
+    server.hasMedia.mockResolvedValueOnce(null)
+    expect(await own.isKept(from), 'nobody knows').toBe(true)
+    server.files.clear()
+    expect(await own.isKept(from)).toBe(false)
+    expect(server.media).not.toHaveBeenCalled()
+    await expect(own.load(from)).rejects.toBeInstanceOf(Gone)
+    await own.save('p1', LONG)
+    expect([await own.isKept(from), await own.load(from)]).toEqual([true, LONG])
+  })
+
+  it('waits if it can’t be sealed, before anything goes out and also if that’s so only once it’s uploaded', async () => {
+    const {device, server, setSealedData, about} = setUp()
+    about.can_seal = false
+    await expect(device().save('p1', LONG)).rejects.toThrow('recovery key')
+    expect(server.upload).not.toHaveBeenCalled()
+    about.can_seal = true
+    const {upload} = server
+    const put = upload.getMockImplementation()!
+    upload.mockImplementationOnce(async file => {
+      about.can_seal = false
+      return put(file)
+    })
+    await expect(device().save('p1', LONG)).rejects.toThrow('recovery key')
+    expect(setSealedData).not.toHaveBeenCalled()
+  })
+
+  it('isn’t taken for missing where nobody can read what’s there', async () => {
+    const {device, kept, about} = setUp()
+    const own = device()
+    await own.save('p1', LONG)
+    const from = {at: 'p1', hash: createHash('sha256').update(LONG).digest('hex')}
+    const [[place, entry]] = kept
+    kept.set(place, {state: 'locked', content: null})
+    await expect(own.isKept(from)).rejects.toThrow('recovery key')
+    kept.set(place, entry)
+    about.can_seal = false
+    await expect(own.isKept(from)).rejects.toThrow('recovery key')
+  })
+
+  it('is refused before anything goes out if nobody could look at it', async () => {
+    const {device, server, kept} = setUp()
+    await expect(device().save('p1', 'x'.repeat(3_000_001))).rejects.toThrow('This is too long: 3.1 MB, and 3 MB is the most.')
+    expect([server.upload.mock.calls.length, kept.size]).toEqual([0, 0])
+  })
+})
+
+it('knows of short code whether exactly that’s there', async () => {
+  const {device, server} = setUp()
+  const own = device()
+  await own.save('p1', 'code')
+  const hash = createHash('sha256').update('code').digest('hex')
+  expect([await own.isKept({at: 'p1', hash}), await own.isKept({at: 'p1', hash: 'other'}), await own.isKept({at: 'p2', hash})]).toEqual([true, false, false])
+  expect(server.hasMedia).not.toHaveBeenCalled()
 })

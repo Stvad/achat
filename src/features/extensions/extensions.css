@@ -35,6 +35,8 @@
 .extensions textarea, .extensions pre { font: .8rem/1.5 ui-monospace, monospace; }
 /* Shows every character in the order it has in the file, however long the line and whatever the script. */
 .extensions pre { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); white-space: break-spaces; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; tab-size: 2; }
+/* Its own box, as in `.changes` below. The line end that it ends with begins no other line. */
+.extensions pre > .stretch { display: block; unicode-bidi: bidi-override; }
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
 .undecided-extension { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: .9rem; text-decoration: none; }
 .undecided-extension b { flex: none; color: var(--accent); }

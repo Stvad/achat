@@ -12,6 +12,7 @@ const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
 let root: Root
 const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
+const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}, _isCalledOff?: () => boolean) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const closed = vi.fn()
 let clock: ReturnType<typeof startTapping>
 let rooms: {id: string; name: string; encrypted: boolean | null; replaced?: boolean}[]
@@ -28,7 +29,7 @@ const show = async (load: () => Promise<string | null>) => {
   const all = () => rooms.map(room => ({lastActivity: 1, unread: 0, preview: '', picture: null, ...room})) as unknown as RoomSummary[]
   let known = {version: -1, rooms: all()}
   const chat = standIn({
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, sendText: sent,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, sendText: sent, extensionFiles: {send: sentFile},
     rooms: () => (known.version === version ? known : known = {version, rooms: all()}).rooms, room: (id: string) => chat.rooms().find(room => room.id === id) ?? null,
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" load={load} onClose={closed} /></AppProvider>))
@@ -68,7 +69,7 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   expect(decodeURIComponent(location.hash)).toContain('!open:x')
 })
 
-it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is too long', `${CODE}\n//${'x'.repeat(50_000)}`, 'too long'], ['is full of what takes more room', `${CODE}\n//${'"'.repeat(25_000)}`, 'too long']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is longer than anybody could look at', `${CODE}\n//${'x'.repeat(3_000_000)}`, 'too long: 3.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
   await show(async () => source)
   await press('Ann')
   expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
@@ -139,4 +140,33 @@ it('goes without formatting if both don’t fit', async () => {
   await press('Ann')
   await press('Send')
   expect(sent.mock.calls).toEqual([[expect.any(String), {body: expect.stringContaining('""'), plain: true}]])
+})
+
+it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repeat(25_000)]])('sends code that’s %s as a file, and shows all of that too', async (_, more) => {
+  const source = `${CODE}\n//${more}`
+  await show(async () => source)
+  await press('Ann')
+  const [words, code] = [...page.querySelectorAll('pre')].map(({textContent}) => textContent)
+  expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
+  expect(page.textContent).toContain('With this file, 3 lines')
+  await press('Send')
+  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.any(Function)]])
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it('sends nothing any more if it’s closed while a long one is on its way, and leads nowhere', async () => {
+  const upload = Promise.withResolvers<void>()
+  let isCalledOff = () => false
+  sentFile.mockImplementation((_roomId, _extension, asked) => {
+    isCalledOff = asked!
+    return upload.promise
+  })
+  await show(async () => `${CODE}\n//${'x'.repeat(50_000)}`)
+  await press('Ann')
+  await press('Send')
+  const before = [isCalledOff(), location.hash]
+  await act(async () => root.render(null))
+  expect(isCalledOff()).toBe(true)
+  await act(async () => upload.resolve())
+  expect([before, location.hash, closed.mock.calls]).toEqual([[false, before[1]], before[1], []])
 })

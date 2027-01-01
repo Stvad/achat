@@ -55,8 +55,10 @@ export interface Engine {
   rpc: Rpc
   /** The whole file, or with `within` a picture made to fit that many pixels, if the server can make one. */
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
-  /** Puts a file on the server, unencrypted, and gives its address. For pictures of rooms and people. */
+  /** Puts a file on the server as it is, and gives its address. For pictures of rooms and people, and the code of extensions (src/chat/codeFiles.ts). */
   upload(file: Blob): Promise<string>
+  /** Whether the server has the file at this address. Null if that can't be found out. */
+  hasMedia(address: string): Promise<boolean | null>
   /** With `mayFollow`, a large file's message can go out before the server has the file (deliveries.ts). */
   sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null, mayFollow?: boolean): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
@@ -226,6 +228,7 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
+    hasMedia: address => ask('hasMedia', {kind: 'hasMedia', address}),
     sendAttachment: async (details, file, thumbnail, mayFollow = false) => {
       const bytes = await frameAttachment(file, thumbnail)
       await ask('attachment', {kind: 'attachment', details, bytes, size: file.size, mayFollow}, [bytes.buffer])

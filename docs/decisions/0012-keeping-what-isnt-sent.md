@@ -21,7 +21,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | What such a room refused, or got too late | Yes, by the engine or the server | "Keep as a draft" in that room puts words back in the text box and a file to those that wait, and lets go of it only once it's kept there |
 | A new group's name and people, a new space's name, a room's or space's name, topic and new picture | Yes | Opening the same screen |
 | What to ask Claude for, after tapping something | Yes | Tapping something again |
-| The code of an extension that isn't added yet | Yes | Opening the page "Extensions" of the same room, or "Your extensions" |
+| The code of an extension that isn't added yet | Yes. Long code a moment later, where photos are kept: it would fill up the place for text | Opening the page "Extensions" of the same room, or "Your extensions" |
 | A time for a reminder, from choosing it until it's saved | Yes, once the date and the time are both filled in | Choosing "Remind me" or "Change time" for the same message |
 | Your own name, from changing it until it's saved | Yes | The same place in Settings |
 | The name of a server whose invitations are to be accepted, until it's added | Yes | The same place in Settings |

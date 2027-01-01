@@ -1,6 +1,7 @@
 import {vi} from 'vitest'
 import type {ExtensionCode, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
+import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
@@ -26,6 +27,10 @@ export const createAccount = () => {
     carried: new Map<string, readonly RoomExtension[]>(),
     /** What else is said about the code in a message, by the message's id. */
     about: new Map<string, Partial<ExtensionCode>>(),
+    /** Where the code was a file that's deleted by now. */
+    lost: new Set<string>(),
+    /** What saving long code waits for. */
+    uploading: Promise.resolve(),
     /** Rooms that anyone can join. */
     openToAll: new Set<string>(),
   }
@@ -38,6 +43,13 @@ export const createAccount = () => {
   const hear = () => {
     if (server.online && JSON.stringify(heard) !== JSON.stringify(shown())) heard = structuredClone(shown())
     return heard
+  }
+  const inMessage = async (_: string, {eventId}: {eventId: string}): Promise<ExtensionCode> => {
+    await Promise.resolve()
+    need()
+    const source = inRoom.get(eventId)
+    if (source === undefined) throw new Error('not there')
+    return {source, name: source, hash: await hashOf(source), version: `version ${eventId}`, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
   }
   const chat = standIn({
     subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
@@ -62,24 +74,25 @@ export const createAccount = () => {
         await Promise.resolve()
         need()
         const source = code.get(at)
+        if (server.lost.has(at)) throw new Gone()
         if (source === undefined || await hashOf(source) !== hash) throw new Error('hasn’t arrived')
         return source
       },
-      save: async (at, source) => {
+      isKept: async ({at, hash}) => {
         need()
+        return !server.lost.has(at) && code.has(at) && await hashOf(code.get(at)!) === hash
+      },
+      save: async (at, source) => {
+        if (source.startsWith('long')) await server.uploading
+        need()
+        server.lost.delete(at)
         code.set(at, source)
       },
       forget: async at => void code.delete(at), dropUnreadable: async () => {},
     },
     roomExtensions: {
       list: roomId => server.carried.get(roomId) ?? opened().get(roomId) ?? [],
-      load: async (_, {eventId}) => {
-        await Promise.resolve()
-        need()
-        const source = inRoom.get(eventId)
-        if (source === undefined) throw new Error('not there')
-        return {source, version: `version ${eventId}`, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
-      },
+      load: inMessage, look: inMessage,
     },
     roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)},
     identities: {look: async () => ({trust: 'verified', unconfirmed: []})},
