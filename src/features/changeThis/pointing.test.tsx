@@ -6,10 +6,11 @@ import {ActionSheet} from '@/app/ActionSheet'
 import {parseKeys, showCombination} from '@/app/shortcuts/keys'
 import {Contributions} from '@/app/Boundary'
 import {AppProvider, useFacet} from '@/app/context'
-import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
-import {roomHref} from '@/app/route'
+import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {roomHref, roomListHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
+import {PlusMenu} from '@/app/PlusMenu'
 import {Sheet} from '@/app/Sheet'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -168,6 +169,22 @@ it('names a line of a menu in the request, and in ⌘K, unless its id is from an
   expect(said).toEqual(['button[data-action=leave]', 'button[data-action=file]', 'button', 'button[data-action=room/leave]'])
 })
 
+it('names the line of the “+” menu that somebody points at', async () => {
+  await draw(<PlusMenu roomId="!friends:x" onError={() => {}} />, plusMenuFacet.of({id: 'files', label: 'File', Icon: () => null, accept: '', onFiles: async () => {}}))
+  await tapOn(page.querySelector('button')!)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('dialog .plus-item')!)
+  expect(pointedAt()).toMatch(/button(\.[\w-]+)*\[data-action=files\]$/)
+})
+
+it('leads from Settings to the list, to go on from there to what somebody means', async () => {
+  const Settings = () => useFacet(settingsFacet).map(({id, Component}) => <Component key={id} />)
+  await draw(<Settings />)
+  location.hash = settingsHref
+  await tapOn(named('Change something'))
+  expect([location.hash, bar()?.textContent]).toEqual([roomListHref, expect.stringContaining('Go to what you’d like to change.')])
+})
+
 it('goes into a sheet that’s always in the page, such as the one for sending files, once that opens', async () => {
   await draw(<dialog aria-label="Send files" />)
   await act(async () => pointing.set('ready'))
@@ -286,6 +303,19 @@ it('still has what was written after achat was closed, until it’s sent', async
   await tapOn(named('Send'))
   expect(sent.mock.calls.map(([, {body}]) => body)).toEqual([expect.stringMatching(/bigger$/)])
   expect(await point()).toEqual(['', false])
+})
+
+it('keeps what was written when it couldn’t be sent, and says why', async () => {
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  await write('bigger')
+  sent.mockRejectedValueOnce(new Error('No connection'))
+  await tapOn(named('Send'))
+  const box = () => page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')
+  expect([box()?.value, page.querySelector('.change-this-ask [role=alert]')?.textContent]).toEqual(['bigger', 'No connection'])
+  await tapOn(named('Send'))
+  expect([sent.mock.calls.length, box()]).toEqual([2, null])
 })
 
 it('can go to another conversation, only this time, and says that Claude may not be there', async () => {

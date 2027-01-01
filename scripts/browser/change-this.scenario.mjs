@@ -146,7 +146,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   const isAbout = async (options, place) => {
     await press(options.getByRole('button', {name: 'Change this…'}))
     assert.match(await sheet.locator('pre').innerText(), place)
-    assert.ok(!/bob|Workshop|Requests/.test(await sheet.locator('pre').innerText()), 'and nothing that’s written there')
+    assert.ok(!/bob|Workshop|Requests|higher up/.test(await sheet.locator('pre').innerText()), 'and nothing that’s written there')
     await page.keyboard.press('Escape')
     await gone(page.locator('dialog[aria-label="Change this"]'))
   }

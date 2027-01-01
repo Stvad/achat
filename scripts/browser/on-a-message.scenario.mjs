@@ -101,11 +101,6 @@ export const run = async ({page, app, alice, bob, homeserver, browserName, signI
   await page.getByRole('button', {name: 'Send', exact: true}).click()
   await messageOf('behind the mill').and(page.locator('.mine[data-status=sent]')).waitFor()
   const bar = page.locator('.message-bar')
-  /** Whether a click on the button for the menu gets there. */
-  const isMenuInReach = () => bar.locator('.more').evaluate(more => {
-    const {x, y, width, height} = more.getBoundingClientRect()
-    return [2, width - 2].every(at => document.elementFromPoint(x + at, y + height / 2) === more)
-  })
   const away = () => page.mouse.move(5, 5)
   await page.evaluate(() => {
     window.heard = []
@@ -126,12 +121,33 @@ export const run = async ({page, app, alice, bob, homeserver, browserName, signI
     if (tried.length > 1) step(`(the bar at “${text}” took ${tried.length} moves)`)
   }
 
+  /** Waits until a click on the button for the menu would get there, and goes on doing so for a moment, with as many more buttons as extensions add. After the window's
+   *  size changed, the list is on its way to another place for a while. Then the bar can go, or be under what lies over the list. */
+  const menuStaysInReach = (text, more, when) => until(`the menu to stay in reach, ${when}`, async () => {
+    const itsBar = messageOf(text).first().locator('.message-bar')
+    if (!await itsBar.count()) await pointAt(text)
+    return itsBar.evaluate(async (bar, more) => {
+      const [tools, button] = [bar.querySelector('.tools'), bar.querySelector('.more')]
+      while (tools.querySelectorAll('.added').length < more) {
+        const added = tools.lastElementChild.cloneNode(true)
+        added.classList.add('added')
+        tools.append(added)
+      }
+      for (let frames = 0; frames < 10; frames++) {
+        const {x, y, width, height} = button.getBoundingClientRect()
+        if (!bar.isConnected || ![2, width - 2].every(at => document.elementFromPoint(x + at, y + height / 2) === button)) return false
+        await new Promise(requestAnimationFrame)
+      }
+      return true
+    }, more, {timeout: 500})
+  })
   await page.setViewportSize({width: 390, height: 844})
+  await conversation.locator('.timeline').evaluate(element => { element.scrollTop = element.scrollHeight })
+  await page.getByRole('button', {name: 'Go to the newest message'}).waitFor({state: 'detached'}) // it lies over the list, where the bar's menu can be
   for (const text of ['the old map', 'behind the mill']) {
     await pointAt(text)
     await shot(`narrow-${text.replaceAll(' ', '-')}`)
-    await bar.locator('.tools').evaluate(tools => { for (let i = 0; i < 9; i++) tools.append(tools.lastElementChild.cloneNode(true)) })
-    assert.ok(await isMenuInReach(), 'the menu stays in reach, whatever extensions add')
+    await menuStaysInReach(text, 9, 'whatever extensions add')
     assert.equal(await conversation.locator('.timeline').evaluate(all => all.scrollWidth - all.clientWidth), 0)
     await shot(`many-${text.replaceAll(' ', '-')}`)
     await away()
@@ -145,7 +161,7 @@ export const run = async ({page, app, alice, bob, homeserver, browserName, signI
   }))
   await pointAt('the old map')
   await shot('under-the-day')
-  assert.ok(await isMenuInReach(), 'over the day that stays at the top')
+  await menuStaysInReach('the old map', 0, 'over the day that stays at the top')
   await away()
   step('the bar stays inside the conversation, and over the day at its top')
 
