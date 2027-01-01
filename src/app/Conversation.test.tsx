@@ -5,6 +5,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {Conversation} from './Conversation'
+import {openPlacesNow} from './openPlaces'
 import {startTapping} from './settled.testing'
 
 vi.mock('./Timeline', () => ({Timeline: () => null}))
@@ -13,6 +14,25 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('is open in front of somebody as long as nothing lies over it', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  dispatchEvent(new Event('keydown'))
+  const root = createRoot(document.createElement('div'))
+  const draw = (here: string | null, covered: boolean) => act(async () => root.render((
+    <AppProvider chat={standIn({room: () => null, threads: {here}, identities: {mayWrite: () => true, doubts: () => []}})} runtime={resolveFacetRuntimeSync([])}>
+      <Conversation roomId="!r" covered={covered} />
+    </AppProvider>
+  )))
+  await draw(null, false)
+  expect(openPlacesNow()).toEqual([{roomId: '!r', threadId: null}])
+  await draw(null, true)
+  expect(openPlacesNow()).toEqual([])
+  await draw('$t', false)
+  expect(openPlacesNow()).toEqual([{roomId: '!r', threadId: '$t'}])
+  await act(async () => root.unmount())
+  expect(openPlacesNow()).toEqual([])
 })
 
 it('has no place to write while somebody there isn’t who was verified, until the person has confirmed that they want to', async () => {

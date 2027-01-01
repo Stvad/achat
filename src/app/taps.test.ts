@@ -1,5 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {isSomebodyThere, THERE_MS} from './attendance'
+import {openPlace} from './openPlaces'
 import {arrivedHref, readRoute, roomHref, tappedHref, threadHref, writeHref, type Tapped} from './route'
 import {followNotificationTaps} from './taps'
 
@@ -60,6 +61,27 @@ it('says that nobody is there before it says that it’s on the screen', () => {
   for (let i = 0; i < 4; i++) draw()
   vi.useRealTimers()
   expect(said).toEqual(['heard', 'nobody', 'drawn', 'onWay', 'there'])
+})
+
+it('says which places are open in front of somebody if it’s asked, before it says that it’s on the screen', () => {
+  vi.useFakeTimers()
+  const {ask, said, draw} = start()
+  dispatchEvent(new Event('keydown'))
+  const place = {roomId: '!a:x', threadId: null}
+  const close = openPlace(place)
+  const answer = () => {
+    said.length = 0
+    ask({isSeen: true, saysOpen: true})
+    draw()
+    draw()
+    return said
+  }
+  expect(answer()).toEqual(['heard', {open: [place]}, 'drawn', 'onWay', 'there'])
+  close()
+  expect(answer(), 'such as with only the list there').toEqual(['heard', {open: []}, 'drawn', 'onWay', 'there'])
+  vi.setSystemTime(Date.now() + THERE_MS)
+  expect(answer()).toEqual(['heard', 'nobody', 'drawn', 'onWay', 'there'])
+  vi.useRealTimers()
 })
 
 it('lets the service worker know that it can say so, and leaves other messages alone', () => {
@@ -162,7 +184,7 @@ it('doesn’t go a second time in a window that the tap opened, but does in one 
   }
   expect(goesAgain(opened)).toBe(false)
   expect(goesAgain(ROOM)).toBe(true)
-  expect(goesAgain(opened, {...reply, at: Date.now() + 5}), 'tapped again, once it was there').toBe(true)
+  expect(goesAgain(opened, {...reply, at: Date.now() + 1000}), 'tapped again, once it was there').toBe(true)
 })
 
 it('goes back to what a window was opened with, if that’s tapped again after something else', () => {

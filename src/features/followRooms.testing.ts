@@ -17,7 +17,7 @@ export const pretendBrowser = ({there = () => [], kept = {}}: {there?: () => rea
   localStorage.setItem('achat.notifications', '{"wanted":true}')
   // No service worker answers, so the page closes notifications itself.
   const registration = {getNotifications: async () => there(), pushManager: {getSubscription: async () => null}}
-  vi.stubGlobal('navigator', {userAgent: '', platform: '', maxTouchPoints: 0, onLine: true, serviceWorker: {getRegistration: async () => registration, ready: Promise.resolve(registration)}})
+  vi.stubGlobal('navigator', {userAgent: '', platform: '', maxTouchPoints: 0, onLine: true, serviceWorker: Object.assign(new EventTarget(), {getRegistration: async () => registration, ready: Promise.resolve(registration)})})
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
   vi.stubGlobal('keptForNotifications', {make: async () => ({match: async () => undefined, delete: async () => {}, keys: async () => [], put: async () => {}, ...kept})})
@@ -40,6 +40,7 @@ export const startFollowing = async ({threads, ...parts}: SomeChat = {}) => {
     threads: {settled: () => true, news: () => [], ...threads}, people: {me: '@me:x'}, reactionNotifications: {isSettled: () => true}, ...parts,
   })
   const work = layers.read(backgroundFacet).find(({id}) => id === 'notifications-follow-rooms')!
+  end() // or the one before would go on, also in the next tests
   end = work.start(chat, {read: layers.read, broughtBy: layers.broughtBy, waiting: () => [], subscribe: layers.subscribe})
   await pass(0)
   return {
