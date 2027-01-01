@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type MouseEvent} from 'react'
+import {choose, useAsk, type Answer} from '@/app/ask'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {leaveScreen} from '@/app/leave'
 import {panelHref, routeBefore, screenHref} from '@/app/route'
@@ -10,6 +11,7 @@ import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
+import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
 import {Claim, Code, CodeField, Danger, Heading, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
@@ -19,6 +21,7 @@ import {isMuchLeft} from './code'
 import {Back} from './Back'
 import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
+import {inTime, SOON_MS} from './inTime'
 import {useAgreed} from './useCodes'
 import {AllThatCame} from './Taking'
 import {Progress, useTransfer} from './transfer'
@@ -57,6 +60,7 @@ const OfRoom = ({roomId}: {roomId: string}) => {
 
 const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onReplace}: {extension: OwnExtension; isNext: boolean; onReplace: () => void}) => {
   const {own} = useExtensions()
+  const ask = useAsk()
   const [offering, setOffering] = useState(false)
   const [sending, setSending] = useState(false)
   const {busy, error, failure, attempt} = useAttempt()
@@ -75,6 +79,9 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
     const source = await own.code(hash) ?? await transfer.follow(following => own.get(extension, {...following, most}))
     setShown({hash, source})
   })
+  const remove = async () => {
+    if (await ask({title: `Remove “${plainly(name)}” from all of your devices?`, yes: 'Remove', isForGood: true})) await attempt(async () => own.remove(id))
+  }
   // It can only be turned on once it's been seen.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
@@ -97,7 +104,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
         <button className="chip" onClick={onReplace}>New version</button>
         <Back id={id} />
         <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
-        <button className="chip" disabled={busy} onClick={() => confirm(`Remove “${name}” from all of your devices?`) && void attempt(async () => own.remove(id))}>Remove</button>
+        <button className="chip" disabled={busy} onClick={() => void remove()}>Remove</button>
       </div>
       {alsoIn.length > 0 && <p className="quiet">It’s on as one of <Theirs text={alsoIn.map(nameOf).join(', ')} /> too. If you turn off or remove yours, that one goes on there, with the same code.</p>}
       {own.previous(id) && <EndsThen id={id} />}
@@ -159,14 +166,47 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   )
 }
 
+/** For a button. */
+const MOST_IN_BUTTON = 30
+const nameIn = (source: string) => plainly(readClaims(source).name ?? '', MOST_IN_BUTTON)
+/** Whether a person wrote or changed it. Otherwise it's still where it came from, and nothing is lost without it. */
+const isOwnWork = (unsent: Partial<Unsent>) => isWritten(unsent) && unsent.source !== unsent.from?.original
+/** What is lost with code that somebody wrote and hasn't added. */
+const whatWaits = ({source, from}: Pick<Unsent, 'source' | 'from'>) => {
+  const name = nameIn(source)
+  const which = name ? `“${name}”` : from ? 'an extension' : 'code for an extension'
+  return `You’ve ${from ? 'changed' : 'written'} ${which} and haven’t added it yet. ${from ? 'Your changes are' : 'What you wrote is'} lost then.`
+}
+/** In place of code that waits, which is on the same page. `unread` is what can't be read from the device. */
+const mayTakeItsPlace = async (waiting: Unsent | 'unread', next: string): Promise<Answer> => {
+  const other = nameIn(next)
+  if (waiting === 'unread') return choose({
+    title: other ? `Open “${other}” instead of the code that waits?` : 'Open this instead of the code that waits?',
+    about: ['You have code that you haven’t added yet, and achat can’t read it from this device at the moment. It’s lost then.'], yes: other ? `Open ${other}` : 'Open this', isForGood: true,
+  })
+  const mine = nameIn(waiting.source)
+  const areNamed = !!other && !!mine && other !== mine
+  return choose({
+    title: areNamed ? `Open “${other}” instead of “${mine}”?` : other ? `Open this “${other}” instead of yours?` : 'Open this instead of yours?', about: [whatWaits(waiting)],
+    yes: areNamed ? `Open ${other}` : 'Open this one', no: areNamed ? `Go on with ${mine}` : 'Go on with yours', isForGood: true,
+  })
+}
+
 /** Opens the page with this code filled in, and who it's from. Nothing is on until the person has seen it there. */
-export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here, updating}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here' | 'updating'>) => {
+export const fillIn = async ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here: cameFrom, updating}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here' | 'updating'>) => {
   const unsent = unsentCode(drafts)
-  const waiting = unsent.now(PLACE) as Partial<Unsent> | 'later' | undefined
-  if (waiting && (waiting === 'later' || (isWritten(waiting) && waiting.source !== source)) && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
+  const now = unsent.now(PLACE) as Partial<Unsent> | 'later' | undefined
+  const here = location.hash
+  const waiting = now === 'later' ? await inTime(unsent.fetch(PLACE), SOON_MS).then(found => found as Partial<Unsent> | undefined, () => 'unread' as const) : now
+  if (location.hash !== here) return
+  if (waiting && (waiting === 'unread' || (isOwnWork(waiting) && waiting.source !== source))) {
+    const answer = await mayTakeItsPlace(waiting as Unsent | 'unread', source)
+    if (answer === 'no' && waiting !== 'unread') location.hash = screenHref(SCREEN)
+    if (answer !== 'yes') return
+  }
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
-  unsent.save(PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
+  unsent.save(PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here: cameFrom, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 
@@ -383,8 +423,10 @@ export const OwnExtensions = () => {
   const [next, setNext] = useState<{added: string | null} | null>(null)
   /** Counts, because each starts anew, with nothing of the one before. */
   const [nth, setNth] = useState(0)
-  const begin = (started: Unsent) => {
-    if (unsent === undefined || (unsent && isWritten(unsent) && !confirm('Forget the code that you haven’t added yet?'))) return
+  const ask = useAsk()
+  const begin = async (started: Unsent) => {
+    if (unsent === undefined) return
+    if (unsent && isOwnWork(unsent) && !(await ask({title: 'Begin with other code?', about: [whatWaits(unsent)], yes: 'Begin anew', isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)
@@ -401,8 +443,8 @@ export const OwnExtensions = () => {
       {add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
       <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
-      {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
-      {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
+      {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => void begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
+      {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => void begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       {roomsInOrder.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
       <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>

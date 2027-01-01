@@ -1,10 +1,11 @@
 import {useEffect} from 'react'
+import {ask} from '@/app/ask'
 import {useChat, useSheets} from '@/app/context'
 import {actionsFacet, composerModesFacet, overlaysFacet, type Place, type Subjects} from '@/app/extensionPoints'
 import {routeNow} from '@/app/route'
-import {plainName} from '@/app/TrustSign'
 import type {ChatApi, Message} from '@/chat/api'
 import {mentionsOf} from './text/Formatted'
+import {whom} from './whom'
 
 const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 /** Whether it's words and nothing else, rather than a file with some. */
@@ -21,14 +22,17 @@ export const EDIT_CAPTION: Editing = {id: 'edit-caption', label: 'Editing the te
 
 /** The people its sender named, to keep them in the text box. */
 export const mentionedIn = ({content: {html}}: Message) => (typeof html === 'string' ? mentionsOf(html) : [])
-/** Asks before a message goes into the text box if that would lose something. `question` is what to do anyway. */
-export const mayGoInBox = (message: Message, chat: ChatApi, question: string) =>
-  !chat.changes.losesFormatting(message, mentionedIn(message)) || confirm(`achat can’t keep all of this message’s formatting. Words hidden as a spoiler would show. ${question}`)
+/** Asks before a message goes into the text box if that would lose something: whether to `Edit` it all the same, for example. At once if
+ *  there's nothing to ask, and then it's no promise. */
+export const mayGoInBox = (message: Message, chat: ChatApi, does: 'Edit' | 'Forward'): boolean | Promise<boolean> =>
+  !chat.changes.losesFormatting(message, mentionedIn(message)) || ask({title: `${does} it without some of its formatting?`, about: ['achat can’t keep all of it in the text box. Words that are hidden as a spoiler would show.'], yes: `${does} anyway`})
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
-export const rewrite = ({id, label}: Editing, {message, chat, compose}: Pick<Place<'message'>, 'message' | 'chat' | 'compose'>) => {
-  if (!mayGoInBox(message, chat, 'Edit it anyway?')) return
-  compose({id, message, label, text: textOf(message), mentions: mentionedIn(message)})
+export const rewrite = ({id, label}: Editing, {message, chat, compose}: Pick<Place<'message'>, 'message' | 'chat' | 'compose'>): void | Promise<void> => {
+  const begin = () => compose({id, message, label, text: textOf(message), mentions: mentionedIn(message)})
+  const may = mayGoInBox(message, chat, 'Edit')
+  if (may === true) return begin()
+  return Promise.resolve(may).then(yes => { if (yes) begin() })
 }
 
 const editingOf = (message: Message, chat: ChatApi) => (chat.changes.canEdit(message) ? EDIT : message.caption !== null && chat.changes.canCaption(message) ? EDIT_CAPTION : null)
@@ -37,20 +41,6 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
   const message = chat.messages(roomId).findLast(each => each.mine && textOf(each) !== '')
   const editing = message && editingOf(message, chat)
   return editing ? {message, editing} : null
-}
-
-/** They can't be seen, and could turn round the rest of the question or push it out of sight. */
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu
-const LONGEST_NAME = 60
-/** No id should have one of these, but it's up to somebody else's server. As its code, or two ids could look the same. */
-const ODD_IN_ID = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu
-const plainId = (id: string) => id.replace(ODD_IN_ID, sign => `[U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`)
-/** Always with the whole id, because anyone can take any name, also one that has the id of somebody else in it. */
-const whoWrote = ({senderName, senderId}: Message) => {
-  const name = senderName.endsWith(`(${senderId})`) ? senderName.slice(0, -senderId.length - 2) : senderName
-  if (name === senderId) return plainId(senderId)
-  const letters = [...plainName(name.replace(INVISIBLE, ''))]
-  return `${letters.slice(0, LONGEST_NAME).join('')}${letters.length > LONGEST_NAME ? '…' : ''} (${plainId(senderId)})`
 }
 
 /** The menu that it was deleted from is long closed. */
@@ -69,7 +59,7 @@ export const messageActionsFeature = [
     applies: at => at.writing.text === '' && at.writing.mode === null && lastWritten(at) !== null,
     run: at => {
       const {message, editing} = lastWritten(at)!
-      rewrite(editing, {...at, message})
+      return rewrite(editing, {...at, message})
     },
   }),
   actionsFacet.of({
@@ -84,7 +74,9 @@ export const messageActionsFeature = [
   actionsFacet.of({
     about: 'message', id: 'delete', label: 'Delete for everyone', destructive: true, keys: 'Delete', applies: ({message, chat}) => chat.changes.canDelete(message),
     run: async ({message, chat}) => {
-      if (confirm(message.mine ? 'Delete this message for everyone?' : `Delete the message from ${whoWrote(message)} for everyone?`)) await chat.changes.delete(message)
+      const {name, id} = whom({name: message.senderName, id: message.senderId})
+      const question = message.mine ? {title: 'Delete this message for everyone?'} : {title: `Delete the message from ${name} for everyone?`, id}
+      if (await ask(() => (chat.changes.canDelete(message) ? {...question, yes: 'Delete for everyone', isForGood: true} : null))) await chat.changes.delete(message)
     },
   }),
   overlaysFacet.of({id: 'refused-deletion', Component: RefusedDeletion}),

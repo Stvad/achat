@@ -1,6 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react'
 import {menuOf, useAction, useActions, usePlaceIn} from '@/app/actions'
 import {ActionSheet} from '@/app/ActionSheet'
+import {ask} from '@/app/ask'
 import {useChat, useChatData, useFacet, useKept, useStill} from '@/app/context'
 import {actionsFacet, panelsFacet, type Subjects} from '@/app/extensionPoints'
 import {RoomPicture} from '@/app/Picture'
@@ -15,6 +16,7 @@ import {PersonRow, PersonSearch} from './PersonSearch'
 import {placeWord} from './placeWord'
 import {roomPicturesOf, type Chosen} from './roomPicture'
 import {useAttempt} from './useAttempt'
+import {whom} from './whom'
 import './people.css'
 
 type Allowed = Subjects['person']['allowed']
@@ -31,11 +33,14 @@ const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<bo
 const LEAVE = 'leave'
 /** Leaving can't be undone in a private room, so it says what's lost. */
 export const leave = async ({room, chat}: Subjects['room']) => {
-  const warning = await wouldBeWithoutAdmin(room, chat).catch(() => false)
-    ? 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.\n\n' : ''
-  const question = room.direct ? `Remove the chat “${room.name}”? You leave it, so you won’t get what’s written there any more, and may not be able to read it again. Whoever else is in it keeps it, and sees that you left.`
-    : `Leave “${room.name}”? You’ll need a new invitation to come back, and may not be able to read its history again.`
-  if (!confirm(`${warning}${question}`)) return
+  const question = async () => {
+    const isLastAdmin = await wouldBeWithoutAdmin(room, chat).catch(() => false)
+    const warning = isLastAdmin && 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.'
+    return room.direct
+      ? {title: `Remove the chat “${room.name}”?`, about: [warning, 'You leave it, so you won’t get what’s written there any more, and may not be able to read it again.', 'Whoever else is in it keeps it, and sees that you left.'], yes: 'Remove chat', isForGood: true}
+      : {title: `Leave “${room.name}”?`, about: [warning, 'You’ll need a new invitation to come back, and may not be able to read its history again.'], yes: 'Leave', isForGood: true}
+  }
+  if (!(await ask(question))) return
   await chat.joining.leave(room.id)
   if (location.hash.startsWith(roomHref(room.id))) location.hash = roomListHref
 }
@@ -294,7 +299,8 @@ export const peopleFeature = [
   actionsFacet.of({
     about: 'person', id: 'remove', label: ({person, room}) => (person.invited ? 'Take back the invitation' : `Remove from this ${placeWord(room)}`), destructive: true, applies: ({person, allowed}) => allowed.remove(person),
     run: async ({person, chat, room}) => {
-      if (!person.invited && !confirm(`Remove ${person.name} (${person.id}) from “${room.name}”?`)) return
+      const {name, id} = whom(person)
+      if (!person.invited && !(await ask({title: `Remove ${name} from “${room.name}”?`, id, about: ['To come back they need a new invitation, unless it’s open to all.'], yes: 'Remove', isForGood: true}))) return
       await chat.people.remove(room.id, person.id)
     },
   }),

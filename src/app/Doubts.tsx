@@ -1,5 +1,6 @@
 import {useState} from 'react'
 import type {Doubt} from '@/chat/api'
+import {useAsk} from './ask'
 import {useChat, useChatData} from './context'
 import {verifyHref} from './route'
 import {plainName} from './TrustSign'
@@ -9,10 +10,11 @@ export const useMayWrite = (roomId: string): boolean => useChatData(chat => chat
 
 const Changed = ({person}: {person: Doubt['person']}) => {
   const {identities} = useChat()
+  const ask = useAsk()
   const [error, setError] = useState('')
   const name = plainName(person.name)
-  const accept = () => {
-    if (!confirm(`Write to ${name} (${person.id}) without knowing who that is? They won’t count as verified any more.`)) return
+  const accept = async () => {
+    if (!(await ask({title: `Write to ${name} without knowing who that is?`, id: person.id, about: ['They won’t count as verified any more.'], yes: 'Write anyway', isForGood: true}))) return
     identities.acceptChange(person.id).catch((e: Error) => setError(e.message))
   }
   return (
@@ -20,7 +22,7 @@ const Changed = ({person}: {person: Doubt['person']}) => {
       <b>Is this still {name}?</b>
       <p>You verified {name}, but that doesn’t hold any more. Their identity or yours may have changed. That happens when someone starts over without their recovery key. It can also mean that someone else has got into the account, or reads along. Nothing can be sent from here until you decide.</p>
       {error && <p className="error">{error}</p>}
-      <span className="choices"><button className="chip" onClick={accept}>Write anyway</button><a className="chip" href={verifyHref(person.id)}>Verify again</a></span>
+      <span className="choices"><button className="chip" onClick={() => void accept()}>Write anyway</button><a className="chip" href={verifyHref(person.id)}>Verify again</a></span>
     </aside>
   )
 }

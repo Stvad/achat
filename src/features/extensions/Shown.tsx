@@ -1,9 +1,11 @@
 import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
+import {useAsk, type Question} from '@/app/ask'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
 import {useNearView} from '../useNearView'
+import {plainly} from '../whom'
 import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_DRAWN, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
@@ -115,7 +117,8 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
   /** A file can take a while to be there. It's for nothing once somebody has gone on without it. */
   const reading = useRef<object | null>(null)
   useEffect(() => () => { reading.current = null }, [])
-  const mayReplace = () => !source.trim() || confirm('Put something else in the place of the code that’s here?')
+  const ask = useAsk()
+  const mayReplace = async (question: Pick<Question, 'title' | 'yes'>) => !source.trim() || ask({...question, about: ['The code that’s here now is lost then.'], isForGood: true})
   const change = (next: string) => {
     reading.current = null
     setProblem('')
@@ -138,7 +141,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
     }
     try {
       const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
-      if (isCurrent() && mayReplace()) change(code)
+      if (isCurrent() && await mayReplace({title: `Take “${plainly(file.name)}” instead?`, yes: 'Take the file'}) && isCurrent()) change(code)
     } catch {
       if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
     }
@@ -154,7 +157,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
           event.target.value = '' // or the same one couldn't be taken again after a change
           if (file) void read(file)
         }} /></label>
-        {isLong && <button className="chip" onClick={() => { if (mayReplace()) change('') }}>Begin anew</button>}
+        {isLong && <button className="chip" onClick={() => void mayReplace({title: 'Begin anew, without this code?', yes: 'Begin anew'}).then(yes => { if (yes) change('') })}>Begin anew</button>}
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
     </>
@@ -165,15 +168,19 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
 export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>
 
 /** In place of the button for adding one, as long as it isn't known what waits there. */
-export const StillWaiting = ({isUnread, again, set}: {isUnread: boolean; again: () => void; set: (nothing: null) => void}) => (!isUnread ? <p className="quiet" role="status">One moment…</p> : (
-  <div className="asked">
-    <p role="alert">You have code here that you haven’t added yet, and achat can’t read it from this device at the moment.</p>
-    <div className="choices">
-      <button className="chip" onClick={again}>Try again</button>
-      <button className="chip" onClick={() => { if (confirm('Forget the code that you haven’t added yet?')) set(null) }}>Forget it</button>
+export const StillWaiting = ({isUnread, again, set}: {isUnread: boolean; again: () => void; set: (nothing: null) => void}) => {
+  const ask = useAsk()
+  const forget = async () => { if (await ask({title: 'Forget the code that you haven’t added yet?', about: ['achat can’t read it at the moment, so it can’t show you what it is. It’s lost for good then.'], yes: 'Forget it', isForGood: true})) set(null) }
+  return !isUnread ? <p className="quiet" role="status">One moment…</p> : (
+    <div className="asked">
+      <p role="alert">You have code here that you haven’t added yet, and achat can’t read it from this device at the moment.</p>
+      <div className="choices">
+        <button className="chip" onClick={again}>Try again</button>
+        <button className="chip" onClick={() => void forget()}>Forget it</button>
+      </div>
     </div>
-  </div>
-))
+  )
+}
 
 /** What the extension did wrong, if anything. */
 export const Notes = ({state}: {state: ExtensionState}) => {
