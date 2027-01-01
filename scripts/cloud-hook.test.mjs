@@ -621,7 +621,9 @@ describe('when Claude is done', () => {
   })
 
   it('has instructions with the same limits', () => {
-    expect(readFileSync('worker/claude/task-prompt.md', 'utf8')).toContain(`at most ${MOST_CODE.toLocaleString('en')} characters, comments included, and ${MOST_SAID.toLocaleString('en')} with`)
+    const instructions = readFileSync('worker/claude/task-prompt.md', 'utf8')
+    expect(instructions).toContain(`room for ${MOST_CODE.toLocaleString('en')} characters of code, comments included, and for ${MOST_SAID.toLocaleString('en')} with`)
+    expect(instructions).toContain(`as a file, of ${MOST_IN_FILE / 1e6} MB at most`)
   })
 
   it.each([['reviewers', []], ['reviewers and a command', [{id: 'y', type: 'shell', command: 'sleep 60'}]]])('neither waits nor says anything while %s work, which wake it', async (_, others) => {
