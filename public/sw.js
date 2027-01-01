@@ -361,6 +361,31 @@ const asset = async (event, path) => {
   return (await answerWhileItComes(answer)).clone()
 }
 
+/** What helps when achat's own script doesn't start (public/start.js). Its address never changes, so what's kept of it is only for when the server can't say. */
+const HELP = '/start.js'
+const isHelp = ({ok, headers}) => ok && !headers.get('content-type')?.startsWith('text/html') // as a page for signing in to a wifi
+let keepingHelp = Promise.resolve()
+const keepHelp = async response => {
+  const text = await response.text()
+  // One after the other, or two would write it over (rule 10).
+  await (keepingHelp = keepingHelp.then(async () => {
+    if (await keptText(HELP) === text) return
+    const cache = await caches.open(CACHE)
+    await cache.delete(HELP)
+    await cache.put(HELP, new Response(text, {headers: {'Content-Type': 'text/javascript'}}))
+  }).catch(() => {}))
+}
+const help = event => {
+  const fresh = download(event.request).then(response => {
+    if (isHelp(response)) return response
+    throw new TypeError('That isn’t what helps')
+  })
+  event.waitUntil(whileItComes(fresh.then(response => keepHelp(response.clone())).catch(() => {})))
+  const kept = async () => await keptPart(HELP) ?? fresh
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(kept)
+  return answerWhileItComes(Promise.race([fresh.catch(kept), slow]))
+}
+
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
 // waits here until the person picks a conversation for it (src/features/shareTarget/shared.ts).
 // Any website can post here too, so nothing may be sent without asking.
@@ -400,6 +425,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
+  else if (url.pathname === HELP) event.respondWith(help(event))
 })
 
 // Push. iOS takes the subscription away from an app that receives a push without showing a
