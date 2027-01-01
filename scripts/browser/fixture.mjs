@@ -328,10 +328,11 @@ const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
 }
 
 /** Presses a button in what has only just appeared, which takes no taps for a moment (src/app/settled.tsx). Playwright would find that out by trying, and wait
- *  longer each time. */
+ *  longer each time. It still does if that lasts longer than it ever should, and then says what's in the way. */
 export const press = async button => {
   await button.evaluate(element => new Promise(done => {
-    const look = () => { if (element.closest('[data-settling]')) setTimeout(look, 10); else done() }
+    const latest = performance.now() + 2000
+    const look = () => { if (element.closest('[data-settling]') && performance.now() < latest) setTimeout(look, 10); else done() }
     look()
   }))
   await button.click()
@@ -609,7 +610,17 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     return {context, page}
   }
   // At the same time, because neither needs the other, and each scenario waits for both.
-  const [people, {context, page}] = await Promise.all([setUpPeople(homeserver, `${browserName}-${scenario}`), openPage()])
+  const both = [setUpPeople(homeserver, `${browserName}-${scenario}`), openPage()]
+  const [people, {context, page}] = await Promise.all(both).catch(async error => {
+    // Nobody else knows of these yet, and the other scenarios go on.
+    const [made, opened] = await Promise.allSettled(both)
+    for (const client of [made.value?.alice, made.value?.bob]) client?.stopClient()
+    await opened.value?.context.close()
+    await opened.value?.context.browser()?.close()
+    stopApp()
+    gate.stop()
+    throw error
+  })
   const {me, alice, bob, recoveryKey} = people
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
