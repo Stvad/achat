@@ -42,12 +42,14 @@ These stay, because the record of what a scenario is about can miss something, a
 
 | Scenario | What only this one would notice |
 |---|---|
-| `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again, one tab at a time. That signing out leaves nothing in the browser's own storage, and that being signed out by the server loses nothing |
+| `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again |
+| `away` | That no message is missing after being away for longer than one answer of the server tells of, with a browser's own storage, and that one tab at a time has the login |
+| `erasing` | That signing out, or having it erased, leaves nothing in the browser's own storage |
 | `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens. In Chromium also that two people can verify each other, and that there's no place to write once the identity of one of them has changed |
 | `recovery-new` | That somebody new can make a recovery key, which then opens everything on another device, and that it's in no request, log or storage |
 | `key-fetching` | That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it |
 | `oauth` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there |
-| `signed-out` | That the microphone goes off when the server ends the login, and that what's only in the page can be saved |
+| `signed-out` | That being signed out by the server loses neither messages nor keys, that the microphone goes off then, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
 | `half-deployed` | That achat opens although its script was missing at first. It runs hardly any of achat's code, so the record can't say when it's needed |
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
