@@ -15,8 +15,9 @@ it.each(['is refused, too', 'gets no answer'])('goes on getting messages when sy
   // What the engine reads before it looks for the key.
   const mayLook = hold(phone, ({url}) => url.includes('/context/'), {rule: async (request, send) => {
     const {pathname, searchParams} = new URL(request.url)
-    // It asks this after each failure. Only until that's answered does it look for the key itself. After five, achat holds back syncs for keys.
-    if (pathname.endsWith('/versions') && state === 'fails' && ++checks > 5) {
+    // It asks this after each failure. Only until that's answered does it look for the key itself. After five, achat holds back syncs for keys. The look
+    // can ask the same, and has to get an answer.
+    if (pathname.endsWith('/versions') && state === 'fails' && ++checks === 6) {
       mayLook()
       await looks.promise
       state = 'fails once more'

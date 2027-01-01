@@ -1,7 +1,7 @@
 // An engine that can't do anything with what the server says. What counts as that is in src/engine/syncBrake.test.ts, and what achat does then in src/app/App.test.tsx.
 // Here: that word of it gets from the worker to the page, and that a fresh engine helps.
 import {expect, it} from 'vitest'
-import {pause, soon} from './achat.ts'
+import {soon} from './achat.ts'
 import {together} from './together.ts'
 
 it('tells the page that it’s stuck, and a fresh one has what was missed', async () => {
@@ -13,7 +13,6 @@ it('tells the page that it’s stuck, and a fresh one has what was missed', asyn
   phone.network.between = async (request, send) => {
     if (!new URL(request.url).pathname.endsWith('/sync')) return send(request)
     asked++
-    await pause(50) // as a server takes. Without it, the engine can stop asking for rooms altogether (#1050)
     return Response.json({pos: 1}) // it should be text
   }
   await bob.sendTextMessage(roomId, 'said meanwhile') // ends the request that waits for news
