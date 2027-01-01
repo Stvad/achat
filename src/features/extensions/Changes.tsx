@@ -1,7 +1,7 @@
 import {useState, type ReactNode} from 'react'
 import {MOST_DRAWN, MOST_ON_PAGE, rowsIn} from './code'
 import type {Part, Piece} from './compare'
-import {Code, LaterOnly, Theirs} from './Shown'
+import {Code, inLines, LaterOnly, Theirs} from './Shown'
 import {useChanges} from './useChanges'
 
 const TAGS = {same: 'span', gone: 'del', new: 'ins'} as const
@@ -16,7 +16,6 @@ const Lines = ({parts}: {parts: readonly Part[]}) => (
 
 const count = (pieces: readonly Piece[], kind: Part['kind']) =>
   pieces.flatMap(piece => ('leftOut' in piece ? [] : piece)).reduce((sum, part) => sum + (part.kind === kind ? part.lines.length : 0), 0)
-const inLines = (n: number) => `${n.toLocaleString('en')} ${n === 1 ? 'line' : 'lines'}`
 
 const NOW = 'the version you have'
 /** As long code does, so that the buttons below it stay in reach. */

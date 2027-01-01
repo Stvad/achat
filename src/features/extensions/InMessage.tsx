@@ -11,7 +11,7 @@ import {inTime} from './inTime'
 import {fillIn, SCREEN} from './Own'
 import {OFF, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
-import {useCodes, useMayChange} from './useCodes'
+import {useCodes, useKnownRooms, useMayChange} from './useCodes'
 import {standingOf} from './versions'
 
 /** What a message brings. */
@@ -31,10 +31,11 @@ const useStanding = ({name, isSame}: Brought, message: Message) => {
   const {own} = useExtensions()
   const opened = own.ofRooms.opened()
   /** Not once the conversation has another one, or none. */
-  const inRooms = own.ofRooms.on().filter(({roomId, id, eventId}) => opened.get(roomId)?.some(each => each.id === id && each.eventId === eventId) ?? true)
+  const inRooms = own.ofRooms.on().filter(({roomId, id, eventId}) => opened.get(roomId)?.some(each => each.id === id && each.eventId === eventId) ?? own.ofRooms.now({roomId, id, eventId}).eventId === eventId)
   const all = own.whole().filter(({name: its, carried, removed}) => (carried ? inRooms.includes(carried) : !removed && its === name))
   const codes = useCodes(all.map(({hash}) => hash))
   const named = codes ? all.filter(({carried, hash}) => !carried || readClaims(codes.get(hash) ?? '').name === name) : []
+  useKnownRooms(named.flatMap(({carried}) => carried ?? []))
   const theirOwn = named.filter(({carried}) => !carried)
   const sameName = theirOwn.length ? theirOwn : named
   const isIt = ({hash}: {hash: string}) => isSame(hash, codes?.get(hash) ?? null)

@@ -93,6 +93,16 @@ it('asks the server what a room has that isn’t open', async () => {
   expect(eventsRaw, 'which can be old').not.toHaveBeenCalled()
 })
 
+it('can ask the server that without following it from then on', async () => {
+  const {extensions, fullState, listTells, offlineAndBack} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  expect(await extensions.ask(ROOM)).toEqual([code])
+  listTells()
+  offlineAndBack()
+  await settle()
+  expect([fullState.mock.calls.length, extensions.list(ROOM)]).toEqual([1, []])
+})
+
 it.each([[null], [7], [{}], [{...pointer('a'), content: null}], [pointer('a', 5)], [pointer('a', '')], [pointer('')], [pointer('a b')], [pointer('"'.repeat(20))], [pointer('a'.repeat(65))], [{...pointer('a'), sender: undefined}]])(
   'takes %j from someone else for nothing', async raw => {
     const {extensions, eventsRaw, events} = start()

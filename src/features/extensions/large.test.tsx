@@ -8,6 +8,7 @@ import {MOST_IN_FILE} from '../../../shared/codeFile'
 import {Changes, ChangesOrAll} from './Changes'
 import {changesIn} from './compare'
 import type {Asked} from './compareWorker'
+import type {CodePart} from '@/app/extensionPoints'
 import {Code, CodeField} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {createUnsentCode} from './unsent'
@@ -127,6 +128,89 @@ it('copies code as it is, also out of a line that’s drawn in pieces', async ()
   expect(await copy(page, page), 'with words around it, that’s for the browser').toEqual([undefined, false])
 })
 
+describe('the colours of code', () => {
+  const asked: string[] = []
+  const waiting: {code: string; tell: (parts: readonly CodePart[] | null) => Promise<void>}[] = []
+  const near: (() => void)[] = []
+  beforeEach(() => {
+    for (const each of [asked, waiting, near]) each.length = 0
+    vi.stubGlobal('Worker', class {
+      onmessage?: (event: {data: readonly CodePart[] | null}) => void
+      postMessage(code: string) {
+        asked.push(code)
+        waiting.push({code, tell: parts => act(async () => this.onmessage!({data: parts}))})
+      }
+      terminate() {}
+    })
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(tell: (seen: {isIntersecting: boolean}[]) => void) { near.push(() => tell([{isIntersecting: true}])) }
+      observe() {}
+      disconnect() {}
+    })
+  })
+  const comeNear = () => act(async () => near.forEach(come => come()))
+  const colours = () => [...page.querySelectorAll('pre [class^=code-]')].map(({className, textContent}) => [className, textContent])
+  const copied = async () => {
+    const pre = page.querySelector('pre')!
+    getSelection()!.selectAllChildren(pre)
+    const setData = vi.fn()
+    await act(async () => pre.dispatchEvent(Object.assign(new Event('copy', {bubbles: true, cancelable: true}), {clipboardData: {setData}})))
+    return setData.mock.calls.flat()[1] as string
+  }
+
+  it('come once the code is near the screen, and change no character of it', async () => {
+    const source = 'const a\u200b = `x\u200by`\n'
+    await draw(<Code source={source} />)
+    expect(page.querySelectorAll('mark'), 'these don’t wait for that').toHaveLength(2)
+    await waiting[0].tell([{start: 0, end: 5, colour: 'keyword'}, {start: 11, end: 16, colour: 'string'}])
+    expect(colours()).toEqual([])
+    await comeNear()
+    expect(colours()).toEqual([['code-keyword', 'const'], ['code-string', '`xU+200By`']])
+    expect([page.querySelector('pre')!.textContent, await copied()]).toEqual(['const aU+200B = `xU+200By`\n', source])
+  })
+
+  it('go on in the next piece of the code', async () => {
+    const source = `\`${'x\n'.repeat(600)}\` + 1`
+    await draw(<Code source={source} />)
+    await waiting[0].tell([{start: 0, end: source.length - 4, colour: 'string'}, {start: source.length - 1, end: source.length, colour: 'number'}])
+    await comeNear()
+    expect(colours().map(([name, text]) => [name, text.length])).toEqual([['code-string', 1001], ['code-string', 201], ['code-number', 1]])
+    expect(await copied()).toBe(source)
+  })
+
+  it('aren’t those of the code before', async () => {
+    await draw(<Code source="1" />)
+    await draw(<Code source="a" />)
+    await waiting[0].tell([{start: 0, end: 1, colour: 'number'}])
+    await comeNear()
+    expect(colours()).toEqual([])
+    await waiting[1].tell([{start: 0, end: 1, colour: 'name'}])
+    expect(colours()).toEqual([['code-name', 'a']])
+  })
+
+  it('aren’t looked for in what’s folded, or too long', async () => {
+    await draw(<Code source="1" isFolded />)
+    await draw(<Code key="long" source={'x()\n'.repeat(125_001)} />)
+    expect([asked, near], 'and nothing watches so many pieces').toEqual([[], []])
+  })
+
+  it('stay away if they can’t be had', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('Worker', class { constructor() { throw new Error('refused') } })
+    await draw(<Code source="1" />)
+    expect(page.querySelector('pre')!.textContent).toBe('1')
+  })
+})
+
+it('says what can’t be seen in code also while that’s folded, and how much it is', async () => {
+  await draw(<Code source={`a\u200b\n${'x'.repeat(5000)}`} isFolded />)
+  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'All of its code, 2 lines, 5 KB. One character in it can’t be seen, and is shown by its number'])
+  await press('Show its code')
+  expect([page.querySelector('pre')!.textContent.length, button('Hide its code')!.getAttribute('aria-expanded')]).toEqual([5008, 'true'])
+  await press('Hide its code')
+  expect(page.querySelector('pre')).toBeNull()
+})
+
 it('copies characters that can’t be seen as they are, and not their names', async () => {
   const source = 'a\u200bb\u2028c\rd'
   await draw(<Code source={source} />)
@@ -143,13 +227,13 @@ it('lets long code scroll by itself, so that what comes after it stays in reach'
   await draw(<Code source={source} />)
   const boxes = [...page.querySelectorAll('pre')]
   expect(boxes.map(({textContent}) => textContent).join('') === source, 'all of it is there, each line once').toBe(true)
-  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box drawn-later', 0]))
+  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['coloured in-box drawn-later', 0]))
   expect(page.textContent).toContain('A screen reader reads only what’s in sight there')
   expect(page.textContent).toContain('Part 3 of 3')
   await draw(<Code source={'x()\n'.repeat(45_000)} />)
-  expect([page.querySelector('pre')!.className, page.textContent!.includes('screen reader')], 'all of this is drawn, so a screen reader has it').toEqual(['in-box', false])
+  expect([page.querySelector('pre')!.className, page.textContent!.includes('screen reader')], 'all of this is drawn, so a screen reader has it').toEqual(['coloured in-box', false])
   await draw(<Code source="x()" />)
-  expect([page.querySelectorAll('.in-box').length, page.querySelector('pre')!.className, page.textContent!.includes('Part')]).toEqual([0, '', false])
+  expect([page.querySelectorAll('.in-box').length, page.querySelector('pre')!.className, page.textContent!.includes('Part')]).toEqual([0, 'coloured', false])
 })
 
 it('says where a line goes on, or the rest of a comment could pass for code that runs', async () => {

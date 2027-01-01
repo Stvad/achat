@@ -19,7 +19,7 @@ import {isMuchLeft} from './code'
 import {Back} from './Back'
 import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
-import {useAgreed} from './useCodes'
+import {useAgreed, useKnownRooms} from './useCodes'
 import {AllThatCame} from './Taking'
 import {Progress, useTransfer} from './transfer'
 import {unsentCode, useUnsentCode} from './unsent'
@@ -34,9 +34,10 @@ const PLACE = 'own'
 /** Again whenever the account's list changes, too. It stays what it is during a tap, because buttons stand below all of it. */
 const useOwn = () => {
   const {own} = useExtensions()
-  return useStill(useChatData(chat => ({
-    own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff(), list: own.list(), inRooms: own.ofRooms.on(),
-  }), [own, own.whole()]))
+  const all = useChatData(chat => ({
+    own, readable: chat.ownExtensions.list() !== undefined, asking: own.asking(), isUntold: own.isUntold(), isPutOff: own.isPutOff(), list: own.list(),
+  }), [own, own.whole()])
+  return useStill({...all, inRooms: own.ofRooms.on()})
 }
 
 /** Mostly it's told a moment later. Until then it may not even take room, or everything below would jump at each start. */
@@ -75,7 +76,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
     const source = await own.code(hash) ?? await transfer.follow(following => own.get(extension, {...following, most}))
     setShown({hash, source})
   })
-  // It can only be turned on once it's been seen.
+  // It can only be turned on once its code is there to look at.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
   return (
@@ -87,13 +88,13 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
       <Whose from={from} isAdded />
       <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
-      {code !== null && <Code source={code} />}
+      {code !== null && <Code source={code} isFolded={isNew} mayFold />}
       <Progress transfer={transfer} />
       {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Get it</button>}</p>}
       <div className="choices">
         <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
-        <button className="chip" disabled={busy} onClick={() => (code === null ? void show() : setShown(null))}>{code === null ? 'Show its code' : 'Hide its code'}</button>
+        {code === null && <button className="chip" disabled={busy} onClick={() => void show()}>Show its code</button>}
         <button className="chip" onClick={onReplace}>New version</button>
         <Back id={id} />
         <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send it to somebody</button>
@@ -143,7 +144,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
-          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? <>Loading its code…{getting === id && <Progress transfer={transfer} />}</> : <>{failures.get(id)?.message} It stays off here until you’ve seen it. <button className="chip" onClick={() => {
+          {codes?.has(id) ? <Code source={codes.get(id)!} isFolded /> : <p className="quiet">{busy ? <>Loading its code…{getting === id && <Progress transfer={transfer} />}</> : <>{failures.get(id)?.message} It stays off here until you’ve seen it. <button className="chip" onClick={() => {
             const why = failures.get(id)
             void (why instanceof Larger ? look(id, why.size) : look())
           }}>{failures.get(id) instanceof Larger ? 'Get it' : 'Try again'}</button></>}</p>}
@@ -292,7 +293,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {before && forWhom !== 'all' && <EndsThen id={before.id} rooms={rooms} />}
         {had && <WasThere id={had.id} source={source} />}
         {typeof have === 'string' && <Changes before={have} now={source} />}
-        <Code source={source} />
+        <Code source={source} isFolded />
         <div className="then-decide">
           <span>Read it all, then decide.</span>
           <button className="chip" onClick={event => {
@@ -347,7 +348,6 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
   const {error, attempt} = useAttempt()
   const [name, setName] = useState('')
   const {roomId} = carried
-  const extension = {...carried, addedBy: ''}
   const id = own.ofRooms.idOf(roomId, carried)
   const hash = own.whole().find(each => each.id === id)?.hash
   useEffect(() => {
@@ -355,7 +355,10 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
     if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
     return () => { left = true }
   }, [own, hash])
-  const state = useStill(own.ofRooms.state(roomId, extension))
+  const now = own.ofRooms.now(carried)
+  // Together, or a tap could be about another version than the words on the button.
+  const {extension, state} = useStill({extension: now, state: own.ofRooms.state(roomId, now)})
+  const label = state.kind === 'changed' ? 'Leave off' : 'Turn off'
   return (
     <section>
       {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
@@ -364,7 +367,7 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
       <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{['on', 'own', 'starting'].includes(state.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' New versions come without asking.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" aria-label={`Turn off the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>Turn off</button>
+        <button className="chip" aria-label={`${label} the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
         <a className="chip" href={panelHref(roomId, PANEL)}>See it in the conversation</a>
       </div>
     </section>
@@ -375,6 +378,8 @@ export const OwnExtensions = () => {
   const {safe} = useExtensions()
   const {drafts} = useWholeChat()
   const {own, readable, asking, list, inRooms} = useOwn()
+  useEffect(() => void own.ofRooms.look(), [own])
+  useKnownRooms(inRooms)
   const waiting = useUnsentCode<Unsent>(PLACE, isWritten)
   const {value: unsent, set: setUnsent, isKept} = waiting
   const inOrder = useOrder(list)
@@ -416,7 +421,8 @@ export const OwnExtensions = () => {
 export const OwnSetting = () => {
   const {safe} = useExtensions()
   const {own, list, inRooms} = useOwn()
-  const on = list.filter(({id}) => own.state(id).kind === 'on').length + (safe ? 0 : inRooms.length)
+  useKnownRooms(inRooms)
+  const on = list.filter(({id}) => own.state(id).kind === 'on').length + (safe ? 0 : inRooms.filter(carried => !OFF.includes(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried)).kind)).length)
   return (
     <SettingsSection title="Extensions">
       <p>Small programs that change achat for you, on all of your devices.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>

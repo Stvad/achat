@@ -1,7 +1,7 @@
 // The sheets and the code of an extension, with more in them than the window has room for: a sheet ends inside the window, its buttons are always in sight,
 // and the rest scrolls. That goes by where things are, because Playwright scrolls to what it's told to press.
 import assert from 'node:assert/strict'
-import {addExtension, inTens, openRoom, until, untilNextPress} from './fixture.mjs'
+import {addExtension, inTens, openRoom, press, until, untilNextPress} from './fixture.mjs'
 import {boxOf, lies} from './inSight.mjs'
 
 export const everyFewHours = 'what’s in sight: a fault shows at once'
@@ -44,6 +44,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     const toTheEnd = mine.getByRole('button', {name: 'To the end'})
     assert.deepEqual([await lies(toTheEnd), await lies(turnOn.first())], [true, false], `what says that there’s something to decide is in sight, ${size}`)
     const pre = mine.locator('pre').first()
+    await press(mine.getByRole('button', {name: 'Show its code'}))
+    assert.ok(await lies(toTheEnd), 'also above long code')
     assert.equal((await pre.innerText()).trim(), LONG, 'and nothing of the code is hidden')
     if (width === 1200) assert.ok((await pre.boundingBox()).width > 700, `its lines have room, ${size}`)
     await shot(`long-${width}-${height}`)
@@ -77,7 +79,9 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     await sheet.locator('[data-settling]').waitFor({state: 'detached'})
     await sheet.evaluate(element => element.scrollTo(0, element.scrollHeight))
     await clickThere(page, sheet.getByRole('button', {name: /Room/}).last())
+    await press(sheet.getByRole('button', {name: 'Show its code'}))
     await sheet.locator('pre').waitFor()
+    await sheet.evaluate(element => element.scrollTo(0, 0))
   }
 
   for (const [width, height] of SIZES) {
