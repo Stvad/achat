@@ -544,15 +544,16 @@ const leavePreviewsEmpty = () => {
   }
 }
 
-/** WebKit keeps the files that a page stores outside of the profile, for each address. A port that comes up again would bring the search index of an
- *  earlier run with it. */
-const forgetEarlierFiles = async (context, app) => {
+/** On a Mac, WebKit keeps the files that a page stores outside of the profile, for each address. A port that comes up again would bring the search
+ *  index of an earlier run with it. */
+const forgetEarlierFiles = async (browserName, context, app) => {
+  if (browserName !== 'webkit' || process.platform !== 'darwin') return
   const page = await context.newPage()
   await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: ''})) // or achat would start
   await page.goto(app)
   await page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory?.().catch(() => null)
-    if (root) for (const name of await Array.fromAsync(root.keys())) await root.removeEntry(name, {recursive: true})
+    const root = await navigator.storage.getDirectory()
+    for (const name of await Array.fromAsync(root.keys())) await root.removeEntry(name, {recursive: true})
   })
   await page.close()
 }
@@ -568,13 +569,15 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const gate = await startGate(homeserver)
   const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const note = noteHere()
+  const openPhone = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const openAgain = async () => {
-    const opened = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+    const opened = await openPhone()
     await watchContext(note, opened)
     return opened
   }
-  const context = await openAgain()
-  if (browserName === 'webkit') await forgetEarlierFiles(context, app)
+  const context = await openPhone()
+  await forgetEarlierFiles(browserName, context, app)
+  await watchContext(note, context)
   // Those that a scenario opens for somebody else.
   let others = 0
   context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
