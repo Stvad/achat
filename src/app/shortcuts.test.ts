@@ -1,4 +1,4 @@
-import {expect, it} from 'vitest'
+import {expect, it, vi} from 'vitest'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
@@ -49,6 +49,20 @@ it('editing your last message never begins over what’s in the text box', () =>
   const editLast = runtime.read(actionsFacet).find(({id}) => id === 'edit-last') as WritingAction
   const applies = (text: string, mode: string | null) => editLast.applies!({writing: {text, start: 0, end: 0, mode}, roomId: '!a:x', threadId: null, chat})
   expect([applies('', null), applies('a draft', null), applies('', 'reply')]).toEqual([true, false, false])
+})
+
+it('edits the last message of one’s own', async () => {
+  const say = (body: string, mine = true) => ({id: body, mine, kind: 'm.text', body, caption: null, content: {html: null}})
+  const chat = standIn({messages: () => [say('one'), say('two'), say('three', false)], changes: {canEdit: () => true, losesFormatting: () => false}})
+  const editLast = runtime.read(actionsFacet).find(({id}) => id === 'edit-last') as WritingAction
+  const compose = vi.fn()
+  await editLast.run({writing: {text: '', start: 0, end: 0, mode: null}, roomId: '!a:x', threadId: null, chat, compose} as unknown as Parameters<typeof editLast.run>[0])
+  expect(compose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id: 'edit', text: 'two'}))
+})
+
+it('the Delete key deletes the message that has the focus', () => {
+  const bound = bind({actions: runtime.read(actionsFacet), keys: []}, {actions: [], keys: []}, true)
+  expect(pressed(bound, {key: 'Delete', code: 'Delete', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false}, false).map(({action}) => `${action.about} ${action.id}`)).toEqual(['message delete'])
 })
 
 it.each([

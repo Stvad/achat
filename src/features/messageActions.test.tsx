@@ -6,6 +6,7 @@ import {AppProvider, useSheets} from '@/app/context'
 import {actionsFacet, overlaysFacet, type MessageAction} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
+import {losesFormatting} from '@/chat/formatting'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {messageActionsFeature} from './messageActions'
 
@@ -52,4 +53,22 @@ it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the messag
   expect(deleted).not.toHaveBeenCalled()
   await press(true)
   expect(deleted).toHaveBeenCalledExactlyOnceWith(message)
+})
+
+it('asks before “Edit” would show words that are hidden as a spoiler, and begins only after a yes', async () => {
+  const action = resolveFacetRuntimeSync([messageActionsFeature]).read(actionsFacet).find((each): each is MessageAction => each.id === 'edit')!
+  const message = {mine: true, kind: 'm.text', body: 'the butler did it', caption: null, content: {html: '<span data-mx-spoiler>the butler did it</span>'}} as unknown as Message
+  const chat = standIn({changes: {losesFormatting}})
+  const compose = vi.fn()
+  const press = async (answer: boolean) => {
+    const confirm = vi.fn(() => answer)
+    vi.stubGlobal('confirm', confirm)
+    onTestFinished(() => void vi.unstubAllGlobals())
+    await action.run({message, chat, compose} as unknown as Parameters<typeof action.run>[0])
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/spoiler/))
+  }
+  await press(false)
+  expect(compose).not.toHaveBeenCalled()
+  await press(true)
+  expect(compose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id: 'edit', message, text: 'the butler did it'}))
 })

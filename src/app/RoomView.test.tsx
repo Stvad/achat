@@ -132,6 +132,7 @@ it('puts a page about the room beside the conversation where there’s space, in
   isBeside = true
   await show({}, {panel: 'about'})
   expect(layout()).toEqual({covered: [false], isBeside: true, isThreadInert: null})
+  expect(page.querySelector<HTMLElement>('.panel.beside')!.dataset.panel, 'or what’s typed goes nowhere (`isChatInSight`)').toBe('about')
   await show({}, {panel: 'about', threadId: '$t'})
   expect(layout()).toEqual({covered: [false, true], isBeside: true, isThreadInert: true})
   await show({}, {panel: 'photo', threadId: '$t'})
