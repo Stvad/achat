@@ -1,7 +1,7 @@
 // Comparing emoji on two of Alice's own devices, which hands her keys to the new one: that whoever shouldn't gets nothing, and that nobody
 // is left without a way to get them. What it says meanwhile is in src/features/devices.
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished} from 'vitest'
 import {type Achat, pause, people, reads, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, isSigned, nowOf, requestsTo, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
 import {deafen, hold} from './network.ts'
@@ -221,11 +221,14 @@ it('verifies the other device all the same if it’s called off once both said t
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
   await signing.asked
   expect(nowOf(old.verification)).toEqual({step: 'matched', isSlow: false})
+  /** As an open list of devices does: it looks again only when it's told to. */
+  let listed = (await rowOf())?.verified
+  onTestFinished(old.achat.chat.devices.watch(() => void rowOf().then(row => { listed = row?.verified })))
   old.verification.stop()
   expect(await isSigned(alice, alice.getUserId()!, fresh.id)).toBe(false)
   signing()
   await untilHeard(alice, 'the signature', () => isSigned(alice, alice.getUserId()!, fresh.id))
-  await soon(async () => expect((await rowOf())?.verified).toBe(true))
+  await soon(() => expect(listed).toBe(true))
   await untilIt(fresh.verification, DONE)
   await readsHistory(fresh.achat, roomId)
 })

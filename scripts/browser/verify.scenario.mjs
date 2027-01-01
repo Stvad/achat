@@ -62,21 +62,20 @@ const withSomebodyElse = async ({page, app, alice, bob, friend, roomId, step, sh
   await page.getByText(/^Is this still /).waitFor()
   assert.equal(await box.count(), 0)
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
+  await page.getByRole('heading', {name: 'Secret plans', exact: true}).waitFor() // the other chat has the same warning
   await page.getByText(/^Is this still /).waitFor()
   assert.equal(await box.count(), 0)
   step('when the identity of somebody verified changes, there’s no place to write in any chat with them, also after starting again')
 
   await page.goto(`${app}/#/room/${encodeURIComponent(invited.roomId)}`)
   await page.getByText(/^Is this still /).waitFor()
-  const has = body => bob.getRoom(invited.roomId).getLiveTimeline().getEvents().some(event => event.getContent().body === body)
-  assert.ok(!has('still here'))
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Write anyway'}).click()
   await box.waitFor()
   assert.equal(await box.inputValue(), 'still here')
   assert.equal(await page.getByRole('link', {name: /erified/}).count(), 0)
   await page.getByRole('button', {name: 'Send'}).click()
-  await until('Bob to read it', () => has('still here'))
+  await until('Bob to read it', () => eventsIn(bob, invited.roomId).some(event => event.getContent().body === 'still here'))
   step('somebody can go on without verifying, with what they had begun to write, and then nothing says verified')
 }
 

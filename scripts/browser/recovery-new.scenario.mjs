@@ -67,7 +67,6 @@ export const run = async world => {
   step('leaving before the key is saved leads to a new one')
 
   assert.deepEqual([kept.copied, kept.managed, kept.saved], [[], [], []], 'the key must go nowhere without a tap') // what the buttons do: SaveKey.test.tsx
-  await page.getByRole('button', {name: 'I saved it'}).click()
   await confirmSaved(page, key)
   await picture('done')
   await page.getByRole('link', {name: 'Done'}).click()

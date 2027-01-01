@@ -61,7 +61,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await signIn()
   await unlock()
   const first = await say('the first')
-  await untilKey(beside, 'its key', first)
+  await untilKey(beside, 'its key', first, {mayBeUnsure: true}) // it can come from the backup sooner than from Bob
   await page.goto('about:blank')
   const message = await say('while achat was closed')
   const before = await waiting()
