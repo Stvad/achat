@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {encryption, onScreen, openRoom, plainText, until} from './fixture.mjs'
 
+export const everyFewHours = 'what’s pinned, who may pin and its warnings have fast tests (pins.test.ts, pins.test.tsx)'
+
 const PINS = 'm.room.pinned_events'
 
 export const run = async ({page, app, alice, bob, signIn, step, shot}) => {

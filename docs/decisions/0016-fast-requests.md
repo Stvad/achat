@@ -99,25 +99,17 @@ The numbers come from a replay of three days of checks, drafts, merges and deplo
 | 6, one at a time | 4.8 / 9.1 | 3.0 / 5.9 | 7.7 / 11.9 | 4.8 / 8.5 |
 | 7, one at a time | 4.3 / 9.4 | 3.0 / 6.5 | 7.6 / 13.0 | 4.4 / 9.2 |
 
-Between four and six it's too close to tell. Five leaves four machines free of pull requests, one of which the round of all browser tests has while `main` moves (below), six would leave two, and four at two turns none. The replay is a model. For how it was before, it says 7.7 and 13.8 minutes for a check where it really was 8.6 and 16.4, and before a merge 12.6 for the slowest tenth where it was 8.3, from only 19 runs. It has to be done anew when scenarios have moved (#808), or when a check gets longer for another reason, such as scenarios that run many times.
+Between four and six it's too close to tell. Five leaves four machines free of pull requests, six would leave two, and four at two turns none. The replay is a model. For how it was before, it says 7.7 and 13.8 minutes for a check where it really was 8.6 and 16.4, and before a merge 12.6 for the slowest tenth where it was 8.3, from only 19 runs. It has to be done anew when scenarios have moved (#808), or when a check gets longer for another reason, such as scenarios that run many times.
 
-**The round of all browser tests** follows each push to `main` since 2026-12-31, so while `main` moves it runs nearly all the time. In the same replay, with the scenarios that every check has to run (first) and without those that can wait for the round (#986, second), a deploy takes, median and slowest tenth in minutes:
-
-| Machines for the round | All scenarios | Without those that can wait | Rounds in three days |
-|---|---|---|---|
-| none | 6.1 / 16.8 | 5.4 / 11.5 | |
-| two | 6.7 / 27.5 | 5.7 / 16.7 | 49 |
-| **one** | 6.3 / 21.5 | 5.5 / 13.6 | 34 |
-
-So it gets one. Having that one start only after the deploy brought next to nothing, and fewer machines for pull requests didn't help deploys.
+**The rounds of all browser tests don't use these machines** ([browser-rounds.md](../browser-rounds.md)). For half a day on 2026-12-31 they did, one after another while `main` moved, and in the same replay that made the slowest tenth of the deploys take longer: 27 minutes instead of 17 with two machines for the round, 21 with one. The owner decided on that day that a scheduled Claude session does them on its own machine. In a trial that took 49 minutes.
 
 Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
 
 ## Only the browser tests that a change needs
 
-38 of the 93 scenarios, almost half of the browser time, are run by the rounds on `main` as well, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
+38 of the 93 scenarios, almost half of the browser time, are run by the rounds on `main` as well, about every two hours, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
 
-Measured by putting the last 160 merges through the rule: a change needs 16 of 76 machine-minutes less on average. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
+Measured by putting the last 160 merges through the rule: a change needs 16 of 76 minutes of scenarios less on average. A machine runs about three at once, so that's 5 of 25 machine-minutes. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
 
 How many machines are worth it now, from the same kind of replay as above, with today's changes and lengths. Minutes, the median and the slowest tenth:
 
@@ -130,7 +122,7 @@ How many machines are worth it now, from the same kind of replay as above, with 
 | **5, one at a time** | 5.4 / 18.3 | 6.5 / 17.7 | 5.1 / 9.2 |
 | 6, one at a time | 5.4 / 18.9 | 6.7 / 19.6 | 5.1 / 10.1 |
 
-So it stays at five. The same with how the tests without a browser are spread, with the times that the scenarios take since #987:
+So it stays at five, also now that the rounds are done elsewhere: with today's 87 scenarios and no round, a check takes 4.9 / 15.6 minutes with four parts, 4.3 / 14.2 with five and 3.8 / 13.9 with six, and before a merge 6.3 / 12.6, 6.2 / 15.2 and 6.1 / 16.2. Six would leave two machines for deploys. The same with how the tests without a browser are spread, with the times that the scenarios take since #987:
 
 | Tests without a browser | Parts for each browser | Machines for a check | A check | A draft | Before a merge | A deploy |
 |---|---|---|---|---|---|---|
@@ -142,6 +134,19 @@ So it stays at five. The same with how the tests without a browser are spread, w
 
 On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in one run. Alone, all engine tests take 236. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
 
+### Nearly all of them
+
+Later on 2026-12-31 the owner asked to shift more there if possible. So 36 more scenarios say that a round is enough, among them most of those about keys, and [ten always run](../browser-rounds.md#what-always-runs). The rule was the same: a step that could give something away, lose something, send something to the wrong person, leave out a warning or lock somebody out needs a fast test first. Those about recovery keys, comparing and verifying came with #1034, with the real engine. A reviewer then went through the 36 step by step. What still had none got one: the warnings at a thread's last reply and in a quote, signing out while a notification reads the keys, the button for merging, and that achat hears of an engine that's stuck.
+
+Measured as above, without three scenarios that went at the same time (#1013), and from the same recording as before, worked out for ten usual scenarios instead of 46. In seconds of scenarios, of which a machine runs about three at once:
+
+| | Before | Now |
+|---|---|---|
+| Scenarios that always run | 46, 2271 s | 10, 372 s |
+| What a change needs, on average | 3692 s | 3295 s |
+| The same for the 92 of 160 that don't run all | 2910 s | 2220 s |
+
+That's less than it looks like. Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
 ## What Codex finds
 
 Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".

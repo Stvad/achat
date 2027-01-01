@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {hold, openSettings, shotInBothColours, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, askOtherDevices, emojiOn, seesAsVerified} from './newcomer.mjs'
 
+export const everyFewHours = 'what it gives away and says then has fast tests (comparing-devices.test.ts, YourDevices.test.tsx)'
+
 const MATCH = {name: 'They match', exact: true}
 
 export const run = async world => {

@@ -78,6 +78,19 @@ it('lets “Leave this room” stay where it is during a tap, however late the p
   await act(async () => root.unmount())
 })
 
+it('has a sign in the list of people for whoever was verified', async () => {
+  const chat = standIn({
+    room: () => room(false), identities: {of: id => (id === '@bea:x' ? {trust: 'verified', unconfirmed: []} : null)}, replaced: {before: () => null},
+    people: {inRoom: async () => [person('@me:x', true), person('@bea:x')], banned: async () => [], watch: () => () => {}},
+    roomSettings: {allowed: async () => ({change: false, invite: false, remove: () => false, ban: () => false, unban: () => false, roles: () => []})},
+  })
+  const {Component} = runtime.read(panelsFacet).find(({id}) => id === 'about')!
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Component roomId="!r" argument={null} onClose={() => {}} /></AppProvider>))
+  expect([...page.querySelectorAll('.people .person-row')].map(row => [row.textContent!.includes('@bea:x'), row.querySelector('[role=img][aria-label=Verified]') !== null])).toEqual([[false, false], [true, true]])
+  await act(async () => root.unmount())
+})
+
 it('leads from the page about a room to the one before it', async () => {
   const chat = standIn({
     room: () => room(false), identities: {of: () => null}, replaced: {before: id => (id === '!r' ? '!old' : null)},

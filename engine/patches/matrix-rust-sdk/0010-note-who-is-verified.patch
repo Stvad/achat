@@ -1,0 +1,139 @@
+Who is verified is noted together with the answer that says so.
+
+Ours, and belongs to 0005, which goes by that note. When an answer about people's keys is stored, everybody in it whom we have verified is
+marked as such, by what is stored of them and of us at that moment, and what is noted already stays. It's under the lock from 0007. The
+stored format stays the same, and nothing more is asked of the server. It can go once the library does this itself.
+
+diff --git a/crates/matrix-sdk-crypto/src/identities/manager.rs b/crates/matrix-sdk-crypto/src/identities/manager.rs
+index 267fbf4..20d70a1 100644
+--- a/crates/matrix-sdk-crypto/src/identities/manager.rs
++++ b/crates/matrix-sdk-crypto/src/identities/manager.rs
+@@ -250,10 +250,12 @@ impl IdentityManager {
+             ..Default::default()
+         };
+ 
+-        {
++        let noted = {
+             let _changing = self.changing.write().await;
++            let unsure = self.keep_marks(&identities).await?;
+             self.store.save_changes(changes).await?;
+-        }
++            self.note_who_is_verified(&identities, &unsure).await
++        };
+ 
+         // Update the sender data on any existing inbound group sessions based
+         // on the changes in this response.
+@@ -273,6 +275,9 @@ impl IdentityManager {
+         // `OlmMachine::receive_sync_changes` at the same time as
+         // `OlmMachine::mark_request_as_sent`).
+         self.update_sender_data_from_device_changes(&devices).await?;
++        // Only now, because the step before is only for devices that are new or
++        // changed, and another try would find them unchanged.
++        noted?;
+ 
+         // if this request is one of those we expected to be in flight, pass the
+         // sequence number back to the store so that it can mark devices up to
+@@ -308,6 +313,103 @@ impl IdentityManager {
+         Ok((devices, identities))
+     }
+ 
++    /// Marks those in an answer who are marked or verified as they are stored
++    /// right now. That's for before the answer is saved, so that an identity
++    /// and its mark are saved together. Call it while `changing` is held.
++    ///
++    /// While we aren't verified ourselves, nobody is. Then this returns the
++    /// others as they are stored, for [`Self::note_who_is_verified`].
++    async fn keep_marks(
++        &self,
++        identities: &IdentityChanges,
++    ) -> StoreResult<Vec<OtherUserIdentityData>> {
++        let mut before = Vec::new();
++        let all = identities.new.iter().chain(&identities.changed);
++        for identity in all.filter_map(UserIdentityData::other) {
++            if let Some(UserIdentityData::Other(stored)) =
++                self.store.get_user_identity(identity.user_id()).await?
++            {
++                before.push((identity, stored));
++            }
++        }
++
++        // The last one to be read, because it can become verified meanwhile.
++        let own_identity = self.own_verified_identity().await?;
++        let mut unsure = Vec::new();
++        for (identity, stored) in before {
++            if stored.was_previously_verified()
++                || own_identity.as_ref().is_some_and(|own| own.is_identity_signed(&stored))
++            {
++                identity.mark_as_previously_verified();
++            } else if own_identity.is_none() {
++                unsure.push(stored);
++            }
++        }
++        Ok(unsure)
++    }
++
++    /// Marks everybody in a stored answer who is verified, or was as stored
++    /// before, for those in `unsure`. Call it while `changing` is held.
++    ///
++    /// It goes by what is stored now, our own identity included. What the
++    /// answer has can be older, and its marks can differ from the stored ones.
++    async fn note_who_is_verified(
++        &self,
++        identities: &IdentityChanges,
++        unsure: &[OtherUserIdentityData],
++    ) -> StoreResult<()> {
++        let Some(own_identity) = self.own_verified_identity().await? else { return Ok(()) };
++        let mut changed = Vec::new();
++        if !own_identity.is_verified() {
++            own_identity.mark_as_verified();
++            changed.push(own_identity.clone().into());
++        }
++
++        let is_signed =
++            |identity: &&OtherUserIdentityData| own_identity.is_identity_signed(identity);
++        let all = identities.new.iter().chain(&identities.changed).chain(&identities.unchanged);
++        let are_signed =
++            all.filter_map(UserIdentityData::other).filter(is_signed).map(|i| i.user_id());
++        let were_signed: BTreeSet<_> =
++            unsure.iter().filter(is_signed).map(|i| i.user_id()).collect();
++        for user_id in are_signed.chain(were_signed.iter().copied()).collect::<BTreeSet<_>>() {
++            if let Some(UserIdentityData::Other(stored)) =
++                self.store.get_user_identity(user_id).await?
++                && !stored.was_previously_verified()
++                && (were_signed.contains(user_id) || is_signed(&&stored))
++            {
++                stored.mark_as_previously_verified();
++                changed.push(stored.into());
++            }
++        }
++
++        if !changed.is_empty() {
++            let identities = IdentityChanges { changed, ..Default::default() };
++            self.store.save_changes(Changes { identities, ..Default::default() }).await?;
++        }
++
++        Ok(())
++    }
++
++    /// Our own identity as it's stored, if it's verified or has to be, because
++    /// we hold its private part.
++    async fn own_verified_identity(&self) -> StoreResult<Option<OwnUserIdentityData>> {
++        let stored = self.store.get_user_identity(self.user_id()).await?;
++        Ok(match stored.and_then(UserIdentityData::into_own) {
++            Some(own) if own.is_verified() || self.has_private_part_of(&own).await => Some(own),
++            _ => None,
++        })
++    }
++
++    /// Whether this is our identity, by the same rule as when its private keys
++    /// are imported.
++    async fn has_private_part_of(&self, identity: &OwnUserIdentityData) -> bool {
++        let private_identity = self.store.private_identity();
++        let private_identity = private_identity.lock().await;
++        private_identity.has_master_key().await
++            && private_identity.get_public_identity_diff(identity).await.none_differ()
++    }
++
+     async fn update_or_create_device(
+         store: Store,
+         device_keys: DeviceKeys,

@@ -8,8 +8,8 @@ import {createSealedList} from './sealedList'
 import {checkSize} from '../../shared/codeFile'
 
 const LIST = 'dev.achat.extensions'
-/** One for each, because an event may have 64 KB. The server sees these names. */
 const LOCKED = 'Enter your recovery key first, in Settings under “Recovery”.'
+/** One for each, because an event may have 64 KB. The server sees these names. */
 const codeAt = (at: string) => `dev.achat.extension.${at}`
 /** Throws if it couldn't be saved. To be asked first, because the account hears of it only later. */
 export const checkLength = (content: string | readonly OwnExtension[]): void => {

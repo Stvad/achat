@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {keysInBackup, openRoom, pressLong, signOut, sky, until, uploadEncrypted} from './fixture.mjs'
 
+export const everyFewHours = 'that it holds no address, and nothing its sender hid, has fast tests (reminderPictures.test.ts)'
+
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Bea')
   const [lake, secret] = await Promise.all([60, 200].map(async hue => uploadEncrypted(bob, await sky(page, hue))))

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {openRoom, plainText} from './fixture.mjs'
 
+export const everyFewHours = 'what it’s made of and where its button leads has fast tests (pullCard.test.ts, PullRequest.test.tsx)'
+
 const MERGE = 'https://achat-merge.vlad-ccc.workers.dev/7'
 const GITHUB = 'https://github.com/Stvad/achat/pull/7'
 

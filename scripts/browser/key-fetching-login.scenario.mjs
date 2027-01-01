@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {hold, inConversation, until} from './fixture.mjs'
 import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
+export const everyFewHours = 'that nobody loses the login has random tests (login-orders.fuzz.test.mjs), and `key-fetching` renews it for every change'
+
 /** In the page: the login that's saved, and the one before it. */
 const onDisk = async () => {
   const answer = request => new Promise((resolve, reject) => {

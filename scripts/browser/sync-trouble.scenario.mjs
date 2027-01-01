@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {assertStill, inConversation, openRoom, PATIENCE, plainText, rowsInSight, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'that achat hears of it, starts the engine again or says so has fast tests (syncBrake.test.ts, stuckEngine.test.ts, App.test.tsx)'
+
 const isSync = path => /\/sync\?/.test(path)
 
 /** In the engine's worker. */
@@ -118,6 +120,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   for (let i = 1; i <= 30; i++) await plainText(bob, other, `line ${i}.`)
   await openRoom(page, /Other room/)
   await inConversation(page, 'line 30.').waitFor()
+  // Until achat knows where the chat opens, nobody was away from it, and the line would be above the first unread message, not the first missed one.
+  await until('what’s on the screen to be read', () => bob.getRoom(other).getReadReceiptForUserId(alice.getUserId(), true, 'm.read'))
   const reading = inConversation(page, 'line 15.')
   await reading.evaluate(element => element.scrollIntoView({block: 'center'}))
   const timeline = page.locator('.conversation .timeline')
