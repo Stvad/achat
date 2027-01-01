@@ -1,6 +1,6 @@
 # 34. The engine is uploaded compressed
 
-2027-01-01. **Built**, not live yet: that waits for the owner.
+2027-01-01. **Approved by the owner** on 2027-01-01.
 
 Cloudflare takes no file over 25 MiB (26,214,400 bytes), whatever the plan. The engine had 24,970,683 bytes on 26 December 2026 and 25,201,589 on 1 January, and the next one has 25,497,978. Every day brings what's new from Sable ([decision 23](0023-the-engine-every-day.md)), so there were one or two weeks left.
 
@@ -38,7 +38,7 @@ On a Mac, in Playwright's Chromium 156 and WebKit 27.2, with the engine of 1 Jan
 - **Downloads that end halfway**, with an error or without: nothing of them is kept, and the next start loads it anew.
 - **The browser's own cache** may have the engine from before under the same address. Between the old way and the new one, in both directions, each browser got the right bytes.
 
-Not tried: a real phone, and our own Worker at Cloudflare. [Others do the same there](https://github.com/Hum2a/postmark-valley/blob/main/deploy/worker.js). From two such sites, one of them at workers.dev, browsers get exactly what was uploaded, and who can't read Brotli gets it unpacked. Before this goes live, it has to be seen once at Cloudflare itself, with a Worker of its own that has nothing but the engine. How much memory a start takes wasn't measured either.
+Not tried: a real phone, and our own Worker at Cloudflare. [Others do the same there](https://github.com/Hum2a/postmark-valley/blob/main/deploy/worker.js). From two such sites, one of them at workers.dev, browsers get exactly what was uploaded, and who can't read Brotli gets it unpacked. It goes live without a trial at Cloudflare before, because that risks little as long as the engine stays the same: devices have it and don't load it again, so only a first visit could fail until it's reverted. Instead, the deploy compares the engine that comes with the one that was built, and right after it the lead session looks at the live address with Brotli, gzip, zstd and none of them, and whether its ETag is a new one. How much memory a start takes wasn't measured either.
 
 ## What to know
 
