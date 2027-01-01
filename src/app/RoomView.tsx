@@ -95,7 +95,7 @@ export const RoomView = ({roomId, ...address}: {roomId: string} & Omit<Route, 'r
   const beside = useRoomBeside()
   const behind = useBehind()
   /** What's in the conversation's place and beside it. A photo and the like is in front of that, and a link on its way to a message leaves it there. */
-  const shown = beside && behind?.roomId === roomId ? behind : address
+  const shown = behind ?? address
   /** The thread lies over the conversation. */
   const isInstead = shown.threadId !== null && (!beside || shown.isThreadInstead)
   useAnswerUntilLeft(chat, roomId, null, !isInstead)
@@ -108,6 +108,7 @@ export const RoomView = ({roomId, ...address}: {roomId: string} & Omit<Route, 'r
   const sidePage = beside && shown.panel !== null && pageOf(shown.panel)?.beside ? shown.panel : null
   const frontPage = isPassing || panel === sidePage ? null : panel
   const pages = [
+    // The same view of the room whatever the conversation shows, or each result would begin the page anew.
     ...(sidePage === null ? [] : [{...shown, panel: sidePage, threadId: shown.isThreadInstead ? null : shown.threadId, around: null, isSide: true}]),
     ...(frontPage === null ? [] : [{...address, panel: frontPage, isSide: false}]),
   ].map(({panel: id, isSide, ...at}) => {

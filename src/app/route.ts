@@ -73,7 +73,7 @@ export interface Route {
   at: string | null
   /** Shown over the room or beside it, and under the panel. */
   threadId: string | null
-  /** The thread has the place of the conversation, because that message is in it. So the panel stays beside it. */
+  /** The thread has the place of the conversation, because the message in `at` is in it. So the panel stays beside it. */
   isThreadInstead: boolean
   panel: string | null
   argument: string | null
@@ -115,8 +115,7 @@ export const changedHref = (href: string, change: Partial<Omit<Route, 'screen' |
 /** The same address, but with the room around that message under what's open, or with its newest ones. */
 export const aroundHref = (href: string, around: string | null): string => changedHref(href, {around})
 /** The conversation itself is in its place again, and what's beside it stays. */
-const WITHOUT_THREAD_INSTEAD = {threadId: null, isThreadInstead: false, at: null}
-export const withoutThreadInstead = (href: string) => (readRoute(href).isThreadInstead ? changedHref(href, WITHOUT_THREAD_INSTEAD) : href)
+export const withoutThreadInstead = (href: string) => (readRoute(href).isThreadInstead ? changedHref(href, {threadId: null, isThreadInstead: false, at: null}) : href)
 /** Only what's beside the conversation, whatever that shows itself. */
 export const besideHref = (href: string): string => changedHref(withoutThreadInstead(href), {around: null, at: null})
 
@@ -196,11 +195,9 @@ const isSameBeside = (one: string, other: string) => besideHref(one) === besideH
 /** What's behind an address that somebody goes to from there. */
 const behindOf = (from: Behind & Pick<Place, 'behind'>, to: string): Behind | undefined => {
   const next = readRoute(to)
-  if (!isInFront(next)) return undefined
-  const was = readRoute(from.href)
-  const {href, cameBack} = isInFront(was) ? from.behind ?? {href: roomListHref, cameBack: false} : from
-  const behind = readRoute(href)
-  return behind.roomId === next.roomId && hasBeside(behind) ? {href, cameBack} : undefined
+  const was = isInFront(readRoute(from.href)) ? from.behind : {href: from.href, cameBack: from.cameBack}
+  const shown = was && readRoute(was.href)
+  return isInFront(next) && shown?.roomId === next.roomId && hasBeside(shown) ? was : undefined
 }
 /** How often somebody went somewhere, and the address by then. Each look counts on from the one before, because several moves can come before the
  *  browser tells of the first. */

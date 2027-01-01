@@ -29,7 +29,7 @@ export const wayBack = (roomId: string, threadId: string | null, around: string 
     const [before, now] = [routeBefore(), routeNow()]
     if (now.panel === backAt.panel && performance.now() - backAt.at < SECOND_TAP_MS) return now
     if (under !== null) backAt = {panel: under, at: performance.now()}
-    const behind = hasRoomBeside() ? hrefBehind() : null
+    const behind = hrefBehind()
     if (behind !== null && (under === null || readRoute(behind).panel === under)) return leaveTo(behind)
     const to = under === null ? threadHref(roomId, threadId) : panelHref(roomId, under, undefined, threadId)
     return leaveTo(aroundHref(to, around), before.roomId === roomId && before.around === around && before.threadId === threadId && before.panel === under, now.panel ?? undefined)

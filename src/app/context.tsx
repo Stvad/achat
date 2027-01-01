@@ -55,14 +55,11 @@ const useApp = () => {
 }
 
 /** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
-export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
-  const app = useApp()
-  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId)}), [app, roomId, threadId])
-  return <Context value={value}>{children}</Context>
-}
+export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) =>
+  <AroundProvider roomId={roomId} around={null} threadId={threadId}>{children}</AroundProvider>
 
 /** Inside, the room is only what's around this message (`ChatApi.around.in`). Null for the newest. It shows that message first. With `threadId` it's
- *  that thread instead, without beginning anew when that changes. */
+ *  that thread instead. */
 export const AroundProvider = ({roomId, around, threadId = null, children}: {roomId: string; around: string | null; threadId?: string | null; children: ReactNode}) => {
   const app = useApp()
   const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId, around)}), [app, roomId, threadId, around])
@@ -137,12 +134,13 @@ export const useJump = () => {
     const around = !isHere || (isOfMany && wholeChat.messages(roomId).some(message => message.eventId === eventId)) ? null : shown.around
     const to = stays ? besideMessageHref(href, {eventId, threadId, around, isLink: replace}) : aroundHref(threadHref(roomId, threadId), around)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
-    const isThere = from === to || (isBeside && !stays) || (replace && stays && hrefBefore() === to)
+    const isThere = from === to
+    const isStepBack = replace && stays && hrefBefore() === to
     const fromHere = replace ? stays && around === shown.around && (threadId === null || isThreadInSight(shown, threadId)) : roomId === room && (threadId === here || isBeside)
     const view = viewIn(wholeChat, roomId, threadId, around)
     if (replace && stays && shown.at === null) viewOf(wholeChat).jumps.origins.delete(roomId)
-    view.jumps.ask({roomId, eventId, hasMoved: !isThere, fromHere, isOfMany})
-    if (from === to || (isBeside && !stays)) return
+    view.jumps.ask({roomId, eventId, hasMoved: !isThere && !isStepBack, fromHere, isOfMany})
+    if (isThere) return
     if (replace && stays) leaveTo(to) // one that was there already needs no second step
     else if (replace) goInstead(to)
     else if (stays) openExactly(to)

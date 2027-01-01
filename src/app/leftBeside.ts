@@ -3,17 +3,13 @@ import {createKeptIds, forgetKeptIds} from '@/chat/keptIds'
 import {hasRoomBeside, watchRoomBeside} from './beside'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
-import {aroundHref, besideHref, comeAgain, goByItself, hasComeBack, hrefShown, panelHref, provideLeftBeside, providePagesBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
+import {aroundHref, besideHref, changedHref, comeAgain, goByItself, hasComeBack, hrefNow, hrefShown, provideLeftBeside, providePagesBeside, readRoute, roomHref, routeNow} from './route'
 
 const KIND = 'achat.beside'
 /** For signing out. */
 export const forgetLeftBeside = forgetKeptIds(KIND)
 /** The conversations that somebody was in last. */
 const MOST = 200
-
-type Beside = Pick<Route, 'threadId' | 'panel' | 'argument'>
-const hrefOf = (roomId: string, {threadId, panel, argument}: Beside) =>
-  (panel === null ? threadHref(roomId, threadId) : panelHref(roomId, panel, argument ?? undefined, threadId))
 
 /** Keeps what each conversation has beside it: a thread, or a page that shows there. Only closing it there ends that, so nothing is noted while
  *  there's no space for it. `src/app/route.ts` brings it back. Returns what ends it. */
@@ -33,10 +29,10 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
     const left = hasRoomBeside() && kept.all().find(isOf(roomId))
     const room = chat.room(roomId)
     if (!left || room?.invited || (!room && chat.ready())) return null
-    const {threadId, panel, argument} = readRoute(left)
+    const {threadId, panel} = readRoute(left)
     const thread = threadId !== null && !isGone(roomId, threadId) ? threadId : null
     const page = panel !== null && pageOf(roomId, panel)?.beside ? panel : null
-    return thread === null && page === null ? null : hrefOf(roomId, {threadId: thread, panel: page, argument})
+    return thread === null && page === null ? null : changedHref(left, {threadId: thread, panel: page})
   }
 
   const note = () => {
@@ -62,9 +58,9 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
   }
   /** After a start, a thread comes back before its messages. */
   const closeIfGone = () => {
-    const {roomId, around, threadId, panel, argument} = routeNow()
+    const {roomId, threadId} = routeNow()
     if (roomId === null || threadId === null || !hasComeBack() || !isGone(roomId, threadId)) return
-    goByItself(aroundHref(hrefOf(roomId, {threadId: null, panel, argument}), around))
+    goByItself(changedHref(hrefNow(), {threadId: null}))
   }
 
   const resized = () => (hasRoomBeside() ? comeAgain() : note())

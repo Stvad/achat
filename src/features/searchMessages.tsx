@@ -114,16 +114,17 @@ const Results = ({query, roomId}: {query: string; roomId?: string}) => {
   )
 }
 
-/** The results of the search in a conversation, as far as the focus is in that search: in its text box or on a result. */
-const resultsHere = (): {at: number; results: readonly HTMLElement[]; box: HTMLElement | null} | null => {
-  const page = document.activeElement?.closest('[data-panel=search]')
-  const results = [...page?.querySelectorAll<HTMLElement>('.found li > a') ?? []]
-  const [box, at] = [page?.querySelector<HTMLElement>('input.search') ?? null, results.indexOf(document.activeElement as HTMLElement)]
-  return results.length > 0 && (at >= 0 || document.activeElement === box) ? {at, results, box} : null
+/** What the arrows go through in the search of a conversation: its text box and the results, while the focus is on one of them. */
+const stopsHere = (): readonly HTMLElement[] => {
+  const stops = [...document.activeElement?.closest('[data-panel=search]')?.querySelectorAll<HTMLElement>('input.search, .found li > a') ?? []]
+  return stops.length > 1 && stops.includes(document.activeElement as HTMLElement) ? stops : []
+}
+const stopAt = (by: 1 | -1) => {
+  const stops = stopsHere()
+  return stops[stops.indexOf(document.activeElement as HTMLElement) + by]
 }
 const step = (by: 1 | -1) => () => {
-  const {at, results, box} = resultsHere()!
-  const next = at + by < 0 ? box : results[at + by]
+  const next = stopAt(by)
   next?.focus()
   next?.scrollIntoView({block: 'nearest'})
 }
@@ -152,7 +153,7 @@ export const searchMessagesFeature = [
     applies: () => routeNow().panel !== 'search',
     run: ({roomId, threadId, open}) => open(panelHref(roomId, 'search', undefined, threadId)),
   }),
-  actionsFacet.of({about: 'openRoom', id: 'next-result', label: 'Next result of the search', group: 'Reading', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => resultsHere() !== null, run: step(1)}),
-  actionsFacet.of({about: 'openRoom', id: 'previous-result', label: 'Previous result of the search', group: 'Reading', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => (resultsHere()?.at ?? -1) >= 0, run: step(-1)}),
+  actionsFacet.of({about: 'openRoom', id: 'next-result', label: 'Next result of the search', group: 'Reading', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => stopsHere().length > 0, run: step(1)}),
+  actionsFacet.of({about: 'openRoom', id: 'previous-result', label: 'Previous result of the search', group: 'Reading', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => stopAt(-1) !== undefined, run: step(-1)}),
   panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, beside: true, Component: SearchRoom}),
 ]
