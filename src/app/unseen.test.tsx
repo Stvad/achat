@@ -29,6 +29,8 @@ let tallBy: number
 /** Nobody can say how far the account has read, though there may be a connection (`isLive`). */
 let isOffline: boolean
 let isLive: boolean
+/** Messages were left out, and nobody has asked yet whether any were. */
+let isBehind: boolean
 /** What the engine says about how far was read. Something else each time if it's null. */
 let position: string | null
 let positions = 0
@@ -59,12 +61,12 @@ const chat = standIn({
   live: () => isLive,
   messages: () => messages,
   room: () => ({unreadInRoom: unread, markedUnread}),
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1), find: async (_: string, eventId: string) => ({id: eventId.slice(1), around: null})},
+  history: {hasOlder: () => false, isBehind: () => isBehind, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: async (_: string, eventId: string) => eventId.slice(1), find: async (_: string, eventId: string) => ({id: eventId.slice(1), around: null})},
   reading: {firstUnread: async () => {
     if (isOffline) throw new Error('offline')
     // What came since it opened, or since everything was read, is unread.
     return await unreadFrom ?? messages.find(({sentAt, eventId, mine}) => sentAt > readTo && eventId !== null && !mine)?.eventId ?? null
-  }, position: async () => position ?? `${positions++}`, missed: () => missing, markRead: async (_: string, upTo?: Message) => {
+  }, position: async () => position ?? `${positions++}`, missed: () => (isBehind ? Promise.resolve().then(() => !(isBehind = false)) : missing), markRead: async (_: string, upTo?: Message) => {
     if (broken) throw broken
     told.push(upTo ? upTo.eventId! : true)
     if (!upTo) readAll()
@@ -100,7 +102,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
   Element.prototype.animate = vi.fn()
   location.hash = '#/room/!r'
-  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, missing, tallBy, markedUnread, readTo, view, position] = [null, [], null, 0, null, null, false, true, null, 2 * VIEW, false, -1, VIEW, null]
+  ;[unreadFrom, told, tall, unread, broken, jumpsTo, isOffline, isLive, isBehind, missing, tallBy, markedUnread, readTo, view, position] = [null, [], null, 0, null, null, false, true, false, null, 2 * VIEW, false, -1, VIEW, null]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -303,6 +305,52 @@ it.each([true, false])('scrolling past it by hand is seeing it, also without a c
   await pause()
   expect(shown()).toEqual([])
   expect(told.at(-1)).toBe(true)
+})
+
+it.each(['only looks on', 'has written there before'])('goes to the first one that was left out when more came at once than one answer brings, and counts nothing below as read, for who %s', async who => {
+  await open(lines(100))
+  if (who !== 'only looks on') await act(async () => void dispatchEvent(new Event('input')))
+  told = []
+  const late = Promise.withResolvers<string>()
+  ;[isBehind, unreadFrom] = [true, late.promise]
+  await load(lines(140).slice(120))
+  await pause()
+  expect(told).toEqual([])
+  messages = lines(140) // what the search loads
+  await act(async () => late.resolve('$100'))
+  await load(messages)
+  await pause()
+  expect(whereIs(page.querySelector('[data-event="$100"]')!)).toBe(60)
+  expect([shown(), told]).toEqual([['↓31'], ['$107']])
+})
+
+it.each(['sending', 'waiting'])('leaves somebody with what they have just written if others wrote more meanwhile than one answer brings (%s)', async status => {
+  await open(lines(100))
+  await act(async () => void dispatchEvent(new Event('input')))
+  const mine = line(140, {mine: true, eventId: null, status} as Partial<Message>)
+  await load([...messages, mine])
+  await pause()
+  ;[isBehind, unreadFrom] = [true, Promise.resolve('$100')]
+  await load([...lines(140).slice(120), mine])
+  await load([...lines(140), mine])
+  await wait(2000)
+  expect(isOnScreen(140)).toBe(true)
+})
+
+it('stays with who reads at the line, though more comes at once than one answer brings', async () => {
+  unreadFrom = '$50'
+  await open(lines(100))
+  const at = () => whereIs(page.querySelector('[data-event="$50"]')!)
+  expect([at(), told.at(-1)]).toEqual([60, '$57'])
+  const late = Promise.withResolvers<string>()
+  ;[isBehind, unreadFrom] = [true, late.promise]
+  await load(lines(140).slice(120))
+  await load(lines(140))
+  await wait(2000)
+  await act(async () => late.resolve('$58'))
+  await wait(2000)
+  expect(isOnScreen(50)).toBe(true)
+  expect(Math.abs(at() - 60)).toBeLessThan(HEIGHT)
 })
 
 it('has nothing count as read that came while a page lay over the conversation, but what’s on the screen after that', async () => {
