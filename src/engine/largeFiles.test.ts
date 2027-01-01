@@ -63,6 +63,14 @@ it('asks nobody without a login', async () => {
   expect(asked).not.toHaveBeenCalled()
 })
 
+it('doesn’t wait for ever for a login', async () => {
+  vi.useFakeTimers()
+  const {files} = setUp(() => new Response(), () => new Promise(() => {}))
+  const ended = [files.get(ADDRESS, 9, () => {}, on()), files.put(new Uint8Array(3), () => {}, on())].map(one => one.catch(() => 'ended'))
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(await Promise.all(ended)).toEqual(['ended', 'ended'])
+})
+
 it('ends at once when it’s called off, before and while it comes', async () => {
   const early = setUp(signal => new Promise((_, reject) => { if (signal.aborted) reject(signal.reason as Error) }))
   await expect(early.files.get(ADDRESS, 9, () => {}, AbortSignal.abort())).rejects.toThrow()

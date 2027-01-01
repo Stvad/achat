@@ -22,9 +22,17 @@ const errcodeOf = async (answer: Response): Promise<string | null> => {
   return typeof errcode === 'string' ? errcode : null
 }
 
+/** The browser's storage can hang. */
+const LOGIN_MS = 20_000
+const inTime = <T>(work: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(reject, LOGIN_MS, new Error('The login couldn’t be read in time')) })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 export const createLargeFiles = ({send, upload, askForFile, borrow}: Doors) => {
   const login = async () => {
-    const found = await borrow()
+    const found = await inTime(borrow())
     return found.why === undefined ? {server: found.homeserver, headers: {authorization: `Bearer ${found.token}`}} : refuse('unavailable')
   }
   return {

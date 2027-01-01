@@ -110,7 +110,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
     change(source.slice(0, selectionStart) + pasted + source.slice(selectionEnd))
   }
   const read = async (file: File) => {
-    if (file.size > MOST_IN_FILE) return setProblem(`This is too long: ${inMB(file.size)}, and ${inMB(MOST_IN_FILE)} is the most.`)
+    if (file.size > MOST_IN_FILE) return setProblem(`This is too long: ${inMB(file.size, Math.ceil)}, and ${inMB(MOST_IN_FILE)} is the most.`)
     try {
       change(everyCharacterOf(new Uint8Array(await file.arrayBuffer())))
     } catch {

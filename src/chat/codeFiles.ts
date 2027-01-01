@@ -60,7 +60,7 @@ export const createCodeFiles = (engine: Files) => ({
     checkSize(source)
     const bytes = new TextEncoder().encode(source)
     const about = {hash: await hashOf(source), size: bytes.length}
-    const tooLarge = (most?: number | null) => new Error(`The server takes no file as large as this code${most ? `, which has ${inMB(about.size)}. Its most is ${inMB(most)}` : ''}.`)
+    const tooLarge = (most?: number | null) => new Error(`The server takes no file as large as this code${most ? `, which has ${inMB(about.size, Math.ceil)}. Its most is ${inMB(most)}` : ''}.`)
     const most = await (async () => (await engine.rpc.messages.mediaConfig()).upload_size)().catch(() => null) // it refuses what's too large anyway
     if (most !== null && about.size > most) throw tooLarge(most)
     const upload = (data: Uint8Array<ArrayBuffer>) => engine.putFile(data, following).catch((error: unknown) => {

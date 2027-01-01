@@ -11,11 +11,12 @@ export const MOST_IN_FILE = 50_000_000
 export const LARGE = 5_000_000
 
 export const sizeOf = (text: string): number => new TextEncoder().encode(text).length
-export const inMB = (bytes: number): string => `${(Math.ceil(bytes / 100_000) / 10).toLocaleString('en')} MB`
+/** What's too large is rounded up, or it would look as large as what it may be. */
+export const inMB = (bytes: number, round = Math.round): string => `${(round(bytes / 100_000) / 10).toLocaleString('en')} MB`
 /** Throws if achat takes no code as long as this. So it's never turned on, and never sent. */
 export const checkSize = (source: string): void => {
   const size = sizeOf(source)
-  if (size > MOST_IN_FILE) throw new Error(`This is too long: ${inMB(size)}, and ${inMB(MOST_IN_FILE)} is the most.`)
+  if (size > MOST_IN_FILE) throw new Error(`This is too long: ${inMB(size, Math.ceil)}, and ${inMB(MOST_IN_FILE)} is the most.`)
 }
 
 /** For code that's more than somebody wanted to get without being asked. */

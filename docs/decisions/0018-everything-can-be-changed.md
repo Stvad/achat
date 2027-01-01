@@ -120,7 +120,7 @@ The owner, 2026-12-31: “we probably want to default to files for something ove
 | Sent to somebody | The code in the text | A file with some words (`m.file`), and `dev.achat.extension.file: {hash, name}` |
 
 - **The hash is the one that a person's yes is about,** so that means the same as before: exactly the code that they saw. What's fetched counts only if it has this hash and size, and the name that its message says. Otherwise achat shows none of it.
-- **Nothing is fetched until somebody presses the button.** Before that, achat goes by what the message says of itself. Who sent it, whether it was encrypted and the rest beside the button come from the same message as for short code. A file's message is asked for anew, because the engine leaves out what it doesn't know, and the server could answer with another. So it counts only if it's by the same person and has the same file as the one on the screen, and the page shows how far that answer can be trusted itself. A message's words and the file's name are its sender's, so the page goes by what's in the code.
+- **Nothing is fetched until somebody presses the button,** or opens the page about it. Before that, achat goes by what the message says of itself. Who sent it, whether it was encrypted and the rest beside the button come from the same message as for short code. A file's message is asked for anew, because the engine leaves out what it doesn't know, and the server could answer with another. So it counts only if it's by the same person and has the same file as the one on the screen, and the page shows how far that answer can be trusted itself. A message's words and the file's name are its sender's, so the page goes by what's in the code.
 - **Files follow the conversation:** encrypted, unless the conversation is known not to be. One's own always are. The server sees that there's a file, how large it is and when it's used.
 - **The version of a conversation's extension** goes by the hash, not by the code. So whether one comes after another can be told without fetching either, also once a file is lost.
 
@@ -135,22 +135,28 @@ The owner, 2026-12-31: “we probably want to default to files for something ove
 
 **Without a connection,** a long one can be turned on and off and runs, but sending one or offering it to a conversation says that it couldn't be uploaded, and doesn't wait for a connection as a short message does. What was written stays on the device until then.
 
-**How long.** For now at most 3 MB, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
+**How long.** At most 50 MB, or what the homeserver takes if that's less. The owner, 2026-12-31, of the 3 MB that this had first: “that still seems to small?” So nothing that achat does with code may take long below that. Measured the same day, with a page as wide as a phone and not on a real one:
 
-| | 300 KB | 2 MB | 4 MB |
-|---|---|---|---|
-| Laying out all of the code in Chromium, six times slower than this Mac | 0.2 s | 1.2 s | 2.2 s |
-| From the press of the button to all of the code, Chromium and WebKit, on a busy Mac | 0.2 s | 0.9 and 1.5 s | |
-| One more letter typed in it, Chromium and WebKit | 0.02 and 0.03 s | 0.06 and 0.16 s | |
+| 48 to 50 MB, made up | Chromium | WebKit |
+|---|---|---|
+| Putting all of the code on the page | 0.07 s, four times slower than this Mac | 0.12 s |
+| From the press of the button to all of it, with the server on the same Mac | 3.9 s | 2.3 s |
+| Starting it after achat was opened without a connection | 0.9 s | 1.1 s |
+| `import` of 48 MB of functions | 0.7 s | 1.1 s |
+| `import` of one array with 600,000 objects | 2.9 s, four times slower | never: it gives up after 49 s |
 
-- The code is shown in stretches of 500 lines. In one piece, 2 MB took WebKit 1.2 seconds, and each later change on the page 0.3.
-- Characters that can't be seen are shown by their names, each in a box of its own. 20,000 of those take WebKit four seconds, and with 100,000 it hangs.
-- Two versions are compared piece by piece, between lines that are there only once in both (`compare.ts`). Where that would take too long, all of the code is shown, as before.
+- **All of the code is on the page, and the browser draws what's near the screen** (`content-visibility`). So it can all be reached, searched and copied, and nothing hides for not being there. It's cut into stretches of 500 lines or 10,000 characters, also within a line.
+- **Characters that can't be seen** are counted in all of the code, and the page says how many there are. Each is marked in a box of its own, and with 100,000 of these WebKit hangs. So with more than 1000, those in a stretch are marked once it comes into sight.
+- **Two versions are compared on a thread of their own** (`useParts.ts`), piece by piece, between lines that are there only once in both (`compare.ts`). Until that's done, all of the code is there. It stays at that where a comparison would take too long, would have more than 20,000 lines that changed, or a line that's too long to find anything in.
+- **A text box has at most a million characters.** With 2 million, a letter took WebKit 0.16 s. Longer code is taken from a file, or pasted, and changed somewhere else.
+- **The files go past the Rust engine** (`src/engine/largeFiles.ts`): what its memory grows by for one, it keeps until achat is closed. So achat encrypts and decrypts them itself, with what the browser has for that, and can say how far one is and stop it.
+- **Nobody gets more than 5 MB without asking.** achat says how much it is, and waits for a press. A new version of more than that asks even where the others don't. Over a phone's own connection, achat doesn't upload one that large again by itself, where the browser says that it's one. Safari doesn't.
 
 **An achat from before this,** which can stay open for a while, goes on with short ones as always. Of a long one it shows a file with some words, or that the code can't be read, and it turns nothing on.
 
 Not taken:
 
+- **Putting only the lines in sight on the page.** Then the browser's own search and copying would miss the rest, and achat would have to do both itself.
 - **Several entries of the account's data for one extension.** They can't be lost, but each device gets all of them with its first sync, for ever, since Matrix deletes none.
 - **Making it smaller first.** It would save traffic, and then achat had to guard against a small file that becomes an enormous one.
 - **Files for what extensions keep** (`chat.values`, [decision 28](0028-values-that-people-share.md)). A value has 1000 characters at most and changes with a tap. That would be an upload for each tap, and a value would be gone with its file.
