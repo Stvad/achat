@@ -544,6 +544,19 @@ const leavePreviewsEmpty = () => {
   }
 }
 
+/** WebKit keeps the files that a page stores outside of the profile, for each address. A port that comes up again would bring the search index of an
+ *  earlier run with it. */
+const forgetEarlierFiles = async (context, app) => {
+  const page = await context.newPage()
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: ''})) // or achat would start
+  await page.goto(app)
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory?.().catch(() => null)
+    if (root) for (const name of await Array.fromAsync(root.keys())) await root.removeEntry(name, {recursive: true})
+  })
+  await page.close()
+}
+
 /**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
@@ -561,6 +574,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     return opened
   }
   const context = await openAgain()
+  if (browserName === 'webkit') await forgetEarlierFiles(context, app)
   // Those that a scenario opens for somebody else.
   let others = 0
   context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
