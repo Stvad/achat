@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {device, hearNothing, PASSWORD, setUpRecovery} from './fixture.mjs'
 import {isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openRecovery, openSetUp, register, unlockWith} from './newcomer.mjs'
 
+export const everyFewHours = 'that keys made elsewhere are left alone has random tests (recovery.fuzz.test.ts)'
+
 /** Each on an account and a gate rule of its own, one after another, because they share the gate. */
 export const run = async world => {
   const {homeserver, gate, alice, step} = world

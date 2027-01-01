@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict'
 import {eventsIn, hold, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'only another engine could damage it again, and then all of them run'
+
 const takeListAway = threadId => (async () => {
   const done = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)

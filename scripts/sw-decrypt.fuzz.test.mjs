@@ -2,6 +2,7 @@
 // public/sw/decrypt.js against messages made here, the slow way the specification describes. That it
 // can read the engine's real keys is for the browser scenario `notifications`.
 import {readFileSync} from 'node:fs'
+import {IDBFactory} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -141,4 +142,24 @@ it('refuses a message whose number is too high, instead of counting up to it for
 
 it('refuses a message from before its key', async () => {
   await expect(read({counter: 1})).rejects.toThrow('later message')
+})
+
+it('holds up nobody who signs out while it reads, and brings no keys back, not even an empty place for them', async () => {
+  const [name, store] = ['achat-account-a1::matrix-sdk-crypto', /const SESSIONS = '(.+?)'/.exec(readFileSync('public/sw/decrypt.js', 'utf8'))[1]]
+  const device = new IDBFactory()
+  const done = request => new Promise((resolve, reject) => Object.assign(request, {onsuccess: () => resolve(request.result), onerror: () => reject(request.error)}))
+  const self = {}
+  new Function('self', 'indexedDB', readFileSync('public/sw/decrypt.js', 'utf8'))(self, device)
+  const message = wrapped(await encrypt(seed, 0, event))
+  for (let round = 0; round < 20; round++) {
+    const making = device.open(name)
+    making.onupgradeneeded = () => making.result.createObjectStore(store).put({pickled_session: base64(JSON.stringify(session(seed, 0)))}, `${ROOM}\u001D${signer}`)
+    ;(await done(making)).close()
+    expect((await self.decryptMessage(message)).content.body).toBe('See you at 7 ✨')
+    const reading = Promise.allSettled([1, 2, 3].map(() => self.decryptMessage(message)))
+    for (let turns = 0; turns < round; turns++) await new Promise(resolve => setImmediate(resolve)) // at another step each time
+    await done(device.deleteDatabase(name))
+    await reading
+    expect(await device.databases()).toEqual([])
+  }
 })

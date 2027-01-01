@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, pressThreads, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'what’s new has random tests (threadNews.fuzz.test.ts), and the warning at a reply has a fast one (Preview.test.tsx)'
+
 // With notifications on, and some on the screen: the page sees those that `showing` set.
 export const prepare = async (context, about) => {
   await pretendPush(context, about)

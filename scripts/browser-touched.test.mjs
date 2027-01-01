@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {existsSync, readdirSync, readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 import {whyRare} from './browser/selection.mjs'
 import {areOneBuild, filesOf, linksOf} from './browser-touched.mjs'
@@ -54,6 +54,8 @@ it('finds every scenario that says so', () => {
   expect(rare.map(([name]) => name)).toEqual(scenarios.filter(([, text]) => text.includes('everyFewHours')).map(([name]) => name))
 })
 
+const tests = new Set(['src', 'scripts', 'engine-tests'].flatMap(folder => readdirSync(folder, {recursive: true}).map(path => path.split('/').at(-1))))
+
 it.each(rare)('%s names only tests that there are for why it may wait for the next round', (_, reason) => {
-  for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(['src/app', 'src/app/shortcuts', 'src/chat', 'src/features', 'src/features/text', 'scripts'].some(folder => existsSync(`${folder}/${name}`)), name).toBe(true)
+  for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(tests).toContain(name)
 })

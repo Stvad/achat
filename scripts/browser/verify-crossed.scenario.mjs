@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {hold, openSettings, until} from './fixture.mjs'
 import {anotherOwnDevice} from './newcomer.mjs'
 
+export const everyFewHours = 'who asks again has fast tests (verification.test.ts), and the recovery key helps meanwhile'
+
 export const run = async world => {
   const {page, app, gate, signIn, unlock, step} = world
   await page.goto(app)

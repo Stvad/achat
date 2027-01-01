@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {hold, openSettings, shotInBothColours, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, askOtherDevices, emojiOn, seesAsVerified} from './newcomer.mjs'
 
+export const everyFewHours = 'that nothing is called verified too early, or not verified too late, has fast tests (verification.test.ts, YourDevices.test.tsx)'
+
 const MATCH = {name: 'They match', exact: true}
 
 export const run = async world => {

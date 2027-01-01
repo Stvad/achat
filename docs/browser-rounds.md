@@ -26,6 +26,25 @@ Such a scenario still runs for a change that may touch what it's about (`scripts
 
 **To record anew,** about once a week, or when many scenarios say that nobody recorded them: `gh workflow run browser-touched.yml`, about a quarter of an hour, then `node scripts/browser-touched.mjs <its number>`, and a pull request with what that wrote. If nobody does, nothing goes unchecked. All run again after three weeks, and checks take longer.
 
+## What always runs
+
+Ten scenarios run for every change, because the record of what a scenario is about can miss something, and a fault here would lock somebody out, lose keys or leave something behind. Of the others, the steps whose failure would do harm have fast tests. What only each of these ten would notice:
+
+| Scenario | |
+|---|---|
+| `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again, one tab at a time. That signing out leaves nothing in the browser's own storage, and that being signed out by the server loses nothing |
+| `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens |
+| `recovery-new` | That somebody new can make a recovery key, which then opens everything on another device, and that it's in no request, log or storage |
+| `key-fetching` | That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it |
+| `oauth` | That one can sign in through the server's own page, with the rules of the live address |
+| `signed-out` | That the microphone goes off when the server ends the login, and that what's only in the page can be saved |
+| `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
+| `half-deployed` | That achat opens although its script was missing at first. Nothing in the record leads to it, so it would always run anyway |
+| `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
+| `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |
+
+`stored-login` is apart from all this: it's for a new engine.
+
 ## When it found something
 
 Each issue has to be settled, also if the next round is good: that one holds answers back in another way, and may just not have hit it.

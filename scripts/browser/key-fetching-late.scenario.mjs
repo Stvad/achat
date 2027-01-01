@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
 import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
+export const everyFewHours = 'that nobody loses the login has random tests of the same orders (login-orders.fuzz.test.mjs)'
+
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
   serveWorker(answers, {changes: [['login', 'withinMs: 8000', 'withinMs: 3000'], ['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})

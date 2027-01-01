@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {alwaysTakePictures, chooseFiles, decrypted, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'what a browser doesn’t deliver goes out at the next start, which has fast tests (messageFirst.test.ts)'
+
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
 

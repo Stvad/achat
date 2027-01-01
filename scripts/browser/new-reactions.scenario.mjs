@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {onScreen, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'an extra that nobody depends on for hours'
+
 const LATER = 40
 
 export const run = async ({page, app, homeserver, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {

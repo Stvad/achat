@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, encryption, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'what’s sent and its warnings have fast tests (replies.test.ts, WarningWords.test.tsx)'
+
 const swipe = async (page, context, browserName, bubble) => {
   const {x, y, width, height} = await bubble.boundingBox()
   const [from, middle] = [Math.max(x + 10, 40), y + height / 2]

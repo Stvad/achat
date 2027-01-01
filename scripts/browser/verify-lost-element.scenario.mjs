@@ -5,6 +5,8 @@ import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {until, untilHeard} from './fixture.mjs'
 import {askOtherDevices, emojiOn, readsHistory, verificationStep} from './newcomer.mjs'
 
+export const everyFewHours = 'that one can start again has fast tests (verification.test.ts), and the recovery key helps meanwhile'
+
 const MATCH = {name: 'They match', exact: true}
 
 export const run = async ({page, app, alice, signIn, step}) => {

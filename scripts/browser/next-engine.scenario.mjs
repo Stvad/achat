@@ -7,6 +7,8 @@ import * as playwright from 'playwright'
 import {until} from './fixture.mjs'
 import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
+export const everyFewHours = 'which version opens, and that no older engine follows a newer one, has random tests (sw-shell.fuzz.test.mjs)'
+
 export const run = async ({page, browserName, app, gate, answers, signIn, unlock, step, shot}) => {
   const rooms = on => on.getByRole('link', {name: /Secret plans/}).waitFor()
   const running = () => page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src').slice('/assets/'.length))

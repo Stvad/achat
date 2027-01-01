@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {device, PASSWORD, until} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, makeKey, newDevice, openSetUp, register, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
+export const everyFewHours = 'that one can go on from wherever it stopped has random tests (recovery.fuzz.test.ts)'
+
 const givePassword = async page => {
   await page.getByLabel('Your account’s password').fill(PASSWORD)
   await page.getByRole('button', {name: 'Delete the old keys'}).click()

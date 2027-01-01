@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {chooseFiles, chooseLocation, eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until, untilAllSent} from './fixture.mjs'
 
+export const everyFewHours = 'that it’s sent into the thread has fast tests (engineChat.test.ts), and a fault in how it looks shows at once'
+
 const LONG = 70
 
 export const prepare = async context => {

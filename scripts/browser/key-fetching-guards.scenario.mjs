@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {hold, until} from './fixture.mjs'
 import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
 
+export const everyFewHours = 'whose key and text it is has fast tests (sw-fetch-key.fuzz.test.mjs)'
+
 /** In the page: another login's key store beside achat's, with a position that's `by` later. */
 const leaveAnother = async by => {
   const answer = request => new Promise((resolve, reject) => {

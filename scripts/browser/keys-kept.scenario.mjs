@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {until, untilKey} from './fixture.mjs'
 
+export const everyFewHours = 'that no key is lost has a test with the real engine (keysKept.test.ts)'
+
 /** In the page: up to where the engine has stored what came, and whether it has a key that's surely its sender's. */
 const storedPosition = async () => {
   const answer = request => new Promise((resolve, reject) => {

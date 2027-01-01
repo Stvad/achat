@@ -3,6 +3,8 @@
 import {hold, until} from './fixture.mjs'
 import {readClosed, sayer, serveWorker, signInWithTokens} from './keyWorker.mjs'
 
+export const everyFewHours = 'that nobody loses the login has random tests, also without the lock (login-orders.fuzz.test.mjs)'
+
 const PATIENT_MS = 120_000
 
 export const run = async world => {
