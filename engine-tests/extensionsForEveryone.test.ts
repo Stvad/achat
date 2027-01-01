@@ -1,6 +1,6 @@
 // An admin lets everyone in a conversation offer extensions there, and takes that back. The switch and its question are in src/features/extensions/extensions.test.tsx.
 import type {StateEvents} from 'matrix-js-sdk'
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
 
 const TYPE = 'dev.achat.room.extension'
@@ -30,4 +30,19 @@ it('lets someone without a role, and only for that, until it’s taken back, and
   expect((await rules()).events[TYPE]).toBe(50)
   await expect(offer('b')).rejects.toEqual(refused)
   await expect(roomExtensions.setForEveryone(his, true)).rejects.toThrow()
+})
+
+it('says when to ask again: right after a room is there the engine doesn’t have its roles yet, and later what everyone may do can change elsewhere', async () => {
+  const {alice, open, newRoom} = await people()
+  const {id: club} = await newRoom('Garden club')
+  const {chat, untilItHas} = await open()
+  /** As the page does it: only when something has changed. */
+  let shown: unknown
+  const ask = async () => { shown = [await chat.roomExtensions.forEveryone(club), await chat.roomExtensions.mayChange(club)] }
+  onTestFinished(chat.subscribe(() => void ask().catch(() => {})))
+  await untilItHas(club)
+  await soon(() => expect(shown).toEqual([{isOn: false, mayDecide: true}, true]))
+  const rules = await alice.getStateEvent(club, 'm.room.power_levels', '')
+  await alice.sendStateEvent(club, 'm.room.power_levels' as keyof StateEvents, {...rules, events: {...rules.events, [TYPE]: 0}} as never)
+  await soon(() => expect(shown).toEqual([{isOn: true, mayDecide: true}, true]))
 })

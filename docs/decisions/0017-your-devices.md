@@ -24,7 +24,7 @@ Rejected: accepting requests, as Element does, with a question that says who ask
 Seen while trying it on the test server:
 
 - Only the side that asked may begin the comparison. If both do at the same moment, the engine calls off both.
-- The engine also calls off two requests that are open at once. So achat takes back the new device's request, and waits for that, before it sends its own. If both devices ask at the same moment anyway, the one with the keys asks once more by itself. The signs of that aren't exact: rarely it asks again after a "No", or reads a crossing as a "No". Then "Try again" helps.
+- The engine also calls off two requests that are open at once. So achat takes back the new device's request, and waits for that, before it sends its own. If both devices ask at the same moment anyway, the one with the keys asks again by itself, up to twice: on a slow connection the first request can arrive after the news that it's called off, and the second one crosses with it. The signs of that aren't exact: rarely it asks again after a "No", or reads a crossing as a "No". Then "Try again" helps.
 - On a poor connection, messages can overtake each other. Then a request can be called off by the end of the one before, and "Ask again" appears. The last two messages are a case of their own, below.
 - The engine drops a request from a device whose keys it hasn't fetched yet, and nothing tells the device that asked. So after 15 seconds without an answer, achat offers "Ask again" there too. Not by itself, because that calls off the first request, which someone may be about to accept.
 - Element doesn't have the key for reminders, so it can't pass it on. Then Settings asks for the recovery key once. Between two achats it comes along.

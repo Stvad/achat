@@ -80,7 +80,7 @@ export const run = async ({browserName, page, context, app, bob, friend, roomId,
     }))
     await devtools.send('ServiceWorker.enable')
     const registrationId = await registered
-    // `getNotifications` now and then leaves one out. A tap can't be made from here, and only a real one may open a window.
+    // Whoever asks for them while one is being shown can have the browser forget it (public/sw/onScreen.js). A tap can't be made from here, and only a real one may open a window.
     await serviceWorker.evaluate(() => {
       const {registration, clients} = self
       const show = registration.showNotification.bind(registration)

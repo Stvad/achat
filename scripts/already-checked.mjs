@@ -12,7 +12,7 @@ const REPOSITORY = `${OWNER}/achat`
 const APP = process.env.APP_URL ?? 'https://achat.vlad-ccc.workers.dev'
 /** What starts the checks and sets their rules. Not the tests and what they use, which come with every feature.
  *  A second run would use the same files, so this is a precaution, against what behaves differently there. */
-const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|browser\/parts|already-checked)\.mjs$|(vite|vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
+const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|browser\/(parts|selection)|already-checked)\.mjs$|scripts\/browser\/touched\.json$|(engine-tests\/)?(vite|vitest|eslint)\.config\.\w+$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
 
 const readVersion = async () => (await (await fetch(`${APP}/version.txt`, {signal: AbortSignal.timeout(20_000)})).text()).trim()
 const readGitHub = async path => {
@@ -23,8 +23,7 @@ const readGitHub = async path => {
 }
 
 /** Why what checks this commit may not be what checked the code that's live, or null. */
-const findChange = async ({merged, read, readLive}) => {
-  const live = await readLive()
+const findChange = async ({merged, read, live}) => {
   if (!/^[0-9a-f]{40}$/.test(live)) return 'it isn’t clear what’s live'
   const {status, files} = await read(`compare/${live}...${merged}`)
   if (status !== 'ahead') return 'it doesn’t have all that’s live'
@@ -35,20 +34,28 @@ const findChange = async ({merged, read, readLive}) => {
 
 /** Whether all of these passed at the first try, and one of them was for `event`. That none left anything out
  *  is what the last job of check.yml sees to. */
-const havePassed = ({workflow_runs: all, total_count: count}, event) => {
+const havePassed = async ({workflow_runs: all, total_count: count}, event, isLive) => {
   const runs = all.filter(({conclusion}) => conclusion !== 'skipped') // as it is for a draft
-  return count === all.length && runs.some(run => run.event === event) && runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)
+  if (count !== all.length || !runs.every(run => run.conclusion === 'success' && run.run_attempt === 1)) return false
+  for (const run of runs) if (run.event === event && await hasEnough(run, isLive)) return true
+  return false
+}
+/** It may have left out browser tests that nothing touches since some commit (scripts/browser/selection.mjs). What came before that has to be
+ *  live: on main alone, it may have failed. */
+const hasEnough = async ({display_title: title}, isLive) => {
+  const [, all, since] = / · (?:(all)|since ([0-9a-f]{40}))$/.exec(title ?? '') ?? []
+  return !!all || (!!since && await isLive(since))
 }
 
 /** Why the checks of the commit itself aren't enough, or null. */
-const findOwn = async ({merged, read}) => {
+const findOwn = async ({merged, read, isLive}) => {
   const checks = await read(`actions/workflows/check.yml/runs?head_sha=${merged}&per_page=100`)
   // Not one for a pull request: that tests what merging the commit would make.
-  return havePassed(checks, 'workflow_dispatch') ? null : 'it hasn’t itself passed all checks'
+  return await havePassed(checks, 'workflow_dispatch', isLive) ? null : 'it hasn’t itself passed all checks'
 }
 
 /** Why those of the pull request that it came from aren't enough, or null. */
-const findByPull = async ({before, merged, read}) => {
+const findByPull = async ({before, merged, read, isLive}) => {
   const commit = await read(`git/commits/${merged}`)
   if (commit.parents[0]?.sha !== before) return 'the commit isn’t one step after what was there before'
   const number = /\(#(\d+)\)$/.exec(commit.message.split('\n', 1)[0])?.[1]
@@ -71,11 +78,14 @@ const findByPull = async ({before, merged, read}) => {
   if (tree.sha !== commit.tree.sha) return 'merging changed something'
   if (events.length >= 100 || events.some(({event}) => /^(base_ref_changed|automatic_base_change_succeeded)$/.test(event)) || pulls.length !== 1) return 'its checks may have been for another branch'
   if (!checks.workflow_runs.every(run => run.head_branch === branch && run.head_repository?.full_name === REPOSITORY)) return 'some checks weren’t for this pull request'
-  if (!havePassed(checks, 'pull_request')) return 'not all of its checks passed'
+  if (!await havePassed(checks, 'pull_request', isLive)) return 'not all of its checks passed'
   return null
 }
 
-const findReason = async input => {
+const findReason = async given => {
+  const live = await given.readLive()
+  const isLive = async commit => ['ahead', 'identical'].includes((await given.read(`compare/${commit}...${live}`)).status)
+  const input = {...given, live, isLive}
   const change = await findChange(input)
   if (change) return change
   const own = await findOwn(input)

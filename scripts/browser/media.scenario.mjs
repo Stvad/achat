@@ -6,6 +6,8 @@ import {dirname, join} from 'node:path'
 import {chooseFiles, hold, openRoom, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 import {jpeg as fromParis, png, pngText} from '../../src/chat/photos.testing.ts'
 
+export const everyFewHours = 'that a photo goes without its place, and hidden if it was, has fast tests (attachments.test.ts)'
+
 const decrypted = async (client, {url, key, iv}) => {
   const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
   const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
@@ -212,6 +214,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   const without = await sendFromParis(false)
   assert.ok(without.includes('2026:12:25 10:11:12') && !without.equals(Buffer.from(fromParis)), 'only the place goes')
   assert.ok((await sendFromParis(true)).equals(Buffer.from(fromParis)), 'the photo must go as it is when someone wants that')
+  await until('achat to hear of the choice', () => gate.heardOf(roomId, 'dev.achat.photo_location').at(-1)?.keep === true)
   await page.reload()
   await chooseFiles(page, [jpeg('later.jpg', Buffer.from(fromParis))])
   await until('the choice to be remembered', () => place.isChecked())

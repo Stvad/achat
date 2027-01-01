@@ -58,7 +58,15 @@ const once = <Known extends unknown[]>(find: (personId: string, ...known: Known)
 
 const NOBODY: ReadonlySet<string> = new Set()
 
-const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted, isOwnBridge: (server: string) => boolean): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
+/** What's known elsewhere in the chat. */
+interface Elsewhere {
+  /** Whether this person named that server as one of their own. */
+  isOwnBridge(server: string): boolean
+  /** Whether the list of rooms has what came while achat was closed or cut off. */
+  isLive(): boolean
+}
+
+const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted, {isOwnBridge, isLive}: Elsewhere): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
   /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
   const inviteToDirect = (roomId: string, personId: string) =>
     rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
@@ -121,10 +129,19 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
     })
   }
   const asEngine = once(findAsEngine)
+  const findDirect = async (personId: string, stateOf: StateOf) => {
+    const shared = await sharedWith(personId, stateOf)
+    return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? null
+  }
   const direct = once(async personId => {
     const stateOf = askOnce(rpc)
-    const shared = await sharedWith(personId, stateOf)
-    return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
+    const found = await findDirect(personId, stateOf)
+    if (found !== null) return found
+    if (isLive()) return asEngine(personId, stateOf)
+    // They may have begun a chat meanwhile, or this person on another device.
+    await until(isLive, PATIENCE_MS)
+    const askAgain = askOnce(rpc)
+    return await findDirect(personId, askAgain) ?? asEngine(personId, askAgain)
   })
   const starting = (personId: string, find: () => Promise<string>) => inviting([personId], userId, knowingRooms(listed, find))
   return {direct: personId => starting(personId, () => direct(personId)), asEngine: personId => starting(personId, () => asEngine(personId, askOnce(rpc)))}
@@ -181,8 +198,7 @@ const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], joins: 
   else if (refusal) throw another ? new Error('This invitation is gone already, but it stays in the list: it says that it takes the place of another room, and achat would leave that one, too.', {cause: refusal}) : notNow(refusal)
 }
 
-/** `isOwnBridge`: whether this person named that server as one of their own. */
-export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, isOwnBridge: (server: string) => boolean): ChatApi['joining'] & {
+export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, elsewhere: Elsewhere): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
   /** The same as `join`, if `mayJoin` still says yes right before. Null if not. */
@@ -194,7 +210,7 @@ export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onD
     addressIn,
     // This account is in the room, so its server knows it.
     linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
-    ...createDirect(rpc, userId, rooms, listed, unstarted, isOwnBridge),
+    ...createDirect(rpc, userId, rooms, listed, unstarted, elsewhere),
     group: createGroups(rpc, userId, listed, unstarted),
     invitation: async roomId => {
       const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)

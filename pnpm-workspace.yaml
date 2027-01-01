@@ -9,3 +9,8 @@ verifyDepsBeforeRun: warn
 allowBuilds:
   esbuild: true
   workerd: true
+
+# miniflare, which runs the Worker in tests, asks for exactly 8.23.1. Take this out once it asks for
+# 8.23.4 or a newer one.
+overrides:
+  miniflare>ws: ^8.23.4

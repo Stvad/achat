@@ -56,7 +56,7 @@ describe('reading the room', () => {
   it.each([
     ['of a kind we don’t know', {msgtype: 'm.location', body: 'here'}],
     ['that has words only for some apps', {msgtype: 'm.text', body: '', ...asHtml('words')}],
-    ['that is too long to give in full', {msgtype: 'm.text', body: 'x'.repeat(9000)}],
+    ['that is too long to give in full', {msgtype: 'm.text', body: 'x'.repeat(20_000)}],
   ])('can’t be sure of one %s', async (_, content) => {
     world.put(FRIEND, content)
     expect((await read()).messages).toMatchObject([{unsure: true}])

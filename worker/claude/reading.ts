@@ -2,7 +2,7 @@
 import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
 import {MOST_READ} from '../../shared/workshop'
-import {pictureOf, seenText, textOf, withoutInvisible} from './request'
+import {ownTextOf, pictureOf, seenText, textOf, withoutInvisible} from './request'
 import {RESULT} from './results'
 import type {Settings} from './settings'
 
@@ -53,9 +53,10 @@ const toMessage = (event: MatrixEvent, settings: Settings, pulls: Map<string, nu
   const {rel_type: relation, is_falling_back: isFallback, 'm.in_reply_to': answered} = fields(content['m.relates_to'])
   // Deleted, or an edit, which its message has already.
   if (event.type !== 'm.room.message' || typeof content.msgtype !== 'string' || relation === 'm.replace') return null
-  const text = textOf(content)
-  const seen = event.sender === settings.claude ? text : seenText(content, settings.claude)
-  const isWhole = seen !== null && seen.length < MOST_READ && (seen !== '' || FILES.includes(content.msgtype))
+  const isOwn = event.sender === settings.claude
+  const text = isOwn ? ownTextOf(content) : textOf(content)
+  const seen = isOwn ? text : seenText(content, settings.claude)
+  const isWhole = seen !== null && (isOwn || seen.length < MOST_READ) && (seen !== '' || FILES.includes(content.msgtype))
   const {event_id: answers} = fields(answered)
   const thread = threadOf(event)
   const {pull} = event.sender === settings.claude ? fields(event.original[RESULT]) : {}

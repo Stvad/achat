@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {openRoom, sendVoice, signOut, until} from './fixture.mjs'
 
+export const everyFewHours = 'playing voice messages: nothing gets lost'
+
 /** Keeps hold of the one audio element, which is never in the page. */
 export const prepare = context => context.addInitScript(() => {
   const {play} = HTMLMediaElement.prototype

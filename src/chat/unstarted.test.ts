@@ -37,7 +37,7 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
   })
 
   it('goes on in the same room when it’s tried again, which is in the list from then on', async () => {
-    const {chat, server} = await fail()
+    const {chat, server, rpc} = await fail()
     await chat.rooms()
     await wait(6)
     await expect(start(chat)).rejects.toThrow('doesn’t answer')
@@ -45,10 +45,65 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     expect(server.left, 'the time counts from the last try').toEqual([])
     server.theirs = true
     expect(await start(chat)).toBe(server.rooms[0].id)
+    expect(rpc.rooms.join, 'the engine knows it already').not.toHaveBeenCalled()
     expect(await chat.rooms()).toEqual([server.rooms[0].id])
     await wait(60)
     expect(server.left).toEqual([])
     expect(server.rooms).toHaveLength(1)
+  })
+
+  it('goes on in the same room at once, before the list has it', async () => {
+    const world = createServer()
+    const {server, rpc} = world
+    const heard = new Set<string>()
+    const chat = open(world, ({id}) => heard.has(id))
+    await expect(start(chat)).rejects.toThrow('doesn’t answer')
+    const [{id}] = server.rooms
+    server.theirs = true
+    expect(await start(chat)).toBe(id)
+    expect(rpc.rooms.join, 'so that the engine knows it').toHaveBeenCalledExactlyOnceWith({address: id, via: []})
+    heard.add(id)
+    expect(await chat.rooms()).toEqual([id])
+    await wait(60)
+    expect(server.left).toEqual([])
+    expect(server.rooms).toHaveLength(1)
+  })
+
+  it('makes no other while the server doesn’t say which rooms there are', async () => {
+    const {chat, server} = await fail()
+    server.theirs = true
+    server.answers = false
+    await expect(start(chat)).rejects.toThrow('The server didn’t say whether this chat was begun already.')
+    expect(server.rooms).toHaveLength(1)
+    server.answers = true
+    expect(await start(chat)).toBe(server.rooms[0].id)
+  })
+
+  it.each([
+    ['refuses to say what’s in it', async () => { throw refusal(403) }],
+    ['never says what’s in it', () => new Promise<never>(() => {})],
+  ])('says so in plain words, and can be tried again, if the server %s', async (_, says) => {
+    const {chat, server, rpc} = await fail()
+    server.theirs = true
+    rpc.room_state.fullState.mockImplementationOnce(says)
+    const trying = expect(start(chat)).rejects.toThrow('The server didn’t say whether this chat was begun already.')
+    await wait(0.5)
+    await trying
+    expect(await start(chat)).toBe(server.rooms[0].id)
+  })
+
+  it('isn’t gone on in if it was closed for a newer one', async () => {
+    const {chat, server} = await fail()
+    server.add(server.rooms[0], 'm.room.tombstone')
+    server.theirs = true
+    expect(await start(chat)).not.toBe(server.rooms[0].id)
+  })
+
+  it('is gone on in although the list has it without its name', async () => {
+    const {chat, server} = await fail()
+    server.rooms[0].name = 'Empty Room'
+    server.theirs = true
+    expect(await start(chat)).toBe(server.rooms[0].id)
   })
 
   it('is known after achat was closed, for trying again and for leaving it', async () => {
@@ -102,7 +157,7 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     expect(world.server.rooms).toHaveLength(1)
   })
 
-  it('has its second room left too, if the engine took too long to say which rooms there are', async () => {
+  it('is gone on in too if the engine takes too long to say which rooms there are', async () => {
     const world = await fail()
     close()
     let isListed = false
@@ -110,11 +165,11 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
     const trying = expect(start(again)).rejects.toThrow('doesn’t answer')
     await wait(0.1)
     await trying
-    expect(world.server.rooms).toHaveLength(2)
+    expect(world.server.rooms).toHaveLength(1)
     isListed = true
     expect(await again.rooms()).toEqual([])
     await wait(11)
-    expect(world.server.left).toHaveLength(2)
+    expect(world.server.left).toEqual([world.server.rooms[0].id])
   })
 
   it('isn’t left for a while after a try that took long', async () => {
@@ -410,6 +465,104 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
   })
 })
 
+describe('a chat that was begun, though achat never heard so', () => {
+  const lose = async () => {
+    const world = createServer()
+    const {server, rpc} = world
+    server.theirs = true
+    const make = rpc.rooms.createDm.getMockImplementation()!
+    rpc.rooms.createDm.mockImplementationOnce(async given => {
+      await make(given)
+      throw new Error('no connection')
+    })
+    const chat = open(world)
+    await expect(chat.direct(BEA)).rejects.toThrow('no connection')
+    return {...world, chat, begun: server.rooms[0]}
+  }
+
+  it.each(['invite', 'join'])('is gone on in although something was written there, if their membership is “%s”', async membership => {
+    const {chat, server, begun} = await lose()
+    server.member(begun, BEA, membership)
+    server.add(begun, UNREADABLE, {}, null, BEA)
+    expect(await chat.direct(BEA)).toBe(begun.id)
+    expect(server.rooms).toHaveLength(1)
+  })
+
+  it('isn’t gone on in if they have declined', async () => {
+    const {chat, server, begun} = await lose()
+    await wait(0.1)
+    server.member(begun, BEA, 'leave')
+    expect(await chat.direct(BEA)).not.toBe(begun.id)
+  })
+
+  it('isn’t gone on in if they are banned there', async () => {
+    const {chat, server, begun} = await lose()
+    server.member(begun, BEA, 'ban')
+    expect(await chat.direct(BEA)).not.toBe(begun.id)
+  })
+
+  it('isn’t gone on in if somebody else is there', async () => {
+    const {chat, server, begun} = await lose()
+    server.member(begun, CLEO, 'join')
+    expect(await chat.direct(BEA)).not.toBe(begun.id)
+  })
+
+  it('goes before a room to which they were never invited', async () => {
+    const world = createServer()
+    const {server} = world
+    const heard = new Set<string>()
+    const chat = open(world, ({id}) => heard.has(id))
+    await expect(chat.direct(BEA)).rejects.toThrow('doesn’t answer')
+    // The first was in use when it was tried again.
+    server.add(server.rooms[0], UNREADABLE, {}, null)
+    server.theirs = true
+    const second = await chat.direct(BEA)
+    server.rooms[0].events.pop()
+    expect(second).toBe(server.rooms[1].id)
+    expect(await chat.direct(BEA)).toBe(second)
+  })
+})
+
+it('finds the chat with somebody again that the engine couldn’t list as one with them, also after a restart', async () => {
+  const world = createServer()
+  world.server.theirs = true
+  const made = await open(world).direct(BEA)
+  close()
+  await wait(60)
+  const chat = open(world)
+  expect(await chat.rooms()).toEqual([made])
+  expect(await chat.direct(BEA)).toBe(made)
+  expect(world.server.rooms).toHaveLength(1)
+})
+
+it('asks about no other room to find that one again, and finds it although making it took long', async () => {
+  const world = createServer()
+  const {server, rpc} = world
+  server.theirs = true
+  const make = rpc.rooms.createDm.getMockImplementation()!
+  rpc.rooms.createDm.mockImplementationOnce(async given => {
+    await wait(5)
+    return make(given)
+  })
+  const chat = open(world)
+  const made = await chat.direct(BEA)
+  const other = server.make({name: 'Everybody'})
+  rpc.room_state.fullState.mockClear()
+  expect(await chat.direct(BEA)).toBe(made)
+  expect(rpc.room_state.fullState).not.toHaveBeenCalledWith({room_id: other.id})
+})
+
+it('asks nothing about public rooms, which can be big', async () => {
+  const world = createServer()
+  const {server, rpc} = world
+  const chat = open(world)
+  await expect(chat.direct(BEA)).rejects.toThrow('doesn’t answer')
+  const big = server.make({name: 'Everybody', isPublic: true})
+  server.theirs = true
+  expect(await chat.direct(BEA)).toBe(server.rooms[0].id)
+  expect(rpc.room_state.fullState).not.toHaveBeenCalledWith({room_id: big.id})
+})
+
 it('leaves other rooms alone that this person is alone in', async () => {
   const world = createServer()
   const {server} = world
@@ -506,7 +659,7 @@ it('tells a group for oneself, made just before, from one of the same name that 
   expect(world.server.left).toEqual([world.server.rooms[1].id])
 })
 
-it('keeps both if a group for oneself was made whose answer got lost', async () => {
+it('keeps a group for oneself whose answer got lost, also after trying in vain to begin the same with somebody', async () => {
   const world = createServer()
   world.rpc.rooms.create.mockImplementationOnce(async ({name}) => {
     world.server.make({name})
@@ -518,7 +671,8 @@ it('keeps both if a group for oneself was made whose answer got lost', async () 
   late.add(world.server.last().id)
   await expect(chat.group(holiday)).rejects.toThrow()
   late.clear()
-  expect(await chat.rooms()).toHaveLength(2)
+  expect(world.server.rooms).toHaveLength(1)
+  expect(await chat.rooms()).toEqual([world.server.rooms[0].id])
   await wait(60)
   expect(world.server.left).toEqual([])
 })
@@ -539,6 +693,17 @@ it('makes one group when it’s asked for again while the first request hangs', 
   expect(server.rooms).toHaveLength(1)
 })
 
+it('never takes a group of another name for it, made elsewhere at that time, of which the list hasn’t heard', async () => {
+  const world = createServer()
+  const other = world.server.make({name: 'Work'})
+  const chat = open(world, () => false)
+  await expect(chat.group(holiday)).rejects.toThrow()
+  world.server.theirs = true
+  expect(await chat.group(holiday)).toBe(world.server.rooms[1].id)
+  expect(world.server.rooms[0]).toBe(other)
+  expect(world.server.rooms).toHaveLength(2)
+})
+
 it('tells an encrypted group from one of the same name that isn’t', async () => {
   const world = createServer()
   const chat = open(world)
@@ -556,6 +721,9 @@ it('asks the server nothing about rooms while nothing failed', async () => {
   await chat.rooms()
   expect(world.rpc.room_state.fullState).not.toHaveBeenCalled()
   expect(localStorage).toHaveLength(0)
+  await chat.direct(CLEO)
+  await chat.direct(BEA)
+  expect(world.server.asked).toBe(0)
 })
 
 it('asks only about rooms that could be one, and once is enough for each that isn’t', async () => {

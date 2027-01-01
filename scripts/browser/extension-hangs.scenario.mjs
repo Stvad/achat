@@ -36,6 +36,8 @@ export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEff
   ]
 }`
 
+export const everyFewHours = '?safe helps meanwhile'
+
 const CODE = `/** @name Hangs */
 export default ({textLinksFacet}) => textLinksFacet.of({id: 'hangs', find: () => { for (;;); }})`
 

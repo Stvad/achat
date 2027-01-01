@@ -1,7 +1,7 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
 // the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import {workOnLeft, type Door} from '../../merge/door'
-import {markOfRoom} from '../../shared/workshop'
+import {MOST_SAID, markOfRoom} from '../../shared/workshop'
 import type {Database} from '../database'
 import {appTokens, parseApp} from './app'
 import {answer, ask} from './asking'
@@ -42,7 +42,8 @@ export const CHECK_UP = '7 * * * *'
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const MAX_WEBHOOK = 1_000_000
-const MAX_REPORT = 32_000
+/** What a session says at once, though JSON can write a character with six. */
+const MAX_REPORT = 6 * MOST_SAID + 10_000
 const MIN_READ_KEY = 32
 
 /** Null until all secrets are set: without them the feature is off. */

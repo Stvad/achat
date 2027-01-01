@@ -1,7 +1,7 @@
 // One device with achat on it, without a browser. achat's own code runs unchanged, with the real engine and against a real homeserver: the page's part without its
 // screens, and the worker. Each has a world of its own here, with what a browser would give it. What's stored belongs to the device, and stays.
 import {Storage, Window} from 'happy-dom'
-import {type Bundles, ORIGIN, readEngine} from './bundle.ts'
+import {type Bundles, ORIGIN, readModule} from './bundle.ts'
 import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
@@ -55,7 +55,7 @@ export const createDevice = (bundles: Bundles) => {
     const underWay = new Set<Request>()
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
-      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readEngine(), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
+      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readModule(request.url.split('/').at(-1)!), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
       if (!connection) throw new TypeError('Failed to fetch')
       const mine = input instanceof Request ? [input, request] : [request]
       mine.forEach(one => underWay.add(one))
@@ -152,14 +152,12 @@ export const createDevice = (bundles: Bundles) => {
     }
   }
 
-  /** Search in encrypted rooms has a worker of its own, which isn't here: the engine gets no answer from it. */
+  /** The engine's, or the one with its search index, which is only in memory here. */
   const createWorker = (url: URL) => {
-    const isEngine = url.pathname.endsWith('/worker.ts')
     let isOver = false
     const outside = {
       onmessage: null as ((event: {data: unknown}) => void) | null, onerror: null as ((event: {message: string}) => void) | null,
       postMessage: (data: unknown, transfer: Transferable[] = []) => {
-        if (!isEngine) return transfer.forEach(port => (port as MessagePort).close())
         const copy = structuredClone(data, {transfer})
         setImmediate(() => { if (!isOver) (inside.world.onmessage as (event: {data: unknown}) => void)({data: copy}) })
       },
@@ -175,7 +173,7 @@ export const createDevice = (bundles: Bundles) => {
       },
       close: () => outside.terminate(),
     })
-    if (isEngine) inside.run(bundles.worker)
+    inside.run(url.pathname.endsWith('/searchWorker.ts') ? bundles.searchWorker : bundles.worker)
     return outside
   }
 

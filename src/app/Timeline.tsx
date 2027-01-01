@@ -342,7 +342,6 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useWhenSent(roomId, isOld ? wholeChat : chat, () => {
     if (isOld) return toSent()
     callOff()
-    finish()
   })
   // Each says that the person has done something here.
   const goToNewest = useCallback(() => {
@@ -403,10 +402,11 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useLayoutEffect(() => {
     if (sentKind === undefined) return
     setJustSent(null)
-    clearLine(sentKind !== 'm.notice') // which can be an extension's, that answers by itself
+    const isDone = clearLine(sentKind !== 'm.notice') // which can be an extension's, that answers by itself
     stay()
     goToBottom()
-  }, [sentKind, goToBottom, clearLine, stay])
+    if (isDone) finish()
+  }, [sentKind, goToBottom, clearLine, stay, finish])
 
   return (
     <div className="timeline-frame">
