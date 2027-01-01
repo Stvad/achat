@@ -576,6 +576,14 @@ describe('for an extension that a conversation has', () => {
     expect(sent.mock.calls).toEqual([[CLAUDES, {body: shown}]])
   })
 
+  it('says where the new version has to be shared, by name if that’s known', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect(page.textContent).toContain('someone who may change the extensions of “Friends” shares it there.')
+    await act(async () => pointing.set({roomId: '!gone:x', id: 'cake', name: 'Cake', source: '/** @name Cake */'}))
+    expect(page.textContent).toContain('someone who may change the extensions of that chat shares it there.')
+  })
+
   it('doesn’t send what Claude would get only the beginning of', async () => {
     await draw(null)
     await suggest('/** @name Cake */')

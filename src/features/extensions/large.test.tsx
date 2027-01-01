@@ -201,7 +201,7 @@ describe('the colours of code', () => {
 
 it('says what can’t be seen in code also while that’s folded, and how much it is', async () => {
   await draw(<Code source={`a\u200b\n${'x'.repeat(5000)}`} isFolded />)
-  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'Code, 2 lines, 5 KB. This code has 1 invisible character. It’s marked there'])
+  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'Code, 2 lines, 5 KB. This code has 1 invisible character. It’s marked in the code by its number'])
   await press('Show code')
   expect([page.querySelector('pre')!.textContent.length, button('Hide code')!.getAttribute('aria-expanded')]).toEqual([5008, 'true'])
   await press('Hide code')

@@ -7,7 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
-import {Code, NO_CODE, PANEL, Theirs} from './Shown'
+import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 
 /** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. */
@@ -62,7 +62,7 @@ export const WhatHappens = ({offering: {room, there, error}, offered: {name, ins
   return (
     <>
       <p>{same ? 'This chat already has this version, so nothing is sent.'
-        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
+        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, sent by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
           : 'The chat gets a message. Each person decides whether to turn it on.'}</p>
       <p>For you it’s on at once, and works only there.{insteadOf && ' The one that’s only yours goes, on all of your devices.'}</p>
       {isAnother && <p>This chat has several with this name already. Yours is added as another one.</p>}
@@ -70,7 +70,7 @@ export const WhatHappens = ({offering: {room, there, error}, offered: {name, ins
       <p className="quiet">Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work.</p>
       {!same && <>
         {writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
-        <p>Check the code first. It can contain private things, such as the name or address of a chat.</p>
+        <p>{CHECK_FIRST}</p>
         <p><WhoReads room={room} what="All of this code" /></p>
       </>}
     </>

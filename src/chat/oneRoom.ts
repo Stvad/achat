@@ -128,7 +128,7 @@ const removeReminder: Instead<ChatApi['reminders']['remove']> = (whole, has) => 
   await whole.reminders.remove(id)
 }
 const itsSearch: Instead<ChatApi['search']['messages']> = (whole, {check, roomIds}) => async (text, {roomId = roomIds.length === 1 ? roomIds[0] : undefined} = {}) => {
-  if (roomId === undefined) throw new Refusal('This extension is only for some conversations, so it has to say in which one to search.')
+  if (roomId === undefined) throw new Refusal('This extension is only for some chats, so it has to say in which one to search.')
   check(roomId)
   return whole.search.messages(text, {roomId})
 }
@@ -193,9 +193,9 @@ export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi =>
   const known = byRooms.get(key)
   if (known) return known
   const isAbout = (first: unknown) => roomIds.includes((typeof first === 'object' && first !== null ? (first as {roomId?: unknown}).roomId : first) as string)
-  const check = (first: unknown) => { if (!isAbout(first)) throw new Refusal('This extension can’t reach another conversation.') }
+  const check = (first: unknown) => { if (!isAbout(first)) throw new Refusal('This extension can’t reach another chat.') }
   const partOf = (given: Record<string, unknown>, scopes: Scopes, path = 'chat'): Record<string, unknown> => Object.fromEntries(Object.entries(scopes).flatMap(([name, scope]): [string, unknown][] => {
-    const never = () => new Refusal(`This extension is only for some conversations, so it can’t use ${path}.${name}.`)
+    const never = () => new Refusal(`This extension is only for some chats, so it can’t use ${path}.${name}.`)
     // Before it's read: another extension's limit can throw for what's closed to all (`allowedOf`).
     if (scope === 'never') return [[name, () => { throw never() }]]
     if (scope === 'neverLater') return [[name, () => Promise.reject(never())]]

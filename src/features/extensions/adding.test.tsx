@@ -119,6 +119,9 @@ it('begins with the text box where the person writes it, or had begun to change 
   await press('Cancel')
   await openSent()
   await press('Edit the code')
+  expect([button('Undo my changes'), button('Cancel')], 'there are none').toEqual([undefined, undefined])
+  await press('Back')
+  await press('Edit the code')
   await type(`${CODE}\n// not so`)
   await press('Undo my changes')
   expect(page.querySelector('pre'), 'folded, with how much it is').toBeNull()
@@ -246,6 +249,22 @@ it('has the way past the code only while that’s open, for the next code, too',
   await press('Edit the code')
   await press('Next')
   expect(button('Skip to the end')).toBeUndefined()
+})
+
+it('has the way past a long comparison, too, as long as that’s there', async () => {
+  const changed = (lines: number) => `${CODE}\n${Array.from({length: 200}, (_, i) => `// ${i < lines ? 'another ' : ''}${i}\n`).join('')}`
+  await extensions.own.put({name: 'Quiet', source: changed(0), rooms: null}, 'one')
+  await open()
+  await press('New version')
+  await type(changed(5))
+  await press('Next')
+  expect([page.querySelector('.changes') === null, button('Skip to the end')], 'a short one needs none').toEqual([false, undefined])
+  await press('Back')
+  await type(changed(100))
+  await press('Next')
+  expect(button('Skip to the end')).toBeDefined()
+  await choose('Another one beside it')
+  expect([page.querySelector('.changes'), button('Skip to the end')]).toEqual([null, undefined])
 })
 
 it('leaves the focus on what comes next, for keys and screen readers', async () => {
@@ -659,7 +678,7 @@ describe('long code that isn’t added yet', () => {
     await press('Add an extension')
     await type(`${CODE}\n${'x\u200b\n'.repeat(1001)}`)
     await press('Next')
-    expect(page.textContent).toContain('This code has 1,001 invisible characters. They’re marked in it')
+    expect(page.textContent).toContain('This code has 1,001 invisible characters. They’re marked in the code by their numbers')
     await press('Show code')
     expect([page.querySelectorAll('mark').length, page.querySelector('pre')!.textContent.split('\u200b').length]).toEqual([0, 1002])
     await act(async () => watched.forEach(come => come()))

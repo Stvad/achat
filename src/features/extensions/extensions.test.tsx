@@ -670,7 +670,7 @@ describe('a new version in a conversation', () => {
     list = [one('b', '$3')]
     await press('Update')
     expect(put).not.toHaveBeenCalled()
-    expect(page.textContent).toContain('Ann shared another version here since you started.')
+    expect(page.textContent).toContain('Since you started, this chat got another version, sent by Ann.')
     expect([page.querySelector('del')!.textContent, page.querySelector('ins')!.textContent]).toEqual(['Removed:   \'theirs\',', 'Added:   \'mine\','])
     await press('Update')
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)
@@ -782,6 +782,7 @@ describe('new versions that needn’t ask', () => {
   it.each<[string, () => void, string]>([
     ['nobody is verified', () => { trusts = {} }, 'This works only with people you’ve verified.'],
     ['nobody else may change it', () => { who = [person('@me:x', 'Me', true)] }, 'Only you can change extensions in this chat.'],
+    ['not even they may change it', () => { who = [] }, 'Nobody can change extensions in this chat at the moment.'],
   ])('can’t be chosen if %s', async (_, given, words) => {
     await on()
     given()
@@ -858,6 +859,17 @@ describe('new versions that needn’t ask', () => {
     expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: [ROOM]}])
     expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(sources.$1)
     expect(extensions.state(ROOM, list[0]).kind).toBe('off')
+  })
+
+  it.each([false, true])('say that the one before was off, unless they go back to their own of it, which goes on: %s', async isOwn => {
+    await on()
+    await take()
+    await comes()
+    const [news] = extensions.own.ofRooms.taking.news()
+    vi.spyOn(extensions.own.ofRooms.taking, 'news').mockReturnValue([{...news, wasOff: true, isOwn}])
+    await showPanel()
+    const says = ['and it’s off. The chat’s next versions ask you first.', 'If you go back, only that one does.'].map(words => page.textContent!.includes(words))
+    expect([...says, button('Go back to the version before (off)') !== undefined]).toEqual([!isOwn, isOwn, !isOwn])
   })
 
   it('are told also while the page is open, once the conversation has none any more, and after “Always ask me first”', async () => {

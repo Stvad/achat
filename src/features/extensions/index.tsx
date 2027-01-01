@@ -210,7 +210,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
         <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
           {theirs instanceof Error ? <p><b>Someone shared another version here since you started, {theirs instanceof Larger ? `which is ${inMB(theirs.size)}, so achat hasn’t downloaded it` : 'and achat couldn’t read it'}.</b> Yours hasn’t been sent yet. If you go on, yours replaces theirs.</p> : theirs ? <>
-            <p><b><Theirs text={theirs.writtenBy} /> shared another version here since you started.</b> Yours hasn’t been sent yet. If you go on, yours replaces theirs.</p>
+            <p><b>Since you started, this chat got another version, sent by <Theirs text={theirs.writtenBy} />.</b> Yours hasn’t been sent yet. If you go on, yours replaces theirs.</p>
             <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}
           <Code source={source} isFolded />

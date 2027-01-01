@@ -26,16 +26,17 @@ const People = ({all}: {all: readonly Pick<RoomPerson, 'id' | 'name'>[]}) => (
   <ul className="people-told">{all.map(({id, name}) => <li key={id}><Theirs text={name} /> <small className="quiet"><Theirs text={id} /></small></li>)}</ul>
 )
 
-/** Who else may change what the conversation has, and which of them the person has verified. Null if that can't be found out. */
-const useWhoMay = (roomId: string): {verified: readonly RoomPerson[]; others: readonly RoomPerson[]} | null | undefined => {
+/** Who may change what the conversation has: whether the person may, and which of the others they've verified. Null if that can't be found out. */
+const useWhoMay = (roomId: string): {isMine: boolean; verified: readonly RoomPerson[]; others: readonly RoomPerson[]} | null | undefined => {
   const chat = useWholeChat()
   const [found, setFound] = useState<ReturnType<typeof useWhoMay>>()
   useEffect(() => {
     let left = false
     const look = async () => {
-      const may = (await chat.roomExtensions.whoMayChange(roomId)).filter(({me}) => !me)
+      const all = await chat.roomExtensions.whoMayChange(roomId)
+      const may = all.filter(({me}) => !me)
       const trust = await Promise.all(may.map(({id}) => inTime(chat.identities.look(id), SOON_MS).then(identity => identity.trust, () => null)))
-      return {verified: may.filter((_, i) => trust[i] === 'verified'), others: may.filter((_, i) => trust[i] !== 'verified')}
+      return {isMine: all.length > may.length, verified: may.filter((_, i) => trust[i] === 'verified'), others: may.filter((_, i) => trust[i] !== 'verified')}
     }
     inTime(look(), 2 * SOON_MS).then(who => left || setFound(who), error => {
       console.warn('Who may change the extensions of a conversation isn’t known', error)
@@ -72,7 +73,7 @@ const Question = ({roomId, extension, offered: {name, source, version}, onDone}:
       </> : known !== version ? <p>{known ? 'The server now calls this a different version than when you turned it on. So achat can’t tell which one you have, and has to ask you about new ones.' : 'Turn this extension off and on again first. Then achat knows for sure which version you have.'}</p>
         : who === null ? <p>achat couldn’t find out who may change extensions in this chat. Try again later.</p>
         : who.others.length ? <><p>This works only with people you’ve verified. You haven’t verified those who may change extensions in this chat:</p><People all={who.others} /></>
-          : <p>Only you can change extensions in this chat.</p>}
+          : <p>{who.isMine ? 'Only you can change extensions in this chat.' : 'Nobody can change extensions in this chat at the moment.'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onDone}>{isPossible ? 'Always ask me' : 'Close'}</button>
@@ -137,6 +138,7 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
   const [before, now] = [known && codes.get(known), codes.get(hash)]
   const {name} = readClaims(now ?? before ?? '')
   const isOther = isUntold && known !== hash
+  const isOffThen = wasOff && !isOwn // their own isn't touched
   return (
     <section className="asked" aria-label="Updated without asking">
       <p><b>{name ? <>“<Theirs text={name} />”</> : 'An extension'}{isElsewhere && <> in “<Theirs text={nameOf(roomId)} />”</>} got {came.length === 1 ? 'a new version' : `${came.length} new versions`} without asking you, as you chose.</b>{isWaiting && ' The last one isn’t running on this device yet, because you’ve chosen since then to be asked.'}</p>
@@ -146,11 +148,11 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
       {!isUntold ? <p>You have a different version now.</p> : !before || !now ? <p>achat can’t show what changed, because this device doesn’t have {before ? 'the new code' : 'the version you last looked at'}.</p>
         : known === hash ? <p>The code is the same again as in the version you last looked at.</p> : <Changes before={before} now={now} since="the version you last looked at" otherwise={<Code source={now} />} />}
       {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
-        : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself. The chat’s next versions ask you first.`}</p>}
+        : `${isOffThen ? 'If you go back, you’ll have the version before, just for yourself, and it’s off.' : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself.`} The chat’s next versions ask you first.`}</p>}
       {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>It can’t reply by itself until you allow that for this version.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Go back to the version before{wasOff && ' (off)'}</button> : <span />}
+        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Go back to the version before{isOffThen && ' (off)'}</button> : <span />}
         {!isWaiting && (now || !isUntold || !isOn) && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>OK</button>}
       </div>
     </section>
