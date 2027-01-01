@@ -969,6 +969,17 @@ describe('what isn’t on the device when achat can’t go on', () => {
     expect([offered(), mayInterrupt()]).toEqual([[], true])
   })
 
+  it('leaves no question of a login that has ended', async () => {
+    await open()
+    const {ask} = await import('./ask')
+    let asking!: Promise<boolean>
+    await act(async () => { asking = ask({title: 'Leave “Lake”?', yes: 'Leave'}) })
+    expect(asked()).toBe('Leave “Lake”?')
+    await endLogin()
+    expect([asked(), await asking]).toEqual([null, false])
+    account.signedIn = true
+  })
+
   it('isn’t held on to once somebody is signed in again', async () => {
     await open()
     const {stayOpen, mayInterrupt} = await import('./stayOpen')

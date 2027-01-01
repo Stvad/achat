@@ -147,7 +147,21 @@ describe('what changes while it’s open', () => {
     expect([sheet(), other.mock.calls]).toEqual([null, [[false]]])
   })
 
-  it('does nothing for what’s gone by the time that it’s put together, also after a yes', async () => {
+  it('isn’t asked for what’s gone by the time that it’s put together', async () => {
+    let askHere!: ReturnType<typeof useAsk>
+    const Asks = () => {
+      askHere = useAsk()
+      return null
+    }
+    await act(async () => root.render(<Asks />))
+    const text = Promise.withResolvers<Question>()
+    const answered = await begin(() => askHere(() => text.promise))
+    await act(async () => root.render(null))
+    await act(async () => text.resolve(LEAVE))
+    expect([asked(), answered.mock.calls]).toEqual([null, [[false]]])
+  })
+
+  it('nor is anything done then after a yes', async () => {
     let askHere!: ReturnType<typeof useAsk>
     const Asks = () => {
       askHere = useAsk()
