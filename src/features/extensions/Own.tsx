@@ -1,17 +1,18 @@
 import {useEffect, useRef, useState, type MouseEvent} from 'react'
-import {useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
+import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {leaveScreen} from '@/app/leave'
 import {panelHref, routeBefore, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
+import {refusalOf} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -20,13 +21,14 @@ import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed} from './useCodes'
 import {AllThatCame} from './Taking'
+import {unsentCode, useUnsentCode} from './unsent'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {fromOf, isFromSame} from './versions'
 
 export const SCREEN = 'extensions'
 /** Where code waits that isn't added yet. */
-const [PART, PLACE] = ['extension', 'own']
+const PLACE = 'own'
 
 /** Again whenever the account's list changes, too. It stays what it is during a tap, because buttons stand below all of it. */
 const useOwn = () => {
@@ -141,11 +143,12 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 
 /** Opens the page with this code filled in, and who it's from. Nothing is on until the person has seen it there. */
 export const fillIn = ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly OwnExtension[], {source, from, insteadOf, here, updating}: Pick<Unsent, 'source' | 'from' | 'insteadOf' | 'here' | 'updating'>) => {
-  const waiting = drafts.saved(PART).get(PLACE) as Partial<Unsent> | undefined
-  if (waiting && isWritten(waiting) && waiting.source !== source && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
+  const unsent = unsentCode(drafts)
+  const waiting = unsent.now(PLACE) as Partial<Unsent> | 'later' | undefined
+  if (waiting && (waiting === 'later' || (isWritten(waiting) && waiting.source !== source)) && !confirm('There’s other code that you haven’t added yet. Put this in its place?')) return
   const sameName = own.filter(({name}) => name === readClaims(source).name)
   const [before] = sameName.length === 1 ? sameName : []
-  drafts.save(PART, PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
+  unsent.save(PLACE, {source, replacing: before?.id ?? null, rooms: before?.rooms ?? null, from, insteadOf, here, ...(updating && {updating, forWhom: 'all', rooms: [updating.roomId]})} satisfies Unsent)
   location.hash = screenHref(SCREEN, String(Date.now())) // another address each time, for when the page is open already
 }
 
@@ -217,6 +220,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const here = known.find(({id}) => id === unsent.here)?.id ?? null
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
+    const why = refusalOf(source)
+    if (why) throw new Error(why)
     setLooking(true)
   })
   /** One of a conversation that they'd have besides, as it is by now, which can be a newer version. */
@@ -352,7 +357,7 @@ export const OwnExtensions = () => {
   const {safe} = useExtensions()
   const {drafts} = useWholeChat()
   const {own, readable, asking, list, inRooms} = useOwn()
-  const [unsent, setUnsent] = useKept<Unsent>(PART, PLACE, isWritten)
+  const {value: unsent, set: setUnsent, isKept} = useUnsentCode<Unsent>(PLACE, isWritten)
   const inOrder = useOrder(list)
   const roomsInOrder = useOrder(inRooms.map(carried => ({id: own.ofRooms.idOf(carried.roomId, carried), carried})))
   /** What takes the focus once somebody is done: the one they've added, or the button for adding if they didn't. */
@@ -367,15 +372,16 @@ export const OwnExtensions = () => {
   }
   const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onDone={added => {
     setNext({added})
-    const kept = drafts.saved(PART).get(PLACE)
-    if (kept === undefined || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
+    const kept = unsentCode(drafts).now(PLACE)
+    if (kept === undefined || kept === unsent || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
   }} />
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
-      {add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
+      {unsent && !isKept && <NotKept />}
+      {unsent === undefined ? <p className="quiet" role="status">One moment…</p> : add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
       <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
-      {!unsent && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
+      {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
       {inOrder.map(extension => <One key={extension.id} extension={extension} isNext={next?.added === extension.id} onReplace={() => begin({source: '', replacing: extension.id, rooms: extension.rooms})} />)}
       {roomsInOrder.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
       <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}

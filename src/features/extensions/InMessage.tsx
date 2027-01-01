@@ -1,8 +1,9 @@
-import {useMemo, type ReactNode} from 'react'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {besidesQuotes, extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
+import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
 import {Back} from './Back'
 import {fillIn, SCREEN} from './Own'
@@ -10,11 +11,18 @@ import {OFF, PANEL, Theirs} from './Shown'
 import {useCodes, useMayChange} from './useCodes'
 import {standingOf} from './versions'
 
+/** What a message brings. */
+interface Brought {
+  name: string | null
+  /** Whether code that the person has is the same. `code` is null if it isn't on this device. */
+  isSame(hash: string, code: string | null): boolean
+  /** Of a file only its name and hash are known until somebody wants to see it. */
+  source: string | (() => Promise<string>)
+}
 /** The one with this name that the person has, their own or one of a conversation, and what the message's code is to that.
  *  Undefined until that's known, and null if there's none. */
-const useStanding = (source: string, message: Message) => {
+const useStanding = ({name, isSame}: Brought, message: Message) => {
   const {own} = useExtensions()
-  const name = useMemo(() => readClaims(source).name, [source])
   const opened = own.ofRooms.opened()
   /** Not once the conversation has another one, or none. */
   const inRooms = own.ofRooms.on().filter(({roomId, id, eventId}) => opened.get(roomId)?.some(each => each.id === id && each.eventId === eventId) ?? true)
@@ -23,14 +31,15 @@ const useStanding = (source: string, message: Message) => {
   const named = codes ? all.filter(({carried, hash}) => !carried || readClaims(codes.get(hash) ?? '').name === name) : []
   const theirOwn = named.filter(({carried}) => !carried)
   const sameName = theirOwn.length ? theirOwn : named
-  const same = named.find(({hash}) => isSameCode(codes?.get(hash) ?? '', source))
+  const isIt = ({hash}: {hash: string}) => isSame(hash, codes?.get(hash) ?? null)
+  const same = named.find(isIt)
   const extension = same ?? (sameName.length === 1 ? sameName[0] : null) // with several, there's no telling which one this is a version of
   const may = useMayChange(extension?.carried && !same ? extension.carried.roomId : null)
   if (!all.length) return null
   if (!codes || may === undefined) return undefined
   if (!extension || !may) return null
   const {carried} = extension
-  const standing = standingOf(source, message, extension, codes.get(extension.hash) ?? null)
+  const standing = standingOf(isIt(extension), message, extension)
   const {kind} = carried ? own.ofRooms.state(carried.roomId, {...carried, addedBy: ''}) : own.state(extension.id)
   return standing === 'another' ? null : {extension, name: name!, state: kind, standing}
 }
@@ -38,20 +47,34 @@ const useStanding = (source: string, message: Message) => {
 const WORDS = {same: 'You have this version', changed: 'You have this version, with your own changes', older: 'You have a newer version'}
 const NOT_WORKING = ['slow', 'broken', 'failed']
 
-const Version = ({source, message}: {source: string; message: Message}) => {
+const Version = ({brought, message, words}: {brought: Brought; message: Message; words: string}) => {
   const chat = useWholeChat()
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
-  const found = useStill(useStanding(source, message))
-  const {senderName, senderId, roomId, trustIssue, body, mine, sentAt, edited} = message
-  const button = (label: ReactNode) => <button className="chip" onClick={() => fillIn(chat, own.list(), {
-    source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(body), original: source, sentAt, isMessageChanged: edited},
+  const found = useStill(useStanding(brought, message))
+  const {senderName, senderId, roomId, trustIssue, mine, sentAt, edited} = message
+  const {busy, error, attempt} = useAttempt()
+  /** Whoever has gone elsewhere while a file was fetched stays there. */
+  const isHere = useRef(false)
+  useEffect(() => {
+    isHere.current = true
+    return () => { isHere.current = false }
+  }, [])
+  const open = (source: string) => fillIn(chat, own.list(), {
+    source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
     updating: found?.extension.carried ? {roomId: found.extension.carried.roomId, id: found.extension.id} : undefined,
-  })}>{label}</button>
-  if (!found) return <p className="extension-version" data-unknown={found === undefined || undefined}>{button('Look at this extension')}</p>
+  })
+  const {source} = brought
+  const press = () => (typeof source === 'string' ? open(source) : void attempt(async () => {
+    const code = await source()
+    if (isHere.current) open(code)
+  }))
+  const button = (label: ReactNode) => <button className="chip" disabled={busy} onClick={press}>{busy ? 'One moment…' : label}</button>
+  const problem = error && <span className="error" role="alert">{error}</span>
+  if (!found) return <p className="extension-version" data-unknown={found === undefined || undefined}>{button('Look at this extension')}{problem}</p>
   const {standing, state, name, extension: {carried, id}} = found
   const there = carried && <> in “<Theirs text={nameOf(carried.roomId)} />”</>
-  if (standing === 'newer' || standing === 'unsure') return <p className="extension-version">{button(<>{standing === 'newer' ? 'Update' : 'Look at this version of'} “<Theirs text={name} />”{there}</>)}</p>
+  if (standing === 'newer' || standing === 'unsure') return <p className="extension-version">{button(<>{standing === 'newer' ? 'Update' : 'Look at this version of'} “<Theirs text={name} />”{there}</>)}{problem}</p>
   const isSame = standing === 'same'
   const endsMore = own.answers.rooms(id).length > 0 || own.waitingIn(id).length > 0 // which only their page says
   return (
@@ -59,12 +82,37 @@ const Version = ({source, message}: {source: string; message: Message}) => {
       <span>{WORDS[standing]}{there}{isSame && OFF.includes(state) ? '. It’s off' : isSame && NOT_WORKING.includes(state) ? ', but it doesn’t work' : ''}.</span>
       {!isSame ? button('Look at this one') : <a className="chip" href={carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN)}>{carried ? 'Its extensions' : 'Your extensions'}</a>}
       {isSame && !carried && !endsMore && <Back id={id} />}
+      {problem}
     </p>
   )
 }
 
-/** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
-export const InMessage = ({message}: {message: Message}) => {
-  const [source, another] = useMemo(() => extensionsIn(message.body), [message.body])
-  return source !== undefined && another === undefined && <Version source={source} message={message} />
+/** The one that a message brings as a file, or null. */
+const useInFile = (message: Message): Brought | null => {
+  const {extensionFiles} = useWholeChat()
+  const [found, setFound] = useState<Brought | null>(null)
+  const {id, eventId} = message
+  useEffect(() => {
+    let left = false
+    extensionFiles.in(message).then(about => left || setFound(about && {name: about.name, isSame: hash => hash === about.hash, source: () => extensionFiles.load(message)}),
+      error => console.warn('Whether a file is an extension isn’t known', error))
+    return () => { left = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extensionFiles, id, eventId])
+  return found
 }
+const InFile = ({message}: {message: Message}) => {
+  const words = message.caption ?? ''
+  const brought = useInFile(message)
+  return brought && !extensionsIn(words).length && <Version brought={brought} message={message} words={words} />
+}
+const InText = ({message, message: {body}}: {message: Message}) => {
+  const brought = useMemo((): Brought | null => {
+    const [source, another] = extensionsIn(body)
+    return source === undefined || another !== undefined ? null : {name: readClaims(source).name, isSame: (_, code) => code !== null && isSameCode(code, source), source}
+  }, [body])
+  return brought && <Version brought={brought} message={message} words={body} />
+}
+
+/** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
+export const InMessage = ({message}: {message: Message}) => (message.kind === 'm.file' ? <InFile message={message} /> : <InText message={message} />)

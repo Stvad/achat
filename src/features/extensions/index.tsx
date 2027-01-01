@@ -1,9 +1,10 @@
 import {useEffect, useState} from 'react'
-import {useChat, useChatData, useExtensions, useKept, useStill, useWholeChat} from '@/app/context'
+import {useChat, useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
 import {useSettled} from '@/app/settled'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
+import {refusalOf} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
@@ -12,13 +13,14 @@ import {inTime, SOON_MS} from './inTime'
 import {AllThatCame, Taking} from './Taking'
 import {useAgreed, useMayChange} from './useCodes'
 import {useIsUnverified} from './useIsUnverified'
+import {useUnsentCode} from './unsent'
 import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
 import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
-import {Claim, Code, CodeField, Danger, DangerAsBefore, Named, NO_NAME, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, DangerAsBefore, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, WORDS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -150,7 +152,7 @@ interface Unsent {
 }
 const isWritten = ({source, replacing}: Partial<Unsent>) => typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string')
 
-const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDone}: {roomId: string; unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
+const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChange, onDone}: {roomId: string; unsent: Unsent; isKept: boolean; onChange: (unsent: Unsent) => void; onDone: () => void}) => {
   const chat = useChat()
   const extensions = useExtensions()
   const {busy, error, attempt} = useAttempt()
@@ -159,6 +161,8 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
   const have = useAgreed(replacing === null || staysOff ? undefined : extensions.own.ofRooms.idOf(roomId, {id: replacing}))
   const look = () => attempt(async () => {
     if (!readClaims(source).name) throw new Error(NO_NAME)
+    const why = refusalOf(source)
+    if (why) throw new Error(why)
     setLooking(true)
   })
   /** One that somebody else put there meanwhile, which the person has to see before theirs takes its place. */
@@ -185,6 +189,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, onChange, onDon
   })
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
+      {!isKept && <NotKept />}
       {looking ? (
         <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
@@ -222,10 +227,11 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const carried = useStill(useCarried(roomId))
   const inOrder = useOrder(carried)
   const mayChange = useStill(useMayChange(roomId) ?? false)
-  const [unsent, setUnsent] = useKept<Unsent>('extension', roomId, isWritten)
+  const {value: unsent, set: setUnsent, isKept} = useUnsentCode<Unsent>(roomId, isWritten)
   const settled = useSettled<HTMLDivElement>() // what goes brings the next one under the finger
   const settledAfter = useSettled<HTMLDivElement>()
-  if (unsent) return <Add roomId={roomId} unsent={unsent} onChange={setUnsent} onDone={() => setUnsent(null)} />
+  if (unsent === undefined) return <p className="quiet pad" role="status">One moment…</p>
+  if (unsent) return <Add roomId={roomId} unsent={unsent} isKept={isKept} onChange={setUnsent} onDone={() => setUnsent(null)} />
   return (
     <div className="extensions" {...settled}>
       <p>An extension is a small program that changes achat in one conversation, for those who turn it on.{!extensions.own.asking() && ' Your yes or no counts on all of your devices.'}{!carried.length && ' This one has none.'}</p>

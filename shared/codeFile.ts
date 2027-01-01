@@ -16,8 +16,9 @@ const inMB = (bytes: number) => `${(Math.ceil(bytes / 100_000) / 10).toLocaleStr
 export const refusalOf = (source: string): string | null => {
   const size = sizeOf(source)
   if (size > MOST_IN_FILE) return `This is too long: ${inMB(size)}, and ${inMB(MOST_IN_FILE)} is the most.`
-  let unseen = 0
-  for (const _ of source.matchAll(UNSEEN)) if (++unseen > MOST_UNSEEN) return `This has more than ${MOST_UNSEEN.toLocaleString('en')} characters that can’t be seen, so nobody could read it.`
+  const unseen = source.matchAll(UNSEEN)
+  let count = 0
+  while (!unseen.next().done) if (++count > MOST_UNSEEN) return `This has more than ${MOST_UNSEEN.toLocaleString('en')} characters that can’t be seen, so nobody could read it.`
   return null
 }
 

@@ -1,6 +1,6 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
@@ -456,4 +456,50 @@ it('says that the version before was off, and leaves it off', async () => {
   await press('Back to the one you had before, which was off')
   await until(() => expect(page.textContent).toContain('That’s the one you had before.'))
   expect(extensions.own.isOn(extensions.own.list()[0])).toBe(false)
+})
+
+describe('long code that isn’t added yet', () => {
+  const LONG = `${CODE}\n//${'x'.repeat(60_000)}`
+  const settle = () => until(() => expect(page.textContent).not.toContain('One moment'))
+  const again = async () => {
+    drafts = device.reopen()
+    await open()
+    await settle()
+  }
+
+  it('is there again after achat was closed, as it was sent or as it was changed, and gone once that’s called off', async () => {
+    fillIn(makeChat(), extensions.own.list(), {source: LONG, from: {...FROM, original: LONG}})
+    await clock.pass(10)
+    expect(JSON.stringify([...drafts.saved('extension')]).length, 'what the person decided needs room there, too').toBeLessThan(200)
+    await again()
+    expect(page.querySelector('pre')!.textContent).toBe(LONG)
+    expect(page.textContent).toContain('From a message ofAnn@ann:x')
+    await press('Change the code')
+    await type(`${LONG}\n// mine`)
+    await clock.pass(10)
+    await again()
+    expect(page.querySelector('textarea')!.value).toBe(`${LONG}\n// mine`)
+    await press('Cancel')
+    await again()
+    expect([page.querySelectorAll('textarea').length, device.isEmpty()]).toEqual([0, true])
+  })
+
+  it('says so if the device has no room for it', async () => {
+    device.fill()
+    await open()
+    await press('Add an extension')
+    await type(LONG)
+    await until(() => expect(page.textContent).toContain('This code isn’t kept on this device'))
+    await type(CODE)
+    expect(page.textContent).not.toContain('isn’t kept')
+  })
+
+  it('isn’t shown at all if nobody could look through it', async () => {
+    await open()
+    await press('Add an extension')
+    await type(`${CODE}${'\u200b'.repeat(10_001)}`)
+    await press('Next')
+    expect(page.querySelector('[role=alert]')!.textContent).toContain('characters that can’t be seen')
+    expect(button('Turn on')).toBeUndefined()
+  })
 })

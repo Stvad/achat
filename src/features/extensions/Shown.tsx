@@ -71,6 +71,9 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
   <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
 )
 
+/** About code that's written and not added yet. */
+export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>
+
 /** What the extension did wrong, if anything. */
 export const Notes = ({state}: {state: ExtensionState}) => {
   if (state.kind === 'failed' || state.kind === 'broken') return <Claim title="What went wrong"><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></Claim>

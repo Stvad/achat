@@ -443,6 +443,12 @@ export interface OwnExtensionList {
   items: readonly OwnExtension[]
 }
 
+/** As the message with the file says. `load` gives no code with another name or hash. */
+export interface ExtensionInFile {
+  name: string
+  hash: string
+}
+
 /** What's known of a version without its code. */
 export interface ExtensionAbout {
   /** SHA-256 of its code. `load` gives no other. */
@@ -1068,6 +1074,15 @@ export interface ChatApi {
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
+  }
+  /** Messages that bring an extension as a file, because it's too long for their text (src/chat/extensionFiles.ts). */
+  extensionFiles: {
+    /** What a message says of the one that it brings. Null if it brings none. */
+    in(message: Message): Promise<ExtensionInFile | null>
+    /** Fetches its code. Rejects if that's anything else than the message says. */
+    load(message: Message): Promise<string>
+    /** `words` are for apps that don't know of extensions. Resolves once it's sent. */
+    send(roomId: string, extension: {source: string; words: string}): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

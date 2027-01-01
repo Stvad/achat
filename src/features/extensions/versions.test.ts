@@ -1,5 +1,6 @@
 import {expect, it} from 'vitest'
 import type {ExtensionCode, OwnExtension} from '@/chat/api'
+import {isSameCode} from '../../../shared/extension'
 import {isFromSame, isNextOf, standingOf, type Standing} from './versions'
 
 const CODE = '/** @name Quiet */\nexport default () => []\n// End\n'
@@ -21,7 +22,7 @@ it.each<[string, Partial<typeof sent>, OwnExtension['from'], string | null, Stan
   ['from oneself, when nobody knows whose they have', {senderId: '@me:x', mine: true}, null, 'other', 'unsure'],
   ['when nobody knows since when they have it', {sentAt: 11}, {...from, sentAt: undefined}, 'other', 'unsure'],
 ])('says what a message has: %s', (_, over, theirs, have, standing) => {
-  expect(standingOf(CODE, {...sent, ...over}, {from: theirs}, have)).toBe(standing)
+  expect(standingOf(have !== null && isSameCode(have, CODE), {...sent, ...over}, {from: theirs})).toBe(standing)
 })
 
 it('takes only the same sender for the same, and only when both are sure', () => {

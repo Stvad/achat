@@ -8,14 +8,18 @@ export interface Part {
 /** What's shown of a comparison: the changes with some lines around them, and how many lines were left out between two of these. */
 export type Piece = readonly Part[] | {leftOut: number}
 
-/** More than this takes too long, and memory. It's two versions of 2000 lines without a common beginning or end. */
-const MOST_COMPARED = 4_000_000
+/** Pairs of lines that are compared at once, and in all. More takes too long, and memory: the first is two stretches of 2000 lines. */
+const [MOST_AT_ONCE, MOST_IN_ALL] = [4_000_000, 16_000_000]
 /** In a longer line, nobody finds what changed. */
 const LONGEST_LINE = 400
 const AROUND = 3
 
 const lengthOf = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length + 1, 0)
-const joined = (steps: readonly {kind: Part['kind']; line: string}[]): Part[] => {
+interface Step {
+  kind: Part['kind']
+  line: string
+}
+const joined = (steps: readonly Step[]): Part[] => {
   const parts: {kind: Part['kind']; lines: string[]}[] = []
   for (const {kind, line} of steps) {
     const last = parts.at(-1)
@@ -26,14 +30,14 @@ const joined = (steps: readonly {kind: Part['kind']; line: string}[]): Part[] =>
 }
 
 /** The longest row of lines that both have. What moved is gone in one place and new in the other. */
-const between = (before: readonly string[], now: readonly string[]): Part[] => {
+const between = (before: readonly string[], now: readonly string[]): Step[] => {
   const width = now.length + 1
-  /** How many lines both have in common from here on. No version has 65536 lines. */
+  /** How many lines both have in common from here on. Never 65536 with so few pairs. */
   const common = new Uint16Array((before.length + 1) * width)
   for (let i = before.length - 1; i >= 0; i--) for (let j = now.length - 1; j >= 0; j--) {
     common[i * width + j] = before[i] === now[j] ? common[(i + 1) * width + j + 1] + 1 : Math.max(common[(i + 1) * width + j], common[i * width + j + 1])
   }
-  const steps: {kind: Part['kind']; line: string}[] = []
+  const steps: Step[] = []
   let [i, j] = [0, 0]
   while (i < before.length || j < now.length) {
     if (i < before.length && j < now.length && before[i] === now[j]) {
@@ -43,21 +47,76 @@ const between = (before: readonly string[], now: readonly string[]): Part[] => {
     } else if (j === now.length || (i < before.length && common[(i + 1) * width + j] >= common[i * width + j + 1])) steps.push({kind: 'gone', line: before[i++]})
     else steps.push({kind: 'new', line: now[j++]})
   }
-  return joined(steps)
+  return steps
+}
+
+/** Pairs of the same line that's there only once in each, as many as come in the same order in both. */
+const landmarks = (before: readonly string[], now: readonly string[]): [number, number][] => {
+  /** Where each line is, or -1 if it's there several times. */
+  const placesIn = (lines: readonly string[]) => {
+    const places = new Map<string, number>()
+    lines.forEach((line, i) => places.set(line, places.has(line) ? -1 : i))
+    return places
+  }
+  const [old, next] = [placesIn(before), placesIn(now)]
+  const pairs = [...old].flatMap(([line, i]): [number, number][] => (i >= 0 && (next.get(line) ?? -1) >= 0 ? [[i, next.get(line)!]] : []))
+  /** The pair that ends the best row of each length so far, and for each pair the one before it. */
+  const [ends, previous]: [number[], number[]] = [[], []]
+  pairs.forEach(([, j], nth) => {
+    let [low, high] = [0, ends.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (pairs[ends[middle]][1] < j) low = middle + 1
+      else high = middle
+    }
+    previous[nth] = low ? ends[low - 1] : -1
+    ends[low] = nth
+  })
+  const row: [number, number][] = []
+  for (let nth = ends.at(-1) ?? -1; nth >= 0; nth = previous[nth]) row.push(pairs[nth])
+  return row.reverse()
+}
+
+/** Large code is cut at its landmarks, and what's between two of them compared by itself. Null if that's still too much. */
+const inPieces = (before: readonly string[], now: readonly string[], mostAtOnce: number): Step[] | null => {
+  let left = MOST_IN_ALL
+  const steps: Step[] = []
+  const same = (lines: readonly string[]) => lines.forEach(line => steps.push({kind: 'same', line}))
+  const go = (old: readonly string[], next: readonly string[]): boolean => {
+    const shorter = Math.min(old.length, next.length)
+    const start = inCommon(shorter, nth => old[nth] === next[nth])
+    const end = inCommon(shorter - start, nth => old.at(-1 - nth) === next.at(-1 - nth))
+    const [a, b] = [old.slice(start, old.length - end), next.slice(start, next.length - end)]
+    same(old.slice(0, start))
+    const pairs = a.length * b.length
+    if (pairs <= Math.min(mostAtOnce, left)) {
+      left -= pairs
+      between(a, b).forEach(step => steps.push(step))
+    } else {
+      const found = landmarks(a, b)
+      if (!found.length) return false
+      let [i, j] = [0, 0]
+      for (const [atOld, atNext] of found) {
+        if (!go(a.slice(i, atOld), b.slice(j, atNext))) return false
+        same([a[atOld]])
+        ;[i, j] = [atOld + 1, atNext + 1]
+      }
+      if (!go(a.slice(i), b.slice(j))) return false
+    }
+    same(old.slice(old.length - end))
+    return true
+  }
+  return go(before, now) ? steps : null
 }
 
 /**
  * What changed from one version to the next. The parts in a row are all of both: without those that are new it's the old
  * version, and without those that are gone the new one. Null if somebody would see less in it than in all of the code.
  */
-export const compare = (before: string, now: string): readonly Part[] | null => {
-  const [old, next] = [before.split('\n'), now.split('\n')]
-  const shorter = Math.min(old.length, next.length)
-  const start = inCommon(shorter, nth => old[nth] === next[nth])
-  const end = inCommon(shorter - start, nth => old.at(-1 - nth) === next.at(-1 - nth))
-  const [oldMiddle, nextMiddle] = [old.slice(start, old.length - end), next.slice(start, next.length - end)]
-  if (oldMiddle.length * nextMiddle.length > MOST_COMPARED) return null
-  const parts = [{kind: 'same' as const, lines: old.slice(0, start)}, ...between(oldMiddle, nextMiddle), {kind: 'same' as const, lines: old.slice(old.length - end)}].filter(({lines}) => lines.length)
+export const compare = (before: string, now: string, mostAtOnce = MOST_AT_ONCE): readonly Part[] | null => {
+  const steps = inPieces(before.split('\n'), now.split('\n'), mostAtOnce)
+  if (!steps) return null
+  const parts = joined(steps)
   const [same, changed] = [parts.filter(({kind}) => kind === 'same'), parts.filter(({kind}) => kind !== 'same')]
   const isLittleLeft = lengthOf(same.flatMap(({lines}) => lines)) * 5 < now.length
   return isLittleLeft || changed.some(({lines}) => lines.some(({length}) => length > LONGEST_LINE)) ? null : parts

@@ -60,6 +60,7 @@ const quiet = (): ChatApi => ({
   },
   roomExtensions: {list: none, open: none, mayChange: none, whoMayChange: none, forEveryone: none, setForEveryone: none, current: none, load: none, look: none, put: none, remove: none},
   ownExtensions: {list: none, update: none, load: none, isKept: none, save: none, forget: none, dropUnreadable: none},
+  extensionFiles: {in: none, load: none, send: none},
   search: {messages: none, index: none},
   spaces: {list: none, invitations: none, create: none, roomsIn: none, allowed: none, add: none, remove: none},
   notifications: {session: 'session', register: none, unregister: none, isRegistered: none, registeredKeys: none, areRead: none},
