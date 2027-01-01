@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {encryption, fillSignIn, inConversation, until} from './fixture.mjs'
 
+export const everyFewHours = 'which chat has the text box has fast tests (typeAnywhere.test.tsx)'
+
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Canoe', invite: [bob.getUserId()], initial_state: [encryption]})
   await bob.joinRoom(id)

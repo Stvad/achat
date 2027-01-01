@@ -24,7 +24,8 @@ beforeEach(() => {
   }
 })
 const LIVE = 'c'.repeat(40)
-const run = over => ({run_attempt: 1, event: 'pull_request', conclusion: 'success', head_branch: 'claude/emoji', head_repository: {full_name: 'Stvad/achat'}, ...over})
+const SINCE = 'd'.repeat(40)
+const run = over => ({display_title: 'Bigger emoji · all', run_attempt: 1, event: 'pull_request', conclusion: 'success', head_branch: 'claude/emoji', head_repository: {full_name: 'Stvad/achat'}, ...over})
 const list = (...runs) => ({total_count: runs.length, workflow_runs: runs})
 const RUNS = 'actions/workflows/check.yml/runs?event=pull_request&head_sha=head&per_page=100'
 const read = async path => {
@@ -50,7 +51,24 @@ describe('a deploy checks again', () => {
     expect(await why()).toBeNull()
   })
 
+  it('nor when browser tests were left out that nothing touches since something that’s live', async () => {
+    for (const status of ['ahead', 'identical']) {
+      github[RUNS] = list(run({display_title: `Bigger emoji · since ${SINCE}`}))
+      github[`compare/${SINCE}...${LIVE}`] = {status}
+      expect(await why()).toBeNull()
+    }
+  })
+
   it.each([
+    ['browser tests were left out that nothing touches since something that isn’t live yet, and may have failed', () => {
+      github[RUNS] = list(run({display_title: `Bigger emoji · since ${SINCE}`}))
+      github[`compare/${SINCE}...${LIVE}`] = {status: 'behind'}
+    }],
+    ['its run doesn’t say whether any were left out', () => (github[RUNS] = list(run({display_title: 'Bigger emoji · all right'})))],
+    ['only the title of the pull request says that none were', () => {
+      github[RUNS] = list(run({display_title: `Emoji · all · since ${SINCE}`}))
+      github[`compare/${SINCE}...${LIVE}`] = {status: 'diverged'}
+    }],
     ['it was only ever a draft', () => (github[RUNS] = list(run({conclusion: 'skipped'})))],
     ['something else was merged since the branch took main in', () => (github['compare/before...head'].status = 'diverged')],
     ['merging gave other code than the branch had', () => (github['git/commits/merged'].tree = {sha: 'other'})],
@@ -109,8 +127,8 @@ describe('a commit that was checked itself', () => {
 describe('a commit, however it was checked,', () => {
   beforeEach(() => checkedItself())
 
-  it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/browser/parts.mjs', 'scripts/already-checked.mjs',
-    'vite.config.ts', 'vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
+  it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/browser/parts.mjs', 'scripts/browser/selection.mjs', 'scripts/browser/touched.json', 'scripts/already-checked.mjs',
+    'vite.config.ts', 'vitest.config.ts', 'engine-tests/vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
     github[CHANGES].files.push({filename, status: 'modified'})
     expect(await why()).toContain(filename)
   })

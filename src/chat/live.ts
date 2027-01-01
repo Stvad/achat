@@ -55,14 +55,15 @@ export const createLive = (core: ChatCore) => {
       const newest = () => room.items.findLast(({event_id, is_own}) => event_id !== null && !is_own)?.event_id
       return (async () => {
         await room.opened
-        const before = newest()
+        const [before, finds] = [newest(), room.finds]
         for (;;) {
           const answered = await answer()
           const left = (ms: number) => (since === answered ? Math.max(0, answered + ms - Date.now()) : 0)
           // Other things change too, such as who has read something.
           while (newest() === before && left(ARRIVES_MS)) await room.changesWithin(left(ARRIVES_MS))
           while (left(LONGEST_MS) && await room.changesWithin(QUIET_MS));
-          if (since === answered) return await room.whole() || newest() !== before
+          // It can have been found already, and then have fallen behind again, as when the connection was gone for a moment.
+          if (since === answered) return await room.whole() || room.finds > finds || newest() !== before
         }
       })()
     },

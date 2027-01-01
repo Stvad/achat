@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {fillSignIn, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'an extra while writing'
+
 export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Exams', invite: [bob.getUserId()]}) // not encrypted, or this device would have to be unlocked first
   await bob.joinRoom(roomId)

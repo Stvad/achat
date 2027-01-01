@@ -1,7 +1,7 @@
 // Shows notifications and takes them down so that none stays behind without its data, on which a tap does nothing. Why Chrome on Android makes that
 // hard: docs/architecture.md, "Taking one down".
 {
-  const {pause, openWindows} = self.notes
+  const {pause, within, openWindows} = self.notes
   /** Until one has surely arrived. A guess with room to spare: nothing says when. */
   const ARRIVES_MS = 3000
   /** What's noted with one has to be said before anybody knows how long the browser takes to answer. */
@@ -10,6 +10,10 @@
   const {userAgentData} = self.navigator
   const isAndroid = userAgentData?.platform === 'Android'
   const canStayBehind = isAndroid
+  /** Chromium on computers deletes what it has noted of a notification if anybody lists them, also a page, before it's on the screen. Nobody finds
+   *  it any more then, to change it or take it down, and a tap on it does nothing. */
+  const canBeForgotten = !!userAgentData && !isAndroid
+  const LISTS_MS = 1000
 
   /** By tag, those that this service worker has shown. It never outlives the browser, so the browser can take them down. */
   const shown = new Map()
@@ -50,6 +54,8 @@
 
   self.onScreen = {
     show,
+    /** For one that was just shown. Not if the browser doesn't say in time what's there. */
+    isForgotten: async tag => canBeForgotten && (await within(LISTS_MS, self.registration.getNotifications({tag})))?.length === 0,
     /** Chrome asks for no notification for a push while achat is visible (`push_messaging_notification_manager.cc`). Safari does. */
     needsNoneWhileVisible: !!userAgentData,
     /** Whether all that a notification says can be seen. Others than Android show a few lines. */
