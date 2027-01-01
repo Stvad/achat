@@ -4,7 +4,7 @@ import {standIn} from '@/chat/chat.testing'
 import {readTaken} from './taking'
 
 const made = (n: number, over: Partial<ExtensionCode> = {}): ExtensionCode => ({
-  source: `/** @name v${n} */`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
+  source: `/** @name v${n} */`, hash: `code ${n}`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
   isAsWritten: true, writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...over,
 })
 let messages: Record<string, ExtensionCode>
@@ -13,11 +13,12 @@ beforeEach(() => {
   messages = Object.fromEntries([1, 2, 3, 4].map(n => [`$${n}`, made(n)]))
   trust = 'verified'
 })
+const found = (eventId: string) => {
+  if (!messages[eventId]) throw new Error('not there')
+  return messages[eventId]
+}
 const chat = standIn({
-  roomExtensions: {load: async (_: string, {eventId}: {eventId: string}) => {
-    if (!messages[eventId]) throw new Error('not there')
-    return messages[eventId]
-  }},
+  roomExtensions: {load: async (_: string, {eventId}: {eventId: string}) => found(eventId), look: async (_: string, {eventId}: {eventId: string}) => found(eventId)},
   identities: {look: async () => ({trust, unconfirmed: []})},
 })
 const take = (n: number, had = 1, people = ['@june:x']) => readTaken(chat, '!a:x', {id: 'x', eventId: `$${n}`, addedBy: '@june:x'}, {people, version: `hash ${had}`})

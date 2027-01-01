@@ -59,14 +59,15 @@ const chat = standIn({
   },
   version: () => version, room: (id: string) => ({id, name: 'Lunch', encrypted}), get drafts() { return drafts },
   ownExtensions: {
-    list: () => account, load: async () => { throw new Error('not there') }, save: async () => {}, forget: async () => {},
+    list: () => account, load: async () => { throw new Error('not there') }, isKept: async () => false, save: async () => {}, forget: async () => {},
     update: async (make: (now: OwnExtensionList | null) => OwnExtensionList | null) => { account = make(account ?? null) ?? account },
   }, rooms: () => [], identities: {of: () => trust && {trust, unconfirmed: []}, look: async (id: string) => ({trust: trusts[id] ?? 'none', unconfirmed: []})}, people: {inRoom: async () => who},
   roomExtensions: {
     list: () => list, current: async () => list, mayChange: async () => mayChange, put, whoMayChange: async () => who, forEveryone: async () => everyone, setForEveryone,
-    load: async (_: string, {eventId}: RoomExtension): Promise<ExtensionCode> => ({source: sources[eventId], writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]}),
+    load: async (_: string, {eventId}: RoomExtension) => codeOf(eventId), look: async (_: string, {eventId}: RoomExtension) => codeOf(eventId),
   },
 })
+const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], hash: await hashOf(sources[eventId]), writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
 let hashing = 0
 const settle = () => act(async () => {

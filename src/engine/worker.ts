@@ -5,6 +5,7 @@ import {addToDirectChats} from './directChats'
 import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
+import {isMediaThere} from './mediaThere'
 import {askForNewestMembers} from './memberList'
 import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
@@ -120,6 +121,8 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
+    case 'hasMedia':
+      return {value: await isMediaThere(request.address, () => borrowLogin({besideEngine: true}), usual)}
     case 'attachment':
       deliveries.announce(request.size, request.mayFollow)
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)

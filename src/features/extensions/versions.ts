@@ -1,4 +1,4 @@
-import type {ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
+import type {ExtensionAbout, ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
 import {beginningOf, isSameCode} from '../../../shared/extension'
 
 type From = OwnExtension['from']
@@ -27,8 +27,8 @@ export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name:
 export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
 
 /** The same for one of a conversation, as far as the messages say: whether the writer is verified has to be asked besides. `had` is
- *  the code that they had on, and `old` the message that it was from. */
-export const isNextOf = (had: string, old: ExtensionCode, now: ExtensionCode): boolean => {
+ *  the hash of the code that they had on, and `old` the message that it was from. */
+export const isNextOf = (had: string, old: ExtensionAbout, now: ExtensionCode): boolean => {
   const [before, next] = [old, now].map(code => fromOf({id: code.writer.id, name: ''}, {...code, isUnverified: false}))
-  return old.source === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange && now.isAsWritten
+  return old.hash === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange && now.isAsWritten
 }

@@ -48,9 +48,9 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     try {
       const had = await inTime(extensions.own.ofRooms.agreedBefore(roomId, extension), SOON_MS).catch(() => null)
       const [code, old] = await Promise.all([
-        chat.roomExtensions.load(roomId, extension), had && inTime(chat.roomExtensions.load(roomId, {...extension, eventId: had.eventId}), SOON_MS).catch(() => null),
+        chat.roomExtensions.load(roomId, extension), had && inTime(chat.roomExtensions.look(roomId, {...extension, eventId: had.eventId}), SOON_MS).catch(() => null),
       ])
-      setShown({extension, code, before: had && {...had, isNext: had.isLast && !!old && isNextOf(had.source, old, code)}, approved: await extensions.approved(roomId, extension), swapped: await extensions.isSwapped(roomId, extension, code.source, code.version)})
+      setShown({extension, code, before: had && {...had, isNext: had.isLast && !!old && isNextOf(had.hash, old, code)}, approved: await extensions.approved(roomId, extension), swapped: await extensions.isSwapped(roomId, extension, code.source, code.version)})
     } catch (e) {
       setProblem((e as Error).message)
     }

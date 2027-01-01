@@ -1057,7 +1057,7 @@ it('gives what they had on in a conversation until it got another version, for c
   await own.ofRooms.turnOn(ROOM, first, 'code')
   expect(await own.ofRooms.agreedBefore(ROOM, first), 'it’s that one still').toBeNull()
   own.ofRooms.run(ROOM, [second])
-  expect(await own.ofRooms.agreedBefore(ROOM, second)).toEqual({eventId: '$1', source: 'code', isOwn: false, isLast: true})
+  expect(await own.ofRooms.agreedBefore(ROOM, second)).toEqual({eventId: '$1', source: 'code', hash: await hashOf('code'), isOwn: false, isLast: true})
   await own.put(put('code'), 'mine')
   expect((await own.ofRooms.agreedBefore(ROOM, second))!.isOwn).toBe(true)
   expect(own.ofRooms.isRefused(ROOM, second)).toBe(false)
@@ -1704,4 +1704,67 @@ it('starts nothing again on the device where achat got stuck in it, when another
   here.own.turnOn(shownIn(here))
   await settle()
   expect((await phone.open()).runs()).toEqual(['code'])
+})
+
+describe('long code, which the account has as a file', () => {
+  const LONG = `long ${'x'.repeat(50_000)}`
+  const poll = {id: 'poll', eventId: '$1', addedBy: '@bob:x'}
+  const places = () => [...account.server.code.keys()]
+
+  it('comes back by itself once a device that has it is opened, and until then another one says what’s the matter', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    const [at] = places().slice(-1)
+    account.server.lost.add(at)
+    const {own} = await tablet.open()
+    expect([own.state('one').kind, account.server.lost.size]).toEqual(['lost', 1])
+    await phone.open()
+    expect(account.server.lost.size).toBe(0)
+    const {own: again, runs} = await tablet.open()
+    expect([again.state('one').kind, runs()]).toEqual(['on', [LONG]])
+  })
+
+  it('of a conversation is in the account too, so a new device has it also once its message is deleted', async () => {
+    account.server.inRoom.set('$1', LONG)
+    const {phone, tablet} = await sharing()
+    const {extensions} = await phone.open()
+    extensions.follow(ROOM, [poll])
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    expect(places()).toHaveLength(2)
+    account.server.inRoom.clear()
+    const other = await tablet.open()
+    other.extensions.follow(ROOM, [poll])
+    await settle()
+    expect([other.extensions.state(ROOM, poll).kind, other.runs(ROOM)]).toEqual(['on', ['code', LONG]])
+  })
+
+  it('of a conversation stays where it is when it’s turned off and on again, and goes once there’s short code', async () => {
+    account.server.inRoom.set('$1', LONG).set('$2', 'short')
+    const device = account.createDevice()
+    const {extensions, own} = await device.open()
+    extensions.follow(ROOM, [poll])
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    const before = places()
+    extensions.turnOff(ROOM, poll)
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    expect([before.length, places()]).toEqual([1, before])
+    await extensions.turnOn(ROOM, {...poll, eventId: '$2'}, 'short')
+    await settle()
+    expect(own.whole()[0].at).toBe('')
+    await device.open()
+    expect(places()).toEqual([])
+  })
+
+  it('of a conversation that was refused takes no room in the account', async () => {
+    account.server.inRoom.set('$1', LONG)
+    const {extensions} = await account.createDevice().open()
+    extensions.follow(ROOM, [poll])
+    extensions.turnOff(ROOM, poll)
+    await settle()
+    expect(places()).toEqual([])
+  })
 })

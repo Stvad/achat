@@ -25,6 +25,7 @@ export const WORDS = {
   failed: 'On, but it couldn’t be started.',
   starting: 'Starting…',
   missing: 'On, but its code hasn’t arrived on this device yet.',
+  lost: 'On, but the server has lost its code. If one of your other devices has it, open achat there, and it comes back by itself. If not, get it again from where you had it.',
   on: 'On.',
   own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
 }

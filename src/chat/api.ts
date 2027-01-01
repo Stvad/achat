@@ -399,7 +399,8 @@ export interface OwnExtension {
   from: {id: string; name: string; isChanged: boolean; isSure: boolean; sentAt?: number} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
-  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Of a room's ones, only long ones have that
+   *  (`isLong` in src/chat/ownExtensions.ts). For the others it's empty: the room has the code. */
   at: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
@@ -442,8 +443,10 @@ export interface OwnExtensionList {
   items: readonly OwnExtension[]
 }
 
-export interface ExtensionCode {
-  source: string
+/** What's known of a version without its code. */
+export interface ExtensionAbout {
+  /** SHA-256 of its code. `load` gives no other. */
+  hash: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
   writer: {id: string; mine: boolean}
@@ -461,6 +464,9 @@ export interface ExtensionCode {
   after: string | null
   /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
   afterId: string | null
+}
+export interface ExtensionCode extends ExtensionAbout {
+  source: string
   /** Whether the message is nothing but what achat writes when somebody puts code into a room. In any other, people can have passed on
    *  the code without knowing that it's there. */
   isAsWritten: boolean
@@ -1038,6 +1044,8 @@ export interface ChatApi {
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
+    /** What its message says of it, without the code, which can be a large file. */
+    look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
@@ -1050,8 +1058,10 @@ export interface ChatApi {
     list(): OwnExtensionList | null | undefined
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
-    /** Rejects if exactly this code isn't there. */
+    /** Rejects if exactly this code isn't there, with `Gone` (src/chat/codeFiles.ts) if the server had it as a file and lost that. */
     load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
+    /** Whether exactly this code is there, as far as can be known without fetching it. */
+    isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. */
     save(at: string, source: string): Promise<void>
     /** For code that no list names any more. */

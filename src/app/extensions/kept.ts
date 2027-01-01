@@ -54,6 +54,8 @@ export const plain = ({id, carried, name, from, hash, at, rooms, removed, change
   ({id, carried, name, from, hash, at, rooms, removed, changes, offs, ...(version && {version}), ...(takes && {takes}), ...(asks && {asks}), ...(came && {came})})
 export const isThere = ({removed}: OwnExtension) => !removed
 export const isOwn = ({carried}: OwnExtension) => carried === null
+/** Whether the account has an entry for its code. */
+export const hasPlace = ({removed, at}: OwnExtension) => !removed && at !== ''
 /** Whether they agreed to any code of it, though it may be off now. */
 export const hasAgreedCode = ({removed, hash}: OwnExtension) => !removed && hash !== ''
 /** Versions that came without asking, and nobody has been told yet. */
