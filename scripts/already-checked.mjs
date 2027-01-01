@@ -10,8 +10,8 @@ const OWNER = 'Stvad'
 const REPOSITORY = `${OWNER}/achat`
 
 const APP = process.env.APP_URL ?? 'https://achat.vlad-ccc.workers.dev'
-/** What starts the checks and the deploy, and this rule. A deploy starts the checks in another way than a branch or a pull request
- *  does, so with one of these changed, a second run could say something else. With any other file it would do the same again. */
+/** What starts the checks and the deploy: a deploy starts them in another way than a branch or a pull request does, so with one of these
+ *  changed, a second run could say something else. And this rule, as a precaution. With any other file, it would run the same tests or fewer. */
 const DECIDES = /^(\.github\/(workflows\/(check|deploy)\.yml$|actions\/)|scripts\/already-checked\.mjs$)/
 
 const readVersion = async () => (await (await fetch(`${APP}/version.txt`, {signal: AbortSignal.timeout(20_000)})).text()).trim()
