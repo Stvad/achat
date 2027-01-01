@@ -117,7 +117,7 @@ Two things were tried and brought nothing: more unit tests at once on a machine,
 
 38 of the 93 scenarios, almost half of the browser time, are run by the rounds on `main` as well, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
 
-Measured by putting the last 160 merges through the rule: a change needs 16 of 76 machine-minutes less on average. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
+Measured by putting the last 160 merges through the rule: a change needs 16 of 76 minutes of scenarios less on average. A machine runs about three at once, so that's 5 of 25 machine-minutes. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
 
 How many machines are worth it now, from the same kind of replay as above, with today's changes and lengths. Minutes, the median and the slowest tenth:
 
