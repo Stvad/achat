@@ -390,6 +390,11 @@ it.each(['the room', 'its thread'])('knows what the other one has read also when
   const roomIsHere = Promise.withResolvers<void>()
   if (first === 'the room') roomIsHere.resolve()
   const mine = (id: string, over: object = {}) => item(id, {sender: '@me:x', is_own: true, read_by: ['@b:x'], ...over})
+  let looks = 0
+  const counted = Object.defineProperty(mine('one'), 'read_by', {get: () => {
+    looks++
+    return ['@b:x']
+  }})
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null},
     timeline: {
@@ -397,7 +402,7 @@ it.each(['the room', 'its thread'])('knows what the other one has read also when
       subscribe: async ({focus}: {focus?: object}) => {
         if (focus) return {subscription: 3, items: [mine('reply', {thread_root: '$root'})]}
         await roomIsHere.promise
-        return {subscription: 2, items: [mine('one'), mine('unread', {timestamp: 6, read_by: []})]}
+        return {subscription: 2, items: [counted, mine('unread', {timestamp: 6, read_by: []})]}
       },
       refreshThread: async () => ({added_reply: null, complete: true}),
     },
@@ -414,10 +419,10 @@ it.each(['the room', 'its thread'])('knows what the other one has read also when
   list({is_direct: true, direct_targets: ['@b:x']})
   roomIsHere.resolve()
   await vi.waitFor(() => expect(marks()).toEqual([[true, false], [true]]))
-  const shown = chat.messages('!r:x')
+  const before = looks
   list({is_direct: true, direct_targets: ['@b:x'], display_name: 'Beatrice'})
   await vi.waitFor(() => expect(chat.room('!r:x')!.name).toBe('Beatrice'))
-  expect(chat.messages('!r:x'), 'nothing is gone through again for any other news of the list').toBe(shown)
+  expect(looks, 'nothing is gone through again for any other news of the list').toBe(before)
   list({is_direct: true, direct_targets: ['@somebody-else:x']})
   await vi.waitFor(() => expect(marks()).toEqual([[false, false], [false]]))
 })
