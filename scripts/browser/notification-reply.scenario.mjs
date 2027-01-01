@@ -95,6 +95,9 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   step('an address that the system opens leads there in the open app, without starting it anew, also to the thread that’s open')
 
   if (!isReal) return
+  const notes = () => worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/taps')).json())
+  // Those so far found achat closed. A page that's still starting can't answer yet, so what they note depends on how fast it is.
+  const whileClosed = (await notes()).length
   // In another chat.
   await page.evaluate(other => { location.hash = `#/room/${encodeURIComponent(other)}` }, roomId)
   await page.getByRole('main').getByText('Secret plans').first().waitFor()
@@ -127,7 +130,7 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   assert.equal(await isWriting(), false)
   step('a tap on the notification itself doesn’t ask for the keyboard')
 
-  const noted = await worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/taps')).json())
+  const noted = (await notes()).slice(whileClosed)
   assert.deepEqual(noted.map(({up}) => up), noted.map(() => true))
   assert.deepEqual(noted.map(({pages}) => pages.map(({drawn, elsewhere, there, mayBeOld}) => [typeof drawn, elsewhere, typeof there, mayBeOld])), noted.map(() => [['number', undefined, 'number', undefined]]), 'the page itself says that it’s on the screen, in the right place')
   assert.ok(noted.length >= 6 && !JSON.stringify(noted).includes(id), 'each tap is noted, without where it led')
@@ -144,14 +147,14 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   })
   await tap('', {threadId: root, arrived: answer})
   await isAt('thread', root)
-  const {pages: [{elsewhere, there}]} = await worker.evaluate(async () => (await (await (await self.keptForNotifications.open()).match('/taps')).json()).at(-1))
+  const {pages: [{elsewhere, there}]} = (await notes()).at(-1)
   assert.deepEqual([typeof elsewhere, typeof there], ['number', 'number'])
   step('a page that hasn’t heard where a tap leads goes there once it’s on the screen')
 
   // A real tap would have it opened by the browser. The note about that is all that the new window goes by.
   await worker.evaluate(async () => (await self.keptForNotifications.make()).put('/taps', Response.json([{at: Date.now(), tried: [{did: 'open'}]}])))
   const opened = await context.newPage()
-  await opened.goto(`${app}/${address('arrived', answer)}`)
+  await opened.goto(`${app}/${address('thread', root)}`) // the thread is known, or it would open the room if the server took more than three seconds to name it
   await opened.getByRole('region', {name: 'Thread', exact: true}).getByText('I do').waitFor()
   await page.getByText('achat moved to another tab').waitFor()
   step('a window that a tap opened takes over from the one before without asking')
