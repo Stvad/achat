@@ -63,7 +63,7 @@ export const createReached = ({engine, userId, rooms, onDispose}: ChatCore, {ite
   }
   const learn = (roomId: string, threadId: string | null, items: readonly TimelineItemView[], latest?: string) => {
     const [view, personId] = [viewOf(roomId), withWhom(roomId)]
-    if (threadId === null) learnedWith.set(roomId, personId)
+    learnedWith.set(roomId, personId) // a thread can be here before its room
     if (!view || personId === null) return
     if (threadId !== null) {
       const [place, upTo] = [inThread(personId, roomId, threadId), readUpTo(items, personId, threadId)]

@@ -386,13 +386,19 @@ it('says of a new reaction what it’s to, without opening its room', async () =
   await vi.waitFor(() => expect(events.mock.calls.map(([{event_type: type}]) => type), 'and it looks for more').toContain('m.reaction'))
 })
 
-it('knows what the other one has read also when it’s known only after the messages whose chat it is, and in a thread', async () => {
+it.each(['the room', 'its thread'])('knows what the other one has read also when it’s known only after the messages whose chat it is, when %s is here first', async first => {
+  const roomIsHere = Promise.withResolvers<void>()
+  if (first === 'the room') roomIsHere.resolve()
   const mine = (id: string, over: object = {}) => item(id, {sender: '@me:x', is_own: true, read_by: ['@b:x'], ...over})
   const {engine, emit} = fakeEngine({
     account: {setReadReceipts: async () => null},
     timeline: {
       subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: []}),
-      subscribe: async ({focus}: {focus?: object}) => (focus ? {subscription: 3, items: [mine('reply', {thread_root: '$root'})]} : {subscription: 2, items: [mine('one'), mine('unread', {timestamp: 6, read_by: []})]}),
+      subscribe: async ({focus}: {focus?: object}) => {
+        if (focus) return {subscription: 3, items: [mine('reply', {thread_root: '$root'})]}
+        await roomIsHere.promise
+        return {subscription: 2, items: [mine('one'), mine('unread', {timestamp: 6, read_by: []})]}
+      },
       refreshThread: async () => ({added_reply: null, complete: true}),
     },
   })
@@ -404,12 +410,14 @@ it('knows what the other one has read also when it’s known only after the mess
   list({})
   const thread = chat.threads.in('!r:x', '$root')
   const marks = () => [chat, thread].map(one => one.messages('!r:x').map(({read}) => read))
-  await vi.waitFor(() => expect(marks()).toEqual([[null, null], [null]]))
-  const drawn = vi.fn()
-  onTestFinished(chat.subscribe(drawn))
+  await vi.waitFor(() => expect(marks()).toEqual([first === 'the room' ? [null, null] : [], [null]]))
   list({is_direct: true, direct_targets: ['@b:x']})
+  roomIsHere.resolve()
   await vi.waitFor(() => expect(marks()).toEqual([[true, false], [true]]))
-  await vi.waitFor(() => expect(drawn).toHaveBeenCalled())
+  const shown = chat.messages('!r:x')
+  list({is_direct: true, direct_targets: ['@b:x'], display_name: 'Beatrice'})
+  await vi.waitFor(() => expect(chat.room('!r:x')!.name).toBe('Beatrice'))
+  expect(chat.messages('!r:x'), 'nothing is gone through again for any other news of the list').toBe(shown)
   list({is_direct: true, direct_targets: ['@somebody-else:x']})
   await vi.waitFor(() => expect(marks()).toEqual([[false, false], [false]]))
 })
