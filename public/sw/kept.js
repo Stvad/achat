@@ -52,8 +52,9 @@
   let logins = 0
   /** Until all that this page has begun to make is there, or isn't going to be. */
   let making = Promise.resolve()
-  /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. The next one works. */
-  const [TRIES, AGAIN_MS] = [4, 50]
+  /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. Mostly the next one works, and on
+   *  a busy computer it has taken more than four. A notification gives the storage 1.5 seconds, so that's enough even if it always fails. */
+  const [TRIES, AGAIN_MS] = [10, 50]
   /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
    *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. `toMake` is
    *  for one that isn't there. `login` is which of the `logins` it's for, or null for any. */

@@ -281,13 +281,13 @@ it('tries again what fails for a moment, but not once somebody has signed out', 
     if (failing-- > 0) transaction.abort()
     return transaction
   })})
-  failing = 3
+  failing = 9 // for nearly half a second: on a busy computer, two sets of WebKit's processes have been at the file for a fifth of one
   const place = await own.make()
-  failing = 3
+  failing = 9
   await place.put('/show', Response.json({show: 'name'}))
-  failing = 3
+  failing = 9
   expect(await own.known()).toEqual([{chosen: {show: 'name'}, rooms: {}}])
-  failing = 3
+  failing = 9
   await own.forget()
   expect(await left()).toEqual([])
   await expect(place.match('/show')).rejects.toThrow('signed out')
@@ -298,7 +298,7 @@ it('tries again what fails for a moment, but not once somebody has signed out', 
   expect(begun).toBe(1)
   ;[begun, failing] = [0, Infinity]
   await expect(own.known()).rejects.toThrow()
-  expect(begun, 'it’s no use for ever').toBe(4)
+  expect(begun, 'it’s no use for ever').toBe(10)
 })
 
 it('makes nothing where nobody has signed in', async () => {

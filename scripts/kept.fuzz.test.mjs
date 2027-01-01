@@ -11,7 +11,7 @@ const CODE = readFileSync('public/sw/kept.js', 'utf8')
 const OLD = 'achat-room-names-v1'
 const SHOWS = ['nothing', 'name', 'message']
 /** As in kept.js: how often it tries before it says that the storage fails. */
-const TRIES = 4
+const TRIES = 10
 
 /** `troubles` are for each transaction in turn: how many turns of the event loop it comes late, or that it fails. */
 const deviceWith = troubles => {
