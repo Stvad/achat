@@ -209,7 +209,7 @@ it('goes back to where they were reading although the list starts over just when
   expect(whereItIs()).toBe(before)
 })
 
-it('stays at the newest message for somebody who has just gone there, when achat hears late that this was all they had missed', async () => {
+it.each([['stays at the newest message for somebody who has just gone there', true], ['goes to the first missed message for somebody who has done nothing', false]])('%s, when achat hears late that this was all they had missed', async (_, hasTapped) => {
   vi.useFakeTimers()
   const {rows, topOf, view, height} = layOut()
   firstUnreadId = null
@@ -219,11 +219,13 @@ it('stays at the newest message for somebody who has just gone there, when achat
   await breaksOff.startOver()
   const unread = Promise.withResolvers<string>()
   vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
-  await act(async () => void page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})))
-  await tell('pointercancel')
-  await act(async () => void page.querySelector('.timeline')!.dispatchEvent(new Event(GO_TO_NEWEST)))
   const isAtEnd = (when: string) => expect(topOf(rows().at(-1)!), when).toBe(view - height)
-  isAtEnd('after the tap')
+  if (hasTapped) {
+    await tell('pointerdown')
+    await tell('pointercancel')
+    await act(async () => void page.querySelector('.timeline')!.dispatchEvent(new Event(GO_TO_NEWEST)))
+    isAtEnd('after the tap')
+  }
   // Nothing is missing any more, which the page hears only with the next news. And it isn't taken for connected yet, so whoever asks gets another promise.
   const [whole, again] = [missed!, Promise.withResolvers<boolean>()]
   ;[isBehind, missed] = [false, again]
@@ -233,7 +235,9 @@ it('stays at the newest message for somebody who has just gone there, when achat
   await act(async () => again.resolve(false))
   await act(async () => unread.resolve('$910'))
   await act(() => vi.advanceTimersByTimeAsync(2000))
-  isAtEnd('once the first unread one is found')
+  if (hasTapped) return isAtEnd('once the first unread one is found')
+  expect(firstUnread()).toBe('$910')
+  expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
 })
 
 const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
