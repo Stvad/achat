@@ -126,6 +126,13 @@ const layout = () => ({
   isBeside: page.querySelector('[data-beside] > .panel.beside') !== null,
   isThreadInert: page.querySelector('.thread')?.hasAttribute('inert') ?? null,
 })
+it('a room under a thread is covered, so nothing in it counts as read, but not beside one', async () => {
+  await show({}, {threadId: '$t'})
+  expect(layout().covered).toEqual([true, false])
+  isBeside = true
+  await show({}, {threadId: '$t'})
+  expect(layout().covered).toEqual([false, false])
+})
 it('puts a page about the room beside the conversation where there’s space, in the place of a thread', async () => {
   await show({}, {panel: 'about'})
   expect(layout()).toEqual({covered: [true], isBeside: false, isThreadInert: null})
