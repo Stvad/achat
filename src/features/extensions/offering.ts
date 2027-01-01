@@ -1,6 +1,7 @@
 import type {Extensions} from '@/app/context'
-import type {ChatApi, OwnExtension, RoomExtension} from '@/chat/api'
-import {FILE_MS, inTime} from './inTime'
+import type {ChatApi, Following, OwnExtension, RoomExtension} from '@/chat/api'
+import {hashOf} from '@/chat/hash'
+import {inTime} from './inTime'
 
 type Chat = Pick<ChatApi, 'roomExtensions'>
 type Room = Readonly<{id: string; name: string}>
@@ -27,6 +28,8 @@ export interface There {
 }
 
 const ANSWER_MS = 30_000
+/** More than any text of a message has, in bytes. */
+const IN_TEXT = 65_536
 
 export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => {
   const {roomExtensions} = chat
@@ -36,18 +39,20 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
   })(), ANSWER_MS)
   const readable = found.filter(each => each !== null)
   const sameName = readable.filter(each => each.name === name)
-  // Only of these, because each can be a large file.
-  const codes = await inTime(Promise.all(sameName.map(({extension}) => roomExtensions.load(room.id, extension).then(code => ({extension, source: code.source, version: code.version}), () => null))), FILE_MS)
-  const same = codes.find(code => code?.source.trim() === source.trim()) ?? null
+  const hash = await hashOf(source)
+  /** What's sent in a message's text can get or lose an end on the way. A file can't, and may be large, so it's only known by its hash. */
+  const sourceOf = async ({extension, hash: its, size}: (typeof sameName)[number]) => (its === hash ? await roomExtensions.isLost(room.id, extension).catch(() => false) ? null : source : size > IN_TEXT ? null : (await inTime(roomExtensions.load(room.id, extension), ANSWER_MS).catch(() => null))?.source ?? null)
+  const codes = await Promise.all(sameName.map(async each => ({extension: each.extension, version: each.version, source: await sourceOf(each)})))
+  const same = codes.find((code): code is typeof code & {source: string} => code.source?.trim() === source.trim()) ?? null
   if (!same && !await inTime(roomExtensions.mayChange(room.id), ANSWER_MS)) throw new Error(`You may not change which extensions “${room.name}” has. An admin can allow it for everyone, on the conversation’s page “Extensions”.`)
   const [first] = sameName
   return {same, before: !same && sameName.length === 1 ? {id: first.extension.id, by: first.writer.mine ? null : first.writtenBy} : null, isAnother: !same && sameName.length > 1, unread: found.length - readable.length, all}
 }
 
-/** `there` is what the person was told. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf, from}: Offered, there: There): Promise<void> => {
+/** `there` is what the person was told. `follow` runs what can take long and be called off. */
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf, from}: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('What this conversation has changed meanwhile. Pick it again.')
   const {same} = there
-  const added = same ? {...same.extension, version: same.version} : await chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all)
+  const added = same ? {...same.extension, version: same.version} : await follow(following => chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all, following))
   await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {insteadOf: insteadOf ?? undefined, from, version: added.version, isNext: !same})
 }

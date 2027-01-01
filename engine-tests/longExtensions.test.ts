@@ -118,7 +118,7 @@ it('goes to somebody as a file that only they can read, and counts only from the
   const {source} = long('1')
   await his.chat.extensionFiles.send(room, {source, words: 'An extension for achat: “Links”'})
   const shown = await soon(() => achat.chat.messages(room).find(({kind, content}) => kind === 'm.file' && content) ?? Promise.reject(new Error('It hasn’t arrived')))
-  expect(await achat.chat.extensionFiles.in(shown)).toEqual({name: 'Links', hash: createHash('sha256').update(source).digest('hex')})
+  expect(await achat.chat.extensionFiles.in(shown)).toEqual({name: 'Links', size: Buffer.byteLength(source), hash: createHash('sha256').update(source).digest('hex')})
   expect(await achat.chat.extensionFiles.load(shown)).toMatchObject({source})
 
   // Another message, which names the first one's file too.

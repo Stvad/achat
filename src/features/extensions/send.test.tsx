@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {RoomSummary} from '@/chat/api'
+import type {Following, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {startTapping} from '@/app/settled.testing'
@@ -12,7 +12,7 @@ const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
 let root: Root
 const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
-const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}, _isCalledOff?: () => boolean) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
+const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}, _following?: Following) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const closed = vi.fn()
 let clock: ReturnType<typeof startTapping>
 let rooms: {id: string; name: string; encrypted: boolean | null; replaced?: boolean}[]
@@ -69,7 +69,7 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   expect(decodeURIComponent(location.hash)).toContain('!open:x')
 })
 
-it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is longer than anybody could look at', `${CODE}\n//${'x'.repeat(3_000_000)}`, 'too long: 3.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is longer than achat takes', `${CODE}\n//${'x'.repeat(50_000_000)}`, 'too long: 50.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
   await show(async () => source)
   await press('Ann')
   expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
@@ -150,23 +150,25 @@ it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repe
   expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
   expect(page.textContent).toContain('With this file, 3 lines')
   await press('Send')
-  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.any(Function)]])
+  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
   expect(sent).not.toHaveBeenCalled()
 })
 
 it('sends nothing any more if it’s closed while a long one is on its way, and leads nowhere', async () => {
   const upload = Promise.withResolvers<void>()
-  let isCalledOff = () => false
-  sentFile.mockImplementation((_roomId, _extension, asked) => {
-    isCalledOff = asked!
-    return upload.promise
+  let signal!: AbortSignal
+  sentFile.mockImplementation((_roomId, _extension, following) => {
+    signal = following!.signal!
+    return upload.promise.then(() => signal.throwIfAborted())
   })
   await show(async () => `${CODE}\n//${'x'.repeat(50_000)}`)
   await press('Ann')
   await press('Send')
-  const before = [isCalledOff(), location.hash]
+  await act(async () => sentFile.mock.lastCall![2]!.onProgress!(1_000_000, 48_000_000))
+  expect(button('Cancel')).toBeDefined()
+  const before = [signal.aborted, location.hash]
   await act(async () => root.render(null))
-  expect(isCalledOff()).toBe(true)
+  expect(signal.aborted).toBe(true)
   await act(async () => upload.resolve())
   expect([before, location.hash, closed.mock.calls]).toEqual([[false, before[1]], before[1], []])
 })

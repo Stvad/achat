@@ -1,5 +1,7 @@
 import type {Route} from '@/app/route'
+import {fitsPlain} from '@/chat/words'
 import {messageWith} from '../../../shared/extension'
+import {MOST_CODE, MOST_READ} from '../../../shared/workshop'
 
 /** A file of achat's, and not what an extension draws, which can have any names. Vite's server for development draws ours, too. */
 const isOwn = ({href}: CSSStyleSheet) => !!href || import.meta.env.DEV
@@ -50,6 +52,11 @@ export const requestFor = ({words, whom, place, page}: Wish, version: string): s
 ].join('\n\n')
 
 /** The same for an extension that a conversation has. Claude's side goes by the first sentence, and takes nothing in the code for the
- *  person's words. The code comes last, because a long message gets cut. */
-export const suggestionFor = ({words, source}: {words: string; source: string}): string =>
-  messageWith(source, `@Claude Please change this extension of a conversation. Answer with an extension.\n\n${words.trim()}\n\n`)!
+ *  person's words. The code comes last, because a long message gets cut. With `source`, it's too long for that, and goes as a file beside the words. */
+export const suggestionFor = ({words, source}: {words: string; source: string}): {text: string; source?: string} => {
+  const text = `@Claude Please change this extension of a conversation. Answer with an extension.\n\n${words.trim()}`
+  const whole = source.trimEnd().length > MOST_CODE ? null : messageWith(source, `${text}\n\n`)
+  return whole !== null && isReadWhole(whole) ? {text: whole} : {text, source}
+}
+/** Whether Claude gets all of it. */
+export const isReadWhole = (text: string): boolean => text.length <= MOST_READ && fitsPlain(text)

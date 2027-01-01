@@ -7,15 +7,17 @@ import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {ExtensionCode, Identity, OwnExtensionList, RoomExtension, RoomPerson} from '@/chat/api'
+import type {ExtensionCode, Identity, OwnExtensionList, RoomExtension, RoomPerson, Following} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pointing} from '../changeThis/pointing'
+import {Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
+import {CalledOff} from './transfer'
 
 const ROOM = '!a:x'
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
@@ -38,6 +40,7 @@ let trustIssue: ExtensionCode['trustIssue']
 /** What's otherwise about the code in one message. */
 let over: Record<string, Partial<ExtensionCode>>
 let trust: Identity['trust'] | null
+const FOLLOWING = expect.objectContaining({signal: expect.any(AbortSignal)}) as object
 let mayChange: boolean
 let everyone: {isOn: boolean; mayDecide: boolean}
 const setForEveryone = vi.fn(async (_: string, isOn: boolean) => { everyone = {...everyone, isOn} })
@@ -45,7 +48,7 @@ const setForEveryone = vi.fn(async (_: string, isOn: boolean) => { everyone = {.
 let trusts: Record<string, Identity['trust']>
 /** Who may change what the conversation has. */
 let who: RoomPerson[]
-const put = vi.fn(async (_: string, {source}: {source: string}, id = 'new'): Promise<RoomExtension> => {
+const put = vi.fn(async (_: string, {source}: {source: string}, id = 'new', _seen?: readonly RoomExtension[], _following?: Following): Promise<RoomExtension> => { // eslint-disable-line @typescript-eslint/no-unused-vars
   sources.$put = source
   const added = {id, eventId: '$put', addedBy: '@me:x'}
   list = [...list.filter(each => each.id !== id), added]
@@ -69,7 +72,7 @@ const chat = standIn({
     load: async (_: string, {eventId}: RoomExtension) => codeOf(eventId), look: async (_: string, {eventId}: RoomExtension) => codeOf(eventId),
   },
 })
-const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], name: readClaims(sources[eventId]).name, hash: await hashOf(sources[eventId]), writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
+const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], name: readClaims(sources[eventId]).name, hash: await hashOf(sources[eventId]), size: sources[eventId].length, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
 let hashing = 0
 const settle = () => act(async () => {
@@ -424,6 +427,24 @@ it('changes nothing in a conversation’s list during a tap', async () => {
   expect(page.querySelectorAll('h3')).toHaveLength(2)
 })
 
+it('gets large code only once somebody wants it, and says how much it is, also if it has become more meanwhile', async () => {
+  let size = 48_000_000
+  const load = vi.spyOn(chat.roomExtensions, 'load').mockImplementation(async (_, {eventId}, {most} = {}) => {
+    if (most! < size) throw new Larger(size)
+    return codeOf(eventId)
+  })
+  await act(async () => root.render(null))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+  expect([page.textContent!.includes('Its code has 48 MB.'), page.querySelector('pre'), button('Turn on')]).toEqual([true, null, undefined])
+  expect(load.mock.lastCall![2]!.most).toBe(5_000_000)
+  size = 49_000_000
+  await press('Get it')
+  expect([page.textContent!.includes('Its code has 49 MB.'), page.querySelector('pre')]).toEqual([true, null])
+  await press('Get it')
+  expect([page.querySelector('pre')!.textContent, button('Turn on') !== undefined]).toEqual([sources.$1, true])
+})
+
 describe('one whose file the server has lost', () => {
   const reopen = async () => {
     await act(async () => root.render(null))
@@ -448,7 +469,7 @@ describe('one whose file the server has lost', () => {
     await press('Offer it again')
     await press('Next')
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: sources.$1}, 'b', [one('b', '$1')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: sources.$1}, 'b', [one('b', '$1')], FOLLOWING)
   })
 
   it('isn’t called lost when the server only doesn’t answer', async () => {
@@ -549,6 +570,65 @@ describe('a new version in a conversation', () => {
     })
     await press('Next')
   }
+
+  describe('while an extension is on its way to the conversation', () => {
+    const again = async () => {
+      await act(async () => root.render(null))
+      await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+      await settle()
+    }
+    const adding = async () => {
+      mayChange = true
+      await again()
+      await write(lines('mine'))
+      const {promise, resolve} = Promise.withResolvers<void>()
+      let following!: Following
+      const usual = put.getMockImplementation()!
+      put.mockImplementationOnce(async (roomId, code, id, _seen, given) => {
+        following = given!
+        await promise
+        return usual(roomId, code, id)
+      })
+      await press('Update')
+      await act(async () => following.onProgress!(1_000_000, 48_000_000))
+      expect(button('Cancel')).toBeDefined()
+      return {following, resolve}
+    }
+
+    it('leaving the page takes nothing back once others can see it: it’s on, and nothing is left to add', async () => {
+      const {following, resolve} = await adding()
+      await act(async () => following.onOut!())
+      await act(async () => root.render(null))
+      expect(following.signal!.aborted).toBe(false)
+      await act(async () => resolve())
+      await settle()
+      await again()
+      expect([page.querySelector('textarea'), extensions.own.ofRooms.on().length]).toEqual([null, 1])
+    })
+
+    it('leaving it before that calls it off, and keeps what was written', async () => {
+      const {following} = await adding()
+      await act(async () => root.render(null))
+      expect(following.signal!.aborted).toBe(true)
+      await again()
+      expect(page.querySelector('textarea')!.value).toBe(lines('mine'))
+    })
+  })
+
+  it('doesn’t take another version for seen if somebody stops getting it, and says how large one is that it hasn’t fetched', async () => {
+    mayChange = true
+    await changed()
+    await press('Update')
+    await write(lines('mine'))
+    list = [one('b', '$3')]
+    const load = vi.spyOn(chat.roomExtensions, 'load').mockRejectedValueOnce(new CalledOff())
+    await press('Update')
+    expect(page.textContent).toContain('You called that off.')
+    load.mockRejectedValueOnce(new Larger(48_000_000))
+    await press('Update')
+    expect(page.textContent).toContain('got another version meanwhile, which has 48 MB, so achat hasn’t fetched it.')
+    expect(put).not.toHaveBeenCalled()
+  })
   it('is on at once for whoever made it, who has read it before', async () => {
     mayChange = true
     await changed()
@@ -559,7 +639,7 @@ describe('a new version in a conversation', () => {
     expect(page.querySelector('ins')!.textContent).toContain('mine')
     expect(page.querySelector('.danger')).not.toBeNull()
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$2')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$2')], FOLLOWING)
     expect(await extensions.approved(ROOM, list[0])).toBe(lines('mine'))
   })
   it('stays off for whoever made it, if it was', async () => {
@@ -584,7 +664,7 @@ describe('a new version in a conversation', () => {
     expect(page.textContent).toContain('This conversation got another version meanwhile, from Ann.')
     expect([page.querySelector('del')!.textContent, page.querySelector('ins')!.textContent]).toEqual(['Gone:   \'theirs\',', 'New:   \'mine\','])
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)
   })
 
   it('shows all of theirs if a comparison can’t, and takes the second half of a double tap for nothing', async () => {
@@ -614,7 +694,7 @@ describe('a new version in a conversation', () => {
     expect(put).not.toHaveBeenCalled()
     expect(page.textContent).toContain('got another version meanwhile, and achat couldn’t read it.')
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)
   })
 
   it('says so if it was removed while the next one was written, and keeps what was written', async () => {
@@ -627,7 +707,7 @@ describe('a new version in a conversation', () => {
     expect(page.textContent).toContain('Somebody removed this extension from the conversation meanwhile.')
     expect(put).not.toHaveBeenCalled()
     await press('Add')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [], FOLLOWING)
   })
 
   it('says that what the version before started can go on, as with one’s own', async () => {

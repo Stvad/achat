@@ -8,7 +8,7 @@ const RARE = ['place', 'media']
 const USUAL = ['a', 'b', 'c', 'd']
 /** Function `0-100` is from one.ts, `200-300` from two.ts. */
 const originOf = (file, at) => (file !== 'app.js' ? null : at < 100 ? 'src/one.ts' : 'src/two.ts')
-const all = (names, functions) => Object.fromEntries(names.map(name => [name, {'app.js': functions}]))
+const all = (names, functions, more = {}) => Object.fromEntries(names.map(name => [name, {'app.js': Object.fromEntries(Object.entries(functions).map(([span, idle]) => [span, {idle, ...more}]))}]))
 const read = links => Object.fromEntries(Object.entries(links).map(([file, scenarios]) => [file, [...scenarios].sort()]))
 
 it('links a scenario to a file where it runs what at most three of the usual ones run', () => {
@@ -21,12 +21,19 @@ it('goes by single branches, not only by whole functions', () => {
   expect(read(linksOf(recorded, RARE, originOf).links)).toEqual({'src/one.ts': ['place']})
 })
 
+it('takes nothing for noticed by the usual ones, and everything for possible in the others, where the browser didn’t say which branches ran', () => {
+  const branch = {'0-100': [[40, 60]]}
+  expect(read(linksOf({...all(USUAL, {'0-100': null}, {unsure: true}), ...all(['place'], {'0-100': []})}, RARE, originOf).links)).toEqual({'src/one.ts': ['place']})
+  expect(read(linksOf({...all(USUAL, branch, {unsure: true}), ...all(['place'], branch), ...all(['media'], branch, {unsure: true})}, RARE, originOf).links)).toEqual({'src/one.ts': ['media']})
+  expect(read(linksOf({...all(USUAL, {'0-100': []}, {unsure: true}), ...all(['media'], {'0-100': null}, {unsure: true})}, RARE, originOf).links)).toEqual({})
+})
+
 it('looks up each piece, because the outermost function of a file in the build is of many files of ours', () => {
   expect(read(linksOf({...all(USUAL, {'0-300': [[150, 250]]}), ...all(['place'], {'0-300': []})}, RARE, originOf).links)).toEqual({'src/two.ts': ['place']})
 })
 
 it('says nothing of a stand-in for another version', () => {
-  expect(linksOf({place: {'other.js': {'0-100': []}}}, RARE, originOf)).toEqual({links: {}, seen: new Set()})
+  expect(linksOf({place: {'other.js': {'0-100': {idle: []}}}}, RARE, originOf)).toEqual({links: {}, seen: new Set()})
 })
 
 it('knows only files of which it’s sure', () => {

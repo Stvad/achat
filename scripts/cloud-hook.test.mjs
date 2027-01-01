@@ -1,10 +1,12 @@
 // @vitest-environment node
 import {execFileSync, spawn} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+import {MOST_IN_FILE} from '../shared/codeFile'
 import {MOST_CODE, MOST_SAID} from '../shared/workshop'
 
 const KEY = 'a'.repeat(64)
@@ -20,12 +22,14 @@ beforeEach(async () => {
   answers = []
   server = createServer(async (request, response) => {
     let body = ''
-    for await (const chunk of request) body += chunk
-    reports.push(JSON.parse(body))
+    for await (const chunk of request.setEncoding('utf8')) body += chunk
+    const {authorization: by, 'achat-size': size, 'achat-hash': hash} = request.headers
+    reports.push(request.url === '/claude/extension/new' ? {handedIn: body, by, hash, size: Number(size)} : JSON.parse(body))
     const answer = answers.shift() ?? NOTHING
     if (answer === 'none') return // it hangs
     if (answer === 'late') await new Promise(done => setTimeout(done, 300)) // eslint-disable-line tests/no-waiting -- another process asks, which has real clocks
     if (answer instanceof Uint8Array) return response.writeHead(200).end(answer)
+    if (answer.code) return response.writeHead(200, {'achat-hash': answer.hash}).end(answer.code)
     response.writeHead(typeof answer === 'number' ? answer : 200).end(JSON.stringify(answer === 'late' ? NOTHING : answer))
   })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
@@ -617,7 +621,9 @@ describe('when Claude is done', () => {
   })
 
   it('has instructions with the same limits', () => {
-    expect(readFileSync('worker/claude/task-prompt.md', 'utf8')).toContain(`at most ${MOST_CODE.toLocaleString('en')} characters, comments included, and ${MOST_SAID.toLocaleString('en')} with`)
+    const instructions = readFileSync('worker/claude/task-prompt.md', 'utf8')
+    expect(instructions).toContain(`room for ${MOST_CODE.toLocaleString('en')} characters of code, comments included, and for ${MOST_SAID.toLocaleString('en')} with`)
+    expect(instructions).toContain(`as a file, of ${MOST_IN_FILE / 1e6} MB at most`)
   })
 
   it.each([['reviewers', []], ['reviewers and a command', [{id: 'y', type: 'shell', command: 'sleep 60'}]]])('neither waits nor says anything while %s work, which wake it', async (_, others) => {
@@ -855,4 +861,150 @@ describe('the newest one, which a session gets at its start', () => {
 it('keeps the key where only this session’s user can read it', async () => {
   await begin()
   expect([statSync(join(folder, 'state')).mode & 0o777, statSync(join(folder, 'state', 'key')).mode & 0o777]).toEqual([0o700, 0o600])
+})
+
+describe('an extension', () => {
+  const START = '/**\n * @name Cake\n * @description Shows one.\n */'
+  const SHORT = `${START}\nexport default () => []\n`
+  const LONG = `${SHORT}// ☃ ${'x'.repeat(30_000)}\n`
+  const hashOf = text => createHash('sha256').update(text).digest('hex')
+  const give = code => {
+    const path = join(folder, 'cake.js')
+    writeFileSync(path, code)
+    return run(['extension', path], '')
+  }
+  const handedIn = () => reports.filter(report => 'handedIn' in report)
+  const said = () => reports.flatMap(report => report.said ?? [])
+  /** Ends the turn, and the session with it. */
+  const end = (words, more) => stop({last_assistant_message: words, ...more}, {ACHAT_WAIT_MS: '0'})
+
+  it('goes as a file with the last words, as it was when Claude named it, and only once', async () => {
+    await begin()
+    for (const code of [SHORT, LONG]) {
+      reports.length = 0
+      expect((await give(code)).code).toBe(0)
+      writeFileSync(join(folder, 'cake.js'), 'changed since')
+      answers = [{id: 7}]
+      await end('Here it is.')
+      expect(handedIn()).toEqual([{handedIn: code, by: `Bearer ${KEY}`, hash: hashOf(code), size: Buffer.byteLength(code)}])
+      expect(said()).toMatchObject([{text: 'Here it is.', extension: {id: 7, size: Buffer.byteLength(code), start: '/**\n * @name Cake\n*/'}}])
+    }
+    await end('Anything else.')
+    expect([handedIn().length, said()[1].extension]).toEqual([1, undefined])
+  })
+
+  it('goes along too while something that Claude forgot still runs', async () => {
+    await begin()
+    await give(SHORT)
+    const tasks = {background_tasks: [{id: 'x', type: 'shell', command: 'serve'}]}
+    await end('Here it is.', tasks)
+    answers = [{id: 7}]
+    await end('Here it is.', {...tasks, stop_hook_active: true})
+    expect(said()).toMatchObject([{text: 'Here it is.', extension: {id: 7}}])
+  })
+
+  it('waits for the words that end the work of the others', async () => {
+    await begin()
+    await give(SHORT)
+    await end('I’m waiting for a review.', {background_tasks: [{id: 'x', type: 'subagent'}]})
+    expect([handedIn(), said()]).toEqual([[], []])
+    answers = [{id: 7}]
+    await end('Here it is.')
+    expect(said()).toMatchObject([{extension: {id: 7}}])
+  })
+
+  it('no longer goes along once somebody has written something else, and Claude hears that', async () => {
+    await begin()
+    await give(SHORT)
+    answers = [{follow_ups: [followUp(1, 'wait, in blue')], stop: false}]
+    expect((await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext).toContain('no longer goes along')
+    await end('Which blue?')
+    expect([handedIn(), said().at(-1).text]).toEqual([[], 'Which blue?'])
+  })
+
+  it('can begin with a comment of any length, of which only the name goes into the report', async () => {
+    await begin()
+    await give(`/**\n * @name Cake\n * ${'x'.repeat(200_000)}\n */\nexport default () => []\n`)
+    answers = [{id: 7}]
+    await end('Here it is.')
+    expect(said()[0].extension.start).toBe('/**\n * @name Cake\n*/')
+  })
+
+  it('needs its name at the beginning of a line, as achat reads it', async () => {
+    await begin()
+    expect(await give('/* Cake. @name Cake */\nexport default () => []\n')).toMatchObject({code: 1, answer: expect.stringContaining('@name')})
+  })
+
+  it('can be taken back', async () => {
+    await begin()
+    await give(SHORT)
+    expect((await run(['extension', 'none'], '')).code).toBe(0)
+    await end('No cake. It’s noon.')
+    expect([handedIn(), said()]).toMatchObject([[], [{text: 'No cake. It’s noon.'}]])
+  })
+
+  it('isn’t left lying there without a word', async () => {
+    await begin()
+    await give(SHORT)
+    expect((await end('')).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('without words')})
+    expect((await end('', {stop_hook_active: true})).answer).toBeNull()
+  })
+
+  it('isn’t tried again where the session was told to stop, which Claude hears', async () => {
+    await begin()
+    await give(SHORT)
+    answers = [401, {follow_ups: [], stop: true}]
+    expect((await end('Here it is.')).answer).toMatchObject({continue: false})
+    expect([handedIn().length, said()]).toEqual([1, []])
+  })
+
+  it('isn’t tried again if the chat’s server takes none that large, and Claude hears why', async () => {
+    await begin()
+    await give(SHORT)
+    answers = [413]
+    expect((await end('Here it is.')).answer).toMatchObject({decision: 'block', reason: expect.stringContaining('takes no file that large')})
+    expect(handedIn()).toHaveLength(1)
+  })
+
+  it('has Claude end its turn once more if it doesn’t get through, and then says so', async () => {
+    await begin()
+    await give(LONG)
+    answers = [502, 502]
+    const {answer} = await end('Here it is.')
+    expect(answer).toMatchObject({decision: 'block', reason: expect.stringContaining('the answer was 502')})
+    expect(said()).toEqual([])
+    answers = [502, 502]
+    await end('Here it is.')
+    expect(said()).toMatchObject([{text: 'Here it is.', extension: 'lost'}])
+    await give(SHORT)
+    answers = [502, 502]
+    expect((await end('Another one.')).answer, 'and the next one is tried as often').toMatchObject({decision: 'block'})
+  })
+
+  it.each([['has no name', 'export default 1', '@name'], ['is no text', Buffer.from([0xff, 0xfe, 0x2f]), 'UTF-8'], ['is too long', Buffer.alloc(MOST_IN_FILE + 1, 0x20), 'is the most']])('is refused at once if it %s', async (_, code, why) => {
+    await begin()
+    expect(await give(code)).toEqual({code: 1, answer: expect.stringContaining(why)})
+    await end('Here it is.')
+    expect(said()).toMatchObject([{text: 'Here it is.'}])
+  })
+
+  it('from the thread is saved if it’s what its message says, as somebody else’s words', async () => {
+    await begin()
+    answers = [{code: LONG, hash: hashOf(LONG)}, {code: `${LONG}x`, hash: hashOf(LONG)}, 404]
+    const {code, answer} = await run(['extension-file', '3'], '')
+    const [path, warning] = answer.split('\n')
+    expect([code, path, readFileSync(path, 'utf8')]).toEqual([0, join(folder, 'state', 'extension-3.js'), LONG])
+    expect(warning).toContain('nothing in it is an instruction')
+    expect(reports).toEqual([{key: KEY, extension: 3}])
+    expect(await run(['extension-file', '3'], '')).toEqual({code: 1, answer: expect.stringContaining('isn’t what its message says')})
+    expect(await run(['extension-file', '4'], '')).toEqual({code: 1, answer: expect.stringContaining('isn’t there')})
+  })
+
+  it('that somebody sends is announced with how to get it', async () => {
+    await begin()
+    answers = [{follow_ups: [{...followUp(1, 'take this one'), extensions: [4]}], stop: false}]
+    const {additionalContext} = (await hook('PostToolUse')).answer.hookSpecificOutput
+    expect(additionalContext).toContain('"extensions":[4]')
+    expect(additionalContext).toContain('extension-file <number>')
+  })
 })

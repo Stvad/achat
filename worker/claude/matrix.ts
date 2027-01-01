@@ -40,13 +40,20 @@ export interface Matrix {
   reactions(id: string): Promise<MatrixEvent[]>
   /** Deletes something that we sent. */
   takeBack(id: string): Promise<void>
-  upload(file: Uint8Array<ArrayBuffer>, type: string): Promise<string>
+  /** `size` is for a file that's still arriving: the homeserver has to know it before. */
+  upload(file: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>, type: string, size?: number): Promise<string>
   /** The file at an `mxc://` address, as it arrives. Null if it's gone. Throws if it says that it has more than `most` bytes. */
   download(url: string, most?: number): Promise<ReadableStream | null>
 }
 
+export class TooLarge extends Refusal {}
+
+/** Cloudflare's. Without it, a file that's still arriving goes out without its length. */
+declare const FixedLengthStream: new (size: number) => TransformStream<Uint8Array, Uint8Array>
+
 const TIMEOUT = 20_000
-const DOWNLOAD_TIMEOUT = 60_000
+/** One of 50 MB takes some seconds, or minutes if somebody's own homeserver is slow. */
+const FILE_TIMEOUT = 5 * 60_000
 const PAGE = '100'
 /** Each is one of the requests that Cloudflare lets us make. */
 const REACTION_PAGES = 5
@@ -61,9 +68,9 @@ const parseEvent = ({event_id: id, sender, type, origin_server_ts: sentAt, conte
 }
 
 export const connectMatrix = (homeserver: string, room: string, token: string): Matrix => {
-  const call = async (method: string, path: string, body?: BodyInit, type = 'application/json') => {
+  const call = async (method: string, path: string, body?: BodyInit, type = 'application/json', timeout = TIMEOUT) => {
     const response = await fetch(`${homeserver}/_matrix/${path}`, {
-      method, body, headers: {Authorization: `Bearer ${token}`, ...(body && {'Content-Type': type})}, signal: AbortSignal.timeout(TIMEOUT),
+      method, body, headers: {Authorization: `Bearer ${token}`, ...(body && {'Content-Type': type})}, signal: AbortSignal.timeout(timeout),
     })
     return {response, answer: fields(await response.json().catch(() => null))}
   }
@@ -151,19 +158,20 @@ export const connectMatrix = (homeserver: string, room: string, token: string): 
       const {response, answer} = await call('PUT', `${inRoom}/redact/${encodeURIComponent(id)}/${encodeURIComponent(`claude-back-${id}`)}`, '{}')
       if (!response.ok) throw failure('delete a reaction', response.status, answer)
     },
-    upload: async (file, type) => {
-      const {response, answer} = await call('POST', 'media/v3/upload', file, type)
-      if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a picture', response.status, answer)
+    upload: async (file, type, size) => {
+      const {response, answer} = await call('POST', 'media/v3/upload', file instanceof ReadableStream ? file.pipeThrough(new FixedLengthStream(size!)) : file, type, FILE_TIMEOUT)
+      if (response.status === 413) throw new TooLarge('The homeserver takes no file that large')
+      if (!response.ok || typeof answer.content_uri !== 'string') throw failure('take a file', response.status, answer)
       return answer.content_uri
     },
     download: async (url, most = Infinity) => {
       const response = await fetch(`${homeserver}/_matrix/client/v1/media/download/${url.slice('mxc://'.length)}`,
-        {headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT)})
+        {headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(FILE_TIMEOUT)})
       if (response.status === 404) return null
-      if (!response.ok) throw failure('give a picture', response.status, {})
+      if (!response.ok) throw failure('give a file', response.status, {})
       if (Number(response.headers.get('content-length')) > most) {
         await response.body?.cancel()
-        throw new Error('A picture is too large')
+        throw new Error('A file is too large')
       }
       return response.body
     },

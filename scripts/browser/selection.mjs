@@ -9,6 +9,8 @@ export const whyRare = text => /^export const everyFewHours = '(.+)'$/m.exec(tex
 const GOOD_FOR_DAYS = 21
 /** Nothing in there gets into the app that these tests open, unless one of them or the build uses it. */
 const APART = /^(docs|engine-tests|eslint-rules|merge|scripts|worker)\/|^\.github\/workflows\/(?!check\.yml$)|\.md$|^eslint\.config\.js$|\.(test|testing)\.[cm]?[jt]sx?$/
+/** Says only which machine does what. Whatever is in it, each scenario runs on one of them (scripts/browser/parts.mjs). */
+const TIMES = 'scripts/browser/times.json'
 const RECORDED = /^(src|shared|public\/sw)\/|^public\/sw\.js$/
 
 /** What `git diff --name-status --no-renames -z` says. Without renames, because a file that was moved counts under both names. */
@@ -45,7 +47,7 @@ export const whyRun = ({rare, changed, everywhere, uses, touched, now}) => {
   const run = (scenarios, reason) => scenarios.forEach(scenario => why.has(scenario) || why.set(scenario, reason))
   if (now - Date.parse(touched.at) > GOOD_FOR_DAYS * 24 * 3_600_000) run(rare, 'touched.json is too old')
   run(rare.filter(scenario => !touched.scenarios.includes(scenario)), 'touched.json doesn’t know it')
-  for (const {path, isNew} of changed) {
+  for (const {path, isNew} of changed.filter(one => one.path !== TIMES)) {
     run(rare.filter(scenario => uses(scenario).has(path)), `it’s made of ${path}`)
     if (everywhere.has(path)) run(rare, `all are made of ${path}`)
     else if (APART.test(path)) continue

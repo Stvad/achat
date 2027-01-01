@@ -33,6 +33,7 @@ export const fakeEngine = (rpc: Record<string, Record<string, (params: never) =>
       room_state: {accountData: async () => null},
       widgets: {setWidgetFeed: async () => null},
       ...rpc,
+      messages: {mediaConfig: async () => ({upload_size: null}), ...rpc.messages},
       members: {permissions: async () => ({can_redact_others: false}), ...rpc.members},
       timeline: {events: async () => [], ...rpc.timeline},
     },

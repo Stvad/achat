@@ -51,6 +51,18 @@ const reviewsOf = (comments: object[], query: string, author: unknown) => {
   return {data: {repository: {pullRequest: {reviews: page([...reviews.values()].map(({user, nodes}) => ({author: user.type === 'Bot' ? {databaseId: user.id} : {}, comments: page(nodes)})))}}}}
 }
 
+/** As Cloudflare has it: it also breaks off if more or less comes. */
+class FixedLength extends TransformStream<Uint8Array, Uint8Array> {
+  constructor(size: number) {
+    let left = size
+    super({
+      transform: (part, out) => ((left -= part.length) < 0 ? out.error(new TypeError('More than was said')) : out.enqueue(part)),
+      flush: out => { if (left) out.error(new TypeError('Less than was said')) },
+    })
+  }
+}
+Object.assign(globalThis, {FixedLengthStream: FixedLength})
+
 export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as boolean | undefined} = {}) => {
   const {db, rows} = createTestDatabase()
   let queries = 0
@@ -145,6 +157,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     homeserverError: null as number | null,
     /** The homeserver can't say which edits a message has. */
     failsRelations: false,
+    failsPosts: false,
+    whileUploading: null as (() => Promise<unknown>) | null,
+    /** Or none as large as what comes. */
+    takesNoFile: false,
     pushRules: {override: [], underride: []} as Record<string, Record<string, unknown>[]>,
     /** It shows them, but changes none. */
     refusesRules: false,
@@ -250,6 +266,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
         return json({event_id: '$edit'})
       }
       if (root && (events.get(root)?.content['m.relates_to'] as {rel_type?: string} | undefined)?.rel_type) return json({errcode: 'M_UNKNOWN', error: 'Cannot start threads from an event with a relation'}, 400)
+      if (world.failsPosts) return json({errcode: 'M_UNKNOWN'}, 500)
       const id = `$claude-${world.sent.length}`
       world.sent.push({id, body: String(content.body), content})
       world.said.push({id, text: String(content.body)})
@@ -259,6 +276,13 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     }
     const [, address] = /^client\/v1\/media\/download\/(.+)$/.exec(path) ?? []
     if (address) return address in world.media ? new Response(world.media[address], {headers: {'content-type': 'text/html'}}) : json({errcode: 'M_NOT_FOUND'}, 404)
+    if (path.endsWith('/upload') && world.takesNoFile) return json({errcode: 'M_TOO_LARGE'}, 413)
+    if (path.endsWith('/upload') && init.body instanceof ReadableStream) return new Response(init.body).bytes().then(async file => {
+      await world.whileUploading?.()
+      const address = `x/file${Object.keys(world.media).length}`
+      world.media[address] = file
+      return json({content_uri: `mxc://${address}`})
+    })
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
     throw new Error(`Not faked: ${method} ${path}`)
   }
@@ -396,6 +420,14 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     return response.ok ? response.json() : response.status
   }
 
+  /** The session of the latest request hands in the code of an extension. Gives what it says of it with its words, or the status if it's refused. */
+  const handIn = async (code: string, {key = world.briefs.at(-1)!.chat_key as string, size = Buffer.byteLength(code), hash = createHash('sha256').update(code).digest('hex')} = {}) => {
+    const response = await post('/claude/extension/new', code, {authorization: `Bearer ${key}`, 'achat-size': String(size), 'achat-hash': hash})
+    return response.ok ? {...await response.json() as {id: number}, size, start: code.slice(0, 100)} : response.status
+  }
+  /** It asks for one. */
+  const extension = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/extension', JSON.stringify({key, extension: id}))
+
   /** The session of the latest request asks for a picture. */
   const picture = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/picture', JSON.stringify({key, picture: id}))
 
@@ -486,7 +518,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, picture, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, handIn, extension, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {

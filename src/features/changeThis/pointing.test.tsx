@@ -12,7 +12,7 @@ import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import {Sheet} from '@/app/Sheet'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
-import type {RoomSummary} from '@/chat/api'
+import type {Following, RoomSummary} from '@/chat/api'
 import type {Extensions} from '@/app/extensions/running'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
@@ -62,7 +62,7 @@ const draw = async (children: ReactNode, more: Parameters<typeof resolveFacetRun
   const layers = createLayers(runtime)
   const guard = createGuard({onlyIn: null, watched: act => act(), tell: () => {}, onSlow: () => {}, onBroken: () => {}})
   if (own) layers.set('own', {kind: 'person', rooms: null}, bring(own, 'person', guard, () => {}))
-  const chat = standIn({rooms: () => ROOMS, room: (id: string) => ROOMS.find(room => room.id === id) ?? null, people: {me: '@me:x'}, sendText: sent, ...chatToo})
+  const chat = standIn({rooms: () => ROOMS, room: (id: string) => ROOMS.find(room => room.id === id) ?? null, people: {me: '@me:x'}, sendText: sent, extensionFiles: {send: sentFile}, ...chatToo})
   ends.push(workshop.start(chat), notePresses())
   await vi.waitFor(() => expect(workshop.where()).not.toBe('looking'))
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={{layers} as Extensions}>{children}<Overlay /></AppProvider>))
@@ -88,6 +88,7 @@ const tapOn = (element: Element, {isDouble = false, types = ALL} = {}) => {
   return act(async () => types.forEach(type => void element.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: time}))))
 }
 const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
+const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}, _following?: Following) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const bar = () => page.querySelector('.change-this')
 const barButton = (name: string) => [...bar()!.querySelectorAll('button')].find(({textContent}) => textContent === name)!
 
@@ -552,20 +553,32 @@ describe('for an extension that a conversation has', () => {
     expect(page.querySelector('textarea')!.value).toBe('')
   })
 
-  it('goes without formatting if both don’t fit, and not at all if the text alone doesn’t', async () => {
+  it('goes without formatting if both don’t fit', async () => {
     await draw(null)
     await suggest(`/** @name Cake */${'<b>"a"</b>'.repeat(1700)}`)
     await write('blue')
     await tapOn(send()!)
     expect(sent.mock.calls).toEqual([[expect.any(String), {body: expect.stringContaining('<b>'), plain: true}]])
-    await suggest(`/** @name Cake */${'あ'.repeat(17_000)}`)
-    expect(page.textContent).toContain('too long for Claude')
   })
 
-  it('says so if it’s longer than what Claude can send back', async () => {
+  it('goes as a file beside the words if it’s too long for them, all of it shown before', async () => {
     await draw(null)
-    await suggest(`/** @name Cake */${'x'.repeat(18_000)}`)
-    expect([page.textContent, send()]).toEqual([expect.stringContaining('too long for Claude'), undefined])
+    const source = `/** @name Cake */\n${'x()\n'.repeat(5000)}`
+    await suggest(source)
+    await write('a pie')
+    const [words, code] = [...page.querySelectorAll('pre')].map(({textContent}) => textContent)
+    expect([words, code === source]).toEqual(['@Claude Please change this extension of a conversation. Answer with an extension.\n\na pie', true])
+    const {promise, resolve} = Promise.withResolvers<void>()
+    sentFile.mockImplementationOnce((_roomId, _extension, following) => {
+      following!.onProgress!(1_000_000, 48_000_000)
+      return promise
+    })
+    await tapOn(send()!)
+    const named = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
+    expect([named('Cancel') !== undefined, named('Another conversation')!.disabled]).toEqual([true, true])
+    await act(async () => resolve())
+    expect(sentFile.mock.calls).toEqual([[CLAUDES, {source, words}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
+    expect(sent).not.toHaveBeenCalled()
   })
 
   it('names another way to those whom Claude doesn’t listen to', async () => {

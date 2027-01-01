@@ -1,6 +1,7 @@
 // @Claude in the friends' group chat: docs/asking-claude.md. This file is the way in: a push from
 // the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import {workOnLeft, type Door} from '../../merge/door'
+import {isHash, MOST_IN_FILE} from '../../shared/codeFile'
 import {MOST_SAID, markOfRoom} from '../../shared/workshop'
 import type {Database} from '../database'
 import {appTokens, parseApp} from './app'
@@ -9,7 +10,7 @@ import {cloudSessions} from './builder'
 import {connectButton} from './button'
 import type {Desk} from './desk'
 import {connectGitHub, isDeploy, isPushToMain, isSigned, pullsIn} from './github'
-import {connectMatrix, fields, type MatrixEvent} from './matrix'
+import {connectMatrix, fields, TooLarge, type MatrixEvent} from './matrix'
 import {isSame} from './hash'
 import {readPicture, readRoom} from './reading'
 import {isVoice, parseRequest, parseTick} from './request'
@@ -18,7 +19,7 @@ import {connectProposals} from './proposals'
 import {connectRuns} from './runs'
 import {APP_ID, parseSettings, REPOSITORY} from './settings'
 import {withFirstWords} from './spoken'
-import {hear, picture, reportLost} from './talk'
+import {extension, handIn, hear, picture, reportLost} from './talk'
 
 export interface ClaudeEnv {
   DB: Database
@@ -163,6 +164,28 @@ export const sessionCalled = (env: ClaudeEnv, request: Request) => called(env, r
 export const pictureWanted = async (env: ClaudeEnv, request: Request) => {
   const answer = await called(env, request, picture)
   return answer.status === 401 ? {status: 404} : answer
+}
+
+/** Its code, and in a header the hash that this has to have. */
+export const extensionWanted = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: ReadableStream; hash?: string}> => {
+  const {status, body} = await called(env, request, extension)
+  return body ? {status, body: body.file, hash: body.hash} : {status: status === 401 ? 404 : status}
+}
+/** The body is the code itself, which can be far larger than what a session says, so only its length is looked at. That has a header of its own, because a proxy
+ *  on the way may send the body without one. */
+export const extensionHandedIn = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: {id: number}}> => {
+  const desk = openDesk(env)
+  if (!desk) return {status: 503}
+  const [, key] = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('authorization') ?? '') ?? []
+  const [size, hash] = [Number(request.headers.get('achat-size')), request.headers.get('achat-hash')]
+  if (!key || !isHash(hash) || !request.body || !Number.isSafeInteger(size) || size < 1 || size > MOST_IN_FILE) return {status: 400}
+  try {
+    const body = await handIn(desk, key, request.body, size, hash)
+    return body === 'enough' ? {status: 429} : body ? {status: 200, body} : {status: 401}
+  } catch (error) {
+    console.error('Claude couldn’t hand on an extension', error)
+    return {status: error instanceof TooLarge ? 413 : 502}
+  }
 }
 
 /** The owner's own Claude sessions read along. Without the right key, the answer is the one for an address that isn't there. */

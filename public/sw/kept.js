@@ -52,19 +52,26 @@
   let logins = 0
   /** Until all that this page has begun to make is there, or isn't going to be. */
   let making = Promise.resolve()
-  /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. The next one works. */
-  const [TRIES, AGAIN_MS] = [4, 50]
+  /** While both sets of WebKit's processes are at the file, about 1 of 20 fails: “Unable to open database file on disk”. Mostly the next one works, and on
+   *  a busy computer it has taken more than four. */
+  const [TRIES, AGAIN_MS] = [10, 50]
+  /** When all of them failed. A notification looks here up to four times, one after the other, and mustn't come later because the storage is broken for good.
+   *  So for a while each look gets one try, until one works. Signing out always gets all. */
+  let gaveUpAt = -Infinity
+  const ONE_TRY_MS = 5000
   /** One transaction, on a connection of its own, because one that got stuck would stay so. `work` returns what gives the answer once it's on
    *  disk. Null if there's no database. Whatever takes too long isn't done later either. With `made`, it's only for that place. `toMake` is
    *  for one that isn't there. `login` is which of the `logins` it's for, or null for any. */
   const act = (mode, work, {toMake, ms, made, login = logins} = {}) => {
     let [isLate, transaction] = [false, null]
+    const mayGoOn = () => { if (login !== null && login !== logins) throw new SignedOut('Somebody has signed out.') }
     const once = async () => {
+      mayGoOn() // or trying again would make the database after that
       const database = await connect(toMake)
       if (!database) return null
       try {
         if (isLate) return null
-        if (login !== null && login !== logins) throw new SignedOut('Somebody has signed out.')
+        mayGoOn()
         return await new Promise((resolve, reject) => {
           transaction = database.transaction(STORE, mode)
           const store = transaction.objectStore(STORE)
@@ -82,11 +89,18 @@
       }
     }
     const insist = async () => {
+      const most = login !== null && Date.now() - gaveUpAt < ONE_TRY_MS ? 1 : TRIES
       for (let tried = 1; ; tried++) {
         try {
-          return await once()
+          const answer = await once()
+          gaveUpAt = -Infinity
+          return answer
         } catch (error) {
-          if (isLate || tried === TRIES || error instanceof SignedOut) throw error
+          if (isLate || error instanceof SignedOut) throw error
+          if (tried === most) {
+            if (most === TRIES) gaveUpAt = Date.now()
+            throw error
+          }
         }
         await new Promise(resolve => setTimeout(resolve, AGAIN_MS))
       }

@@ -6,5 +6,3 @@ export const inTime = <T>(work: Promise<T>, ms: number): Promise<T> => {
 }
 /** Somebody waits for it before they see something, and there's a way without it. */
 export const SOON_MS = 5000
-/** For code, which can be a file of some megabytes, on a slow connection. */
-export const FILE_MS = 180_000

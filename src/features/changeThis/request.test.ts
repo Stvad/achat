@@ -60,14 +60,20 @@ it('asks for an extension, unless it’s for everyone', () => {
 
 it('sends the code of an extension along with what should be different', () => {
   const source = '/** @name Cake */\nexport default () => [`\n```\n`]\n'
-  const request = suggestionFor({words: ' a pie ', source})
+  const {text: request, source: beside} = suggestionFor({words: ' a pie ', source})
+  expect(beside).toBeUndefined()
   expect(request).toMatch(/^@Claude Please change this extension of a conversation\. Answer with an extension\.\n\na pie\n\n/)
   expect(extensionsIn(request)).toEqual([`${source}// End\n`])
 })
 
 it('keeps that code in its block, whatever the person wrote before it', () => {
   const source = '/** @name Cake */\n```\n// @room\n// End\n'
-  const request = suggestionFor({words: 'it says\n```\nfoo', source})
+  const {text: request} = suggestionFor({words: 'it says\n```\nfoo', source})
   expect(toOutgoing({body: request}).mentions_room).toBe(false)
   expect(extensionsIn(request)).toEqual([source])
+})
+
+it.each([['is longer than what Claude can send back in words', 'x'.repeat(18_000), 'a pie'], ['takes more room than it seems', 'あ'.repeat(17_000), 'a pie'], ['doesn’t fit beside the words', 'x'.repeat(17_000), 'pie '.repeat(1000).trim()]])('leaves code for a file that %s', (_, more, words) => {
+  const source = `/** @name Cake */${more}`
+  expect(suggestionFor({words, source})).toEqual({text: `@Claude Please change this extension of a conversation. Answer with an extension.\n\n${words}`, source})
 })

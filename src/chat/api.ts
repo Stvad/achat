@@ -4,11 +4,13 @@ import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
+import type {Fetching, Following} from './codeFiles'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
+export type {Fetching, Following} from './codeFiles'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
@@ -448,6 +450,8 @@ export interface OwnExtensionList {
 export interface ExtensionInFile {
   name: string
   hash: string
+  /** In bytes. */
+  size: number
 }
 
 /** What's known of a version without its code. */
@@ -456,6 +460,8 @@ export interface ExtensionAbout {
   name: string | null
   /** SHA-256 of its code. `load` gives no other. */
   hash: string
+  /** How long that is, in bytes. */
+  size: number
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
   writer: {id: string; mine: boolean}
@@ -1052,13 +1058,15 @@ export interface ChatApi {
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
-    load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
+    load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
     /** What its message says of it, without the code, which can be a large file. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
+    /** Whether the server says that it doesn't have its file any more. */
+    isLost(roomId: string, extension: RoomExtension): Promise<boolean>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[]): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
+    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[], following?: Following): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
@@ -1068,11 +1076,11 @@ export interface ChatApi {
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
     /** Rejects if exactly this code isn't there, with `Gone` (src/chat/codeFiles.ts) if the server had it as a file and lost that. */
-    load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
+    load(from: Pick<OwnExtension, 'at' | 'hash'>, following?: Fetching): Promise<string>
     /** Whether exactly this code is there, as far as can be known without fetching it. */
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. */
-    save(at: string, source: string): Promise<void>
+    save(at: string, source: string, following?: Following): Promise<void>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
@@ -1084,9 +1092,9 @@ export interface ChatApi {
     in(message: Message): Promise<ExtensionInFile | null>
     /** Fetches its code. Rejects if that's anything else than the message says. `trustIssue` is that of the message as it was found for this, which can
      *  be worse than what the one on the screen has. */
-    load(message: Message): Promise<{source: string; trustIssue: TrustIssue | null}>
-    /** `words` are for apps that don't know of extensions. Resolves once it's sent, or wasn't because `isCalledOff` by the time it's uploaded. */
-    send(roomId: string, extension: {source: string; words: string}, isCalledOff?: () => boolean): Promise<void>
+    load(message: Message, following?: Fetching): Promise<{source: string; trustIssue: TrustIssue | null}>
+    /** `words` are for apps that don't know of extensions. */
+    send(roomId: string, extension: {source: string; words: string}, following?: Following): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

@@ -31,8 +31,8 @@ it.each([true, null, false])('sends a file that other apps show as one, and give
   expect(sent).toMatchObject({msgtype: 'm.file', body: 'An extension', filename: 'QuietRoom.js', info: {mimetype: 'text/javascript', size: Buffer.byteLength(CODE)}, [FIELD]: {name: 'Quiet/“Room”', hash: expect.stringMatching(/^[0-9a-f]{64}$/)}})
   expect('url' in sent).toBe(encrypted === false)
   expect(Object.keys(sent)).not.toContain('hash')
-  expect(await chat.in(message())).toEqual(sent[FIELD])
-  expect(server.media, 'only once somebody wants it').not.toHaveBeenCalled()
+  expect(await chat.in(message())).toEqual({...sent[FIELD] as object, size: Buffer.byteLength(CODE)})
+  expect(server.getFile, 'only once somebody wants it').not.toHaveBeenCalled()
   expect(await chat.load(message())).toMatchObject({source: CODE})
 })
 
@@ -78,6 +78,16 @@ it.each([true, false])('goes only by the very message that’s on the screen, wh
   expect(await chat.load(shown)).toMatchObject({source: CODE})
 })
 
+it('opens only what the button said, in the room that it’s in', async () => {
+  const {chat, messages, message} = setUp(false)
+  await chat.send(ROOM, {source: CODE, words: 'An extension'})
+  const sent = messages.get('$1')!
+  expect(await chat.in(message())).toMatchObject({name: 'Quiet/“Room”'})
+  messages.set('$1', {...sent, [FIELD]: {...sent[FIELD] as object, name: 'Loud'}})
+  await expect(chat.load(message())).rejects.toThrow('can’t tell any more')
+  expect(await chat.in(message({roomId: '!elsewhere:x'})), 'the same id in another room').toMatchObject({name: 'Loud'})
+})
+
 it('says how far the message can be trusted that it got the code by', async () => {
   const {chat, messages, eventSource, message} = setUp(true)
   await chat.send(ROOM, {source: CODE, words: 'An extension'})
@@ -93,12 +103,17 @@ it('says how far the message can be trusted that it got the code by', async () =
 })
 
 it('asks again after it couldn’t be found out, and sends nothing that was called off while it was uploaded', async () => {
-  const {chat, messages, eventSource, message} = setUp()
+  const {chat, server, messages, eventSource, message} = setUp()
   await chat.send(ROOM, {source: CODE, words: 'An extension'})
   eventSource.mockRejectedValueOnce(new Error('offline'))
   await expect(chat.in(message())).rejects.toThrow('offline')
   expect(await chat.in(message())).not.toBeNull()
   messages.clear()
-  await chat.send(ROOM, {source: CODE, words: 'An extension'}, () => true)
+  const over = new AbortController()
+  server.putFile.mockImplementationOnce(async () => {
+    over.abort(new Error('called off'))
+    return 'mxc://one.example/late'
+  })
+  await expect(chat.send(ROOM, {source: CODE, words: 'An extension'}, {signal: over.signal})).rejects.toThrow('called off')
   expect(messages.size).toBe(0)
 })

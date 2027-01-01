@@ -19,6 +19,8 @@ export const readCode = async (address: string): Promise<string | null> => {
   const kept = await (await caches.open(CACHE)).match(address)
   return kept ? everyCharacterOf(await kept.arrayBuffer()) : null
 }
+/** Without reading it: all of them together can be more than a phone has room for. */
+export const hasCode = async (address: string): Promise<boolean> => await (await caches.open(CACHE)).match(address) !== undefined
 /** The decision is what counts, so a copy that can't be deleted holds nothing up. */
 export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))

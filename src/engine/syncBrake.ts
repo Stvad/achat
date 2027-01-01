@@ -9,6 +9,10 @@ export type SyncState = 'stuck' | 'failing' | 'fine'
 const AT_ONCE_MS = 5000
 /** No server takes that long to say that there's no news, nor for the next part of a large answer. */
 const NO_ANSWER_MS = 60_000
+/** How long the engine has the server wait for news, when it has nothing else to ask. */
+const USUAL_WAIT_MS = 30_000
+/** The engine gives its short sync for keys 7 seconds for all of an answer, but not in a browser. What's dropped comes again with the usual one. */
+const SHORT_NO_ANSWER_MS = 10_000
 /** With the first 20 rooms the engine begins, and begins again after each failure. Then it asks for the first 100, or as
  *  many as there are, which can be fewer. */
 const FIRST_REACH = 19
@@ -50,13 +54,14 @@ const withoutWaiting = async (request: Request): Promise<Request> => {
   return new Request(url, {method, headers, credentials, signal, body: await request.text()})
 }
 
+const shortOf = (name: string) => `${name}, short`
 /** What the engine calls the one for rooms, which brings their messages. */
 const ROOMS = 'room-list'
 /** Whom a sync is for (the engine has one for rooms, and one for keys), and the last room that it wants to know about. */
-const read = async (request: Request): Promise<{connection: string; lastRoom: number}> => {
+const read = async (request: Request): Promise<{name: string; lastRoom: number}> => {
   const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: ([number, number] | null)[] | null} | null> | null} | null
   const ends = Object.values(body?.lists ?? {}).flatMap(list => list?.ranges ?? []).map(range => range?.[1])
-  return {connection: String(body?.conn_id), lastRoom: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
+  return {name: String(body?.conn_id), lastRoom: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
 }
 
 /**
@@ -117,11 +122,17 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     if (!pathname.endsWith('/sync')) return send(input, init)
     let request = new Request(input, init)
     const position = searchParams.get('pos') ?? ''
-    const {connection, lastRoom} = await read(request)
-    const isForRooms = connection === ROOMS
+    const waitMs = Number(searchParams.get('timeout'))
+    const {name, lastRoom} = await read(request)
+    const isForRooms = name === ROOMS
+    /** While neither of the usual two runs, as after a failure, the engine has a short one of the same name, if there's a message whose key it hasn't got. */
+    const isShort = !isForRooms && waitMs > 0 && waitMs < USUAL_WAIT_MS
+    const connection = isShort ? shortOf(name) : name // counts for itself
+    // It begins anew for each message. After one that was answered, that's no repetition.
+    if (isShort && !position && last.get(connection)?.accepted) last.delete(connection)
     const before = last.get(connection)
     /** The engine has all there is, and wants to wait for news. */
-    const hasAll = Number(searchParams.get('timeout')) > 0
+    const hasAll = waitMs > 0
     // Whoever goes from room to room has the engine give up each request before there's an answer. This one brings it at once.
     const mustAnswer = hasAll && isForRooms && !!before?.wasLeft
     if (mustAnswer) request = await withoutWaiting(request)
@@ -160,8 +171,9 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     }
     if (asked.tries > FREE_TRIES && !isStep) await wait(Math.min(FIRST_WAIT_MS * 2 ** (asked.tries - FREE_TRIES - 1), LONGEST_WAIT_MS) - since, request.signal, waiting)
     // If it goes on failing, the engine gives up the one for rooms too, and each time before there's an answer. But without
-    // keys new messages can't be read, so a single failure doesn't make it wait.
-    if (!isForRooms && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
+    // keys new messages can't be read, so a single failure doesn't make it wait. The short one never does: the engine
+    // asks for no rooms until it's through.
+    if (!isForRooms && !isShort && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
 
     const began = performance.now()
     let tookMs = 0
@@ -170,11 +182,11 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     request.signal.addEventListener('abort', () => ending.abort(request.signal.reason))
     if (request.signal.aborted) ending.abort(request.signal.reason)
     let unanswered: ReturnType<typeof setTimeout> | undefined
-    const waitForMore = () => {
+    const endIn = (ms: number) => {
       clearTimeout(unanswered)
-      unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), NO_ANSWER_MS)
+      unanswered = setTimeout(() => ending.abort(new Error('The server didn’t answer')), ms)
     }
-    waitForMore()
+    endIn(isShort ? SHORT_NO_ANSWER_MS : NO_ANSWER_MS)
     const sent = new Request(request, {signal: ending.signal})
     const all = [input, request, sent]
     held.add(all)
@@ -182,7 +194,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       const response = await send(sent)
       tookMs = performance.now() - began // here, because a large answer takes a while itself
       const parts = response.clone().body?.getReader() // it can still break off, or stall
-      while (parts && !(await parts.read()).done) waitForMore()
+      while (parts && !(await parts.read()).done) if (!isShort) endIn(NO_ANSWER_MS)
       asked.accepted = asked.unheard = response.ok
       if (isForRooms && !response.ok) refused()
       return response
@@ -199,6 +211,7 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
       // open for a while, it can as well be about to fail.
       const hasWaited = waits && tookMs >= AT_ONCE_MS && (isForRooms || asked.accepted)
       if (hasWaited || (isLeft && isStep && waits)) asked.tries = asked.repeats = 0
+      if (hasWaited) last.delete(shortOf(name)) // how that failed once says nothing any more
       if (isForRooms && hasWaited && asked.accepted) rooms.arrived()
       if (isLeft) {
         // It says nothing: the engine does so to ask for another room too, and when the other connection failed.

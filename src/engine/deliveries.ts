@@ -54,7 +54,7 @@ const IS_UPLOAD = /\/_matrix\/media\/[^/]+\/upload$/
 /** What the engine calls a file that it has encrypted. Pictures of rooms and people have no message, and what isn't encrypted shouldn't lie around here. */
 const ENCRYPTED = 'application/octet-stream'
 
-const inTime = <T>(work: Promise<T>): Promise<T> => {
+export const inTime = <T>(work: Promise<T>): Promise<T> => {
   let timer: ReturnType<typeof setTimeout>
   return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The storage didn’t answer.')), STORED_WITHIN_MS) })]).finally(() => clearTimeout(timer))
 }

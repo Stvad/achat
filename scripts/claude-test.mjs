@@ -4,8 +4,8 @@
 // worker/claude/claude.test.ts; this shows that the pieces fit the real servers.
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
-import {createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {createHash, createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -335,6 +335,24 @@ const run = async () => {
   await until('the session to hear of the second picture', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('\\"pictures\\":[3]'))
   assert.deepEqual(readFileSync((await inSession(['picture', '3'])).trim()), PNG)
   step('a session gets the pictures of its request, the one sent right before it, and those sent in the thread')
+
+  const cake = more => `/** @name Cake */\nexport default () => []\n// ☃ ${more.repeat(2_000_000)}\n`
+  const hashOf = code => createHash('sha256').update(code).digest('hex')
+  const there = {'m.relates_to': {...inThread['m.relates_to'], event_id: illustrated}}
+  const {content_uri: theirs} = await (await fetch(`${homeserver.url}/_matrix/media/v3/upload`, {method: 'POST', body: cake('x'), headers: {authorization: `Bearer ${owner}`, 'content-type': 'application/octet-stream'}})).json()
+  await write(owner, 'like this one', {msgtype: 'm.file', filename: 'Cake.js', url: theirs, info: {mimetype: 'text/javascript', size: Buffer.byteLength(cake('x'))}, 'dev.achat.extension.file': {hash: hashOf(cake('x')), name: 'Cake'}, ...there})
+  await until('the session to hear of the extension', async () => (await inSession([], {hook_event_name: 'PostToolUse'})).includes('\\"extensions\\":[4]'))
+  assert.equal(readFileSync((await inSession(['extension-file', '4'])).split('\n')[0], 'utf8'), cake('x'))
+  const made = join(state, 'cake.js')
+  writeFileSync(made, cake('y'))
+  assert.match(await inSession(['extension', made]), /goes along/)
+  void inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Here is a cake.'}) // it waits for what comes next
+  const answer = await until('the extension', async () => (await said()).find(({content}) => content.msgtype === 'm.file'))
+  assert.deepEqual([answer.content.info.size, answer.content['dev.achat.extension.file']], [Buffer.byteLength(cake('y')), {hash: hashOf(cake('y')), name: 'Cake'}])
+  assert.match(answer.content.body, /^│ Here is a cake\.\n/)
+  const back = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${answer.content.url.slice('mxc://'.length)}`, {headers: {authorization: `Bearer ${owner}`}})
+  assert.equal(await back.text(), cake('y'))
+  step('an extension of 2 MB goes to a session as a file, and another one comes back from it, through the Worker')
 
   await hears('https://claude.ai/code/session_1', await write(friend, '@Claude make it pink'))
   assert.equal(fires[3].brief.request, '@Claude make it pink')

@@ -72,7 +72,7 @@ export const besidesQuotes = (text: string): string | null => {
 }
 
 /** Its first characters, none of them in half: the engine can't save that. */
-export const beginningOf = (text: string, most: number): string => [...text].slice(0, most).join('')
+export const beginningOf = (text: string, most: number): string => [...text.slice(0, 2 * most)].slice(0, most).join('')
 
 const LONGEST = {name: 60, description: 300}
 
@@ -80,7 +80,7 @@ const LONGEST = {name: 60, description: 300}
 export const readClaims = (source: string): {name: string | null; description: string | null} => {
   const comment = /^\s*\/\*\*?([^]*?)\*\//.exec(source)?.[1] ?? ''
   const claim = (tag: keyof typeof LONGEST) => {
-    const text = new RegExp(`^[ \\t*]*@${tag}[ \\t]+(.+)$`, 'm').exec(comment)?.[1].replace(UNSEEN, '').trim() ?? ''
+    const text = new RegExp(`^[ \\t*]*@${tag}[ \\t]+(.{1,10000})`, 'm').exec(comment)?.[1].replace(UNSEEN, '').trim() ?? ''
     const beginning = beginningOf(text, LONGEST[tag])
     return beginning === text ? text || null : `${beginning}…`
   }
