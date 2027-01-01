@@ -74,7 +74,7 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   await isAnswer(thread, 'I do')
   await press(thread.getByRole('button', {name: 'Send', exact: true}))
   await arrivesIn('And the oars', answer, root)
-  await thread.locator('.message', {hasText: 'I do'}).waitFor()
+  await thread.locator('.message', {hasText: 'I do'}).first().waitFor() // the answer quotes it
   await shot('thread')
   await page.setViewportSize({width: 390, height: 844})
   step('and in the thread without knowing it, also with the room beside it')
@@ -86,7 +86,7 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   await thread.waitFor({state: 'detached'})
   await isAt()
   await goTo('arrived', answer)
-  await thread.getByText('I do').waitFor()
+  await thread.getByText('I do').first().waitFor()
   await isAt('thread', root)
   await inThread.fill('half a sen')
   await room.locator('.timeline').evaluate(one => { one.isSame = true })
@@ -124,6 +124,17 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   assert.equal(await inRoom.inputValue(), 'half a sen')
   step('while achat is open it leads there too, and what was being written stays, for the answer')
 
+  await tap('reply', {threadId: null, arrived: '$not-here-yet'})
+  await hasCursor(inRoom)
+  const waits = room.locator('.answers-later')
+  await waits.getByText('The message you’re answering isn’t here yet').waitFor()
+  await shot('not-here-yet')
+  assert.deepEqual([await inRoom.inputValue(), await room.locator('.composer .mode').count()], ['half a sen', 0], 'it’s an answer to no other message')
+  await press(waits.getByRole('button', {name: 'Cancel'}))
+  await waits.waitFor({state: 'detached'})
+  assert.equal(await inRoom.inputValue(), 'half a sen')
+  step('and says so if the message to answer isn’t here')
+
   const isWriting = () => page.evaluate(() => document.activeElement?.matches('textarea'))
   await inRoom.evaluate(box => box.blur())
   await tap('', {threadId: root, arrived: answer})
@@ -160,7 +171,7 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   await worker.evaluate(async () => (await self.keptForNotifications.make()).put('/taps', Response.json([{at: Date.now(), tried: [{did: 'open'}]}])))
   const opened = await context.newPage()
   await opened.goto(`${app}/${address('thread', root)}`) // the thread is known, or it would open the room if the server took more than three seconds to name it
-  await opened.getByRole('region', {name: 'Thread', exact: true}).getByText('I do').waitFor()
+  await opened.getByRole('region', {name: 'Thread', exact: true}).getByText('I do').first().waitFor()
   await page.getByText('achat moved to another tab').waitFor()
   step('a window that a tap opened takes over from the one before without asking')
 }
