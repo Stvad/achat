@@ -1,5 +1,5 @@
-(node:2747) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2806) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] extension-shots: shots
-browser-test: chromium extension-shots passed (23.1s)
+browser-test: chromium extension-shots passed (24.7s)
 browser-test: PASS
