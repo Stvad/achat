@@ -7,7 +7,8 @@ import type {LateReactions} from './lateReactions'
 
 /** How long after a click another on the same reaction can meet what's still on its way. */
 const REMEMBERED_MS = 60_000
-/** How long it's looked after once it's right, if clicks came faster than that. The server's word on the first can still change it. */
+/** How long it's looked after once it's right, if clicks came faster than that, or if the engine was told more than once of the last one. What's still
+ *  on its way can change it again. */
 const WATCHED_MS = 10_000
 /** What the server says is there can be out of date by a moment. */
 const LAG_MS = 1000
@@ -138,7 +139,7 @@ export const createOwnReactions = ({engine, userId, rooms, changed, onDispose}: 
         one.told ||= 1
         const isSure = inList(one) !== undefined || sure === one.lay
         sure = one.lay
-        const left = one.isFast ? one.at + WATCHED_MS - Date.now() : 0
+        const left = one.isFast || one.told > 1 ? one.at + WATCHED_MS - Date.now() : 0
         if (await until(one, () => isClicked() || inList(one) === !one.on, isSure ? left : LAG_MS) || !isSure) continue
         return
       }

@@ -12,15 +12,18 @@ const OLD = 'achat-room-names-v1'
 const SHOWS = ['nothing', 'name', 'message']
 /** As in kept.js: how often it tries before it says that the storage fails. */
 const TRIES = 10
+/** When a look fails, those tries were at most this long ago: after giving up each look gets one for so long (ONE_TRY_MS), and both what gave up and
+ *  the look may take ANSWER_MS. */
+const GIVEN_UP_MS = 5000 + 2 * 1500
 
 /** `troubles` are for each transaction in turn: how many turns of the event loop it comes late, or that it fails. */
 const deviceWith = troubles => {
-  let [begun, failures, inARow, mostInARow] = [0, 0, 0, 0]
+  let begun = 0
   let isCalm = false
   const databases = new IDBFactory()
   const stored = new Map()
   const turns = async count => { for (let i = 0; i < count; i++) await new Promise(resolve => setImmediate(resolve)) }
-  const open = (...given) => {
+  const openFor = failedAt => (...given) => {
     const {late, fails} = isCalm ? {late: 0} : troubles[begun++ % troubles.length]
     const opening = {}
     void turns(late).then(() => {
@@ -36,10 +39,9 @@ const deviceWith = troubles => {
         database.transaction = (...asked) => {
           const transaction = begin(...asked)
           if (fails) {
-            failures++
-            mostInARow = Math.max(mostInARow, ++inARow)
+            failedAt.push(Date.now())
             queueMicrotask(() => transaction.abort())
-          } else inARow = 0
+          }
           return transaction
         }
         opening.onsuccess()
@@ -60,8 +62,11 @@ const deviceWith = troubles => {
   }
   const start = () => {
     const self = {}
-    new Function('self', 'indexedDB', 'caches', CODE)(self, {databases: () => databases.databases(), open, deleteDatabase: name => databases.deleteDatabase(name)}, caches)
-    return self.keptForNotifications
+    const failedAt = []
+    new Function('self', 'indexedDB', 'caches', CODE)(self, {databases: () => databases.databases(), open: openFor(failedAt), deleteDatabase: name => databases.deleteDatabase(name)}, caches)
+    /** Whether it can have given up, and so may say that it can't be read. Its tries for one thing can be in between those for others that work. */
+    const mayFail = () => failedAt.filter(at => Date.now() - at <= GIVEN_UP_MS).length >= TRIES
+    return {...self.keptForNotifications, mayFail}
   }
   /** Lets the time go on until it's done. */
   const until = async work => {
@@ -74,7 +79,7 @@ const deviceWith = troubles => {
     }
     return work
   }
-  return {start, turns, until, caches, failures: () => failures, mostInARow: () => mostInARow, calm: () => { isCalm = true }}
+  return {start, turns, until, caches, calm: () => { isCalm = true }}
 }
 
 const trouble = fc.record({late: fc.constantFrom(0, 0, 1, 5, 20), fails: fc.nat(3).map(one => !one)})
@@ -84,7 +89,7 @@ fuzz('page and service worker find what’s theirs, never the last login’s, an
   fc.array(trouble, {minLength: 1, maxLength: 12}).filter(all => all.some(({fails}) => !fails)), fc.boolean(), fc.array(step, {minLength: 1, maxLength: 20}), async (troubles, hasOld, steps) => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
     try {
-      const {start, turns, until, caches, failures, mostInARow, calm} = deviceWith(troubles)
+      const {start, turns, until, caches, calm} = deviceWith(troubles)
       const page = start()
       let worker = start()
       let [login, logins] = [1, 1]
@@ -112,8 +117,8 @@ fuzz('page and service worker find what’s theirs, never the last login’s, an
         }))
       }
       const look = async () => {
-        const [from, before] = [changes, failures()]
-        const found = await worker.known().catch(error => { if (failures() - before < TRIES && mostInARow() < TRIES) throw error })
+        const [from, asked] = [changes, worker]
+        const found = await asked.known().catch(error => { if (!asked.mayFail()) throw error })
         // It may say that it can't be read, after as many tries, or one if it has given up before, but nothing wrong. While somebody signs out or in, both can be found.
         if (!found || from !== changes) return
         for (const {chosen: {whose}, rooms} of found) expect([whose, rooms.room?.whose ?? login], 'whose it is').toEqual([login, login])
