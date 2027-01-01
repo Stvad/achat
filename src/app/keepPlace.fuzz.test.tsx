@@ -6,9 +6,10 @@ import {fuzz} from '@/fuzz.testing'
 import {LATE_MS, useKeepPlace} from './keepPlace'
 import {LANDING_MS, PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
+import {RETRY_MS} from './tryAgain'
 
 // In whatever order things happen: it goes back to the place that was lost last, once, unless the person went on
-// from the newest messages. Nobody waits for those longer than they should.
+// from the newest messages. Nobody waits for those longer than they should. When it can't be loaded, it looks again.
 
 let isHeldUp: boolean
 let searches: {id: string; answer: PromiseWithResolvers<string>}[]
@@ -25,7 +26,7 @@ const step = fc.oneof(
   fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
   fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
   fc.record({act: fc.constant('goElsewhere' as const), and: fc.constantFrom('draw', 'find', 'refuse')}),
-  fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land')}),
+  fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land', 'connect')}),
 )
 
 /** The place to go back to. */
@@ -34,8 +35,8 @@ interface Owed {
   top: number
   since: number
   answer: 'none' | 'found' | 'gone'
-  /** Being found in time counts, though it's still to be drawn. */
-  foundAt: number
+  /** Being found in time counts, though it's still to be drawn. When it's gone, it's looked for again a while after that. */
+  answeredAt: number
   /** Whether the newest messages are held back for it. `since` is when that began, or when they were shown. */
   isWaiting: boolean
   touched: boolean
@@ -84,7 +85,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
       atBottom.current = false
       setLost(null)
     }, [elsewhere])
-    stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
+    stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, atBottom, goTo, goToBottom}, {late: useState<Place | null>(null), drawBackTo, doubt, jumping})
     return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -92,19 +93,20 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
   /** What follows by itself from what has happened. */
   const follow = (wasAtBottom: boolean): unknown[] => {
     if (!owed) return []
-    const {id, top, answer, foundAt, isWaiting, touched, since} = owed
+    const {id, top, answer, answeredAt, isWaiting, touched, since} = owed
     const now = Date.now()
-    const until = Math.max(since + PATIENCE_MS, answer === 'found' ? Math.max(foundAt, heldUntil) + LANDING_MS : 0)
+    const until = Math.max(since + PATIENCE_MS, answer === 'found' ? Math.max(answeredAt, heldUntil) + LANDING_MS : 0)
     if (!isWaiting && now - since >= LATE_MS) owed = null
+    else if (!isWaiting && answer === 'gone' && now - answeredAt >= RETRY_MS) owed.answer = 'none'
     else if (answer === 'found' && drawn) {
       owed = null
       return isWaiting || wasAtBottom ? [[id, top]] : []
     }
     if (isWaiting && (answer === 'gone' || isHeldUp || now >= until)) {
       shouldGiveUp++
-      owed = touched ? null : {...owed!, isWaiting: false, since: now}
+      owed = touched ? null : {...owed!, isWaiting: false, since: answer === 'gone' || isHeldUp ? now : until}
     }
-    if (owed && !owed.isWaiting && (answer === 'gone' || jumping)) owed = null
+    if (owed && !owed.isWaiting && jumping) owed = null
     return []
   }
   try {
@@ -116,8 +118,8 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
       else if (now.act === 'find' || now.act === 'miss') {
         const search = searches.at(-1 - now.ago)
         if (!search) continue
-        const counts = owed?.id === search.id && owed.answer === 'none'
-        if (counts) [owed!.answer, owed!.foundAt] = now.act === 'find' ? ['found', Date.now()] : ['gone', -Infinity]
+        const counts = owed?.id === search.id && owed.answer === 'none' && !searches.slice(searches.indexOf(search) + 1).some(({id}) => id === search.id)
+        if (counts) [owed!.answer, owed!.answeredAt] = [now.act === 'find' ? 'found' : 'gone', Date.now()]
         await act(async () => {
           if (now.act === 'find') search.answer.resolve(search.id)
           else search.answer.reject(new Error('gone'))
@@ -128,12 +130,15 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
         if (lost) continue // the first counts until it's let go
         atBottom.current = false
         places++
-        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', foundAt: -Infinity, isWaiting: true, touched: false}
+        owed = {id: `${places}`, top: places * 10, since: Date.now(), answer: 'none', answeredAt: -Infinity, isWaiting: true, touched: false}
         const place = {eventId: `$${places}`, top: owed.top}
         await act(async () => {
           setLost(place)
           show()
         })
+      } else if (now.act === 'connect') {
+        if (owed?.answer === 'gone') owed.answer = 'none'
+        await act(async () => void dispatchEvent(new Event('online')))
       } else if (now.act === 'touch') {
         heldUntil = Date.now() + 1000 // nobody lets go here
         if (owed?.isWaiting) owed.touched = true
@@ -160,7 +165,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
         elsewhere++
         if (now.and === 'draw') drawn = true
         if (now.and === 'refuse') isHeldUp = true
-        if (now.and === 'find' && owed?.answer === 'none') [owed.answer, owed.foundAt] = ['found', Date.now()]
+        if (now.and === 'find' && owed?.answer === 'none') [owed.answer, owed.answeredAt] = ['found', Date.now()]
         if (owed?.isWaiting) owed = null
         await act(async () => {
           if (now.and === 'find') searches.at(-1)?.answer.resolve(searches.at(-1)!.id)

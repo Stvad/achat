@@ -134,6 +134,55 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   else expect(whereItIs()).toBe(before)
 })
 
+/** What happens when the connection goes just as the list has started over. `fail` is the page with their place. */
+const breaksOff = {
+  cutOff: async () => {
+    ;[missed, isLive] = [Promise.withResolvers(), false]
+    await load(messages)
+  },
+  startOver: () => load(lines(900, 960)),
+  fail: async () => {
+    const failed = place
+    place = Promise.withResolvers()
+    await act(async () => failed.reject(new Error('There’s no connection to the server.')))
+  },
+  connect: async () => {
+    isLive = true
+    await load(messages)
+    await act(async () => void dispatchEvent(new Event('online')))
+  },
+  hear: () => act(async () => missed!.resolve(true)),
+}
+const ORDERS: (keyof typeof breaksOff)[][] = [
+  ['cutOff', 'startOver', 'fail', 'connect', 'hear'],
+  ['startOver', 'cutOff', 'fail', 'connect', 'hear'],
+  ['startOver', 'fail', 'cutOff', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'connect', 'fail', 'hear'],
+  ['cutOff', 'startOver', 'connect', 'hear', 'fail'],
+]
+it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))('goes back to where they were reading although the connection went while that was loading: %j, and that’s found %s the first unread message', async (steps, found) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {rows, topOf} = layOut()
+  await open()
+  const scroller = page.querySelector('.timeline')!
+  await act(async () => {
+    scroller.scrollTop = 1000
+    scroller.dispatchEvent(new Event('scroll', {bubbles: true}))
+  })
+  const read = rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')!
+  const whereItIs = () => topOf(page.querySelector(`[data-event="${read}"]`)!)
+  const before = whereItIs()
+  const unread = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
+  for (const step of steps) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(6000))
+  await load(lines(0, 960))
+  const finds = [() => unread.resolve('$500'), () => place.resolve(read.slice(1))]
+  for (const find of found === 'after' ? finds : finds.toReversed()) await act(async () => find())
+  expect(whereItIs()).toBe(before)
+})
+
 it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])('goes to the first message that was missed, %s, and not back to where they were, when one page brings both', async (_, first) => {
   place = Promise.withResolvers()
   const {rows, topOf} = layOut()

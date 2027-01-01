@@ -1,9 +1,10 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction} from 'react'
 import type {Message} from '@/chat/api'
 import {useChat, useChatData} from './context'
 import {LANDING_MS, PATIENCE_MS, useTouched} from './opening'
 import {rowOf, type Place, type Scroller, type useSteadyScroll} from './steadyScroll'
 import {afterTaps} from './still'
+import {useTryAgain} from './tryAgain'
 
 /** For how long the newest messages may be shown before going back would take somebody away from them. */
 export const LATE_MS = 10_000
@@ -11,23 +12,23 @@ export const LATE_MS = 10_000
 /**
  * Goes back to where someone was reading after the list started over with the newest messages, as it
  * does when too much was missed while offline. After a while, or once the server refuses, it shows
- * those instead, and still goes back when the place is found soon, unless the person has done anything by then.
- * Returns what says that they have, where no touch does.
+ * those instead, and still goes back when the place is found soon, unless the person has done anything by then. So it does when it
+ * can't be loaded: that can be only the connection, and then it looks again.
+ * Returns what says that they have, where no touch does. `late` is what was lost, while the newest messages are shown instead.
  *
  * What was missed can be drawn at the same moment as the place, and then the view has just gone there (`useOpening`).
  * `lost` says so only with the next drawing, so before anything moves, `isLost` is asked.
  */
 export const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[],
   {lost, isLost, atBottom, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'isLost' | 'atBottom' | 'goTo' | 'goToBottom'>,
-  {drawBackTo, doubt, jumping}: {drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
+  {late: [late, setLate], drawBackTo, doubt, jumping}: {late: [Place | null, Dispatch<SetStateAction<Place | null>>]; drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
   const chat = useChat()
-  /** What was lost, while the newest messages are shown instead. */
-  const [late, setLate] = useState<Place | null>(null)
   const [found, setFound] = useState<{place: Place; id: string | null} | null>(null)
   const place = lost ?? late
   const id = place && found?.place === place ? found.id : undefined
-  const isGone = id === null
-  const forget = useCallback(() => setLate(null), [])
+  const isMissing = id === null
+  const [tries, setTries] = useState(0)
+  const forget = useCallback(() => setLate(null), [setLate])
   /** Whether somebody has done something since it was lost. */
   const touched = useRef(false)
   const lostAt = useRef(0)
@@ -46,7 +47,8 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       setFound({place, id})
     }, () => !stale && setFound({place, id: null}))
     return () => { stale = true }
-  }, [chat, roomId, place, drawBackTo])
+  }, [chat, roomId, place, drawBackTo, tries])
+  useTryAgain(late && isMissing && found, useCallback(() => setTries(n => n + 1), []))
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => {
@@ -57,13 +59,13 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       doubt()
       goToBottom()
     }
-    if (isGone || isHeldUp) return showNewest()
+    if (isMissing || isHeldUp) return showNewest()
     const left = () => Math.max(0, lostAt.current + PATIENCE_MS - Date.now())
     // One that's found in time still has to be drawn.
     if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
     const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
-  }, [lost, isLost, id, isGone, isHeldUp, doubt, goToBottom])
+  }, [lost, isLost, id, isMissing, isHeldUp, doubt, goToBottom, setLate])
 
   useEffect(() => {
     if (!late) return
@@ -72,7 +74,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   }, [late, forget])
   useTouched(place !== null, stay)
   // Also a jump that began before.
-  useEffect(() => { if (late && (lost || jumping)) setLate(now => (now === late ? null : now)) }, [late, lost, jumping])
+  useEffect(() => { if (late && (lost || jumping)) setLate(now => (now === late ? null : now)) }, [late, lost, jumping, setLate])
 
   useLayoutEffect(() => {
     const row = place && id && rowOf(scroller, id)

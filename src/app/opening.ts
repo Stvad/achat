@@ -95,11 +95,11 @@ const isAtLine = (scroller: Element) => {
  * `sure` is false until that's settled, after giving up a lost place (`doubt`), and after such a mark: nothing counts as read
  * then until the person does something in the conversation (`vouch`).
  * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
- * `jumping` skips the search, unless the message can't be found.
+ * `jumping` skips the search, unless the message can't be found. `goingBack` is while a lost place is still looked for (`useKeepPlace`).
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
   {goTo, goToBottom, goOn, atBottom, isStopped}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'goToBottom' | 'goOn' | 'atBottom' | 'isStopped'>,
-  {jumping, failed, isMarked = false, isAway = false, isHidden = false, isAllDrawn = true}: {jumping: boolean; failed: boolean; isMarked?: boolean; isAway?: boolean; isHidden?: boolean; isAllDrawn?: boolean}) => {
+  {jumping, goingBack = false, failed, isMarked = false, isAway = false, isHidden = false, isAllDrawn = true}: {jumping: boolean; goingBack?: boolean; failed: boolean; isMarked?: boolean; isAway?: boolean; isHidden?: boolean; isAllDrawn?: boolean}) => {
   const chat = useChat()
   const [missed, setMissed] = useState(() => chat.reading.missed(roomId))
   const [behind, setBehind] = useState(missed !== null)
@@ -115,8 +115,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = {messages: here, isWhole: !hasOlder} }, [isAway, behind, isAllDrawn, here, hasOlder])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  const latest = useRef({isAway, isHidden, isAllDrawn, here, jumping, behind, showing: opening.showing, wasAway: opening.absence !== null})
-  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, jumping, behind, showing: opening.showing, wasAway: opening.absence !== null} })
+  const latest = useRef({isAway, isHidden, isAllDrawn, here, isOnTheirWay: jumping || goingBack, behind, showing: opening.showing, wasAway: opening.absence !== null})
+  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, isOnTheirWay: jumping || goingBack, behind, showing: opening.showing, wasAway: opening.absence !== null} })
   /** What was on the page when somebody last did something in the conversation. */
   const vouchedFor = useRef<readonly Message[] | null>(null)
   const vouch = useCallback(() => {
@@ -141,8 +141,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // What they did before they left doesn't keep the view where it is any more. Not each time that something else changes meanwhile.
   useEffect(() => {
     if (!isAway) return
-    const {jumping} = latest.current
-    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !jumping ? 'there' : now.view}))
+    const {isOnTheirWay} = latest.current
+    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !isOnTheirWay ? 'there' : now.view}))
   }, [isAway, isHidden])
   useEffect(() => {
     if (!isAway || behind) return
