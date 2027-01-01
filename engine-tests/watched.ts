@@ -12,9 +12,9 @@ aroundEach(async (run, {task}) => {
 // All requests reach the homeserver through a file. A Mac with a firewall or a VPN looks at each new connection over the network, also within the Mac, and while it's
 // busy none gets through for seconds. Nobody else is there.
 await fetch('data:,') // makes what holds the connections
-const place = Symbol.for('undici.globalDispatcher.2')
 type Dispatch = (options: {headers: object}, handler: unknown) => boolean
 const all = globalThis as unknown as Record<symbol, {constructor: new (options: object) => {compose(around: (dispatch: Dispatch) => Dispatch): never}} | undefined>
+const place = [2, 1].map(version => Symbol.for(`undici.globalDispatcher.${version}`)).find(one => all[one])! // Node 26, and 24
 const [{host}, path] = [new URL(inject('homeserver')), inject('socket')]
 const connect = ({host: wanted}: {host: string}, done: Done) =>
   wanted === host ? connectThrough(path, done) : done(Object.assign(new Error(`There’s no server at ${wanted}`), {code: 'ECONNREFUSED'}), null)
