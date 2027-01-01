@@ -25,7 +25,7 @@ At this size there's room until the engine has about 90 MB, if what's added comp
 | Several parts, put together by our own code | | the same, and a download that breaks off has more ways to go wrong |
 | R2, Cloudflare's store for large files | | not tried: another service, and nothing that this doesn't have |
 
-Only setting the header in `public/_headers` doesn't work: Cloudflare [compresses it once more](https://github.com/cloudflare/workers-sdk/issues/17879). The Worker can say that it's done already (`encodeBody: 'manual'`). That gets lost when somebody makes a new response of this one, and then nothing starts. `pnpm test:push` has the real Worker send it and compares what comes out.
+Only setting the header in `public/_headers` doesn't work: Cloudflare [compresses it once more](https://github.com/cloudflare/workers-sdk/issues/17879). The Worker can say that it's done already (`encodeBody: 'manual'`). That gets lost when somebody makes a new response of this one, and then nothing starts. `pnpm test:push` has the real Worker send it and compares what comes out. That asks for Brotli alone: for what browsers ask, `wrangler dev` makes gzip of it, which Cloudflare doesn't.
 
 ## What was tried
 
@@ -36,6 +36,7 @@ On a Mac, in Playwright's Chromium 156 and WebKit 27.2, with the engine of 1 Jan
 - **Later starts are as fast as before**, in turns with the old way: 131 ms against 130 in Chromium (15 starts each) and 591 against 593 in WebKit (20 each), until the sign-in page is there. What the service worker keeps is the same as before.
 - **From the version before to this one, back, and on again**, each with another engine and with one login (`pnpm test:stored-login`): all messages and keys stay, and both can write. With the same engine in both, nothing is loaded again.
 - **Downloads that end halfway**, with an error or without: nothing of them is kept, and the next start loads it anew.
+- **The browser's own cache** may have the engine from before under the same address. Between the old way and the new one, in both directions, each browser got the right bytes.
 
 Not tried: a real phone, and our own Worker at Cloudflare. [Others do the same there](https://github.com/Hum2a/postmark-valley/blob/main/deploy/worker.js). From two such sites, one of them at workers.dev, browsers get exactly what was uploaded, and who can't read Brotli gets it unpacked. Before this goes live, it has to be seen once at Cloudflare itself, with a Worker of its own that has nothing but the engine. How much memory a start takes wasn't measured either.
 

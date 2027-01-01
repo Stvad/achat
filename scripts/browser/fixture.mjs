@@ -143,7 +143,7 @@ export const serveApp = async homeserver => {
     const isThere = existsSync(file) && statSync(file).isFile()
     const isPacked = !isThere && existsSync(packedName(file)) // worker/packed.ts
     if (answer === null || (!isThere && !isPacked && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
-    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br'}), 'content-security-policy': csp, 'permissions-policy': permissions})
+    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(isPacked ? packedName(file) : file).pipe(response)
   }).listen(port, '127.0.0.1')

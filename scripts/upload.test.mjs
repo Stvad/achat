@@ -25,7 +25,8 @@ beforeEach(async () => {
   server = createServer(async (request, response) => {
     const path = request.url.split('?')[0]
     asked.push(`${request.method} ${path}`)
-    const page = typeof pages[path] === 'function' ? await pages[path]() : pages[path]
+    const page = typeof pages[path] === 'function' ? await Promise.try(pages[path]).catch(() => null) : pages[path]
+    if (page === null) return response.writeHead(500).end()
     const deployed = join(folder, 'live', path)
     // As the Worker does (worker/packed.ts).
     if (!page && existsSync(`${deployed}.br`)) return response.writeHead(200, {'content-type': 'application/wasm', 'content-encoding': 'br'}).end(readFileSync(`${deployed}.br`))
@@ -148,7 +149,7 @@ describe('findMissing', () => {
     pages['/version.txt'] = 'new\n'
     expect(await findMissing(url, 'new', downloads)).toBe('speech/a.bin')
     pages['/speech/a.bin'] = 'aaa'
-    expect(await findMissing(url, 'new', downloads, join(folder, 'dist'))).toBe('assets/engine-1.wasm')
+    expect(await findMissing(url, 'new', downloads, join(folder, 'dist'))).toBe('assets/engine-1.wasm, as it was built (something else came)')
   })
 
   // That the Worker answers says little: what comes could be packed twice, and nothing would start with it.
@@ -156,7 +157,9 @@ describe('findMissing', () => {
     const {findMissing} = await import('./upload.mjs')
     const look = () => findMissing(url, 'new', [], join(folder, 'dist'))
     Object.assign(pages, {'/version.txt': 'new\n', '/assets/engine-1.wasm': pack(Buffer.from('the engine'))})
-    expect(await look()).toBe('assets/engine-1.wasm')
+    expect(await look()).toBe('assets/engine-1.wasm, as it was built (something else came)')
+    pages['/assets/engine-1.wasm'] = () => { throw new Error('sent as an error') }
+    expect(await look()).toMatch(/^assets\/engine-1\.wasm, as it was built \(.*500\)$/)
     pages['/assets/engine-1.wasm'] = 'the engine'
     expect(await look()).toBeNull()
   })
