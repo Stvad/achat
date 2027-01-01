@@ -1759,6 +1759,48 @@ describe('long code, which the account has as a file', () => {
     expect(places()).toEqual([])
   })
 
+  it('holds up nothing else while it goes out: an off gets to the other devices, and so does one of its own', async () => {
+    const {phone, tablet} = await sharing()
+    const {own} = await phone.open()
+    await own.put({...put('second'), name: 'Second'}, 'two')
+    await settle()
+    const upload = Promise.withResolvers<void>()
+    account.server.uploading = upload.promise
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    const told = () => account.server.lists.at(-1)!.items
+    const later = (isSo: () => void) => vi.waitFor(isSo)
+    own.turnOff('two')
+    await later(() => expect(isOn(told().find(({id}) => id === 'two')!)).toBe(false))
+    expect(await hashOf('code'), 'nobody is told of code that isn’t there').toBe(told().find(({id}) => id === 'one')!.hash)
+    expect(own.isUntold()).toBe(true)
+    own.turnOff('one')
+    await later(() => expect(isOn(told().find(({id}) => id === 'one')!)).toBe(false))
+    own.turnOn(shownIn({own}))
+    upload.resolve()
+    await settle()
+    await later(() => expect(told().find(({id}) => id === 'one')!.hash).toBe(own.list()[0].hash))
+    expect([own.isUntold(), (await tablet.open()).runs()]).toEqual([false, [LONG]])
+  })
+
+  it('goes out again, less and less often, if that fails, and everything else is told meanwhile', async () => {
+    const {phone} = await sharing()
+    const {own} = await phone.open()
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const save = vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(new Error('This server takes no more files today.'))
+    await own.put({...put(LONG), name: 'Long'}, 'two')
+    own.setRooms('one', [ROOM])
+    await settle()
+    const told = () => account.server.lists.at(-1)!.items
+    expect([told().map(({id}) => id), told()[0].rooms, own.isUntold()]).toEqual([['one'], [ROOM], true])
+    const {length} = save.mock.calls
+    await settle()
+    expect(save).toHaveBeenCalledTimes(length)
+    save.mockRestore()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(told().map(({id}) => id)).toEqual(['one', 'two'])
+  })
+
   it('of a conversation that was refused takes no room in the account', async () => {
     account.server.inRoom.set('$1', LONG)
     const {extensions} = await account.createDevice().open()

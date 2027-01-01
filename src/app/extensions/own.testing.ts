@@ -29,6 +29,8 @@ export const createAccount = () => {
     about: new Map<string, Partial<ExtensionCode>>(),
     /** Where the code was a file that's deleted by now. */
     lost: new Set<string>(),
+    /** What saving long code waits for. */
+    uploading: Promise.resolve(),
     /** Rooms that anyone can join. */
     openToAll: new Set<string>(),
   }
@@ -81,6 +83,7 @@ export const createAccount = () => {
         return !server.lost.has(at) && code.has(at) && await hashOf(code.get(at)!) === hash
       },
       save: async (at, source) => {
+        if (source.startsWith('long')) await server.uploading
         need()
         server.lost.delete(at)
         code.set(at, source)

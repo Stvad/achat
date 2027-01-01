@@ -91,8 +91,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return list && list.id !== copy.follows?.id && list.items.some(hasAgreedCode) ? {...list, items: list.items.filter(hasAgreedCode)} : null
   }
   const inList = (list: OwnExtensionList | null, {id}: OwnExtension) => list?.items.find(each => each.id === id)
-  /** What the person hasn't decided about here isn't told as if they had. */
-  const isAhead = (list: OwnExtensionList | null) => copy.extensions.some(extension => !isSame(extension, inList(list, extension)) && !(extension.unseen && !inList(list, extension)))
+  /** What the person hasn't decided about here isn't told as if they had. With `isForNow`, without what has to wait. */
+  const isAhead = (list: OwnExtensionList | null, isForNow = false) => copy.extensions.some(extension => !isSame(extension, inList(list, extension)) && !(extension.unseen && !inList(list, extension)) && !(isForNow && isHeldBack(list, extension)))
 
   /** `seen` are those whose code the person could look at. Null if they agreed to the list before, or if there's no code
    *  in it. Then it can only say no, and isn't followed for that. */
@@ -166,28 +166,44 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const saved = new Set<string>()
   /** Puts code into the account that isn't there, though this device has it. Another device may have taken it away
    *  without knowing that it's needed again, or the server has lost the file. */
-  const saveCode = async ({isKept, save}: ChatApi['ownExtensions']) => {
-    const next = () => copy.extensions.find(extension => hasPlace(extension) && copy.code[extension.hash] && !saved.has(extension.at))
+  const saveCode = async ({isKept, save}: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
+    const next = () => copy.extensions.find(extension => hasPlace(extension) && copy.code[extension.hash] && !saved.has(extension.at) && !inBackground.has(extension.at))
     for (let extension = next(); extension; extension = next()) {
       const {hash, at} = extension
-      const isInAccount = await isKept(extension).catch(() => false)
-      if (!copy.code[hash]) continue // not needed any more, for now
-      const source = isInAccount ? null : await readCode(copy.code[hash])
-      if (source !== null) await save(at, source)
-      saved.add(at)
+      const source = await codeOf(hash)
+      const work = async () => {
+        if (!copy.code[hash]) return // not needed any more, for now
+        if (!await isKept({at, hash}).catch(() => false) && source !== null) await save(at, source)
+        saved.add(at)
+      }
+      if (inList(list, extension)?.at === at || isLong(source ?? '')) goOnLater(at, work)
+      else await work()
     }
     return next
   }
+  /** By the place in the account: what's looked after, or going out as a file, which can take minutes. What's decided meanwhile doesn't wait for that. */
+  const inBackground = new Map<string, Promise<void>>()
+  let lastInBackground = Promise.resolve()
+  const goOnLater = (at: string, work: () => Promise<void>) => {
+    lastInBackground = lastInBackground.then(() => (isOver() ? undefined : work())).catch(error => console.warn('The code of an extension couldn’t be saved', error)).then(() => {
+      inBackground.delete(at)
+      const list = account()
+      if (!isOver() && list !== undefined && saved.has(at) && isAhead(list)) void sync()
+    })
+    inBackground.set(at, lastInBackground)
+  }
+  /** Nobody is told of a version whose code is still on its way. Unless it's off: that can't wait, and it needs no code. */
+  const isHeldBack = (list: OwnExtensionList | null, extension: Kept) => inBackground.has(extension.at) && isOn(extension) && inList(list, extension)?.at !== extension.at
   const tell = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
     let told: OwnExtensionList | null = null
-    const unsaved = await saveCode(own)
+    const unsaved = await saveCode(own, list)
     await own.update(now => {
       told = null
       const isOurs = now?.id === copy.follows?.id
       if (isOver() || (now && !isOurs && now.items.some(hasAgreedCode))) return null // to be asked about first
       const isNewest = isOurs && now !== null && now.revision >= copy.follows!.revision
       if (now) takeIn(now)
-      if (!isAhead(now)) return null
+      if (!isAhead(now, true)) return null
       if (unsaved() !== undefined) { // decided while this waited
         again = true
         return null
@@ -203,7 +219,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         }
       }
       const {id, revision} = copy.follows!
-      return told = {id, revision: Math.max(isOurs && now ? now.revision : 0, revision) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).map(plain)}
+      return told = {id, revision: Math.max(isOurs && now ? now.revision : 0, revision) + 1, items: copy.extensions.filter(extension => !extension.unseen || (isNewest && inList(now, extension))).flatMap(extension => (isHeldBack(now, extension) ? inList(now, extension) ?? [] : plain(extension)))}
     })
     const now = told as OwnExtensionList | null
     if (!now) return
@@ -252,7 +268,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }
     await fetchCode(own)
     if (isAhead(list)) await tell(own, list)
-    else await saveCode(own)
+    else await saveCode(own, list)
   }
   /** Brings this device and the account to the same, one time after the other. */
   const sync = (): Promise<void> => {
@@ -481,8 +497,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     },
     /** Resolves once this device and the account have told each other what they could. */
     settled: async () => {
-      do await Promise.all([going, ...fetching.values(), looks.settled()])
-      while (going || fetching.size)
+      do await Promise.all([going, ...fetching.values(), ...inBackground.values(), looks.settled()])
+      while (going || fetching.size || inBackground.size)
     },
     /** Null when there's nothing to agree to. */
     asking,
