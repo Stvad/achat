@@ -48,7 +48,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
     }, () => !stale && setFound({place, id: null}))
     return () => { stale = true }
   }, [chat, roomId, place, drawBackTo, tries])
-  useTryAgain(late && isMissing && found, useCallback(() => setTries(n => n + 1), []))
+  useTryAgain(isMissing && found, useCallback(() => setTries(n => n + 1), []))
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => {

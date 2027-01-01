@@ -115,8 +115,10 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = {messages: here, isWhole: !hasOlder} }, [isAway, behind, isAllDrawn, here, hasOlder])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  const latest = useRef({isAway, isHidden, isAllDrawn, here, isOnTheirWay: jumping || goingBack, behind, showing: opening.showing, wasAway: opening.absence !== null})
-  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, isOnTheirWay: jumping || goingBack, behind, showing: opening.showing, wasAway: opening.absence !== null} })
+  /** To a message, or back to a place. */
+  const isOnTheirWay = jumping || goingBack
+  const latest = useRef({isAway, isHidden, isAllDrawn, here, jumping: isOnTheirWay, behind, showing: opening.showing, wasAway: opening.absence !== null})
+  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, jumping: isOnTheirWay, behind, showing: opening.showing, wasAway: opening.absence !== null} })
   /** What was on the page when somebody last did something in the conversation. */
   const vouchedFor = useRef<readonly Message[] | null>(null)
   const vouch = useCallback(() => {
@@ -141,8 +143,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // What they did before they left doesn't keep the view where it is any more. Not each time that something else changes meanwhile.
   useEffect(() => {
     if (!isAway) return
-    const {isOnTheirWay} = latest.current
-    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !isOnTheirWay ? 'there' : now.view}))
+    const {jumping} = latest.current
+    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !jumping ? 'there' : now.view}))
   }, [isAway, isHidden])
   useEffect(() => {
     if (!isAway || behind) return

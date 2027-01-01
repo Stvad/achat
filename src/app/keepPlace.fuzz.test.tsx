@@ -24,10 +24,16 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 const step = fc.oneof(
   fc.record({act: fc.constant('wait' as const), ms: fc.constantFrom(PATIENCE_MS / 2, PATIENCE_MS - 500, PATIENCE_MS)}),
   fc.record({act: fc.constantFrom('find' as const, 'find' as const, 'miss' as const), ago: fc.nat(2)}),
-  fc.record({act: fc.constantFrom('lose' as const, 'draw' as const)}),
+  fc.record({act: fc.constantFrom('lose' as const, 'draw' as const, 'connect' as const)}),
   fc.record({act: fc.constant('goElsewhere' as const), and: fc.constantFrom('draw', 'find', 'refuse')}),
-  fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land', 'connect')}),
+  fc.record({act: fc.constantFrom('letGo', 'letGo', 'send', 'move', 'move', 'startOver', 'refuse', 'letIn', 'touch', 'touch', 'jump', 'land')}),
 )
+
+type Step = typeof step extends fc.Arbitrary<infer One> ? One : never
+const [failed, waited]: Step[] = [{act: 'miss', ago: 0}, {act: 'wait', ms: PATIENCE_MS}]
+/** The connection goes while it looks, which chance alone hardly ever brings about. */
+const breaksOff = fc.constantFrom<Step[]>([{act: 'lose'}, failed, {act: 'connect'}], [{act: 'lose'}, failed, waited, waited], [failed, {act: 'connect'}])
+const steps = fc.array(fc.oneof({arbitrary: step.map(one => [one]), weight: 6}, {arbitrary: breaksOff, weight: 1}), {minLength: 6, maxLength: 20}).map(parts => parts.flat())
 
 /** The place to go back to. */
 interface Owed {
@@ -42,7 +48,7 @@ interface Owed {
   touched: boolean
 }
 
-fuzz('goes back to the last place, and only while nobody went on', 400, fc.asyncProperty(fc.boolean(), fc.array(step, {minLength: 6, maxLength: 20}), async (refusesAtFirst, steps) => {
+fuzz('goes back to the last place, and only while nobody went on', 400, fc.asyncProperty(fc.boolean(), steps, async (refusesAtFirst, steps) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   isHeldUp = refusesAtFirst
