@@ -5,7 +5,7 @@ import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
-import {roomHref, settingsHref} from '@/app/route'
+import {panelHref, roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {Fetching, Identity, Message, TrustIssue} from '@/chat/api'
@@ -70,9 +70,10 @@ const type = (code: string) => act(async () => {
 })
 const GARDEN = {id: '!g:x', name: 'Garden club', encrypted: true, invited: false}
 const mayChange = vi.fn(async () => true)
+const put = vi.fn(async () => ({id: 'x', eventId: '$2', addedBy: '@me:x'}))
 const showMessage = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
-    roomExtensions: {mayChange, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}}), look: async () => ({name: readClaims(CODE).name, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
+    roomExtensions: {mayChange, put, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}}), look: async () => ({name: readClaims(CODE).name, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
     rooms: () => [GARDEN], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
     extensionFiles: {in: async ({eventId}: Message) => {
@@ -450,6 +451,11 @@ describe('a new version', () => {
       expect(page.textContent).toContain('It takes the place of the one with this name that’s there')
       expect(page.querySelector('ins')!.textContent).toContain('[0]')
       for (const words of ['All of its code', 'This code can do everything that you can do in achat']) expect(page.textContent).toContain(words)
+      expect(put, 'nothing is sent before they say so').not.toHaveBeenCalled()
+      await press('Update')
+      expect(put).toHaveBeenCalledExactlyOnceWith(GARDEN.id, {name: 'Quiet', source: `${NEWER}\n`}, 'x', [expect.objectContaining({id: 'x', eventId: '$1'})], expect.anything())
+      expect(extensions.own.ofRooms.on()).toEqual([expect.objectContaining({roomId: GARDEN.id, id: 'x', eventId: '$2'})])
+      expect(location.hash).toBe(panelHref(GARDEN.id, 'extensions'))
     })
   })
 })

@@ -1,5 +1,10 @@
 // What leaves the app of a text, and comes in. The text box is in src/app/Composer.test.tsx and useSuggestions.test.tsx, and with a real keyboard in the scenario `writing`.
-import {expect, it} from 'vitest'
+import {Window} from 'happy-dom'
+import {expect, it, onTestFinished, vi} from 'vitest'
+import {APPROVAL_PAGE, cardOf} from '../src/features/pullRequests/pullCard.ts'
+import type {Changes, Pull} from '../worker/claude/github.ts'
+import {brief, describe} from '../worker/claude/report.ts'
+import {inWords} from '../worker/claude/words.ts'
 import {type Achat, people, soon} from './achat.ts'
 import {encryption} from './shared.ts'
 
@@ -55,4 +60,27 @@ it('never says of an encrypted room that it isn’t, also right after joining, a
   expect(said).not.toContain(false)
   await bob.sendStateEvent(garden, encryption.type as never, encryption.content as never, '')
   await soon(() => expect(chat.room(garden)?.encrypted).toBe(true))
+})
+
+it('brings what Claude writes of a pull request so that it’s a card, and an edit of that changes the card', async () => {
+  const {DOMParser, Element, Text, document} = new Window() // as the page has
+  Object.entries({DOMParser, Element, Text, document}).forEach(([name, value]) => vi.stubGlobal(name, value))
+  onTestFinished(() => void vi.unstubAllGlobals())
+  const {alice, bob, open} = await people()
+  await bob.setDisplayName('Claude') // which is all that it's known by
+  const {room_id: room} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
+  await bob.joinRoom(room)
+  const pull = {number: 7, title: 'Show the `weekday`', body: '## What changed\nEvery date has it.\n\n- in threads, too\n\n## Not tested\nA phone.'} as Pull
+  const changes = {files: [{path: 'src/a.ts', added: 5, removed: 2}], count: 1, complete: true, isOnPage: true} as Changes
+  const [ready, merged] = [describe(pull, null, changes, 'passed', ['it didn’t start with a request here'], {button: `${APPROVAL_PAGE}7`}), brief(pull, 'It’s merged.')].map(body => ({msgtype: 'm.text', ...inWords(body)}))
+  const [{event_id: id}, {chat, untilItHas}] = await Promise.all([bob.sendEvent(room, 'm.room.message' as never, ready as never), open()])
+  await untilItHas(room)
+  const card = () => {
+    const message = chat.messages(room).find(({eventId}) => eventId === id)
+    return message && cardOf(message)
+  }
+  await soon(() => expect(card()).toMatchObject({number: '7', label: 'Ready for review', title: 'Show the <code>weekday</code>', approve: {href: `${APPROVAL_PAGE}7`}}))
+  expect(card()!.description).toContain('<li>in threads, too</li>')
+  await bob.sendEvent(room, 'm.room.message' as never, {...merged, 'm.new_content': merged, 'm.relates_to': {rel_type: 'm.replace', event_id: id}} as never)
+  await soon(() => expect(card()).toMatchObject({label: 'Merged', approve: null}))
 })

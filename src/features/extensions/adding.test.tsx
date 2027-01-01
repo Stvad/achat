@@ -216,6 +216,7 @@ it('asks right there whether it takes the place of one with its name, and stays 
   expect(answer('Only for me, in one conversation').checked).toBe(true)
   await choose('Another one beside it')
   expect(page.textContent).not.toContain('This takes the place of')
+  expect(answer('A new version of the one you have').checked, 'and they can still go back to that').toBe(false)
   await press('Turn on')
   await until(() => expect(extensions.own.list()).toHaveLength(2))
 })
