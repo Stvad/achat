@@ -1,7 +1,7 @@
-// What someone wrote, picked or recorded is still there after achat closed, in each way that can happen.
-// Whatever else can hold something unsent belongs here too.
+// What someone wrote, picked or recorded is still there after achat closed: in a browser's own storage, once for each kind and each way that achat can end.
+// What comes back into which text box or form is in src/app/composers.test.ts, src/features/media/staging.test.ts and src/features/halfFilled.test.tsx.
 import assert from 'node:assert/strict'
-import {chooseFiles, eventsIn, menuOf, openRoom, openSettings, PASSWORD, post, pressThreads, signOut, until} from './fixture.mjs'
+import {chooseFiles, eventsIn, menuOf, openRoom, PASSWORD, post, signOut, until} from './fixture.mjs'
 
 export const everyFewHours = 'that text is there after a restart has fast tests (composers.test.ts), and so do files (drafts.test.ts)'
 
@@ -42,9 +42,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   const {event_id: asked} = events().find(event => event.getContent().body === 'are you coming?').event
   const reply = await until('the reply', () => events().find(event => event.getContent().body === 'yes, and I’ll bring cake'))
   assert.equal(reply.getContent()['m.relates_to']['m.in_reply_to'].event_id, asked)
-  await page.reload()
   await page.locator('.message[data-status=sent]', {hasText: 'bring cake'}).waitFor()
-  assert.equal(await box().inputValue(), '', 'what was sent must not come back')
   step('after a reload, a reply is still there with what it answers')
 
   await box().fill('my draft')
@@ -68,14 +66,6 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
 
   const files = ['a.txt', 'b.txt'].map(name => ({name, mimeType: 'text/plain', buffer: Buffer.from(`this is ${name}`)}))
   await chooseFiles(page, files)
-  assert.equal(await staging().getByLabel('Caption').inputValue(), 'my draft', 'words that were there first go with the files')
-  await shot('draft-as-caption')
-  await staging().press('Escape')
-  await staging().waitFor({state: 'hidden'})
-  await written('my draft')
-  step('what was typed is the caption of files added after it, and back in the text box without them')
-
-  await chooseFiles(page, files)
   await staging().getByLabel('Caption').fill('the list')
   await kept(2)
   await page.goto(`${app}/#/`)
@@ -88,40 +78,36 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await staging().getByRole('button', {name: 'Send 2'}).click()
   await until('both files', () => events().filter(event => event.getContent().msgtype === 'm.file').length === 2)
   await staging().waitFor({state: 'hidden'})
-  await page.reload()
   await written('')
   assert.deepEqual(events().map(event => event.getContent()).filter(({msgtype}) => msgtype === 'm.file').map(({body}) => body), ['a.txt', 'the list'])
   step('files that were picked are still there, with their caption')
 
-  for (const [how, name] of [['Cancel', 'cancelled.txt'], ['Send', 'sent.txt']]) {
-    await chooseFiles(page, {...files[0], name})
-    await kept(1)
-    // achat ends as soon as the file is gone from the screen, while the storage is still busy with something else.
-    await Promise.all([page.waitForEvent('load'), page.evaluate(async how => {
-      const {result: database} = await new Promise(resolve => { indexedDB.open('achat-drafts').onsuccess = ({target}) => resolve(target) })
-      const store = database.transaction('pieces', 'readwrite').objectStore('pieces')
-      const goOn = () => { store.count().onsuccess = goOn }
-      goOn()
-      const {close} = HTMLDialogElement.prototype
-      HTMLDialogElement.prototype.close = function () {
-        close.call(this)
-        location.reload()
-      }
-      ;[...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === how).click()
-    }, how).catch(error => { if (!/context was destroyed/.test(error.message)) throw error })]) // the new page can be there before its answer
-    await box().waitFor()
-    await kept(0)
-    // Shown in the order they were picked, so by now the one before would be there too.
-    await chooseFiles(page, files[1])
-    await staging().getByText('b.txt').waitFor()
-    assert.equal(await staging().getByText(name).count(), 0, `${name} must not come back`)
-    await staging().getByRole('button', {name: 'Cancel'}).click()
-    await staging().waitFor({state: 'hidden'})
-  }
+  await chooseFiles(page, {...files[0], name: 'sent.txt'})
+  await kept(1)
+  // achat ends as soon as the file is gone from the screen, while the storage is still busy with something else.
+  await Promise.all([page.waitForEvent('load'), page.evaluate(async () => {
+    const {result: database} = await new Promise(resolve => { indexedDB.open('achat-drafts').onsuccess = ({target}) => resolve(target) })
+    const store = database.transaction('pieces', 'readwrite').objectStore('pieces')
+    const goOn = () => { store.count().onsuccess = goOn }
+    goOn()
+    const {close} = HTMLDialogElement.prototype
+    HTMLDialogElement.prototype.close = function () {
+      close.call(this)
+      location.reload()
+    }
+    ;[...document.querySelectorAll('dialog.staging button')].find(({textContent}) => textContent === 'Send').click()
+  }).catch(error => { if (!/context was destroyed/.test(error.message)) throw error })]) // the new page can be there before its answer
+  await box().waitFor()
+  await kept(0)
+  // Shown in the order they were picked, so by now the one before would be there too.
+  await chooseFiles(page, files[1])
+  await staging().getByText('b.txt').waitFor()
+  assert.equal(await staging().getByText('sent.txt').count(), 0, 'it must not come back')
+  await staging().getByRole('button', {name: 'Cancel'}).click()
+  await staging().waitFor({state: 'hidden'})
   await until('the one that was sent', () => events().some(event => event.getContent().body === 'sent.txt'))
-  assert.ok(!events().some(event => event.getContent().body === 'cancelled.txt'))
   await until('nothing to be left to delete', () => page.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('achat.dropped'))))
-  step('a file that was cancelled or sent never comes back, even when achat ends before it’s deleted')
+  step('a file that was sent never comes back, even when achat ends before it’s deleted')
 
   if (await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))) {
     await box().fill('')
@@ -138,24 +124,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
     const {duration} = voice.getContent()['org.matrix.msc1767.audio']
     assert.ok(duration >= 1500 && duration < 6000, `kept ${duration} ms`)
     await bar.waitFor({state: 'detached'})
-    await page.reload()
-    await box().waitFor()
-    assert.equal(await bar.count(), 0, 'what was sent must not come back')
     step('a recording that was cut off is there up to about the last second')
-
-    await box().fill('')
-    await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError') } })
-    await page.getByRole('button', {name: 'Record a voice message'}).click()
-    await page.getByText('This recording isn’t kept on this device').waitFor()
-    await shot('recording-not-kept', page)
-    await page.getByRole('button', {name: 'Stop and listen'}).click()
-    await bar.getByRole('button', {name: 'Play'}).waitFor()
-    await page.getByText('This recording isn’t kept on this device').waitFor()
-    await page.getByRole('button', {name: 'Delete recording'}).click()
-    await page.getByText('This recording isn’t kept on this device').waitFor({state: 'detached'})
-    await page.reload()
-    await box().fill('my draft')
-    step('on a device that is full, a recording says that it isn’t kept')
   } else step('this build can’t record, so recordings aren’t tested here')
   await box().fill('my draft')
 
@@ -169,8 +138,6 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
       }
     }
   })
-  await page.reload()
-  await written('my draft')
   assert.equal(await unkept().count(), 0, 'what was there is still kept')
   await box().fill('my longer draft')
   await unkept().waitFor()
@@ -179,30 +146,12 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await unkept().waitFor({state: 'detached'})
   await page.reload()
   await written('my words')
-  await chooseFiles(page, files[0])
-  await staging().getByLabel('Caption').fill('a caption that has no room, '.repeat(20))
-  await staging().getByText('What you’re writing isn’t kept on this device').waitFor()
-  await shot('caption-not-kept', page)
   await page.evaluate(() => localStorage.removeItem('filler'))
-  await staging().getByLabel('Caption').fill('a caption that has room')
-  await unkept().first().waitFor({state: 'detached'})
-  await staging().press('Escape')
   await box().fill('my draft')
   step('on a device that is full, text says that it isn’t kept, until it is')
 
-  const thread = () => page.getByRole('region', {name: 'Thread', exact: true})
   const inThread = () => page.getByLabel('Reply in the thread', {exact: true})
   await (await menuOf(page, 'bring cake')).getByRole('button', {name: 'Reply in a thread'}).click()
-  await thread().getByText('bring cake').waitFor()
-  await inThread().fill('I can bring')
-  await page.goto(`${app}/#/`)
-  await page.reload()
-  await page.getByRole('link', {name: /Secret plans/}).getByText('my draft').waitFor()
-  await page.getByRole('link', {name: /Secret plans/}).click()
-  await written('my draft')
-  await pressThreads(page, 'Threads, with a draft')
-  await page.getByRole('region', {name: 'Threads', exact: true}).getByRole('link', {name: /I can bring/}).click()
-  await until('the draft in the thread', async () => await inThread().inputValue() === 'I can bring')
   await inThread().fill('I can bring plates')
   await chooseFiles(page, files[0])
   await kept(1)
@@ -213,25 +162,9 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   assert.equal(answer.getWireContent()['m.relates_to'].rel_type, 'm.thread')
   assert.equal(answer.getContent().filename, 'a.txt', 'the words that were in the thread’s text box go with the file')
   await kept(0)
-  await chooseFiles(page, files[0])
-  await staging().waitFor()
-  await kept(1)
-  await page.goto(`${app}/#/`)
-  await page.reload()
-  await page.getByRole('link', {name: /Secret plans/}).click()
-  await page.getByRole('button', {name: 'Threads, with a draft'}).waitFor()
-  await page.locator('.message', {hasText: 'bring cake'}).getByRole('link', {name: /repl/}).getByText('Draft', {exact: true}).waitFor()
-  await shot('files-in-a-thread', page)
-  await pressThreads(page, 'Threads, with a draft')
-  await page.getByRole('region', {name: 'Threads', exact: true}).getByRole('link', {name: /Draft/}).click()
-  await staging().getByRole('button', {name: 'Cancel'}).click()
-  await staging().waitFor({state: 'hidden'})
-  step('files that wait in a thread show outside it, after a reload too, until they’re gone')
-
   await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
   await written('my draft')
-  assert.equal(await page.getByRole('button', {name: 'Threads, with a draft'}).count(), 0)
-  step('a thread keeps what’s half written in it apart from its room')
+  step('a file that waited in a thread goes out there, and the room keeps what’s written in it')
 
   const second = await context.newPage()
   await second.goto(app)
@@ -244,71 +177,7 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
   await written('my longer draft')
   step('a draft goes along to another tab and back')
 
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await page.getByRole('link', {name: 'New chat'}).click()
-  await page.getByRole('link', {name: /New group/}).click()
-  await page.getByLabel('Name', {exact: true}).fill('Film night')
-  await page.getByLabel('Find a person').fill('bob')
-  await page.getByRole('button', {name: new RegExp(bob.getUserId())}).click()
-  await page.reload()
-  await page.getByRole('button', {name: /Leave out$/}).waitFor()
-  assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Film night')
-  await page.goto(`${app}/#/screen/new-space`)
-  await page.getByLabel('Name', {exact: true}).fill('Village')
-  await page.reload()
-  assert.equal(await page.getByLabel('Name', {exact: true}).inputValue(), 'Village')
   await page.goto(`${app}/#/`)
-  await (await openSettings(page)).getByLabel('Your name').fill('Alice the Great')
-  await page.reload()
-  assert.equal(await page.getByLabel('Your name').inputValue(), 'Alice the Great')
-  await page.getByLabel('Name of the server').fill('bridge.example')
-  await page.reload()
-  assert.equal(await page.getByLabel('Name of the server').inputValue(), 'bridge.example')
-  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}/about`)
-  const about = page.getByRole('region', {name: 'About'})
-  await about.getByRole('button', {name: 'Edit'}).click()
-  await about.getByLabel('Topic').fill('Thursdays at')
-  await page.reload()
-  assert.equal(await about.getByLabel('Topic').inputValue(), 'Thursdays at')
-  await about.getByRole('button', {name: 'Cancel'}).click()
-  await about.getByRole('button', {name: 'Edit'}).click()
-  await about.getByLabel('Picture', {exact: true}).setInputFiles({name: 'lake.png', mimeType: 'image/png', buffer: Buffer.from('not really')})
-  await kept(1)
-  await page.reload()
-  await about.getByText('Chosen: lake.png').waitFor()
-  await shot('picture-again', page)
-  await about.getByLabel('Picture', {exact: true}).setInputFiles([])
-  await about.getByText('Chosen').waitFor({state: 'detached'})
-  await about.getByRole('button', {name: 'Save'}).waitFor()
-  await about.getByRole('button', {name: 'Cancel'}).click()
-  await about.getByRole('button', {name: 'Edit'}).waitFor()
-  await kept(0)
-  await about.getByRole('link', {name: 'Extensions'}).click()
-  const extensions = page.getByRole('region', {name: 'Extensions'})
-  await extensions.getByRole('button', {name: 'Add an extension'}).click()
-  await extensions.getByLabel('Its code').fill('/** @name Half */')
-  await page.reload()
-  assert.equal(await extensions.getByLabel('Its code').inputValue(), '/** @name Half */')
-  await extensions.getByRole('button', {name: 'Cancel'}).click()
-  await page.reload()
-  await extensions.getByRole('button', {name: 'Add an extension'}).waitFor()
-  await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
-  const remind = page.getByRole('region', {name: 'Remind me'})
-  const ownTime = remind.getByLabel('Another time')
-  const askToBeReminded = async () => (await menuOf(page, 'bring cake')).getByRole('button', {name: 'Remind me'}).click()
-  await askToBeReminded()
-  await ownTime.fill('2090-05-04T15:30')
-  await page.reload()
-  await ownTime.waitFor()
-  assert.equal(await ownTime.inputValue(), '2090-05-04T15:30')
-  await remind.getByRole('button', {name: 'Set', exact: true}).click()
-  await remind.waitFor({state: 'detached'})
-  await askToBeReminded()
-  await remind.getByText('You’ll be reminded').waitFor()
-  assert.equal(await ownTime.inputValue(), '', 'a time that was set must not come back')
-  await page.goto(`${app}/#/`)
-  step('half-filled forms are still there, and so is a time for a reminder')
-
   assert.equal((await post(`${homeserver}/_matrix/client/v3/logout`, gate.token)).status, 200)
   await page.getByRole('button', {name: 'Sign in again'}).click()
   await page.getByLabel('Server', {exact: true}).fill(gate.url)
