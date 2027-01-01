@@ -65,7 +65,7 @@ These stay, because the record of what a scenario is about can miss something, a
 
 All else about keys is tried with the real engine and without a browser (`recovery*.test.ts`, `comparing-*.test.ts`, `changedIdentity.test.ts` and `keysKept.test.ts` in `engine-tests/`), and for every change. Fourteen browser scenarios went for that ([#1080](https://github.com/Stvad/achat/pull/1080)). Where one had been written for a fault, that was put back, and a fast test noticed. Two of those had been the engine's own, so there the tests ran with the engine from before the repair. Three had been written for a whole feature, and got other faults.
 
-So does each new one until somebody has looked where it belongs, such as `large-extensions`. `stored-login` is apart from all this: it's for a new engine.
+So does each new one until somebody has looked where it belongs. `stored-login` is apart from all this: it's for a new engine.
 
 ## When it found something
 

@@ -327,6 +327,10 @@ it('moves one that’s there into a conversation and leads there, unless the per
     await press('Lunch')
     const offer = () => [...page.querySelectorAll<HTMLButtonElement>('dialog button')].find(({textContent}) => textContent === 'Offer it')!
     await until(() => expect(offer().disabled).toBe(false))
+    await press('Another conversation')
+    expect(offer(), 'back in the list').toBeUndefined()
+    await press('Lunch')
+    await until(() => expect(offer().disabled).toBe(false))
     await clock.pass(1000)
     await clock.tap(offer())
   }
