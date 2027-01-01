@@ -562,10 +562,34 @@ describe('approving', () => {
     expect(world.merges).toHaveLength(1)
   })
 
-  it('doesn’t count any checks when it can’t see whether the base was changed', async () => {
-    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', otherEvents: 100})
+  it.each([100, 250])('sees that the base was changed after %i other events', async otherEvents => {
+    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', otherEvents})
     await world.sign(page)
     expect(world.merges).toEqual([])
+    world.checksStartedAt = '2026-12-25T03:00:00Z'
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('doesn’t count any checks when there are too many events to see whether the base was changed', async () => {
+    world.otherEvents = 500
+    await world.sign(page)
+    expect(world.merges).toEqual([])
+    world.otherEvents = 499
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it.each([1, 2])('counts no checks when page %i of the events is no list', async oddEventsPage => {
+    Object.assign(world, {otherEvents: 100, oddEventsPage})
+    await expect(world.sign(page)).rejects.toThrow('didn’t list the events')
+    expect(world.merges).toEqual([])
+  })
+
+  it('adds no event to a pull request by looking at what it would change', async () => {
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+    expect(world.otherEvents).toBe(0)
   })
 
   // For a private repository, a 404 means the same as a 401.

@@ -171,6 +171,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     retargetedBy: 'base_ref_changed',
     /** Events before that one. GitHub sends the first hundred. */
     otherEvents: 0,
+    /** The page of events that GitHub answers with something that is no list. */
+    oddEventsPage: null as number | null,
     checksStartedAt: null as string | null,
   }
 
@@ -286,12 +288,18 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
     throw new Error(`Not faked: ${method} ${path}`)
   }
+  /** Where the page that `path` asks for begins and ends. */
+  const rangeOf = (path: string): [number, number] => {
+    const asked = new URLSearchParams(path.split('?')[1])
+    const [size, page] = [Number(asked.get('per_page')), Number(asked.get('page'))]
+    return [(page - 1) * size, page * size]
+  }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
     /** What merging `pull` into that commit of the main branch would change. */
     const changesTo = (main?: string) => (main === world.main ? world.files : main === before?.main ? before?.files : undefined)
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
+    if (/^issues\/\d+\/events\?/.test(path)) return json(path.endsWith(`&page=${world.oddEventsPage}`) ? {} : [...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(...rangeOf(path)))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, sha = contains ? 'deployed' : 'before', ...run} = world.deploy ?? {}
@@ -319,7 +327,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return isThere && !world.keepsPreviews ? new Response(null, {status: 204}) : json({}, 502)
     }
     if (path === 'merges' && method === 'POST') {
-      const {base, head} = JSON.parse(String(init.body)) as {base: string; head: string}
+      const {base, head, commit_message: words} = JSON.parse(String(init.body)) as {base: string; head: string; commit_message: string}
+      if (/#\d/.test(words)) world.otherEvents++ // GitHub notes at a pull request that a commit names it
       if (world.failedMerges > 0) {
         world.failedMerges--
         return json({}, 502)
