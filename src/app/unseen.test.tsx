@@ -5,6 +5,7 @@ import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {timelineButtonsFeature} from '@/features/timelineButtons'
+import {THERE_MS} from './attendance'
 import {AppProvider, RoomProvider, useJump} from './context'
 import {change, timelineButtonsFacet, type TimelineButton} from './extensionPoints'
 import {ASK_AGAIN_MS, LANDING_MS, PATIENCE_MS} from './opening'
@@ -90,7 +91,7 @@ const isOnScreen = (i: number) => {
   return top >= 0 && top <= VIEW - HEIGHT
 }
 beforeEach(() => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => heightOfAll(rows()))
@@ -396,6 +397,7 @@ it('finds a mention that went by while nobody was looking', async () => {
   await open(lines(20))
   const before = told.length
   visible = 'hidden'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
   await load(lines(21, [20]))
   await pause()
   await load(lines(60, [20, 30]))
@@ -435,6 +437,7 @@ it('ends for the mentions that were read on another device, also if others are s
 it('has nothing left of what came while nobody was looking and was read on another device', async () => {
   await open(lines(20))
   visible = 'hidden'
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
   unread = 40
   await load(lines(60, [20, 30]))
   await pause()
@@ -1337,5 +1340,65 @@ describe('what comes during a press doesn’t show yet, and still', () => {
     await load(lines(101))
     await press('Last')
     expect(isOnScreen(100)).toBe(true)
+  })
+})
+
+describe('a conversation that’s open on a screen without anybody in front of it', () => {
+  const comeBack = async () => {
+    await act(async () => void dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift'})))
+    await pause()
+  }
+
+  it('has nothing count as read that comes then, and opens there for who comes back', async () => {
+    await open(lines(20))
+    await wait(THERE_MS)
+    told = []
+    await load(lines(60))
+    await wait(2000)
+    expect(told).toEqual([])
+    await comeBack()
+    expect([isOnScreen(20), told.at(-1)], 'the first one that was missed, and only what’s on the screen').toEqual([true, '$27'])
+  })
+
+  it('nor what comes into a short one, where all of it is in sight', async () => {
+    await open(lines(3))
+    await wait(THERE_MS)
+    told = []
+    await load(lines(5, [4]))
+    await wait(2000)
+    expect(told).toEqual([])
+    expect(shown(), 'a mention that nobody has seen').toEqual(['@'])
+    await comeBack()
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
+  it('draws the line only once the press that says they’re back is over', async () => {
+    await open(lines(3))
+    await wait(THERE_MS)
+    await load(lines(5))
+    const press = (type: string) => act(async () => {
+      dispatchEvent(new Event(type))
+      await vi.advanceTimersByTimeAsync(20)
+    })
+    const isDrawn = () => page.querySelector('.unread-line') !== null
+    await press('pointerdown')
+    await press('pointerup')
+    expect(isDrawn(), 'or what they press would move away').toBe(false)
+    await press('click')
+    await pause()
+    expect(isDrawn()).toBe(true)
+  })
+
+  it('has nothing count that comes after the browser only said that it’s visible', async () => {
+    await open(lines(20))
+    visible = 'hidden'
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    vi.stubGlobal('requestAnimationFrame', () => 0) // as in Chrome on Android, if achat never came up after a tap
+    visible = 'visible'
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+    told = []
+    await load(lines(21))
+    await wait(2000)
+    expect(told).toEqual([])
   })
 })

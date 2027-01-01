@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
+import {isSomebodyThere, watchAttendance} from './attendance'
 import {useChat, useChatData} from './context'
 import {allUnread, isKnownIn, isSent, isTooFarBack, look, NOTHING_SEEN, readable, readBefore, type ReadTo, type Seen} from './seen'
 import {ASK_AGAIN_MS} from './opening'
@@ -93,7 +94,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
   const update = () => {
     setIsLost(isTooFarBack(messages, tracker.get()))
     setHeldAt(messages[readable(messages, tracker.get())]?.eventId ?? null)
-    if (!ready || isPlaceLost() || document.visibilityState !== 'visible') {
+    if (!ready || isPlaceLost() || !isSomebodyThere()) {
       last.current = null
       return
     }
@@ -106,11 +107,7 @@ export const useSeen = (roomId: string, scroller: Scroller, messages: readonly M
     latest.current = update
     update()
   })
-  useEffect(() => {
-    const onChange = () => latest.current()
-    document.addEventListener('visibilitychange', onChange)
-    return () => document.removeEventListener('visibilitychange', onChange)
-  }, [])
+  useEffect(() => watchAttendance(() => latest.current()), [])
 
   const {here} = chat.threads
   // Reading on another device changes the count, unless as much has come meanwhile (`isHeld`).

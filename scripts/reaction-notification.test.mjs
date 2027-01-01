@@ -257,7 +257,7 @@ it('leads to the message', async () => {
 })
 
 it('goes away once achat is on the screen', async () => {
-  const {react, now} = await device({windows: [{visibilityState: 'visible'}]})
+  const {react, now} = await device({windows: [{url: 'https://achat.example/', visibilityState: 'visible', postMessage: (_, [port]) => ['heard', 'drawn'].forEach(one => port.postMessage(one))}]})
   await react('👍')
   expect(now()).toEqual([])
 })

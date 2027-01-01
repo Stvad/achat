@@ -547,8 +547,9 @@ const handleReminder = async ({id}) => {
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.notes.openWindows()
-/** Whether somebody can see achat. Chrome's word isn't enough: on Android it can call a window visible that never came up. */
-const isOnScreen = async () => (await openWindows()).some(self.notes.isVisible) && (!self.onScreen.needsNoneWhileVisible || await self.isSeen())
+/** Whether somebody is looking at achat. That a window is visible isn't enough: it can be on a computer that was left alone, and Chrome on Android calls
+ *  one visible that never came up. */
+const isLookedAt = async () => (await openWindows()).some(self.notes.isVisible) && await self.isSeen()
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */
@@ -624,7 +625,7 @@ const openText = async ({fetching, look, from, roomId}) => {
   const soon = await untilReadable(look, from, from + PATIENT_MS, roomId)
   if (soon.later !== null) return soon
   const looking = untilReadable(look, from, from + FOLLOW_MS, roomId)
-  if (await isOnScreen()) return looking // it isn't asleep, and takes the notification down
+  if (await isLookedAt()) return looking // it isn't asleep, and takes the notification down
   let fetched
   const asking = fetching(true).then(more => {
     fetched = more.fetched
@@ -1044,7 +1045,7 @@ const handleMessage = async push => {
   let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
-    const inUse = await isOnScreen()
+    const inUse = await isLookedAt()
     const actions = isAboutReaction || isInvitation(push) ? [] : [REPLY]
     for (;;) {
       const before = given

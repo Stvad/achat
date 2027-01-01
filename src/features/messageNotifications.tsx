@@ -1,4 +1,5 @@
 import {useState, useSyncExternalStore} from 'react'
+import {isSomebodyThere, watchAttendance} from '@/app/attendance'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
 import {readRoute} from '@/app/route'
@@ -42,7 +43,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let remindedBy = ''
   const reading = () => {
     const {roomId, threadId} = readRoute(location.hash)
-    return roomId !== null && isLookedAt() ? {roomId, threadId} : null
+    return roomId !== null && isSomebodyThere() ? {roomId, threadId} : null
   }
   /** Also whenever something changes: one can come just before achat was on the screen. */
   const onOpened = () => {
@@ -59,7 +60,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     clearTimeout(again)
     const mine = again = setTimeout(() => {
       // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
-      takeDownRead(readRooms(), chat.live() && isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
+      takeDownRead(readRooms(), chat.live() && isSomebodyThere() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
     }, wait)
     clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
       .catch(e => console.warn('Old notifications not cleared', e))
@@ -78,7 +79,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     const saying = said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
-    const isSure = isLive && isLookedAt()
+    const isSure = isLive && isSomebodyThere()
     const mine: typeof last = last = {}
     rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
@@ -101,24 +102,23 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
-  const isLookedAt = () => document.visibilityState === 'visible'
   const followAnew = () => {
     done = null
     follow()
   }
   const onReturn = () => {
-    if (!isLookedAt()) return
+    if (!isSomebodyThere()) return
     pictures.retry()
     followAnew()
   }
   follow()
   addEventListener('hashchange', onOpened)
-  document.addEventListener('visibilitychange', onReturn)
+  const stopWatching = watchAttendance(onReturn)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
     removeEventListener('hashchange', onOpened)
-    document.removeEventListener('visibilitychange', onReturn)
+    stopWatching()
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
     clearTimeout(again)

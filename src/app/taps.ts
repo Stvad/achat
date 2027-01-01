@@ -1,5 +1,6 @@
 // Taps on notifications while achat is open: goes where they lead, and tells the service worker (public/sw/tap.js) what came of it. That
 // can't see it from outside. Chrome on Android calls a window visible before Android brings it up, and also if Android never does.
+import {isSomebodyThere, noteOnceDrawn, onceDrawn} from './attendance'
 import {goWhereTapped, isWhereTapped, type Tapped} from './route'
 
 /** As in public/sw/tap.js, which goes by it: this page knows the question. */
@@ -28,10 +29,12 @@ export const followNotificationTaps = () => {
     if (data.isSeen !== true || !port) {
       if (typeof data.openRoom !== 'string') return
       newest++
+      noteOnceDrawn()
       return goWhereTapped(data)
     }
     const {to = {}, mayGo} = data
     const mine = mayGo === true ? ++newest : null
+    if (mine !== null) noteOnceDrawn()
     port.postMessage('heard')
     let [hasDrawn, isOnWay] = [false, false]
     const look = () => {
@@ -39,6 +42,7 @@ export const followNotificationTaps = () => {
       if (document.visibilityState === 'visible') {
         if (!hasDrawn) {
           hasDrawn = true
+          if (!isSomebodyThere()) port.postMessage('nobody') // for a push: what it's about has to be announced, though achat is on the screen
           port.postMessage('drawn')
           if (!isWhereTapped(to)) {
             port.postMessage('elsewhere')
@@ -51,10 +55,9 @@ export const followNotificationTaps = () => {
           if (isShown(to)) return port.postMessage('there')
         }
       }
-      draw()
+      onceDrawn(look)
     }
-    const draw = () => requestAnimationFrame(() => requestAnimationFrame(look)) // the second comes once the first was drawn
-    draw()
+    onceDrawn(look)
   })
   void navigator.locks?.request(TELLS, {mode: 'shared'}, () => new Promise(() => {})).catch(() => {}) // then the browser's word counts, as before
 }

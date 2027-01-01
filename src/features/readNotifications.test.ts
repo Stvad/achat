@@ -1,6 +1,7 @@
 // When the app takes down what was read in threads (`followRooms` in messageNotifications.tsx), as it gets to know of that.
 import {beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
+import {THERE_MS} from '@/app/attendance'
 import {pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
 let shown: {tag: string; data: object; close(): void}[]
@@ -19,6 +20,7 @@ const start = () => startFollowing({threads: {news: () => news}, notifications: 
 const see = (state: 'visible' | 'hidden') => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
   document.dispatchEvent(new Event('visibilitychange'))
+  if (state === 'visible') dispatchEvent(new Event('keydown')) // somebody is there
   return pass(0)
 }
 
@@ -73,7 +75,7 @@ it('goes on looking also if there was no word from the server for a while', asyn
 
 it('leaves one about a reaction that it may not have heard of yet, while nobody looks', async () => {
   shown = [...shown, {tag: '!lake:x reactions $2', data: {arrived: '$3', ids: ['$3']}, close: () => { shown = shown.slice(0, 1) }}]
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await see('hidden')
   await start()
   await pass(60_000)
   expect(shown).toHaveLength(2)
@@ -124,4 +126,32 @@ it.each(['while it waits', 'while it asks'])('not once achat has ended %s', asyn
   areRead.mockClear()
   await pass(60_000)
   expect(areRead).not.toHaveBeenCalled()
+})
+
+it('leaves one about a new reaction in the open chat until somebody is there', async () => {
+  location.hash = '#/room/!lake%3Ax'
+  await start()
+  await pass(THERE_MS)
+  shown = [{tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = [] }}]
+  const isSettled = () => false // or the list would say that it's seen
+  await startFollowing({threads: {news: () => news}, notifications: {areRead}, reactionNotifications: {isSettled}})
+  await pass(1000)
+  expect(shown).toHaveLength(1)
+  dispatchEvent(new Event('keydown'))
+  await pass(0)
+  expect(shown).toEqual([])
+  location.hash = ''
+})
+
+it('leaves one about a reaction that it may not have heard of yet also on a screen where nobody is', async () => {
+  const {change} = await start()
+  await pass(THERE_MS)
+  // Looked at again and again, because of the one in a thread.
+  shown = [...shown, {tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = shown.slice(0, 1) }}]
+  await change({inRooms: true})
+  await pass(60_000)
+  expect(shown).toHaveLength(2)
+  dispatchEvent(new Event('keydown'))
+  await pass(0)
+  expect(shown).toHaveLength(1)
 })

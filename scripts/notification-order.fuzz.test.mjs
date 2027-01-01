@@ -17,7 +17,7 @@ const place = fc.nat(PLACES.length - 1)
 const step = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('message'), place})},
   {weight: 4, arbitrary: fc.record({act: fc.constant('read'), place, but: fc.constantFrom(0, 0, 1)})},
-  {weight: 3, arbitrary: fc.record({act: fc.constant('look'), to: fc.constantFrom('visible', 'hidden', 'closed', 'only called visible')})},
+  {weight: 3, arbitrary: fc.record({act: fc.constant('look'), to: fc.constantFrom('visible', 'hidden', 'closed', 'only called visible', 'left alone')})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('start achat'), lacks: fc.constantFrom(1, 2, 50)})},
   {weight: 2, arbitrary: fc.constant({act: 'hear'})},
   {weight: 1, arbitrary: fc.record({act: fc.constant('dismiss'), place})},
@@ -39,7 +39,7 @@ const phoneWith = (delays, shows, keepsOrder, isComputer) => {
   const slowly = () => pause(delays[taken++ % delays.length])
   const windows = []
   let pages = 0
-  const isVisible = () => windows[0]?.visibilityState === 'visible' && !windows[0].pretends
+  const isVisible = () => windows[0]?.visibilityState === 'visible' && !windows[0].pretends && !windows[0].isLeft
   const phone = device({...(isComputer ? {computer: {display: slowly}} : {android: {check: slowly, pass: slowly}}), keepsOrder, before: () => (taken % 2 ? undefined : pause(shows[taken % shows.length])), slowly: () => (taken % 3 ? undefined : slowly()), windows})
   /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
   const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
@@ -77,7 +77,7 @@ const phoneWith = (delays, shows, keepsOrder, isComputer) => {
     if (to === 'closed') windows.length = 0
     else {
       if (!windows.length) windows.push({id: `page ${++pages}`})
-      Object.assign(windows[0], {visibilityState: to === 'hidden' ? to : 'visible', pretends: to === 'only called visible'})
+      Object.assign(windows[0], {visibilityState: to === 'hidden' ? to : 'visible', pretends: to === 'only called visible', isLeft: to === 'left alone'})
     }
   }
   return {phone, truth, running, left, follow, message, settle, look, isOpen: () => windows.length > 0, lack: many => { lacking = many }}
