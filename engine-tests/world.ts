@@ -1,6 +1,8 @@
 // One device with achat on it, without a browser. achat's own code runs unchanged, with the real engine and against a real homeserver: the page's part without its
 // screens, and the worker. Each has a world of its own here, with what a browser would give it. What's stored belongs to the device, and stays.
 import {Storage, Window} from 'happy-dom'
+import type {EngineReply} from '../src/engine/messages.ts'
+import {notingEngine} from './askedEngine.ts'
 import {type Bundles, ORIGIN, readModule} from './bundle.ts'
 import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
@@ -60,24 +62,34 @@ export const createDevice = (bundles: Bundles) => {
       // Also for one that's held back until there's another connection.
       const over = AbortSignal.any([request.signal, connection.signal, ended.signal])
       const broken = new Promise<never>((_, reject) => over.addEventListener('abort', () => reject(over.reason as Error)))
+      const {method, url} = request
+      let held: ReturnType<typeof setTimeout> | undefined
+      /** For what a test does between achat and the server. */
+      const sayIfHeld = (what: string) => { held = setTimeout(() => note(`device ${device}`, `held back for a second by now: ${what}${method} ${new URL(url).pathname}`), 1000) }
+      sayIfHeld('')
       const send = async (asked: Request) => {
+        clearTimeout(held)
         const isSync = asked.url.includes('/sync?')
         if (isSync) {
           const {conn_id: list, extensions} = JSON.parse(await asked.clone().text() || '{}') as {conn_id?: string; extensions?: {to_device?: {since?: string}}}
           note(`device ${device}`, `asks for ${list} from ${new URL(asked.url).searchParams.get('pos')}, messages since ${extensions?.to_device?.since}`)
         }
         over.throwIfAborted() // Node's `fetch` would also reject something that nobody can catch
-        return notingRequests(note, `device ${device}`, async () => {
+        const answered = await notingRequests(note, `device ${device}`, async () => {
           const answer = await fetch(asked, {signal: over})
           if (isSync) void answer.clone().json().then((got: {pos?: string; extensions?: {to_device?: {next_batch?: string; events?: unknown[]}}}) => note(`device ${device}`, `got ${got.pos}, messages up to ${got.extensions?.to_device?.next_batch} (${got.extensions?.to_device?.events?.length ?? 'none'})`), () => {})
           return answer
         })(asked.url, {method: asked.method})
+        clearTimeout(held) // a test can send it again
+        if (underWay.has(request)) sayIfHeld('the answer to ')
+        return answered
       }
       try {
         over.throwIfAborted()
         const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken])
         return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
       } finally {
+        clearTimeout(held)
         mine.forEach(one => underWay.delete(one))
       }
     }
@@ -149,6 +161,8 @@ export const createDevice = (bundles: Bundles) => {
   /** The engine's, or the one with its search index, which is only in memory here. */
   const createWorker = (url: URL) => {
     let isOver = false
+    const name = `device ${device}, engine ${++count}`
+    const noting = notingEngine(text => { if (!isOver) note(name, text) })
     /** Its ends of channels to other workers. Left open, answers would still come from there. */
     const ports = new Set<MessagePort>()
     const outside = {
@@ -156,10 +170,12 @@ export const createDevice = (bundles: Bundles) => {
       postMessage: (data: unknown, transfer: Transferable[] = []) => {
         const copy: unknown = structuredClone(data, {transfer})
         if (copy instanceof MessagePort) ports.add(copy)
+        else if (!isOver) noting.asked(copy as Parameters<typeof noting.asked>[0])
         setImmediate(() => { if (!isOver) (inside.world.onmessage as (event: {data: unknown}) => void)({data: copy}) })
       },
       terminate: () => {
         isOver = true
+        noting.end()
         ports.forEach(port => port.close())
         inside.end()
       },
@@ -167,6 +183,7 @@ export const createDevice = (bundles: Bundles) => {
     const inside = createWorld('WorkerGlobalScope', {
       postMessage: (data: unknown, {transfer = []}: {transfer?: Transferable[]} = {}) => {
         const copy = structuredClone(data, {transfer})
+        noting.told(copy as EngineReply)
         setImmediate(() => { if (!isOver) outside.onmessage?.({data: copy}) })
       },
       close: () => outside.terminate(),
