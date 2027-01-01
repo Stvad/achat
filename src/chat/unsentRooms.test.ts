@@ -13,18 +13,22 @@ const world = (...stored: ReturnType<typeof event>[]) => {
   const unsentRooms = createUnsentRooms({engine, userId: '@me:x'} as unknown as ChatCore, changed)
   const summary = remembered(toRoom)
   /** The engine lists the room anew, and the interface asks again when it hears of a change. */
-  const list = async (latest: object = {}) => {
-    const view = {
-      room_id: '!r:x', display_name: 'Room', state: 'joined', direct_targets: [], tags: [], counts: {}, notification: {},
-      latest_event: {own: true, sender_label: null, kind: 'text', body: 'mine', timestamp: 50, sending: false, failed: true, event_id: null, ...latest},
-    } as unknown as RoomListItemView
+  let view: RoomListItemView
+  const listAgain = async () => {
     const show = () => unsentRooms.addTo(view, summary(view))
     show()
     await new Promise(resolve => setTimeout(resolve))
     expect(show()).toBe(show())
     return show()
   }
-  return {stored, events, changed, list}
+  const list = (latest: object = {}) => {
+    view = {
+      room_id: '!r:x', display_name: 'Room', state: 'joined', direct_targets: [], tags: [], counts: {}, notification: {},
+      latest_event: {own: true, sender_label: null, kind: 'text', body: 'mine', timestamp: 50, sending: false, failed: true, event_id: null, ...latest},
+    } as unknown as RoomListItemView
+    return listAgain()
+  }
+  return {stored, events, changed, list, /** Something changed in another room. */ listAgain}
 }
 
 it('goes by what came after a message that wasn’t sent, and goes on showing that one', async () => {
@@ -71,9 +75,10 @@ it.each([
 it('keeps what it knew while it asks again, and when that fails', async () => {
   const {events, list} = world(event('hello?', 80))
   await list()
-  vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   events.mockRejectedValue(new Error('the engine is busy'))
   expect((await list()).lastActivity).toBe(80)
+  warn.mockRestore()
 })
 
 it('takes no answer that a newer question has overtaken', async () => {
@@ -108,4 +113,24 @@ it('forgets what came after one that has been sent meanwhile', async () => {
   await list({failed: false, event_id: '$mine', timestamp: 90})
   events.mockImplementation(() => new Promise(() => {})) // what it says before it has looked
   expect((await list({timestamp: 95})).lastEventId).toBeNull()
+})
+
+it('keeps what it knew when there’s nothing but edits since, however many', async () => {
+  const edit = {msgtype: 'm.text', body: '* hello?', 'm.relates_to': {rel_type: 'm.replace', event_id: '$hello?'}}
+  const {stored, list} = world(event('hello?', 80))
+  await list()
+  for (let i = 0; i < 100; i++) stored.push(event(`edit${i}`, 90 + i, edit))
+  expect(await list()).toMatchObject({lastActivity: 80, lastEventId: '$hello?'})
+})
+
+it('asks again with the next change in the list after it failed, and not by itself', async () => {
+  const {events, changed, list, listAgain} = world(event('hello?', 80))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  events.mockRejectedValue(new Error('the engine is busy'))
+  expect((await list()).lastActivity).toBe(50)
+  expect(changed).not.toHaveBeenCalled()
+  await new Promise(resolve => setTimeout(resolve)) // the last try has failed, too
+  events.mockReset().mockImplementation(async ({event_type: type}) => (type === 'm.room.message' ? [event('hello?', 80)] : []))
+  expect((await listAgain()).lastActivity).toBe(80)
+  warn.mockRestore()
 })
