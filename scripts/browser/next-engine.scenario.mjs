@@ -1,15 +1,98 @@
-// A new engine takes a while to load. Meanwhile the version before runs on, and on a first visit achat says how far it is.
+// What a deploy does to an achat that's here already. It can take away a part that the open one hasn't loaded yet. A new engine takes a while to
+// load, and meanwhile the version before runs on. It can be taken back again, also where there's no room for two. And on a first visit achat says
+// how far it is.
 import assert from 'node:assert/strict'
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import * as playwright from 'playwright'
-import {until} from './fixture.mjs'
+import {openRoom, sendVoice, until} from './fixture.mjs'
 import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
 export const everyFewHours = 'which version opens, and that no older engine follows a newer one, has random tests (sw-shell.fuzz.test.mjs)'
 
-export const run = async ({page, browserName, app, gate, answers, signIn, unlock, step, shot}) => {
+const files = readdirSync('dist/assets')
+const only = (what, matches) => {
+  const [file, ...others] = files.filter(matches)
+  assert.ok(file && !others.length, `there must be one ${what}`)
+  return `/assets/${file}`
+}
+/** Without a graphics chip the real package won't start, so this does what that does first: it loads its worker. */
+const packageWith = worker => `
+  export const checkSupport = async () => ({supported: true, executionProfile: {precision: 'fp16'}, audioDecoding: {available: true}})
+  export const getModelCacheInfo = async () => ({assetCount: 33, sizeBytes: 405_363_502})
+  export const createTranscriber = () => ({
+    loadCachedModel: async () => true,
+    transcribe: () => new Promise((_, fail) => {
+      new Worker('${worker}', {type: 'module'}).onerror = () => fail(new Error('The worker couldn’t start.'))
+    }),
+    dispose: () => {},
+  })`
+
+export const prepare = context => context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', {value: {}, configurable: true}))
+
+/** An open achat asks for something that a deploy has taken away. */
+const loseAPart = async ({page, answers, bob, roomId, step, shot}) => {
+  const worker = only('worker for transcribing', name => name.startsWith('worker-entry-'))
+  answers.set(only('package for transcribing', name => name.endsWith('.js') && /\bas createTranscriber\b/.test(readFileSync(join('dist/assets', name), 'utf8'))), packageWith(worker))
+  await page.waitForFunction(() => navigator.serviceWorker.controller)
+  await openRoom(page, /Secret plans/)
+  await sendVoice(bob, roomId)
+  const transcribe = page.getByRole('button', {name: 'Transcribe'})
+  await transcribe.waitFor()
+
+  answers.set('/', readFileSync('dist/index.html', 'utf8').replace(entry, 'index-newer.js'))
+  answers.set(worker, null)
+  await transcribe.click()
+  await page.getByRole('alert').getByText('The worker couldn’t start.').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await page.getByText('A new version is ready.').waitFor()
+  await until('the rooms to be drawn', async () => (await page.locator('.rooms').innerText()).includes('Secret plans'))
+  await shot('offered')
+  step('transcribing says when a deploy took away what it needs, and achat offers the new version')
+
+  answers.clear()
+  await page.getByRole('button', {name: 'Reload'}).click()
+  await page.getByText('A new version is ready.').waitFor({state: 'detached'})
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('and reloading ends the offer, still signed in')
+}
+
+/** With room for one engine, not two. The one that's out takes the place of the one that was taken back. Only Chromium lets a test say how much room there is. */
+const takeBack = async ({page, context, app, answers, step}, {rooms, running}) => {
+  /** The version that opens without a connection, and the engines that take up room. */
+  const kept = () => page.evaluate(async () => {
+    const cache = await caches.open('achat-shell-v1')
+    const page = await (await cache.match('/'))?.text()
+    const paths = (await cache.keys()).map(({url}) => new URL(url).pathname.slice('/assets/'.length))
+    return {version: /src="\/assets\/(index-[^"]+)"/.exec(page)?.[1], engines: paths.filter(path => path.startsWith('sable_wasm_bg'))}
+  })
+  const open = async () => {
+    await page.goto('about:blank')
+    await page.goto(`${app}/#/`)
+    await rooms(page)
+    return running()
+  }
+  await until('only the new engine to be here', async () => (await kept()).engines.join() === nextEngine)
+  const devtools = await context.newCDPSession(page)
+  const {usage} = await page.evaluate(() => navigator.storage.estimate())
+  await devtools.send('Storage.overrideQuotaForOrigin', {origin: app, quotaSize: usage + 12e6})
+
+  answers.set('/', readFileSync('dist/index.html', 'utf8'))
+  // Its engine runs while it's still being written, so it can be the start after this one that knows there's no room beside the other.
+  assert.equal(await open(), entry)
+  await until('it to be noted that there’s no room', () => page.evaluate(async name => (await (await (await caches.open('achat-shell-v1')).match('/no-room'))?.text())?.includes(name), engine))
+  assert.equal(await open(), entry)
+  await until('the version from before to be kept again', async () => (await kept()).version === entry)
+  assert.deepEqual((await kept()).engines, [engine])
+  await context.setOffline(true)
+  assert.equal(await open(), entry)
+  await context.setOffline(false)
+  step('when the new engine is taken back and there’s no room for both, the one from before takes its place, and opens without a connection')
+}
+
+export const run = async world => {
+  const {page, browserName, app, gate, answers, signIn, unlock, step, shot} = world
   const rooms = on => on.getByRole('link', {name: /Secret plans/}).waitFor()
   const running = () => page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src').slice('/assets/'.length))
   const banner = page.getByText('A new version is ready.')
@@ -35,6 +118,7 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   await page.goto(app)
   await signIn()
   await unlock()
+  await loseAPart(world)
   const isKept = name => page.evaluate(async name => (await (await (await caches.open('achat-shell-v1')).match('/'))?.text())?.includes(name), name)
   await until('this version to be kept', () => isKept(entry))
   const device = gate.token
@@ -62,6 +146,8 @@ export const run = async ({page, browserName, app, gate, answers, signIn, unlock
   await rooms(page)
   assert.deepEqual([gate.token, await page.getByRole('button', {name: 'Enter recovery key'}).count(), asked.length], [device, 0, 1], 'a second question would mean that the engine that came isn’t used')
   step('once all of it is here, achat offers it, and it starts from what has come')
+
+  if (browserName === 'chromium') await takeBack(world, {rooms, running})
 
   const slowAgain = inHalves()
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
