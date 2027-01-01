@@ -12,8 +12,7 @@
 // With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
 // With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -24,41 +23,20 @@ import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
-import {usedBy, whyRare, whyRun} from './browser/selection.mjs'
+import {all, neededSince, usualNames} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
-import touched from './browser/touched.json' with {type: 'json'}
 import {RECORDED_WITH, startRecording} from './browser/touched.mjs'
 
 const {values: {only, part, times, since, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, since: {type: 'string'}, again: {type: 'string'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
-const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
-/** Only for `pnpm test:stored-login`, which builds achat with two engines first. */
-const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-/** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
-const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
-const neededSince = (commit, names) => {
-  const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
-  const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
-  const usedByScenario = new Map(rare.map(name => [name, usedBy(`scripts/browser/${name}.scenario.mjs`, read)]))
-  const why = whyRun({
-    rare, uses: name => usedByScenario.get(name), touched,
-    changed: git('diff', '--name-only', '--no-renames', '-z', commit, 'HEAD').split('\0').filter(Boolean),
-    now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
-  })
-  for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
-  const left = rare.filter(name => !why.has(name))
-  if (left.length) console.log(`browser-test: left to the next round on main, because this change touches nothing that only a few are about: ${left.join(', ')}`)
-  return names.filter(name => !left.includes(name))
-}
-const usualNames = all.filter(name => !APART.includes(name))
-const chosen = only ?? (since ? neededSince(since, usualNames) : usualNames)
+const chosen = only ?? (since ? neededSince(since, console.log) : usualNames)
 
 const usual = () => partOf(chosen
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))

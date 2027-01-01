@@ -1,13 +1,20 @@
 // Which scenarios a change needs. One that says `everyFewHours` runs in each round on `main` anyway (docs/browser-rounds.md), and for a change
 // only if that touches what it's about. Each machine works this out for itself, so all have to get the same result.
+import {execFileSync} from 'node:child_process'
+import {readdirSync, readFileSync, statSync} from 'node:fs'
 import {dirname, join} from 'node:path'
+import touched from './touched.json' with {type: 'json'}
+
+export const all = readdirSync(import.meta.dirname).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
+/** `stored-login` is only for `pnpm test:stored-login`, which builds achat with two engines first. */
+export const usualNames = all.filter(name => name !== 'stored-login')
 
 /** Why it's enough that this scenario runs in each round, or undefined: then it runs for every change. */
 export const whyRare = text => /^export const everyFewHours = '(.+)'$/m.exec(text)?.[1]
 
 /** What was recorded says nothing for sure about achat as it is much later. */
 const GOOD_FOR_DAYS = 21
-/** A file that more scenarios have to do with is about none of them. Those that run for every change go through it too. */
+/** A file that more scenarios have to do with doesn't say which of them a change is about. */
 const FEW = 5
 /** What's in these reaches every part of achat, nothing says which, and only a browser shows what comes of it. */
 export const ABOUT_ALL = ['engine/lock.json', 'pnpm-lock.yaml', 'vite.config.ts', 'public/_headers']
@@ -47,4 +54,23 @@ export const whyRun = ({rare, changed, uses, touched, now}) => {
     runIfFew(rare.filter(scenario => touched.files[path]?.includes(scenario)), `it’s about ${path}`)
   }
   return why
+}
+
+/** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
+const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
+const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
+/** The names of all that the code here needs if `commit` was checked. `say` gets why. */
+export const neededSince = (commit, say = () => {}) => {
+  const fileOf = name => `scripts/browser/${name}.scenario.mjs`
+  const rare = usualNames.filter(name => whyRare(read(fileOf(name))))
+  const used = new Map(rare.map(name => [name, usedBy(fileOf(name), read)]))
+  const why = whyRun({
+    rare, uses: name => used.get(name), touched,
+    changed: git('diff', '--name-only', '--no-renames', '-z', commit, 'HEAD').split('\0').filter(Boolean),
+    now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
+  })
+  for (const [name, reason] of why) say(`browser-test: ${name} runs for this change: ${reason}`)
+  const left = rare.filter(name => !why.has(name))
+  if (left.length) say(`browser-test: left to the next round on main, because this change touches nothing that only a few are about: ${left.join(', ')}`)
+  return usualNames.filter(name => !left.includes(name))
 }

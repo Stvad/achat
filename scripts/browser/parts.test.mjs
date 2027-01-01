@@ -2,7 +2,7 @@
 import fc from 'fast-check'
 import {expect, it} from 'vitest'
 import {fuzz} from '../../src/fuzz.testing.ts'
-import {partOf} from './parts.mjs'
+import {partOf, partsFor} from './parts.mjs'
 
 const job = (scenario, browserName = 'webkit') => ({browserName, scenario})
 const names = jobs => jobs.map(({scenario}) => scenario)
@@ -27,6 +27,13 @@ it('starts one that nobody has timed yet right away, as if it were the longest',
 
 it('refuses a part that there isn’t, which would leave everything out', () => {
   for (const part of ['0/3', '4/3', '1', '1/0', '1/3/5', 'x/3', '1.5/3', '']) expect(() => partOf([job('a')], part, {}), part).toThrow('no part')
+})
+
+it('takes a machine more in each browser for each 1000 seconds, from two to five', () => {
+  const partsAfter = seconds => partsFor([job('a'), job('a', 'chromium')], {webkit: {a: seconds - 100}, chromium: {a: 100}})
+  expect([200, 2000, 2001, 3001, 9000].map(partsAfter).map(({length}) => length)).toEqual([2, 2, 3, 4, 5])
+  expect(partsAfter(2500)).toEqual(['1/3', '2/3', '3/3'])
+  expect(partsFor([], {})).toEqual(['1/2', '2/2'])
 })
 
 const NAMES = ['a', 'b', 'c', 'd', 'new']
