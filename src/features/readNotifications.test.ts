@@ -146,11 +146,12 @@ it('leaves one about a new reaction in the open chat until somebody is there', a
 it('leaves one about a reaction that it may not have heard of yet also on a screen where nobody is', async () => {
   const {change} = await start()
   await pass(THERE_MS)
-  shown = [{tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = [] }}]
+  // Looked at again and again, because of the one in a thread.
+  shown = [...shown, {tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = shown.slice(0, 1) }}]
   await change({inRooms: true})
   await pass(60_000)
-  expect(shown).toHaveLength(1)
+  expect(shown).toHaveLength(2)
   dispatchEvent(new Event('keydown'))
   await pass(0)
-  expect(shown).toEqual([])
+  expect(shown).toHaveLength(1)
 })
