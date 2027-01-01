@@ -1,7 +1,7 @@
-// Pictures and other files that come with what somebody writes. Only pictures can be passed on.
+// Pictures and other files that come with what somebody writes. Only pictures and extensions can be passed on.
 import {threadOf, type Desk} from './desk'
 import {fields, type MatrixEvent} from './matrix'
-import {answeredBy, pictureOf, textOf, type Request} from './request'
+import {answeredBy, extensionOf, pictureOf, textOf, type Passed, type Request} from './request'
 
 /** From the first of several to the words. A large one takes a while on a slow phone. */
 const APART = 5 * 60 * 1000
@@ -37,12 +37,15 @@ export const withOthers = async (desk: Desk, event: MatrixEvent, request: Reques
 
 /** Where the pictures among these files are, and what whoever sent them has to know. `others`: how many of
  *  the files came without the words, so that nobody can see that they belong to them. */
-export const readFiles = (files: MatrixEvent[], others: number): {pictures: string[]; note: string} => {
-  const found = files.map(({content}) => pictureOf(content))
+export const readFiles = (files: MatrixEvent[], others: number): {pictures: string[]; extensions: Passed[]; note: string} => {
+  const extensions = files.flatMap(({content}) => extensionOf(content) ?? [])
+  const found = files.filter(({content}) => extensionOf(content) === null).map(({content}) => pictureOf(content))
   const pictures = [...new Set(found.filter(url => url !== null))]
+  const named = (count: number, what: string) => (!count ? [] : [count === 1 ? `One ${what}` : `${count} ${what}s`])
+  const brought = [...named(pictures.length, 'picture'), ...named(extensions.length, 'extension')].map((one, i) => (i ? one.replace('One', 'one') : one))
   const left = found.filter(url => url === null).length
-  return {pictures, note: [
-    others && pictures.length ? `${pictures.length === 1 ? 'One picture goes' : `${pictures.length} pictures go`} along, counting those that you sent right before this. If one is missing, send it in this thread.` : '',
+  return {pictures, extensions, note: [
+    others && brought.length ? `${brought.join(' and ')} ${pictures.length + extensions.length === 1 ? 'goes' : 'go'} along, counting those that you sent right before this. If one is missing, send it in this thread.` : '',
     !left ? '' : files.length === 1 ? `I can’t open the ${kindOf(files[0])}, so whoever builds this only sees your words.`
       : `I can’t open ${left} of the ${files.length} files, so whoever builds this doesn’t see ${left === 1 ? 'that one' : 'those'}.`,
   ].filter(Boolean).join(' ')}
@@ -51,7 +54,10 @@ export const readFiles = (files: MatrixEvent[], others: number): {pictures: stri
 // A session would take the words for all there was. So these go along with them.
 /** It gets the numbers of the pictures as well, but not from an old hook. */
 export const picturesIn = (count: number): string => (!count ? '' : count === 1 ? '(a picture)' : `(${count} pictures)`)
+/** The same for extensions, with their numbers, so that it's known whose message brought which. Who wrote their code isn't, whoever sent them. */
+export const codeIn = (numbers: readonly number[]): string =>
+  (!numbers.length ? '' : numbers.length === 1 ? `(an extension, as a file: number ${numbers[0]})` : `(extensions, as files: numbers ${numbers.join(', ')})`)
 export const missingIn = (files: MatrixEvent[]): string => {
-  const missing = files.filter(({content}) => pictureOf(content) === null)
+  const missing = files.filter(({content}) => pictureOf(content) === null && extensionOf(content) === null)
   return !missing.length ? '' : `(${missing.length === 1 ? `a ${kindOf(missing[0])}` : `${missing.length} files`} that achat couldn’t pass on)`
 }

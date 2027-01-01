@@ -172,7 +172,7 @@ The code is in `worker/claude/`, and `index.ts` there is the way in.
 | Apps may show a message in different ways, such as with a spoiler | Claude refuses it. Otherwise it reads what apps display and where links go, and nothing else that's in the message |
 | A message has a link, or a mention of somebody else than Claude | The session gets its words and its address. Apps may not show all of that, so this counts like somebody else's words: the change waits for the owner, and so do others while that session is about. An address simply written out doesn't count |
 | A request, or something written in its thread, links to messages of this conversation | The session gets what they say, up to three of them and 20,000 characters in all, like a message that's answered: somebody else's words make the change wait. It gets nothing of other conversations, and of a linked message's own links only the address |
-| A message has the code of an extension | Whoever sends it may not have written or read it, so it counts like somebody else's words. The word `@name` is enough for that |
+| A message has the code of an extension | Whoever sends it may not have written or read it, so it counts like somebody else's words. The word `@name` is enough for that, and so is a file with an extension |
 | Something we need fails | It's tried again for five minutes. Then Claude says it couldn't, so that later messages don't wait |
 | Anthropic gives no clear answer | It's not tried again, because that could start two sessions. Claude says it doesn't know |
 | A pull request is a draft for three hours, or its checks have no result | Claude says so once. That a request's pull request is a draft, it doesn't say before |
@@ -212,6 +212,15 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 - What's written in a picture isn't checked by anything, so a change that a picture led to always waits for the owner, like one with somebody else's words.
 - PNG, JPEG, GIF and WebP. If the session can't open one, it says so.
 - The session hears of a picture, file or video that it can't get: the text says that one came with it.
+
+### Long extensions
+
+What fits into a message goes in its text, as before. Anything longer goes as a file, in both directions ([decision 18](decisions/0018-everything-can-be-changed.md#long-extensions)):
+
+- **To the session.** “Suggest a change” sends the code as a file, with the wish as its words. It reaches the session in the same way as a picture, under a number and with the hash that it has to have. `extension-file <number>` in `scripts/cloud-hook.mjs` saves it, if it has that hash. Each text that the session gets begins with the numbers of the files that came with it, the request's own included, so that it knows whose each one is. One whose number is in no text may be anybody's.
+- **From the session.** It names its file with `extension <file>`. When its turn ends, the hook hands that to the Worker, which gives it a number. The words then bring that number, so they can't name any other file. They're posted as the file's caption, with who asked for it below. If somebody writes in the thread in between, the file no longer goes along, and the session hears that: its next words may be about something else.
+- The Worker passes both on as they arrive, and keeps nothing of them but the address and the hash. So it takes as much as achat does: 50 MB, or what the homeserver takes. One session hands in twenty at most, and none once somebody has said “stop”, also if that comes during an upload.
+- **An extension that comes as a file counts as somebody else's words,** whoever sent it, also in a message of Claude's own or from an earlier session in the thread. So a change that one led to always waits for the owner.
 
 ### Voice messages
 
@@ -302,7 +311,7 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 | A current member invited directly by the owner | Ask for a change, and steer their own request and those of others, and start the next session in any thread | Approve anything, stop somebody else's session, or overrule whoever asked. The last is only what sessions are told |
 | Anyone else in the room | Tell a session something in its thread, as information | Ask for a change, steer or stop one |
 | Anyone on GitHub | Read everything here, and open pull requests, which run the checks without any key | Have one merged, or have it taken for Claude's |
-| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, and read what's written and see the pictures that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
+| A cloud session | Push to any branch except `main`, and start workflows, as the owner. For three days, write in its own thread through Claude, always as a quotation, or as an extension's file with a quotation beside it, and read what's written and get the pictures and extensions that are sent there for it | Put anything on `main` by itself, read the rest of the chat, or see any other key |
 | Anyone who gets hold of a session's key | The same in that one thread, for three days | Approve or merge anything |
 | The Worker | Speak as Claude, start sessions, merge, also a change to a workflow | Change the rules |
 | matrix.org | Forge any message, since the room isn't encrypted: a request, whose change still waits for the owner's fingerprint, or something that looks like Claude's | Have anything merged, unless the owner has [let their plain requests merge by themselves](decisions/0008-deploying.md#who-may-put-something-on-main) |
@@ -310,4 +319,4 @@ An invitation never grants approval rights. An invitee’s changes wait for the 
 
 Passing checks show that a change works as its tests say. They don't show that it's harmless: they run what the change contains, so one that sets out to can fake them.
 
-The Worker's database keeps, and never deletes, the text of each request, of everything that anybody writes in its thread after that and of the messages that answers, the Matrix addresses of pictures that came with them, what the session said and did step by step, which pictures of its change were posted (their names and Git's names for them), and the Matrix id of who asked.
+The Worker's database keeps, and never deletes, the text of each request, of everything that anybody writes in its thread after that and of the messages that answers, the Matrix addresses of pictures and extensions that came with them or from a session, with the hash of each extension's code, what the session said and did step by step, which pictures of its change were posted (their names and Git's names for them), and the Matrix id of who asked.

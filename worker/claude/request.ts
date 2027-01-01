@@ -1,4 +1,5 @@
 // Reading what people write in the group chat. All of it is untrusted.
+import {IN_FILE, isFileAddress, isHash, MOST_IN_FILE} from '../../shared/codeFile'
 import {BLOCK_OF_CODE, CODE_IN_LINE} from '../../shared/markdown'
 import {MOST_READ} from '../../shared/workshop'
 import {afterName} from './called'
@@ -157,15 +158,25 @@ export const linkedMessages = (content: Fields, claude: string, room: string): s
   const shown = linksIn(seenText(content, claude) ?? '', room)
   return [...new Set(linksIn(wordsOf(content), room))].filter(id => shown.includes(id)).slice(0, MOST_LINKED)
 }
-/** Whether the code of an extension may be in it, also one that's cut off. Who sends that may not have written or read it. */
+/** Whether the code of an extension may be in its text, also one that's cut off. Who sends that may not have written or read it. */
 export const mayHaveExtension = (content: Fields, claude: string): boolean => [textOf(content), seenText(content, claude) ?? ''].some(text => /@name\s/.test(text))
 
-const MXC = /^mxc:\/\/[a-z0-9][a-z0-9.:-]*\/[\w-]+$/i // nothing that could lead to another address
 /** What a session can look at. */
 const VIEWABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** Where a message's picture is, or null if it has none that we can get. */
 export const pictureOf = ({msgtype, url, info}: Fields): string | null =>
-  (msgtype === 'm.image' || (msgtype === 'm.file' && VIEWABLE.includes(fields(info).mimetype as string))) && typeof url === 'string' && MXC.test(url) ? url : null
+  (msgtype === 'm.image' || (msgtype === 'm.file' && VIEWABLE.includes(fields(info).mimetype as string))) && isFileAddress(url) ? url : null
+
+/** Something for a session to fetch. `hash` is that of an extension's code, and null for a picture. */
+export interface Passed {
+  url: string
+  hash: string | null
+}
+/** The extension that a message brings as a file. What's said of it is its sender's word. */
+export const extensionOf = ({msgtype, url, info, [IN_FILE]: about}: Fields): Passed | null => {
+  const [{hash}, {size}] = [fields(about), fields(info)]
+  return msgtype === 'm.file' && isFileAddress(url) && isHash(hash) && Number.isSafeInteger(size) && (size as number) <= MOST_IN_FILE ? {url, hash} : null
+}
 
 export interface Request {
   /** Null if we can't be sure that people see the same. */

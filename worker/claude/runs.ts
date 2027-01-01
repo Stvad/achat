@@ -1,5 +1,6 @@
 // The requests and what became of them. The tables are in worker/migrations/000*_claude*.sql.
 import type {Database} from '../database'
+import type {Passed} from './request'
 import {endsInQuestion} from './words'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -89,6 +90,10 @@ const MAX_QUOTED = 500
 /** SQL: whether a session of the request `c` may have read what an automatic review found, also if we don't know that it did. */
 const REVIEWED = "EXISTS (SELECT 1 FROM claude_repairs r JOIN claude_proposals p ON p.number = r.number WHERE p.run_id = c.id AND r.key LIKE 'review %' AND r.problem IS NULL)"
 
+/** SQL: stands in `claude_pictures` for the message with a session's words. No id of the homeserver's has a space. */
+const SAID_IN = (run: string, saidId: string) => `('said ' || ${run} || ' ' || ${saidId})`
+/** SQL: the same for what no words have brought yet. */
+const HANDED_IN = (run: string) => `('handed in ' || ${run})`
 /** SQL: the latest request in a thread that didn't fail to start. */
 const latestIn = (thread: string) => `(SELECT id FROM claude_runs WHERE thread_id = ${thread} AND state != 'failed' ORDER BY created_at DESC, rowid DESC LIMIT 1)`
 
@@ -97,6 +102,9 @@ export const connectRuns = (db: Database) => {
   const first = <Row = Run>(sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).first<Row>()
   const all = async <Row = Run>(sql: string, ...values: Value[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
   const run = (sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).run()
+  /** Of the files that a message brought, by their addresses. */
+  const numbersOf = async (eventId: string): Promise<ReadonlyMap<string, number>> =>
+    new Map((await all<{id: number; url: string}>('SELECT id, url FROM claude_pictures WHERE event_id = ?', eventId)).map(({id, url}) => [url, id]))
 
   return {
     byEvent: (eventId: string) => first('SELECT * FROM claude_requests WHERE event_id = ?', eventId),
@@ -227,16 +235,18 @@ export const connectRuns = (db: Database) => {
     conversation: async ({id, asker: askedThen}: Run, asker: string, owner: string) => {
       // Unmarked, it was by whoever asked then. A quoted one is Claude's.
       const asTheyKnow = (text: string) => (asker === askedThen || text.startsWith('│') || text.startsWith('(by somebody else') ? text : BY_ANOTHER + text)
-      const rows = await all<{who: 'they' | 'the owner' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; is_aside: number; pictures: string}>(`
-        SELECT who, text, refers_to, is_aside, pictures FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' WHEN sender = ?3 THEN 'the owner' ELSE 'somebody else' END AS who,
+      const rows = await all<{who: 'they' | 'the owner' | 'somebody else' | 'session' | 'achat'; text: string; refers_to: string; is_aside: number; pictures: string; extensions: string}>(`
+        SELECT who, text, refers_to, is_aside, pictures, extensions FROM (SELECT CASE WHEN from_achat THEN 'achat' WHEN sender = ?2 THEN 'they' WHEN sender = ?3 THEN 'the owner' ELSE 'somebody else' END AS who,
             text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, is_aside, written_at AS at,
-            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id) AS pictures FROM claude_follow_ups f WHERE run_id = ?1
-          UNION ALL SELECT 'session', CASE in_passing WHEN ${WITHHELD} THEN '${UNREAD}' ELSE '' END || text, '[]', 0, said_at, '[]' FROM claude_said WHERE run_id = ?1) ORDER BY at
+            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id AND hash IS NULL) AS pictures,
+            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id AND hash IS NOT NULL) AS extensions FROM claude_follow_ups f WHERE run_id = ?1
+          UNION ALL SELECT 'session', CASE in_passing WHEN ${WITHHELD} THEN '${UNREAD}' ELSE '' END || text, '[]', 0, said_at, '[]',
+            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = ${SAID_IN('?1', 'said_id')}) FROM claude_said WHERE run_id = ?1) ORDER BY at
       `, id, asker, owner)
-      return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures}) => ({
+      return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures, extensions}) => ({
         isAside: isAside === 1,
         // Marked for the session of whoever had asked then.
-        words: {who, text: isAside && who === 'they' ? withoutMark(text) : text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(text => asTheyKnow(isAside && text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}…` : text))}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]})},
+        words: {who, text: isAside && who === 'they' ? withoutMark(text) : text, ...(others !== '[]' && {refers_to: (JSON.parse(others) as string[]).map(text => asTheyKnow(isAside && text.length > MAX_QUOTED ? `${text.slice(0, MAX_QUOTED)}…` : text))}), ...(pictures !== '[]' && {pictures: JSON.parse(pictures) as number[]}), ...(extensions !== '[]' && {extensions: JSON.parse(extensions) as number[]})},
       }))
     },
     /** What the last session in this thread asked at the end, before `at`, if that's still open: it's at most three days old, nobody has told it to stop,
@@ -272,14 +282,25 @@ export const connectRuns = (db: Database) => {
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
       WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0), coalesce(r.restarted_at, 0)) < ?1 ORDER BY f.id
     `, since),
-    /** Before the session can hear of them. */
-    addPictures: async (thread: string, eventId: string, urls: string[]): Promise<void> => {
-      if (urls.length) await run('INSERT INTO claude_pictures (thread_id, event_id, url) SELECT ?, ?, value FROM json_each(?) WHERE true ORDER BY key ON CONFLICT (event_id, url) DO NOTHING', thread, eventId, JSON.stringify(urls))
+    /** Before the session can hear of them. Gives the number of each by its address. */
+    addFiles: async (thread: string, eventId: string, files: Passed[]): Promise<ReadonlyMap<string, number>> => {
+      if (files.length) await run("INSERT INTO claude_pictures (thread_id, event_id, url, hash) SELECT ?, ?, value ->> 'url', value ->> 'hash' FROM json_each(?) WHERE true ORDER BY key ON CONFLICT (event_id, url) DO NOTHING", thread, eventId, JSON.stringify(files))
+      return numbersOf(eventId)
     },
+    numbersOf,
+    /** How many a session has handed in. */
+    handedIn: async ({id}: Run): Promise<number> =>
+      (await first<{count: number}>(`SELECT count(*) AS count FROM claude_pictures WHERE event_id = ${HANDED_IN('?1')} OR event_id LIKE 'said ' || ?1 || ' %'`, id))!.count,
+    /** What a session hands in, until its words bring it. Gives its number. */
+    addHandedIn: async ({id, thread_id: thread}: Run, {url, hash}: Passed): Promise<number> =>
+      (await first<{id: number}>(`INSERT INTO claude_pictures (thread_id, event_id, url, hash) VALUES (?, ${HANDED_IN('?')}, ?, ?) RETURNING id`, thread, id, url, hash))!.id,
+    /** What these words of the session bring, also for the next one in the thread. Null if this session has handed in nothing by that number, or other words have brought it. */
+    bring: ({id: run}: Run, saidId: string, number: number) => first<Passed>(
+      `UPDATE claude_pictures SET event_id = ${SAID_IN('?1', '?2')} WHERE id = ?3 AND event_id IN (${HANDED_IN('?1')}, ${SAID_IN('?1', '?2')}) RETURNING url, hash`, run, saidId, number),
     /** All of a thread, in one query, like the others here: there's a limit on how many a call may make. */
-    pictures: (thread: string) => all<{id: number; event_id: string}>('SELECT id, event_id FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
+    files: (thread: string) => all<{id: number; event_id: string; hash: string | null}>('SELECT id, event_id, hash FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
     /** Null unless it was meant for a session in the same thread. */
-    pictureUrl: async ({thread_id: thread}: Run, id: number) => (await first<{url: string}>('SELECT url FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread))?.url ?? null,
+    file: ({thread_id: thread}: Run, id: number) => first<Passed>('SELECT url, hash FROM claude_pictures WHERE id = ? AND thread_id = ?', id, thread),
     /** False if that was a moment ago: each look asks GitHub, which answers us only so often. */
     mayLook: async ({id}: Run, now: number): Promise<boolean> => await first(
       'UPDATE claude_runs SET looked_at = ?1 WHERE id = ?2 AND coalesce(looked_at, 0) <= ?1 - 4000 RETURNING id', now, id) !== null, // less than the hook's pause

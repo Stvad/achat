@@ -2,6 +2,8 @@
 export interface Answer {
   status: number
   body?: object
+  /** Of the code in `body`, if it's an extension. */
+  hash?: string
 }
 export type Body = Record<string, unknown>
 

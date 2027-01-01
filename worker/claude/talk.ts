@@ -1,11 +1,14 @@
 // A running session and its thread. Nothing can call a session, so the session calls us, between
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
-import {extensionsIn} from '../../shared/extension'
+import {CODE_TYPE, fileNameFor, IN_FILE, MOST_IN_FILE} from '../../shared/codeFile'
+import {extensionsIn, readClaims} from '../../shared/extension'
 import {hex, sha256} from './hash'
+import {fields, type Fields} from './matrix'
+import {codeIn} from './pictures'
 import {mention, say, tellAsker, type Desk} from './desk'
 import {messageAbout} from './early'
-import {withoutInvisible} from './request'
+import {withoutInvisible, type Passed} from './request'
 import {showSoFar} from './screenshots'
 import {BY_A_FRIEND, type Run} from './runs'
 import {endsInQuestion, inWords, quote, withinMessage} from './words'
@@ -16,7 +19,7 @@ const SILENCE = 20 * MINUTE
 const KEY_LASTS = 3 * 24 * 60 * MINUTE
 const MAX_STEP = 200
 
-/** With the key, a session can write in its request's thread and read what's written there for it. Nothing else.
+/** With the key, a session can write in its request's thread, put an extension there as a file, and read what's written there for it. Nothing else.
  *  The database has only its hash. */
 export const createKey = async () => {
   const key = hex(crypto.getRandomValues(new Uint8Array(32)))
@@ -63,8 +66,8 @@ export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | 
 }
 
 export interface Reply {
-  /** `from`: only if it's from us and not from a person. `pictures`, if there are any: what `picture` below takes. */
-  follow_ups: {id: number; text: string; refers_to: string[]; from?: 'achat'; pictures?: number[]}[]
+  /** `from`: only if it's from us and not from a person. `pictures` and `extensions`, if there are any: what `picture` and `extension` below take. */
+  follow_ups: {id: number; text: string; refers_to: string[]; from?: 'achat'; pictures?: number[]; extensions?: number[]}[]
   stop: boolean
   /** How many pictures were posted, if the session wanted that. */
   shown?: number
@@ -107,38 +110,62 @@ const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean>
  *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. `goes_on`: something that
  *  it started still runs, and wakes it. Returns whether they were withheld, by `isInMessage`. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
-  const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
+  const {id, text, midway, asked, goes_on: goesOn, extension: given} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
-  const words = withinMessage(withoutInvisible(text).trim())
+  const bare = withinMessage(withoutInvisible(text).trim())
   const isMidway = midway === true
+  const brought = isMidway ? null : await broughtIn(desk, run, id, given)
+  const isLost = !isMidway && given !== undefined && brought === null
+  /** Before the words, or a question at their end wouldn't be known as one. */
+  const words = bare && isLost ? `(There’s an extension with this, but it didn’t get through.)\n\n${bare}` : bare
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)
   // No other message has a question of its, nor the code of an extension.
-  const isNew = !isMidway && (await asksNow(desk, run, words, asked) || extensionsIn(quote(words)).length > 0)
+  const isNew = !isMidway && (await asksNow(desk, run, words, asked) || brought !== null || isLost || extensionsIn(quote(words)).length > 0)
   if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
   const isWithheld = !isMidway && (kept ? kept === 'withheld' : !isNew && await isInMessage(desk, run, seen))
-  if (!isWithheld) await post(desk, run, id, words, isMidway, seen)
-  const saidAt = await desk.runs.keepWords(run, id, words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
+  if (!isWithheld) await post(desk, run, id, words, isMidway, seen, brought)
+  const saidAt = await desk.runs.keepWords(run, id, brought ? `${codeIn([brought.number])}\n${words}` : words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
   if (isMidway) return false // or it would count as done with what a review found
   await desk.proposals.lookAfterReview(run.id, desk.now)
   await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
   return isWithheld
 }
 
-const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number): Promise<void> => {
+interface Brought extends Passed {
+  number: number
+  hash: string
+  name: string
+  size: number
+}
+/** The extension that these words bring: `id` is the number that `handIn` gave it, so they can't name any other file. What else a session says of it only has to be
+ *  possible, because achat shows its code only if that's so. `start` is the comment that it begins with. */
+const broughtIn = async (desk: Desk, run: Run, saidId: string, given: unknown): Promise<Brought | null> => {
+  const {id, size, start} = fields(given)
+  const name = typeof start === 'string' ? readClaims(start).name : null
+  if (!Number.isSafeInteger(id) || !Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > MOST_IN_FILE || name === null) return null
+  const file = await desk.runs.bring(run, saidId, id as number)
+  return file?.hash ? {number: id as number, url: file.url, hash: file.hash, size: size as number, name} : null
+}
+/** A file with the words beside it. */
+const asFile = ({url, hash, size, name}: Brought): Fields => ({
+  msgtype: 'm.file', filename: fileNameFor(name), url, info: {mimetype: CODE_TYPE, size}, [IN_FILE]: {hash, name},
+})
+
+const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number, brought: Brought | null): Promise<void> => {
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
-  const all = extensionsIn(quoted).length ? `${quoted}\n${await behindIt(desk, run)}` : quoted
+  const all = brought || extensionsIn(quoted).length ? `${quoted}\n${await behindIt(desk, run)}` : quoted
   const body = 'formatted_body' in inWords(all) ? all : `The session says:\n${all}`
   const writers = await desk.runs.writers(run, seen)
   if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
-  else await tellAsker(desk, run, `said-${id}`, body, writers)
+  else await tellAsker(desk, run, `said-${id}`, body, writers, brought ? asFile(brought) : {})
 }
 
-/** The numbers of the pictures that a message brought, as a session gets them: nothing at all if there are none. */
-export const picturesBy = (all: {id: number; event_id: string}[]) => (event: string): {pictures?: number[]} => {
-  const pictures = all.filter(({event_id: by}) => by === event).map(({id}) => id)
-  return pictures.length ? {pictures} : {}
+/** The numbers of the pictures and extensions that a message brought, as a session gets them: nothing at all if there are none. */
+export const filesBy = (all: {id: number; event_id: string; hash: string | null}[]) => (event: string): {pictures?: number[]; extensions?: number[]} => {
+  const [pictures, extensions] = [true, false].map(isPicture => all.filter(({event_id: by, hash}) => by === event && (hash === null) === isPicture).map(({id}) => id))
+  return {...(pictures.length && {pictures}), ...(extensions.length && {extensions})}
 }
 
 const runOf = async ({runs, now}: Desk, key: unknown): Promise<Run | null> => {
@@ -148,9 +175,32 @@ const runOf = async ({runs, now}: Desk, key: unknown): Promise<Run | null> => {
 
 /** A picture that was sent in the session's thread for it. Null if its key is wrong or too old, or there's no such picture. */
 export const picture = async (desk: Desk, {key, picture: id}: Record<string, unknown>): Promise<ReadableStream | null> => {
+  const found = await fileOf(desk, key, id)
+  return found?.hash === null ? desk.matrix.download(found.url) : null
+}
+const fileOf = async (desk: Desk, key: unknown, id: unknown): Promise<Passed | null> => {
   const run = Number.isSafeInteger(id) ? await runOf(desk, key) : null
-  const url = run && await desk.runs.pictureUrl(run, id as number)
-  return url ? desk.matrix.download(url) : null
+  return run && desk.runs.file(run, id as number)
+}
+/** The same for an extension that came as a file, with the hash that its code has to have. That's for the session to check: hashing takes computing time. */
+export const extension = async (desk: Desk, {key, extension: id}: Record<string, unknown>): Promise<{file: ReadableStream; hash: string} | null> => {
+  const found = await fileOf(desk, key, id)
+  const file = found?.hash ? await desk.matrix.download(found.url, MOST_IN_FILE) : null
+  return file && {file, hash: found!.hash!}
+}
+
+/** Of one session. Each can be large, and the homeserver keeps it. */
+const MOST_HANDED_IN = 20
+/** An extension that a session hands in, for its last words. It goes on to the homeserver as it arrives, and nothing of it stays here. Gives the number by which
+ *  they bring it. Null if the key is wrong or too old, or the session was told to stop, also meanwhile. */
+export const handIn = async (desk: Desk, key: string, code: ReadableStream<Uint8Array>, size: number, hash: string): Promise<{id: number} | 'enough' | null> => {
+  const run = await runOf(desk, key)
+  if (!run || run.stop_at !== null) return null
+  if (await desk.runs.handedIn(run) >= MOST_HANDED_IN) return 'enough'
+  await desk.runs.heard(run, desk.now) // it can't say anything else meanwhile
+  const url = await desk.matrix.upload(code, 'application/octet-stream', size)
+  const now = await runOf(desk, key) // that can take minutes
+  return now && now.stop_at === null ? {id: await desk.runs.addHandedIn(run, {url, hash})} : null
 }
 
 /** Whether somebody would go on waiting for a session that leaves: it hasn't said its last words on what it had to do. What came of a change that's
@@ -202,8 +252,8 @@ const reply = async (desk: Desk, run: Run, {doing, asked, state, show}: Record<s
     return nothing
   }
   const waiting = await runs.waiting(run)
-  const picturesOf = waiting.length ? picturesBy(await runs.pictures(run.thread_id)) : null
-  return {...nothing, follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...picturesOf?.(event)}))}
+  const filesOf = waiting.length ? filesBy(await runs.files(run.thread_id)) : null
+  return {...nothing, follow_ups: waiting.map(({id, event_id: event, text, refers_to: others, from_achat: fromAchat}) => ({id, text, refers_to: JSON.parse(others) as string[], ...(fromAchat && {from: 'achat' as const}), ...filesOf?.(event)}))}
 }
 
 /** Says so when a session went away without what was written for it. */
