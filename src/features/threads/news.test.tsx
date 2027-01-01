@@ -118,6 +118,20 @@ it.each([
   await act(async () => root.unmount())
 })
 
+it('the message that a thread is about shows who wrote there, and what came last', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const {Component: Replies} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
+  const thread: ThreadSummary = {
+    replies: 4, lastAt: 1, unread: 0, mayBeFewer: false, failed: false, people: [{id: '@bea:x', name: 'Bea', picture: null}, {id: '@cem:x', name: 'Cem', picture: null}],
+    last: {senderName: 'Bea', mine: false, trustIssue: null, words: 'or dumplings'},
+  }
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={standIn()} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))
+  expect([page.querySelector<HTMLElement>('.thread-people')?.title, page.querySelector('.thread-last')?.textContent]).toEqual(['Bea, Cem', 'Bea or dumplings'])
+  await act(async () => root.unmount())
+})
+
 it('the message that a thread is about says that something waits there, also before its first reply', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const drafts = createDevice().reopen()
