@@ -123,6 +123,8 @@ export const run = async world => {
   await recovery.getByText('For reminders, this device needs your recovery key once.').waitFor()
   await shot('reminders')
   await recovery.getByRole('button', {name: 'Enter recovery key'}).click()
+  await recovery.getByText('make it here').scrollIntoViewIfNeeded()
+  await shot('reminders-key')
   await recovery.getByLabel('Recovery key or passphrase').fill(world.recoveryKey)
   await recovery.getByRole('button', {name: 'Unlock'}).click()
   await recovery.getByLabel('Recovery key or passphrase').waitFor({state: 'detached'})

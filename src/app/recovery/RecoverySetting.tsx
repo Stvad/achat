@@ -22,7 +22,7 @@ const ReminderKey = ({me}: {me: Me}) => {
   if (open) return (
     <>
       <UnlockForm me={me} className="recovery-form" />
-      <p className="quiet">If achat still asks after that, this key doesn’t open your reminders. Make a new one in achat on a device that shows them, and enter that here.</p>
+      <p className="quiet">If achat still asks after that, this key doesn’t open your reminders. Make a new one in achat on a device that shows them, and enter that here. If no device shows them any more, make it here. The old reminders are lost then.</p>
     </>
   )
   return (

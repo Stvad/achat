@@ -106,9 +106,11 @@ const opensEngineKey = async ({account}: Engine['rpc']): Promise<boolean> => {
   const id = dig(current, 'key')
   return typeof id === 'string' && dig(secret, 'encrypted', id) !== undefined
 }
-/** Once they have shown that they have the recovery key. If it doesn't open everything, they still need another. */
+/** Once they have shown that they have the recovery key. If it doesn't open everything, they still need another.
+ *  The note stays if nobody can say, so one lost answer isn't enough for that. */
 const forgetIfComplete = async ({engine, session}: Me) => {
-  if (isKeyUnsaved(session.user_id) && await opensEngineKey(engine.rpc).catch(() => false)) forgetUnsavedKey()
+  const isComplete = () => opensEngineKey(engine.rpc)
+  if (isKeyUnsaved(session.user_id) && await isComplete().catch(isComplete).catch(() => false)) forgetUnsavedKey()
 }
 
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
