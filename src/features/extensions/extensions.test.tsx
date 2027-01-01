@@ -38,6 +38,7 @@ let trustIssue: ExtensionCode['trustIssue']
 /** What's otherwise about the code in one message. */
 let over: Record<string, Partial<ExtensionCode>>
 let trust: Identity['trust'] | null
+const FOLLOWING = {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}
 let mayChange: boolean
 let everyone: {isOn: boolean; mayDecide: boolean}
 const setForEveryone = vi.fn(async (_: string, isOn: boolean) => { everyone = {...everyone, isOn} })
@@ -69,7 +70,7 @@ const chat = standIn({
     load: async (_: string, {eventId}: RoomExtension) => codeOf(eventId), look: async (_: string, {eventId}: RoomExtension) => codeOf(eventId),
   },
 })
-const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], name: readClaims(sources[eventId]).name, hash: await hashOf(sources[eventId]), writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
+const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sources[eventId], name: readClaims(sources[eventId]).name, hash: await hashOf(sources[eventId]), size: sources[eventId].length, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted, addedBy: null, mayStillChange: true, trustIssue, version: eventId, isAsWritten: true, after: null, afterId: null, ...over[eventId]})
 /** Code is hashed on another thread, which takes as long as the computer lets it. */
 let hashing = 0
 const settle = () => act(async () => {
@@ -448,7 +449,7 @@ describe('one whose file the server has lost', () => {
     await press('Offer it again')
     await press('Next')
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: sources.$1}, 'b', [one('b', '$1')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: sources.$1}, 'b', [one('b', '$1')], FOLLOWING)
   })
 
   it('isn’t called lost when the server only doesn’t answer', async () => {
@@ -559,7 +560,7 @@ describe('a new version in a conversation', () => {
     expect(page.querySelector('ins')!.textContent).toContain('mine')
     expect(page.querySelector('.danger')).not.toBeNull()
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$2')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$2')], FOLLOWING)
     expect(await extensions.approved(ROOM, list[0])).toBe(lines('mine'))
   })
   it('stays off for whoever made it, if it was', async () => {
@@ -584,7 +585,7 @@ describe('a new version in a conversation', () => {
     expect(page.textContent).toContain('This conversation got another version meanwhile, from Ann.')
     expect([page.querySelector('del')!.textContent, page.querySelector('ins')!.textContent]).toEqual(['Gone:   \'theirs\',', 'New:   \'mine\','])
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)
   })
 
   it('shows all of theirs if a comparison can’t, and takes the second half of a double tap for nothing', async () => {
@@ -614,7 +615,7 @@ describe('a new version in a conversation', () => {
     expect(put).not.toHaveBeenCalled()
     expect(page.textContent).toContain('got another version meanwhile, and achat couldn’t read it.')
     await press('Update')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)
   })
 
   it('says so if it was removed while the next one was written, and keeps what was written', async () => {
@@ -627,7 +628,7 @@ describe('a new version in a conversation', () => {
     expect(page.textContent).toContain('Somebody removed this extension from the conversation meanwhile.')
     expect(put).not.toHaveBeenCalled()
     await press('Add')
-    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [])
+    expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [], FOLLOWING)
   })
 
   it('says that what the version before started can go on, as with one’s own', async () => {

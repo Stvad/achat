@@ -27,6 +27,9 @@ let extensions: ReturnType<typeof createExtensions>
 let device: ReturnType<typeof createDevice>
 let drafts: ReturnType<ReturnType<typeof createDevice>['reopen']>
 const put = vi.fn(async () => ({id: 'new', eventId: '$new', addedBy: '@me:x'}))
+/** What's called once something comes into sight. */
+const watched: (() => void)[] = []
+const FOLLOWING = {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}
 let mayChange: boolean
 const makeChat = () => standIn({
   rooms: () => rooms, room: () => rooms[0], ownExtensions: {list: () => null}, get drafts() { return drafts },
@@ -65,6 +68,12 @@ const openSent = async (here?: string) => {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   keepCodeHere()
+  watched.length = 0
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(tell: (seen: {isIntersecting: boolean}[]) => void) { watched.push(() => tell([{isIntersecting: true}])) }
+    observe() {}
+    disconnect() {}
+  })
   localStorage.clear()
   put.mockClear()
   mayChange = true
@@ -179,7 +188,7 @@ it('goes straight into a conversation if it’s for everybody there: on for the 
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')
   await until(() => expect(decodeURIComponent(location.hash)).toBe('#/room/!a:x/extensions'))
-  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, undefined, []]])
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, undefined, [], FOLLOWING]])
   expect(extensions.own.list()).toEqual([])
   expect(extensions.state('!a:x', {id: 'new', eventId: '$new', addedBy: '@me:x'}).kind, 'nobody asks them again').toBe('starting')
   await open()
@@ -266,7 +275,7 @@ it('turns on and offers what’s shown, also after somebody changed it', async (
   await choose('For everybody in a conversation')
   await until(() => expect(button('Offer it').disabled).toBe(false))
   await press('Offer it')
-  await until(() => expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: EDITED}, undefined, []]]))
+  await until(() => expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: EDITED}, undefined, [], FOLLOWING]]))
 })
 
 it('turns nothing on, and takes no other conversation, with the second half of a double tap in a list', async () => {
@@ -494,13 +503,15 @@ describe('long code that isn’t added yet', () => {
     expect(page.textContent).not.toContain('isn’t kept')
   })
 
-  it('isn’t shown at all if nobody could look through it', async () => {
+  it('says how many characters in it can’t be seen, and marks those once they come into sight', async () => {
     await open()
     await press('Add an extension')
-    await type(`${CODE}${'\u200b'.repeat(10_001)}`)
+    await type(`${CODE}\n${'x\u200b\n'.repeat(1001)}`)
     await press('Next')
-    expect(page.querySelector('[role=alert]')!.textContent).toContain('characters that can’t be seen')
-    expect(button('Turn on')).toBeUndefined()
+    expect(page.textContent).toContain('1,001 characters in it can’t be seen, and are shown by their numbers')
+    expect([page.querySelectorAll('mark').length, page.querySelector('pre')!.textContent.split('\u200b').length]).toEqual([0, 1002])
+    await act(async () => watched.forEach(come => come()))
+    expect(page.querySelectorAll('mark')).toHaveLength(1001)
   })
 })
 

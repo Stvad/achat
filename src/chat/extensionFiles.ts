@@ -35,24 +35,24 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
     in: message => {
       const {eventId, kind, attachment} = message
       if (kind !== 'm.file' || eventId === null || (attachment?.mime !== CODE_TYPE && !attachment?.filename.endsWith('.js'))) return Promise.resolve(null)
-      const looking = known.get(eventId) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash})
+      const looking = known.get(eventId) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash, size: found.file.size})
       known.set(eventId, looking)
       looking.catch(() => known.delete(eventId))
       return looking
     },
-    load: async message => {
+    load: async (message, following) => {
       const found = await look(message)
       if (!found) throw new Error('achat can’t tell any more what this message brings, so it doesn’t show it.')
-      const source = await files.load(found.file)
+      const source = await files.load(found.file, following)
       // The button had this name on it.
       if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
       return {source, trustIssue: found.trustIssue}
     },
-    send: async (roomId, {source, words}, isCalledOff = () => false) => {
+    send: async (roomId, {source, words}, following) => {
       const {name} = readClaims(source)
       if (name === null) throw new Error('This extension has no name.')
-      const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId))
-      if (isCalledOff()) return
+      const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId), following)
+      following?.signal?.throwIfAborted()
       await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: {
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
       }})

@@ -6,7 +6,7 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {checkReadable} from '../../../shared/codeFile'
+import {checkSize, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
@@ -21,6 +21,7 @@ import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed} from './useCodes'
 import {AllThatCame} from './Taking'
+import {LARGE, Progress, sizeIn, useTransfer} from './transfer'
 import {unsentCode, useUnsentCode} from './unsent'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
@@ -110,10 +111,15 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   const [found, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
   const codes = useStill(found)
   /** Why the others couldn't be had. */
-  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
-  const look = () => attempt(async () => {
-    const [read, failed] = [new Map<string, string>(codes), new Map<string, string>()]
-    await Promise.all(list.items.filter(({id}) => !read.has(id)).map(extension => own.codeAsked(extension).then(source => read.set(extension.id, source), (why: Error) => failed.set(extension.id, why.message))))
+  const [failures, setFailures] = useState<ReadonlyMap<string, Error>>(new Map())
+  const transfer = useTransfer()
+  /** Of a large one that they haven't asked for, only the size. */
+  const look = (wanted?: string) => attempt(async () => {
+    const [read, failed] = [new Map<string, string>(codes), new Map<string, Error>()]
+    for (const extension of list.items.filter(({id}) => !read.has(id))) {
+      await transfer.follow(sizeIn(failures.get(extension.id)), following => own.codeAsked(extension, {...following, most: extension.id === wanted ? undefined : LARGE}))
+        .then(source => read.set(extension.id, source), (why: Error) => failed.set(extension.id, why))
+    }
     setFailures(failed)
     setCodes(read)
   })
@@ -132,7 +138,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
-          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? 'Loading its code…' : <>{failures.get(id)} It stays off here until you’ve seen it. <button className="chip" onClick={() => void look()}>Try again</button></>}</p>}
+          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? <>Loading its code…<Progress transfer={transfer} /></> : <>{failures.get(id)?.message} It stays off here until you’ve seen it. <button className="chip" onClick={() => void look(id)}>{failures.get(id) instanceof Larger ? 'Get it' : 'Try again'}</button></>}</p>}
         </section>
       ))}
       <Danger />
@@ -224,7 +230,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const here = known.find(({id}) => id === unsent.here)?.id ?? null
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
-    checkReadable(source)
+    checkSize(source)
     setLooking(true)
   })
   /** One of a conversation that they'd have besides, as it is by now, which can be a newer version. */
@@ -298,6 +304,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
         <Danger />
         {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
+        <Progress transfer={offering.transfer} />
         <div className="answers">
           {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
           {forWhom === 'all' ? <OfferButton offering={offering} label={updating && offering.there?.before ? 'Update' : undefined} onSent={() => onDone(null)} />

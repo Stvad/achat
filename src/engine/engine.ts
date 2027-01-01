@@ -50,6 +50,13 @@ export interface AttachmentThumbnail {
   height: number
 }
 
+/** For a file that can take a while. */
+export interface Following {
+  /** Called with how many bytes have come or gone out. */
+  onProgress?: (bytes: number) => void
+  signal?: AbortSignal
+}
+
 export interface Engine {
   /** Every call the engine offers, typed. */
   rpc: Rpc
@@ -59,6 +66,10 @@ export interface Engine {
   upload(file: Blob): Promise<string>
   /** Whether the server has the file at this address. Null if that can't be found out. */
   hasMedia(address: string): Promise<boolean | null>
+  /** A file as it is on the server, past the engine's own memory (largeFiles.ts). Rejects if it has more than `most` bytes. */
+  getFile(address: string, most: number, following?: Following): Promise<Uint8Array<ArrayBuffer>>
+  /** Puts one there as it is, and gives its address. `bytes` can't be used afterwards. */
+  putFile(bytes: Uint8Array<ArrayBuffer>, following?: Following): Promise<string>
   /** With `mayFollow`, a large file's message can go out before the server has the file (deliveries.ts). */
   sendAttachment(details: AttachmentDetails, file: Blob, thumbnail: AttachmentThumbnail | null, mayFollow?: boolean): Promise<void>
   onEvent(listener: (event: CoreEvent) => void): () => void
@@ -118,6 +129,7 @@ export const startEngine = (): Engine => {
   noteSearchIndex()
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
   const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
+  const following = new Map<number, (bytes: number) => void>()
   const eventListeners = new Set<(event: CoreEvent) => void>()
   const crashListeners = new Set<(message: string) => void>()
   const syncListeners = new Set<(state: SyncState) => void>()
@@ -202,6 +214,7 @@ export const startEngine = (): Engine => {
       roomsAnswered = data.roomsAnswered
       return answerListeners.forEach(listener => listener(roomsAnswered))
     }
+    if ('call' in data) return following.get(data.call)?.(data.bytes)
     const call = waiting.get(data.id)
     waiting.delete(data.id)
     if ('error' in data) call?.reject(new EngineError(call.method, data.error))
@@ -216,6 +229,23 @@ export const startEngine = (): Engine => {
       worker.postMessage({id, request}, transfer)
     })
 
+  const follow = async <T>(method: string, request: EngineRequest, {onProgress, signal}: Following, transfer: Transferable[] = []): Promise<T> => {
+    signal?.throwIfAborted()
+    const answer = ask<T>(method, request, transfer)
+    const call = lastId
+    const callOff = () => void ask('callOff', {kind: 'callOff', call}).catch(() => {})
+    if (onProgress) following.set(call, onProgress)
+    signal?.addEventListener('abort', callOff)
+    try {
+      return await answer
+    } catch (error) {
+      signal?.throwIfAborted() // or it would look as if the server had failed
+      throw error
+    } finally {
+      following.delete(call)
+      signal?.removeEventListener('abort', callOff)
+    }
+  }
   const listen = <T>(listeners: Set<T>, listener: T) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)
@@ -229,6 +259,8 @@ export const startEngine = (): Engine => {
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
     hasMedia: address => ask('hasMedia', {kind: 'hasMedia', address}),
+    getFile: (address, most, how = {}) => follow('getFile', {kind: 'getFile', address, most}, how),
+    putFile: (bytes, how = {}) => follow('putFile', {kind: 'putFile', bytes}, how, [bytes.buffer]),
     sendAttachment: async (details, file, thumbnail, mayFollow = false) => {
       const bytes = await frameAttachment(file, thumbnail)
       await ask('attachment', {kind: 'attachment', details, bytes, size: file.size, mayFollow}, [bytes.buffer])

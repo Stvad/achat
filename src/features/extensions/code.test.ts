@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, inStretches, isMuchLeft, seen} from './code'
+import {countLines, countUnseen, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
@@ -18,11 +18,26 @@ it('leaves nothing out', () => {
   }))
 })
 
-it.each([[0, 1], [499, 1], [500, 2], [1400, 3]])('cuts long code only after line ends, and %i of them make %i stretches', (ends, count) => {
-  const text = Array.from({length: ends + 1}, (_, i) => (i % 4 ? `line ${i}\r` : '')).join('\n')
-  const all = inStretches(text)
+it.each([[0, 1], [499, 1], [501, 2], [1400, 3]])('cuts long code only after line ends, and %i of them make %i stretches', (ends, count) => {
+  const text = `${'x()\n'.repeat(ends)}y`
+  const all = inStretches(text).map(({text}) => text)
   expect([all.length, all.join('') === text, all.slice(0, -1).every(one => one.endsWith('\n'))]).toEqual([count, true, true])
 })
+it('leaves out nothing, cuts no character in two, and draws never much at once, however long a line is', () => {
+  const piece = fc.record({text: fc.constantFrom('x', '👀', '\r\n', '\n', '\u200b', 'x()\n'), times: fc.nat(12_000)})
+  fc.assert(fc.property(fc.array(piece, {maxLength: 5}), pieces => {
+    const code = pieces.map(({text, times}) => text.repeat(times)).join('')
+    const all = inStretches(code)
+    expect(all.map(({text}) => text).join('') === code).toBe(true)
+    for (const {text, rows} of all) {
+      expect(text.length).toBeLessThanOrEqual(10_000)
+      expect(text.split('\n').length).toBeLessThanOrEqual(501)
+      expect(/^[\udc00-\udfff]|^\n.*|[\ud800-\udbff]$/.test(text) && !/^\n/.test(text)).toBe(false)
+      expect(rows).toBeGreaterThanOrEqual(text ? 1 : 0)
+    }
+  }), {numRuns: 50})
+})
+it('counts what can’t be seen in all of the code', () => expect(countUnseen(`a\u200b${'x'.repeat(20_000)}\u202e\r\n\tb`)).toBe(2))
 
 it('counts every line that the code has', () => expect(countLines('a\r\nb\nc\rd\u2028e\u2029f')).toBe(6))
 

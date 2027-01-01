@@ -31,7 +31,7 @@ it('takes only the same sender for the same, and only when both are sure', () =>
   expect(others.flatMap(other => [isFromSame(from, other), isFromSame(other, from)])).toEqual([false, false, false, false, false, false])
 })
 
-const old: ExtensionCode = {source: 'old', name: 'x', hash: 'old', version: 'v1', isAsWritten: true, after: null, afterId: null, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null}
+const old: ExtensionCode = {source: 'old', name: 'x', hash: 'old', version: 'v1', size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null}
 const next: ExtensionCode = {...old, source: 'new', hash: 'new', version: 'v2', after: 'v1'}
 const issue = {text: 'Not sure', level: 'warning'} as const
 it('takes only what surely comes right after what they had, from the same person, for the next version', () => {

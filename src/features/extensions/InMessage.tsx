@@ -1,7 +1,8 @@
-import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
-import type {Message, TrustIssue} from '@/chat/api'
+import type {Following, Message, TrustIssue} from '@/chat/api'
+import {inMB} from '../../../shared/codeFile'
 import {besidesQuotes, extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
@@ -9,6 +10,7 @@ import {Back} from './Back'
 import {inTime} from './inTime'
 import {fillIn, SCREEN} from './Own'
 import {OFF, PANEL, Theirs} from './Shown'
+import {LARGE, Progress, useTransfer} from './transfer'
 import {useCodes, useMayChange} from './useCodes'
 import {standingOf} from './versions'
 
@@ -18,7 +20,7 @@ interface Brought {
   /** Whether code that the person has is the same. `code` is null if it isn't on this device. */
   isSame(hash: string, code: string | null): boolean
   /** Of a file only its name and hash are known until somebody wants to see it. */
-  source: string | (() => Promise<{source: string; trustIssue: TrustIssue | null}>)
+  source: string | {size: number; load: (following: Following) => Promise<{source: string; trustIssue: TrustIssue | null}>}
 }
 const HEAVIER: readonly (TrustIssue['level'] | undefined)[] = [undefined, 'sign', 'note', 'warning']
 /** The worse of what's known of the message on the screen and of the same as it was found with its file. */
@@ -58,23 +60,19 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   const found = useStill(useStanding(brought, message))
   const {senderName, senderId, roomId, mine, sentAt, edited} = message
   const {busy, error, attempt} = useAttempt()
-  /** Whoever has gone elsewhere while a file was fetched stays there. */
-  const isHere = useRef(false)
-  useEffect(() => {
-    isHere.current = true
-    return () => { isHere.current = false }
-  }, [])
+  /** Whoever goes elsewhere while a file is fetched stays there: that ends it. */
+  const transfer = useTransfer()
   const open = (source: string, trustIssue: TrustIssue | null) => fillIn(chat, own.list(), {
     source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
     updating: found?.extension.carried ? {roomId: found.extension.carried.roomId, id: found.extension.id} : undefined,
   })
   const {source} = brought
   const press = () => (typeof source === 'string' ? open(source, message.trustIssue) : void attempt(async () => {
-    const found = await source()
-    if (isHere.current) open(found.source, worse(message.trustIssue, found.trustIssue))
+    const found = await transfer.follow(source.size, source.load)
+    open(found.source, worse(message.trustIssue, found.trustIssue))
   }))
-  const button = (label: ReactNode) => <button className="chip" disabled={busy} onClick={press}>{busy ? 'One moment…' : label}</button>
-  const problem = error && <span className="error" role="alert">{error}</span>
+  const button = (label: ReactNode) => <button className="chip" disabled={busy} onClick={press}>{busy ? 'One moment…' : <>{label}{typeof source !== 'string' && source.size > LARGE && ` (${inMB(source.size)})`}</>}</button>
+  const problem = <><Progress transfer={transfer} />{error && <span className="error" role="alert">{error}</span>}</>
   if (!found) return <p className="extension-version" data-unknown={found === undefined || undefined}>{button('Look at this extension')}{problem}</p>
   const {standing, state, name, extension: {carried, id}} = found
   const there = carried && <> in “<Theirs text={nameOf(carried.roomId)} />”</>
@@ -102,7 +100,7 @@ const useInFile = (message: Message): Brought | null => {
     let timer: ReturnType<typeof setTimeout> | undefined
     /** Again after a while, because achat may only have no connection yet. */
     const look = (waitMs: number) => void inTime(extensionFiles.in(message), LOOK_MS).then(
-      about => left || setFound(about && {name: about.name, isSame: hash => hash === about.hash, source: () => extensionFiles.load(message)}),
+      about => left || setFound(about && {name: about.name, isSame: hash => hash === about.hash, source: {size: about.size, load: following => extensionFiles.load(message, following)}}),
       () => { if (!left) timer = setTimeout(look, waitMs, Math.min(2 * waitMs, LONGEST_WAIT_MS)) })
     look(AGAIN_MS)
     return () => {

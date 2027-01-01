@@ -128,16 +128,16 @@ describe('code that’s too long for an entry', () => {
     expect(await own.isKept(from), 'nobody knows').toBe(true)
     server.files.clear()
     expect(await own.isKept(from)).toBe(false)
-    expect(server.media).not.toHaveBeenCalled()
+    expect(server.getFile).not.toHaveBeenCalled()
     await expect(own.load(from)).rejects.toBeInstanceOf(Gone)
     await own.save('p1', LONG)
     expect([await own.isKept(from), await own.load(from)]).toEqual([true, LONG])
   })
 
-  it('is refused before anything goes out if nobody could look at it', async () => {
+  it('is refused before anything goes out if it’s longer than achat takes', async () => {
     const {device, server, kept} = setUp()
-    await expect(device().save('p1', 'x'.repeat(3_000_001))).rejects.toThrow('This is too long: 3.1 MB, and 3 MB is the most.')
-    expect([server.upload.mock.calls.length, kept.size]).toEqual([0, 0])
+    await expect(device().save('p1', 'x'.repeat(50_000_001))).rejects.toThrow('This is too long: 50.1 MB, and 50 MB is the most.')
+    expect([server.putFile.mock.calls.length, kept.size]).toEqual([0, 0])
   })
 })
 

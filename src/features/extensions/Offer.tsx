@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import {hrefNow, panelHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
@@ -8,6 +8,8 @@ import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
 import {Code, NO_CODE, PANEL, Theirs} from './Shown'
+import {Progress, useTransfer} from './transfer'
+import {sizeOf} from '../../../shared/codeFile'
 
 /** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. */
 export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0) => {
@@ -15,10 +17,14 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const extensions = useExtensions()
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId) ?? null), [chat, roomId])
   const about = {id: roomId ?? '', name: room ? plainName(room.name) : ''}
-  const asked = roomId !== null && offered ? JSON.stringify([nth, roomId, offered.name, offered.source, offered.insteadOf?.id]) : null
-  const [found, setFound] = useState<{asked: string; there: There; offered: Offered} | null>(null)
+  const isAsking = roomId !== null && offered !== null
+  /** Another one for each question. Not its text, because code can have many MB. */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const asked = useMemo(() => (isAsking ? {} : null), [isAsking, nth, roomId, offered?.name, offered?.source, offered?.insteadOf?.id])
+  const [found, setFound] = useState<{asked: object; there: There; offered: Offered} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)
+  const transfer = useTransfer()
   useEffect(() => {
     if (asked === null) return
     let left = false
@@ -35,12 +41,13 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   }, [asked])
   const there = asked !== null && found?.asked === asked && room ? found.there : null
   return {
-    room, there, isSending, error: asked === null ? '' : error,
+    room, there, isSending, transfer, error: asked === null ? '' : error,
     send: async (onSent: () => void) => {
       const from = hrefNow()
       setSending(true)
       await attempt(async () => {
-        await offer(chat, extensions, about, found!.offered, there!) // as it was when they were told what happens
+        const {offered} = found!
+        await offer(chat, extensions, about, offered, there!, act => transfer.follow(sizeOf(offered.source), act)) // as it was when they were told what happens
         onSent()
         if (hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })
@@ -99,6 +106,7 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
       {offered && offering.there && <Code source={offered.source} />}
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
+        <Progress transfer={offering.transfer} />
         <div className="answers">
           <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another conversation</button>
           <OfferButton offering={offering} onSent={onSent} />

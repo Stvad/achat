@@ -1,5 +1,5 @@
 import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
-import {checkReadable} from '../../shared/codeFile'
+import {sizeOf} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
 import {createCodeFiles, fitsInEvent, parseCodeFile, type CodeFile} from './codeFiles'
@@ -172,7 +172,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
     const about = {
-      name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
@@ -213,14 +213,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     },
     current,
     look,
-    load: async (roomId, extension) => {
+    load: async (roomId, extension, following) => {
       const {about, content, code} = await messageOf(roomId, extension)
-      const source = code.file ? await files.load(code.file) : code.source
-      checkReadable(source)
+      const source = code.file ? await files.load(code.file, following) : code.source
       if (code.file && readClaims(source).name !== code.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
       return {...about, source, isAsWritten: isAsWritten(content, source)}
     },
-    put: async (roomId, {name, source}, replacing, seen) => {
+    put: async (roomId, {name, source}, replacing, seen, following) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
@@ -230,7 +229,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
         body: bodyOf(name, isNew),
       })
-      const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId)), name}
+      const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
+      following?.signal?.throwIfAborted()
       const content = contentWith(code)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})

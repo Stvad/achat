@@ -1,8 +1,9 @@
-import type {CameVersion, ChatApi, ExtensionCode, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {CameVersion, ChatApi, ExtensionCode, Fetching, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
 import {Gone} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
+import {Larger} from '../../../shared/codeFile'
 import {beginningOf, readClaims} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {dropCode, keepCode, PREFIX, readCode} from './code'
@@ -262,10 +263,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
 
   /** From the account if that has it, or from the room, if it's still what the person agreed to. */
-  const loadCarried = async ({roomExtensions, ownExtensions}: Pick<ChatApi, 'roomExtensions' | 'ownExtensions'>, {carried, hash, at}: Pick<OwnExtension, 'carried' | 'hash' | 'at'>) => {
-    const own = at ? await ownExtensions.load({at, hash}).catch(() => null) : null
+  const loadCarried = async ({roomExtensions, ownExtensions}: Pick<ChatApi, 'roomExtensions' | 'ownExtensions'>, {carried, hash, at}: Pick<OwnExtension, 'carried' | 'hash' | 'at'>, following?: Fetching) => {
+    const own = at ? await ownExtensions.load({at, hash}, following).catch((why: unknown) => {
+      if (why instanceof Larger || following?.signal?.aborted) throw why
+      return null
+    }) : null
     if (own !== null) return own
-    const {source} = await roomExtensions.load(carried!.roomId, {...carried!, addedBy: ''})
+    const {source} = await roomExtensions.load(carried!.roomId, {...carried!, addedBy: ''}, following)
     if (await hashOf(source) !== hash) throw new Error('The server has other code than what was turned on.')
     return source
   }
@@ -548,7 +552,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     isPutOff: () => copy.notNow === account()?.id,
     putOff: ({id}: OwnExtensionList) => set({notNow: id}),
     /** The code of one that's asked about. */
-    codeAsked: async (extension: OwnExtension) => (extension.carried ? loadCarried(chat!, extension) : chat!.ownExtensions.load(extension)),
+    codeAsked: async (extension: OwnExtension, following?: Fetching) => (extension.carried ? loadCarried(chat!, extension, following) : chat!.ownExtensions.load(extension, following)),
     /** `shown` is what the person was shown, and `seen` the ids of those whose code was there. */
     accept: async (shown: OwnExtensionList, seen: ReadonlySet<string>) => {
       const list = account()
@@ -731,9 +735,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       },
       /** What it is, with all of its code. If the server doesn't give that, what they have on stands for it, but only if the message names exactly that.
        *  `isLost` if the server doesn't have the file any more. */
-      load: async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, roomId: string, extension: RoomExtension): Promise<{code: ExtensionCode; isLost: boolean}> => {
+      load: async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, roomId: string, extension: RoomExtension, following?: Fetching): Promise<{code: ExtensionCode; isLost: boolean}> => {
         try {
-          return {code: await roomExtensions.load(roomId, extension), isLost: false}
+          return {code: await roomExtensions.load(roomId, extension, following), isLost: false}
         } catch (failure) {
           const isLost = failure instanceof Gone
           const decision = decisionOnVersion(roomId, extension)

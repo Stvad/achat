@@ -1,15 +1,15 @@
 import {createHash} from 'node:crypto'
-import {describe, expect, it} from 'vitest'
+import {describe, expect, it, vi} from 'vitest'
 import {MOST_IN_FILE} from '../../shared/codeFile'
 import {EngineError} from '@/engine/engine'
-import {createCodeFiles, Gone, parseCodeFile} from './codeFiles'
+import {createCodeFiles, Gone, parseCodeFile, type CodeFile} from './codeFiles'
 import {keepFiles} from './codeFiles.testing'
 
 const CODE = '\uFEFF/** @name Long */\r\nexport default () => [] // ☃\u200B\n'
 const hash = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex')
 
 const setUp = () => {
-  const engine = keepFiles()
+  const engine = {...keepFiles(), rpc: {messages: {mediaConfig: vi.fn(async () => ({upload_size: null as number | null}))}}}
   return {files: engine.files, engine, ...createCodeFiles(engine)}
 }
 
@@ -40,20 +40,38 @@ it('says so if the file is gone, and not if only the connection is', async () =>
   const kept = await keep(CODE, true)
   files.clear()
   await expect(load(kept)).rejects.toBeInstanceOf(Gone)
-  engine.media.mockRejectedValueOnce(new EngineError('media', JSON.stringify({code: 'unavailable'})))
+  engine.getFile.mockRejectedValueOnce(new EngineError('getFile', JSON.stringify({code: 'unavailable'})))
   await expect(load(kept)).rejects.not.toBeInstanceOf(Gone)
 })
 
-it('sends nothing that nobody could look at, and shows nothing like that either', async () => {
-  const {keep, load, engine} = setUp()
+it('sends nothing that’s longer than achat or the server takes', async () => {
+  const {keep, engine, engine: {rpc: {messages: {mediaConfig}}}} = setUp()
   const most = `/** @name Long */${'x'.repeat(MOST_IN_FILE - 17)}`
+  await expect(keep(`${most}x`, false)).rejects.toThrow('This is too long: 50.1 MB, and 50 MB is the most.')
+  mediaConfig.mockResolvedValue({upload_size: 20_000_000})
+  await expect(keep(most, false)).rejects.toThrow('The server takes no file as large as this code, which has 50 MB. Its most is 20 MB.')
+  expect(engine.putFile).not.toHaveBeenCalled()
+  mediaConfig.mockRejectedValue(new Error('It doesn’t say.'))
   expect((await keep(most, false)).size).toBe(MOST_IN_FILE)
-  await expect(keep(`${most}x`, false)).rejects.toThrow('This is too long: 3.1 MB, and 3 MB is the most.')
-  await expect(keep('\u200B'.repeat(10_001), false)).rejects.toThrow('can’t be seen')
-  expect(engine.upload).toHaveBeenCalledOnce()
-  const hidden = '\u200B'.repeat(10_001)
-  engine.media.mockResolvedValueOnce(new TextEncoder().encode(hidden))
-  await expect(load({url: 'mxc://one.example/x', hash: hash(hidden), size: 30_003})).rejects.toThrow('can’t be seen')
+  engine.putFile.mockRejectedValueOnce(new EngineError('putFile', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: 413, errcode: 'M_TOO_LARGE'}}})))
+  await expect(keep(CODE, true)).rejects.toThrow('The server takes no file as large as this code.')
+})
+
+it('takes in no more than its message says, and nothing with a key that is none', async () => {
+  const {keep, load, engine} = setUp()
+  const kept = await keep(CODE, true)
+  await load(kept)
+  expect(engine.getFile.mock.lastCall!.slice(0, 2)).toEqual([kept.file!.url, kept.size])
+  await expect(load({...kept, size: 3} as CodeFile)).rejects.toThrow('isn’t what its message says')
+  for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('isn’t what its message says')
+})
+
+it('can be called off, which isn’t called a failure', async () => {
+  const {keep, load} = setUp()
+  const kept = await keep(CODE, true)
+  const signal = AbortSignal.abort(new Error('called off'))
+  await expect(keep(CODE, true, {signal})).rejects.toThrow('called off')
+  await expect(load(kept, {signal})).rejects.toThrow('called off')
 })
 
 it('understands only what makes sense', () => {

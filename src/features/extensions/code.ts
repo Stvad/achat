@@ -15,19 +15,50 @@ export const seen = (text: string): (string | {unseen: string})[] => {
   }
   return end < text.length ? [...parts, text.slice(end)] : parts
 }
-const LINES_TOGETHER = 500
-/** Cut after some of its line ends. In one piece, 2 MB take WebKit a second, and each change on the page another third. */
-export const inStretches = (text: string): string[] => {
-  const stretches: string[] = []
-  let [start, lines] = [0, 0]
-  for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', end + 1)) {
-    if (++lines % LINES_TOGETHER) continue
-    stretches.push(text.slice(start, end + 1))
-    start = end + 1
-  }
-  return [...stretches, text.slice(start)]
+const [MOST_LINES, MOST_CHARACTERS] = [500, 10_000]
+/** On a phone. Only until it has been drawn once. */
+const CHARACTERS_IN_ROW = 40
+export interface Stretch {
+  text: string
+  /** About how many rows it takes, for what isn't drawn yet. */
+  rows: number
 }
-export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
+/** Cuts code into what's drawn together: after a line end, or in a line that's too long for that. All of them in a row are all of the code. */
+export const inStretches = (code: string): readonly Stretch[] => {
+  const stretches: Stretch[] = []
+  let [start, lines, rows] = [0, 0, 0]
+  const cut = (end: number) => {
+    stretches.push({text: code.slice(start, end), rows})
+    ;[start, lines, rows] = [end, 0, 0]
+  }
+  for (let from = 0; from < code.length;) {
+    const at = code.indexOf('\n', from)
+    const end = at < 0 ? code.length : at + 1
+    if (end - start > MOST_CHARACTERS && from > start) cut(from)
+    while (end - start > MOST_CHARACTERS) {
+      const most = start + MOST_CHARACTERS
+      rows = MOST_CHARACTERS / CHARACTERS_IN_ROW
+      cut(/^(?:[\ud800-\udbff][\udc00-\udfff]|\r\n)$/.test(code.slice(most - 1, most + 1)) ? most - 1 : most) // never in the middle of one character
+    }
+    rows += Math.ceil((end - Math.max(from, start)) / CHARACTERS_IN_ROW)
+    if (++lines === MOST_LINES) cut(end)
+    from = end
+  }
+  if (start < code.length || !stretches.length) cut(code.length)
+  return stretches
+}
+/** How many characters can't be seen. */
+export const countUnseen = (code: string): number => {
+  let count = 0
+  for (const found = code.matchAll(UNSEEN); !found.next().done;) count++
+  return count
+}
+/** Without keeping them: there can be a million. */
+export const countLines = (text: string): number => {
+  let count = 1
+  for (const found = text.matchAll(/\r\n|[\n\r\u2028\u2029]/g); !found.next().done;) count++
+  return count
+}
 
 /** How much two texts have in common at one end, by their nth character or line from there. */
 export const inCommon = (most: number, isSame: (nth: number) => boolean): number => {

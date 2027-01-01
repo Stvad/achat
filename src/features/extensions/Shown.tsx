@@ -1,18 +1,45 @@
-import {memo, useEffect, useRef, type ReactNode} from 'react'
+import {memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
-import {countLines, inStretches, seen} from './code'
+import {countLines, countUnseen, inStretches, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
 
-export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => (
-  <figure>
-    <figcaption>{title}, {countLines(source)} lines</figcaption>
-    <pre>{inStretches(source).map((stretch, i) => <span key={i} className="stretch"><Theirs text={stretch} /></span>)}</pre>
-  </figure>
-))
+/** So many marks are drawn at once. Each is a box of its own, and with 100,000 of them WebKit hangs. */
+const MOST_MARKS = 1000
+/** With `isLater`, characters that can't be seen are marked once it comes into sight. Until then they're on the page as they are, like everything else. */
+const Drawn = ({stretch: {text, rows}, isLater}: {stretch: Stretch; isLater: boolean}) => {
+  const box = useRef<HTMLSpanElement>(null)
+  const [isNear, setNear] = useState(!isLater)
+  useEffect(() => {
+    if (!isLater) return
+    const watching = new IntersectionObserver(seen => setNear(seen.at(-1)!.isIntersecting))
+    watching.observe(box.current!)
+    return () => watching.disconnect()
+  }, [isLater])
+  return <span ref={box} className="stretch" style={{containIntrinsicBlockSize: `auto ${rows}lh`}}>{isNear ? <Theirs text={text} /> : text}</span>
+}
+/** Each stretch is a box, and browsers put a line end between two boxes. In the middle of a line that would be other code. */
+const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
+  const chosen = getSelection()
+  const range = chosen?.rangeCount === 1 ? chosen.getRangeAt(0) : null
+  if (!range || !event.currentTarget.contains(range.commonAncestorContainer)) return
+  event.clipboardData.setData('text/plain', range.cloneContents().textContent)
+  event.preventDefault()
+}
+
+/** All of it is on the page, for searching and copying, too, and nothing can hide for not being there. But the browser draws only what's near the screen. */
+export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
+  const [stretches, unseen] = useMemo(() => [inStretches(source), countUnseen(source)], [source])
+  return (
+    <figure>
+      <figcaption>{title}, {countLines(source)} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}</figcaption>
+      <pre onCopy={copyAsItIs}>{stretches.map((stretch, i) => <Drawn key={i} stretch={stretch} isLater={unseen > MOST_MARKS} />)}</pre>
+    </figure>
+  )
+})
 
 export const WORDS = {
   new: 'Off, until you turn it on.',

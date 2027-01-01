@@ -25,6 +25,14 @@ const press = async (name: string) => {
   await clock.pass(1000)
   await clock.tap(button(name))
 }
+/** What the conversation has. Code is hashed on another thread, which takes as long as the computer lets it. */
+const there = async (all: readonly RoomExtension[]) => {
+  await act(async () => answer(all))
+  await vi.waitFor(async () => {
+    await clock.pass(0)
+    expect(page.textContent).not.toContain('Looking at what this conversation has')
+  }, {interval: 0, timeout: 2000})
+}
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.clearAllMocks()
@@ -60,28 +68,28 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   expect(page.textContent).toContain('Looking at what this conversation has…')
   expect(button('Offer it').disabled).toBe(true)
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
-  await act(async () => answer(all))
+  await there(all)
   expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
   expect(page.textContent).toContain('They see that you added it, and not that it’s from a message of Ann.')
   expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')
-  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all]])
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}]])
   expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')
 })
 
 it('says so if it’s added beside several with its name', async () => {
-  await act(async () => answer([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}]))
+  await there([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}])
   expect(page.textContent).toContain('This conversation has several with this name already. Yours is added as another one.')
   expect(page.textContent).not.toContain('takes the place')
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {
   await act(async () => root.render(null))
-  await act(async () => answer([]))
+  await there([])
   expect(put).not.toHaveBeenCalled()
   expect(location.hash).toBe('')
 })

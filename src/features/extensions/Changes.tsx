@@ -1,6 +1,7 @@
-import {useMemo, useState, type ReactNode} from 'react'
-import {compare, nearChanges, type Part} from './compare'
+import {useState, type ReactNode} from 'react'
+import {nearChanges, type Part} from './compare'
 import {Code, Theirs} from './Shown'
+import {useParts} from './useParts'
 
 const TAGS = {same: 'span', gone: 'del', new: 'ins'} as const
 const SPOKEN = {same: 'Stays:', gone: 'Gone:', new: 'New:'}
@@ -22,11 +23,12 @@ const Pieces = ({parts, since}: {parts: readonly Part[]; since: string}) => (
     {nearChanges(parts).map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut} lines stay as they are</p> : <Lines key={i} parts={piece} />))}
   </figure>
 )
-const useParts = (before: string, now: string) => useMemo(() => compare(before, now), [before, now])
+const Comparing = () => <p className="quiet" role="status">Looking at what changed…</p>
 
 /** What changed, besides all of the code. Where a comparison would show less than that, `otherwise` stands in its place, or a word that there's none. */
 export const Changes = ({before, now, since = NOW, otherwise}: {before: string; now: string; since?: string; otherwise?: ReactNode}) => {
   const parts = useParts(before, now)
+  if (parts === undefined) return <Comparing />
   return parts ? <Pieces parts={parts} since={since} /> : <><p>Too much is different for showing only what changed since {since}.</p>{otherwise}</>
 }
 
@@ -34,6 +36,7 @@ export const Changes = ({before, now, since = NOW, otherwise}: {before: string; 
 export const ChangesOrAll = ({before, now}: {before: string; now: string}) => {
   const parts = useParts(before, now)
   const [isAll, setAll] = useState(false)
+  if (parts === undefined) return <Comparing />
   return (
     <>
       {parts ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div>
