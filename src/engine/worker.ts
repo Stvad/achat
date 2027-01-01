@@ -8,6 +8,7 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import {askForNewestMembers} from './memberList'
 import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
+import {holdNewsWhileAsking} from './newsAfterAsking'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
@@ -16,7 +17,6 @@ import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
 import {watchReceipts} from './receiptWatch'
-import {createQuestionFirst} from './questionFirst'
 import {renewFromDevice, type KeepLogin} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
@@ -63,8 +63,8 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
-const question = createQuestionFirst()
-self.fetch = answerOnlineAsks(question.around(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered})))) // the engine looks it up each time
+const news = holdNewsWhileAsking(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered})))
+self.fetch = answerOnlineAsks(news.fetch) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {
@@ -110,8 +110,8 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
   switch (request.kind) {
     case 'call':
       try {
-        const call = () => core.call(request.method, JSON.stringify(request.params ?? {}))
-        return {value: JSON.parse(await (request.method === 'encryption.request_verification' ? question.ask(call) : call()))}
+        const answer = core.call(request.method, JSON.stringify(request.params ?? {}))
+        return {value: JSON.parse(await (request.method === 'encryption.request_verification' ? news.ask(answer) : answer))}
       } finally {
         if (request.method.startsWith('auth.')) ownServer = '' // it can be another one now
       }
