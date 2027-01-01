@@ -43,6 +43,7 @@ const goThrough = async folder => {
   const places = placesIn(folder)
   const now = new Date()
   const state = {commit: execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(), startedAt: now.toISOString(), pid: process.pid, plan: planFor(now)}
+  writeFileSync(places.state, JSON.stringify(state), {flag: 'wx'}) // fails if there is one: two at once would write over each other's reports
   const note = more => {
     Object.assign(state, more)
     writeFileSync(`${places.state}.new`, JSON.stringify(state))

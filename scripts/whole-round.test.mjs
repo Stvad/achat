@@ -67,7 +67,9 @@ it('goes on by itself, and says how far it is each time that it’s asked', () =
   expect(ask(0)).toMatchObject({status: 0, says: expect.stringMatching(/chromium: 1 of \d+ tests done, none failed\n/)})
   process.kill(JSON.parse(readFileSync(join(round, 'round.json'), 'utf8')).pid, 'SIGKILL')
   expect(ask(1)).toMatchObject({status: 1, last: expect.stringMatching(/^round: BROKE OFF/)})
-  expect(calls(), 'started once').toEqual([...PREPARES, 'run test:browser chromium', 'run test:browser webkit'])
+  const again = spawnSync(process.execPath, ['scripts/whole-round.mjs', round, '--go'], {encoding: 'utf8'})
+  expect([again.status, again.stderr], 'never twice in one folder').toEqual([1, expect.stringContaining('EEXIST')])
+  expect(calls()).toEqual([...PREPARES, 'run test:browser chromium', 'run test:browser webkit'])
 })
 
 it('says so in an issue if nothing could be tested', () => {
