@@ -1,4 +1,4 @@
-// The homeserver that the tests in this process use. All requests reach it through a file. A Mac with a firewall or a VPN looks at each new connection over the network,
+// The homeserver that the tests in this process use. This runs once in a process: `watched.ts` runs again for each file, and would wrap it around itself each time. All requests reach it through a file. A Mac with a firewall or a VPN looks at each new connection over the network,
 // also within the Mac, and while it's busy none gets through for seconds. Nobody else is there.
 import {inject} from 'vitest'
 import {connectThrough, type Done} from './throughFile.ts'

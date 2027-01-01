@@ -52,7 +52,7 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
 }
 
-/** Ten at a time: with more, the homeserver that all tests share stops taking connections for a while. */
+/** Ten at a time: with more, the homeserver that many tests share stops taking connections for a while. */
 export const inTens = async (count: number, send: (i: number) => Promise<unknown>) => {
   for (let sent = 0; sent < count; sent += 10) await Promise.all(Array.from({length: Math.min(10, count - sent)}, (_, i) => send(sent + i)))
 }

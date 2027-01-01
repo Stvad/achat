@@ -1,11 +1,11 @@
-// The same as in reading.test.ts where more lies between, and for what a program wrote.
+// What's proven to have been read when many messages lie between, or a program wrote it. The simple cases are in reading.test.ts.
 import {expect, it} from 'vitest'
-import {soon} from './achat.ts'
-import {LOOKUPS, reopened} from './reopened.ts'
+import {pause, soon} from './achat.ts'
+import {HISTORY, LOOKUPS, reopened} from './reopened.ts'
 
 const JUST_NOW = 500
 
-it('nor does what a program said in passing, but it does once that was made an answer', async () => {
+it('what a program said in passing and then made its answer isn’t taken for read', async () => {
   const {root, happened: answer, staysUnread} = await reopened(async ({reply, bob, room}) => {
     const answer = await reply('Looking…', {msgtype: 'm.notice'})
     await bob.sendEvent(room, 'm.room.message' as never, {msgtype: 'm.text', body: '* At nine', 'm.new_content': {msgtype: 'm.text', body: 'At nine'}, 'm.relates_to': {rel_type: 'm.replace', event_id: answer}} as never)
@@ -22,7 +22,7 @@ it('the server isn’t asked for the same again and again, however often notific
     const last = await reply('a big one')
     await read(first, root)
     return {first, last}
-  }, {isHeld: /\/(context|messages)/})
+  }, HISTORY)
   const {between} = phone.network
   phone.network.between = async (request, send) => {
     if (request.url.includes('/event/')) asked++
@@ -38,10 +38,10 @@ it('goes by when a message was sent, also where the engine can’t load it and s
     const first = await reply('a small one')
     for (let i = 0; i < 40; i++) await say(`filler ${i}`)
     const last = await reply('a big one')
-    await new Promise(resolve => setTimeout(resolve, JUST_NOW)) // eslint-disable-line tests/no-waiting -- so that it was read later than the last one was sent
+    await pause(JUST_NOW) // so that it was read later than the last one was sent
     await read(first, root)
     return {first, last}
-  }, {isHeld: /\/(context|messages)/, isRefused: ({first}) => first})
+  }, {...HISTORY, isRefused: ({first}) => first})
   await staysUnread([last], root)
 })
 
@@ -50,7 +50,7 @@ it('what’s in the room itself is as sure, although its number is too low while
     const said = [await say('I do.'), await say('Or not.')]
     for (let i = 0; i < 30; i++) await reply(`filler ${i}`)
     return said
-  }, {isHeld: /\/(context|messages)/})
+  }, HISTORY)
   // Now and then the engine still has the one from before achat was closed.
   expect(chat.room(room)!.unreadInRoom, 'this is what it’s about').toBeLessThan(said.length)
   await staysUnread(said, null)

@@ -14,8 +14,8 @@
 - Requests reach the homeserver through a file, not over the network (`homeserver.ts`), and any other server is refused at once.
 - Eight files run at once, and a process goes on with the next one. What files share runs only once in a process, so a `beforeEach` for all of them belongs into `watched.ts`. Vitest takes spies off in between. Anything else that a file changes for all, such as a global, it has to put back itself.
 - There are two homeservers, and each process keeps to one (`homeserver.ts`). They don't wait for the disk.
-- The engine is compiled once in each process, and each device makes its own from that (`world.ts`).
-- A file takes as long as its tests one after the other, so one over about 20 seconds holds up its machine: put them in two. One that's short but waits long goes into the list in `spread.ts`, so that it begins early.
+- The engine is compiled once in each process, and each device makes its own from that (`bundle.ts`).
+- A file takes as long as its tests one after the other, so one that takes over about 20 seconds here when it runs alone can hold up its machine: put them in two. One that's short but waits long goes into the list in `spread.ts`, so that it begins early.
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
@@ -34,7 +34,7 @@
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.
 
-**Where the time goes** (measured on GitHub on 2027-01-01, where a machine has four processors): nearly all of it is computing, about two thirds in the tests and one third in the homeservers. Before that day, all had one homeserver and mostly waited for it, a quarter of its time for the disk. What brought nothing: other settings for V8's compilers and memory, a newer Python for Synapse, a larger cache for its database, its presence or statistics off, and Alice's and Bob's other apps asking for news less often.
+**Where the time goes** (measured on GitHub on 2027-01-01, where a machine has four processors): nearly all of it is computing, about two thirds in the tests and one third in the homeservers. What brought nothing: other settings for V8's compilers and memory, a newer Python for Synapse, a larger cache for its database, its presence or statistics off, and Alice's and Bob's other apps asking for news less often.
 
 **What it can't show**
 - How Safari's or Chromium's storage behaves. This one (`fake-indexeddb`) is in memory, and never fails or hangs by itself.

@@ -142,7 +142,7 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
-      // It goes by the address alone, so the answer above is empty: reading 25 MB for each engine would be most of its start.
+      // Takes the engine by its address, already compiled. That's why `ask` answers with an empty file: reading 25 MB each time would be most of a start.
       WebAssembly: Object.create(WebAssembly, {instantiateStreaming: {value: async ({url}: Response, imports: WebAssembly.Imports) => {
         const module = await moduleAt(url)
         return {module, instance: await WebAssembly.instantiate(module, imports)}

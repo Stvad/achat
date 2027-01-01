@@ -2,9 +2,16 @@
 // to get them is in comparing-again.test.ts, and what it says meanwhile in src/features/devices.
 import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
-import {pause} from './achat.ts'
+import {type Achat, pause, soon} from './achat.ts'
 import {nowOf, requestsTo, takeUp, untilIt} from './comparing.ts'
-import {hears, knows, phoneAndNewDevice} from './twoDevices.ts'
+import {knows, phoneAndNewDevice} from './twoDevices.ts'
+
+/** Until it hears a request of somebody's. Begin it before that. */
+const hears = ({engine}: Achat, from: string) => {
+  let isHeard = false
+  engine.onEvent(event => { if (event.type === 'verification' && event.user_id === from) isHeard = true })
+  return () => soon(() => expect(isHeard, 'a request of theirs').toBe(true))
+}
 
 it('doesn’t answer another account, also not while a request is expected', async () => {
   const {bob, alice, old, fresh} = await phoneAndNewDevice()

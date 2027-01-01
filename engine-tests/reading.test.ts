@@ -1,7 +1,9 @@
 // What's proven to have been read. Notifications go by that (src/features/messageNotifications.tsx), and what's gone doesn't come back.
 import {expect, it} from 'vitest'
 import {soon} from './achat.ts'
-import {LOOKUPS, reopened, twoReplies} from './reopened.ts'
+import {type Lake, LOOKUPS, reopened} from './reopened.ts'
+
+const twoReplies = async ({reply}: Lake) => [await reply('a small one'), await reply('a big one')] as const
 
 it('nothing says that a thread was read while achat doesn’t know yet what’s new there', async () => {
   const {chat, room, root, happened: replies, staysUnread, areRead, goOn} = await reopened(twoReplies, LOOKUPS)

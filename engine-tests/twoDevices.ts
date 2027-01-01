@@ -1,14 +1,10 @@
 // For the tests in which two of Alice's own devices compare emoji.
 import {expect} from 'vitest'
-import {type Achat, pause, people, reads, soon} from './achat.ts'
+import {type Achat, pause, people, soon} from './achat.ts'
 import {isSigned, untilTheySeeTheSame} from './comparing.ts'
 import {untilHeard, untilKnowsDevice} from './shared.ts'
 
 const at = (achat: Achat) => ({achat, id: achat.me.session.device_id, verification: achat.chat.verification})
-export const status = async ({engine, recovery}: Achat) => recovery.toEncryptionStatus(await engine.rpc.encryption.status())
-/** Whether it has the key for reminders and the like, which other apps know nothing of. */
-export const opensAccountData = async ({engine}: Achat) => (await engine.rpc.encryption.status()).account_data_key
-export const readsHistory = (achat: Achat, roomId: string) => reads(achat, roomId, 'written before achat existed')
 
 /** A new device of Alice's, without any keys, beside her other app. That one knows it: from a device that it hasn't heard of yet it drops every
  *  question, and a person doesn't ask that soon. */
@@ -69,11 +65,4 @@ export const phoneAndNewDevice = async () => {
       expect(fresh.verification.canJoin(), 'it can ask again').toBe(true)
     },
   }
-}
-
-/** Until it hears a request of somebody's. Begin it before that. */
-export const hears = ({engine}: Achat, from: string) => {
-  let isHeard = false
-  engine.onEvent(event => { if (event.type === 'verification' && event.user_id === from) isHeard = true })
-  return () => soon(() => expect(isHeard, 'a request of theirs').toBe(true))
 }

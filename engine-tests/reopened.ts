@@ -1,11 +1,11 @@
 // For the tests of what's proven to have been read: a room with a thread, and something that happened there while achat was closed.
 import {expect} from 'vitest'
-import {people, soon} from './achat.ts'
+import {pause, people, soon} from './achat.ts'
 import {refusal} from './network.ts'
 import {sendInThread} from './shared.ts'
 
 /** Something happens while achat is closed, and then it opens. From then on the server doesn't answer requests that `isHeld` names, until `goOn`. Those in `isRefused` fail. */
-export const reopened = async <T>(meanwhile: (lake: Awaited<ReturnType<typeof lakeHouse>>) => Promise<T>, {isHeld, isRefused}: {isHeld: RegExp; isRefused?: (happened: T) => string}) => {
+export const reopened = async <T>(meanwhile: (lake: Lake) => Promise<T>, {isHeld, isRefused}: {isHeld: RegExp; isRefused?: (happened: T) => string}) => {
   const lake = await lakeHouse()
   const {open, phone, room} = lake
   const before = await open()
@@ -25,7 +25,7 @@ export const reopened = async <T>(meanwhile: (lake: Awaited<ReturnType<typeof la
   const areRead = (eventIds: readonly string[], threadId?: string | null) => chat.notifications.areRead({roomId: room, threadId, eventIds})
   /** Asked again and again for a while, as notifications do. */
   const staysUnread = async (...asked: Parameters<typeof areRead>) => {
-    for (const end = Date.now() + 4000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) /* eslint-disable-line tests/no-waiting -- nothing says that it stays so */ expect(await areRead(...asked)).toBe(false)
+    for (const end = Date.now() + 4000; Date.now() < end; await pause(100)) expect(await areRead(...asked)).toBe(false)
   }
   return {...lake, chat, happened, areRead, staysUnread, goOn: () => held.resolve()}
 }
@@ -46,8 +46,9 @@ const lakeHouse = async () => {
     },
   }
 }
-type Lake = Awaited<ReturnType<typeof lakeHouse>>
+export type Lake = Awaited<ReturnType<typeof lakeHouse>>
 
 /** Then the engine doesn't get to know what notifies: it looks at one message after the other. */
 export const LOOKUPS = {isHeld: /\/context\//}
-export const twoReplies = async ({reply}: Lake) => [await reply('a small one'), await reply('a big one')] as const
+/** Nor anything older. */
+export const HISTORY = {isHeld: /\/(context|messages)/}

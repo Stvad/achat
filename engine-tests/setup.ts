@@ -8,7 +8,7 @@ declare module 'vitest' {
   export interface ProvidedContext {homeservers: {url: string; socket: string}[]; bundles: Bundles}
 }
 
-/** Each does all its work one after the other, and with a single one four files at once mostly waited for it. */
+/** Each does its work with the database one after the other, so with a single one the files wait for each other. */
 const HOMESERVERS = 2
 /** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
 const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}

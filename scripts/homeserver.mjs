@@ -107,7 +107,7 @@ const LOG = {
   root: {level: 'WARNING', handlers: ['console']},
 }
 
-/** Synapse, with nothing that waits for the disk: a machine that loses power may lose all of it. On GitHub's machines that was a quarter of its time. */
+/** Synapse, with nothing that waits for the disk: a machine that loses power may lose all of it. */
 const SYNAPSE = `
 from synapse.storage.engines.sqlite import Sqlite3Engine
 as_usual = Sqlite3Engine.on_new_connection

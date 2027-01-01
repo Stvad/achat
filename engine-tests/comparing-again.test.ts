@@ -1,10 +1,15 @@
 // Comparing emoji on two of Alice's own devices when something goes wrong on the way: nobody is left without a way to get the keys.
 import {expect, it, onTestFinished} from 'vitest'
-import {pause, reads, soon} from './achat.ts'
+import {type Achat, pause, reads, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, isSigned, nowOf, requestsTo, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
 import {deafen, hold} from './network.ts'
 import {FOREIGN_BACKUP, post, untilHeard, verificationStep} from './shared.ts'
-import {opensAccountData, phoneAndNewDevice, readsHistory, status, withNewDevice} from './twoDevices.ts'
+import {phoneAndNewDevice, withNewDevice} from './twoDevices.ts'
+
+const status = async ({engine, recovery}: Achat) => recovery.toEncryptionStatus(await engine.rpc.encryption.status())
+/** Whether it has the key for reminders and the like, which other apps know nothing of. */
+const opensAccountData = async ({engine}: Achat) => (await engine.rpc.encryption.status()).account_data_key
+const readsHistory = (achat: Achat, roomId: string) => reads(achat, roomId, 'written before achat existed')
 
 it('gets the keys from its second comparison if the end of the first one never came', async () => {
   const {roomId, phone, old, fresh, rowOf, keysSent, ask, compare} = await phoneAndNewDevice()
