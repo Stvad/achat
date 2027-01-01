@@ -169,7 +169,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     setBehind(true)
   }, [isAway, behind])
   useEffect(() => {
-    if (behind ? missed !== null || isHidden : !isBehind) return
+    // Asked anew: what's drawn can still be from before the gap that was just closed, and that one is no reason to begin again.
+    if (behind ? missed !== null || isHidden : !isBehind || !chat.history.isBehind(roomId)) return
     const more = chat.reading.missed(roomId)
     if (!more && isAway) return // it's just over, and the next change says so here
     if (!behind) {

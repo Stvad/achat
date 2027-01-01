@@ -5,6 +5,7 @@ import type {ChatApi, Happening, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
+import {GO_TO_NEWEST} from './shortcuts/focus'
 import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
 import {roomHref} from './route'
@@ -206,6 +207,33 @@ it('goes back to where they were reading although the list starts over just when
   await load(anew(0, 1560))
   await act(async () => place.resolve(`anew ${read.slice(1)}`))
   expect(whereItIs()).toBe(before)
+})
+
+it('stays at the newest message for somebody who has just gone there, when achat hears late that this was all they had missed', async () => {
+  vi.useFakeTimers()
+  const {rows, topOf, view, height} = layOut()
+  firstUnreadId = null
+  await open()
+  await breaksOff.cutOff()
+  isBehind = true
+  await breaksOff.startOver()
+  const unread = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
+  await act(async () => void page.querySelector('.timeline')!.dispatchEvent(new Event('pointerdown', {bubbles: true})))
+  await tell('pointercancel')
+  await act(async () => void page.querySelector('.timeline')!.dispatchEvent(new Event(GO_TO_NEWEST)))
+  const isAtEnd = (when: string) => expect(topOf(rows().at(-1)!), when).toBe(view - height)
+  isAtEnd('after the tap')
+  // Nothing is missing any more, which the page hears only with the next news. And it isn't taken for connected yet, so whoever asks gets another promise.
+  const [whole, again] = [missed!, Promise.withResolvers<boolean>()]
+  ;[isBehind, missed] = [false, again]
+  await act(async () => whole.resolve(true))
+  isLive = true
+  await load([...messages])
+  await act(async () => again.resolve(false))
+  await act(async () => unread.resolve('$910'))
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  isAtEnd('once the first unread one is found')
 })
 
 const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
