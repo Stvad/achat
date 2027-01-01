@@ -416,6 +416,11 @@ export const plainText = (client, roomId, body, more = {}) => fetch(`${client.ba
   method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body, ...more}),
 })
 
+/** Ten at a time: with more, the homeserver stops taking connections for a while. What has to be the newest comes after it, by itself. */
+export const inTens = async (count, send) => {
+  for (let sent = 0; sent < count; sent += 10) await Promise.all(Array.from({length: Math.min(10, count - sent)}, (_, i) => send(sent + i)))
+}
+
 /** `before` is the message before it in the thread, which apps that know no threads show it as an answer to. */
 export const inThread = (threadId, before = threadId) => ({'m.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
 export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body, ...inThread(threadId, before)})

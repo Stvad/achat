@@ -7,13 +7,12 @@
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. With `browsers` it runs only in those. With `settings` it gets a
 // Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
 // LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs in each round on `main`: with
-// `--since`, a commit that was checked, it's left out unless what changed since then may touch what it's about (scripts/browser/selection.mjs).
+// `--since`, a commit that was checked, it's left out unless what changed since then touches what it's about (scripts/browser/selection.mjs).
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 // With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
 // With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -23,47 +22,23 @@ import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
-import {browsersOf, partOf} from './browser/parts.mjs'
-import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
+import {jobsFor, partOf} from './browser/parts.mjs'
+import {all, neededSince, usualNames} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
-import touched from './browser/touched.json' with {type: 'json'}
 import {RECORDED_WITH, startRecording} from './browser/touched.mjs'
 
 const {values: {only, part, times, since, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, since: {type: 'string'}, again: {type: 'string'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
-const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
-/** Only for `pnpm test:stored-login`, which builds achat with two engines first. */
-const APART = ['stored-login']
 const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-/** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
-const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
-const neededSince = (commit, names) => {
-  const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
-  const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
-  const usedByScenario = new Map(rare.map(name => [name, usedBy(`scripts/browser/${name}.scenario.mjs`, read)]))
-  const everywhere = new Set(['scripts/browser-test.mjs', 'vite.config.ts'].flatMap(file => [...usedBy(file, read)]))
-  const why = whyRun({
-    rare, everywhere, uses: name => usedByScenario.get(name), touched,
-    changed: readChanges(git('diff', '--name-status', '--no-renames', '-z', commit, 'HEAD')),
-    now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
-  })
-  for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
-  const left = rare.filter(name => !why.has(name))
-  if (left.length) console.log(`browser-test: left to the next round on main, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
-  return names.filter(name => !left.includes(name))
-}
-const usualNames = all.filter(name => !APART.includes(name))
-const chosen = only ?? (since ? neededSince(since, usualNames) : usualNames)
+const chosen = only ?? (since ? neededSince(since, console.log) : usualNames)
 
-const browsersFor = scenario => browsersOf(readFileSync(new URL(`browser/${scenario}.scenario.mjs`, import.meta.url), 'utf8'))
-const usual = () => partOf(chosen
-  .flatMap(scenario => browserNames.filter(name => browsersFor(scenario).includes(name)).map(browserName => ({browserName, scenario})))
+const usual = () => partOf(jobsFor(chosen, browserNames)
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
 /** None if there's no report: then that run hasn't got as far. */
 const failedIn = report => (existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')).runs : []).filter(({failed}) => failed !== null)

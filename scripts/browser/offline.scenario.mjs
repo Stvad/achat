@@ -1,7 +1,7 @@
 // What works without a connection, and that achat says there is none.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, eventsIn, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+import {assertStill, chooseFiles, eventsIn, inConversation, inTens, openRoom, plainText, rowsInSight, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'what achat keeps for a start without a connection has random tests (sw-shell.fuzz.test.mjs)'
 
@@ -84,9 +84,16 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await goTo(roomId)
   step('what’s written meanwhile goes out afterwards, and a file, a photo comes that was missing, and the sign goes')
 
+  await inTens(19, i => plainText(bob, roomId, `line ${i + 1}.`))
+  await plainText(bob, roomId, 'line 20.')
+  await inConversation(page, 'line 20.').waitFor() // or the view would still follow what comes
+  await inConversation(page, 'line 10.').evaluate(element => element.scrollIntoView({block: 'center'}))
+  const timeline = page.locator('.conversation .timeline')
+  const before = await rowsInSight(timeline)
   // The second time the engine doesn't wait to hear that the connection is back, and fails again and again.
   await context.setOffline(true)
   await sign.waitFor()
+  assertStill(before, await rowsInSight(timeline), 'when the notice came')
   await bob.sendTextMessage(roomId, 'said meanwhile')
   const inWorkers = act => Promise.all(page.workers().map(worker => worker.evaluate(act)))
   await inWorkers(() => addEventListener('online', () => { self.testIsBack = true }))
@@ -95,7 +102,8 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await until('the engine to hear that the connection is back', async () => (await inWorkers(() => self.testIsBack)).some(Boolean))
   await inConversation(page, 'said meanwhile').waitFor()
   await page.locator('.sync-notice').waitFor({state: 'detached'})
-  step('says the same when the connection goes again soon after')
+  assertStill(before, await rowsInSight(timeline), 'when the notice went')
+  step('says the same when the connection goes again soon after, without moving what’s being read')
 
   // A deploy, and the connection goes before the new version is there.
   const own = await page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src'))

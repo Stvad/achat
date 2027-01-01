@@ -1,8 +1,10 @@
 // @vitest-environment node
+import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
 import {expect, it} from 'vitest'
 import {fuzz} from '../../src/fuzz.testing.ts'
-import {browsersOf, partOf} from './parts.mjs'
+import {browsersOf, jobsFor, partOf, partsFor} from './parts.mjs'
+import {usualNames, whyRare} from './selection.mjs'
 
 const job = (scenario, browserName = 'webkit') => ({browserName, scenario})
 const names = jobs => jobs.map(({scenario}) => scenario)
@@ -39,6 +41,19 @@ it('runs a scenario in the browsers that it names, and in both if it names none'
 it('refuses what it can’t read, or a scenario could run nowhere, or in both for nothing', () => {
   for (const line of ['export const browsers = []', "export const browsers = ['safari']", 'export const browsers = ["webkit"]', "export const browsers = new Set(['webkit'])", "export {browsers} from './other.mjs'"])
     expect(() => browsersOf(line), line).toThrow()
+})
+
+it('leaves no part empty, which would fail, also if only those run that always do', () => {
+  const always = usualNames.filter(name => !whyRare(readFileSync(new URL(`${name}.scenario.mjs`, import.meta.url), 'utf8')))
+  for (const browserName of ['chromium', 'webkit']) expect(jobsFor(always, [browserName]).length, browserName).toBeGreaterThanOrEqual(5)
+  expect(jobsFor(['two-sets', 'core'])).toEqual([job('two-sets'), job('core', 'chromium'), job('core')])
+})
+
+it('takes a machine more in each browser for each 1000 seconds, from two to five', () => {
+  const partsAfter = seconds => partsFor([job('a'), job('a', 'chromium')], {webkit: {a: seconds - 100}, chromium: {a: 100}})
+  expect([200, 2000, 2001, 3001, 9000].map(partsAfter).map(({length}) => length)).toEqual([2, 2, 3, 4, 5])
+  expect(partsAfter(2500)).toEqual(['1/3', '2/3', '3/3'])
+  expect(partsFor([], {})).toEqual(['1/2', '2/2'])
 })
 
 const NAMES = ['a', 'b', 'c', 'd', 'new']

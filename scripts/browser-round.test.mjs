@@ -1,10 +1,10 @@
 // @vitest-environment node
-import {spawnSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
-import {findsOf, readReport, show, sumUp} from './browser-round.mjs'
+import {findsOf, mergesBefore, readReport, show, sumUp} from './browser-round.mjs'
 
 const run = (scenario, failed = null, seed = null, browserName = 'webkit') => ({scenario, browserName, seed, failed})
 const report = (...runs) => ({isOver: true, runs})
@@ -38,25 +38,45 @@ it('is good only if every part got through and all passed', () => {
 
 it('has something to say in an issue for each scenario, and for a round that went wrong apart from them', () => {
   const failing = part(report(run('pins', '@bob:x isn’t there\r\r@bob'), run('pins', 'no', 7), run('core')))
-  const names = round => findsOf(round, 'abc').map(({name}) => name)
+  const names = round => findsOf(round, {commit: 'abc'}).map(({name}) => name)
   expect(names(sumUp([failing], 1))).toEqual(['pins', 'pins'])
-  const [{text}] = findsOf(sumUp([failing], 1), 'abc')
+  const [{text}] = findsOf(sumUp([failing], 1), {commit: 'abc'})
   expect(text).toContain('`@bob:x isn’t there`\n') // or GitHub tells whoever is called bob
   expect(text).toContain('On abc.')
   expect(names(sumUp([failing], 2))).toEqual(['pins', 'pins', 'Browser round'])
   expect(names(sumUp([failing], 1, 'failure'))).toEqual(['pins', 'pins', 'Browser round'])
-  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name}) => name), 'apart, if it only fails with answers held back')
+  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), {commit: 'abc'}).map(({name}) => name), 'apart, if it only fails with answers held back')
     .toEqual(['pins with answers held back', 'core', 'core'])
   // What failed before a part was cut off isn't lost with it.
   expect(names(sumUp([part({isOver: false, runs: [run('pins', 'no')]})], 1))).toEqual(['pins', 'Browser round'])
   expect(names(sumUp([good], 1))).toEqual([])
 })
 
+it('names what came onto main before the round, as it may be at fault', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-merges-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  const git = (at, ...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.org', '-c', 'commit.gpgsign=false', ...args], {cwd: folder, encoding: 'utf8', env: {...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at}}).trim()
+  const commit = (at, words) => git(`2027-01-01T${at}:00Z`, 'commit', '--quiet', '--allow-empty', '-m', words)
+  git('', 'init', '--quiet', '-b', 'main')
+  commit('05:00', 'Long before')
+  commit('08:00', 'Merge Bigger emoji')
+  git('', 'checkout', '--quiet', '-b', 'else')
+  commit('09:00', 'A step of it')
+  git('', 'checkout', '--quiet', 'main')
+  git('2027-01-01T10:00:00Z', 'merge', '--quiet', '--no-ff', '-m', 'Merge `@bob` asks', 'else')
+  const merges = mergesBefore('HEAD', folder)
+  expect(merges.map(line => line.replace(/^[0-9a-f]+ /, ''))).toEqual(['Merge `@bob` asks', 'Merge Bigger emoji'])
+  expect(mergesBefore('0'.repeat(40), folder)).toEqual([])
+  const [{text}] = findsOf(sumUp([part(report(run('pins', 'no')))], 1), {commit: 'abc', merges})
+  expect(text).toMatch(/On abc\.\n\nWhat came onto `main`.*\n\n- [0-9a-f]+ `Merge ’@bob’ asks`\n- [0-9a-f]+ `Merge Bigger emoji`$/)
+  expect(findsOf(sumUp([part(report(run('pins', 'no')))], 1), {commit: 'abc', merges: []})[0].text).toMatch(/On abc\.$/)
+})
+
 it('has one issue for all if so many failed that no single change can be at fault', () => {
   const many = Array.from({length: 16}, (_, i) => run(`test-${i}`, 'no browser'))
-  const finds = findsOf(sumUp([part(report(...many))], 1), 'abc', () => 'its log ~~~~~~~~ @bob')
+  const finds = findsOf(sumUp([part(report(...many))], 1), {commit: 'abc'}, () => 'its log ~~~~~~~~ @bob')
   expect(finds).toEqual([{name: 'Browser round', text: expect.stringMatching(/^16 of 16 runs failed.*`test-15`[^]*no browser[^]*its log ~~~ @bob\n~~~~\n/)}])
-  expect(findsOf(sumUp([part(report(...many.slice(1)))], 1), 'abc')).toHaveLength(15)
+  expect(findsOf(sumUp([part(report(...many.slice(1)))], 1), {commit: 'abc'})).toHaveLength(15)
 })
 
 it('names what was left out, and doesn’t count it as passed', () => {
@@ -88,7 +108,7 @@ it.each([
   ['one that wasn’t whole', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
 ])('ends well or not for %s', (_, first, code, names) => {
   const [parts, out] = [inFolder({'part-0.json': JSON.stringify(first)}), join(inFolder({}), 'finds.json')]
-  const {status} = spawnSync(process.execPath, ['scripts/browser-round.mjs', parts, '1', 'success', out], {encoding: 'utf8', env: {...process.env, GITHUB_SHA: 'abc'}})
+  const {status} = spawnSync(process.execPath, ['scripts/browser-round.mjs', parts, '1', 'success', out], {encoding: 'utf8', env: {...process.env, GITHUB_SHA: {commit: 'abc'}}})
   expect([status, existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).map(({name}) => name) : null]).toEqual([code, names])
 })
 
