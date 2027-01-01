@@ -38,7 +38,7 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   await update('2')
   await june.untilIn(garden, 'on') // she isn't asked
   await soon(() => expect(links()).toEqual([[`${HREF}2`], []]))
-  expect(robin.stateIn(garden)).toBe('changed')
+  await robin.untilIn(garden, 'changed') // nothing is shown of it until the server has said so, too
   // That it comes right after his is what lets him take it in one step, with only what changed.
   expect(await robin.own.ofRooms.agreedBefore(garden, robin.only(garden))).toMatchObject({source: cake('1').source, isLast: true})
   expect((await robins.chat.roomExtensions.load(garden, robin.only(garden))).after).toBe(first.version)
