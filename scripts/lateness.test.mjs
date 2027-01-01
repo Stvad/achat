@@ -10,8 +10,10 @@ const noted = async (seed, ask) => {
       const late = lateHere()
       for (let i = 0; i < 40; i++) await late('device 1', 'answer', ...ask(i))
     })
+    const from = Date.now()
     await vi.runAllTimersAsync()
     await done
+    expect(Date.now() - from, 'as long as it says').toBe(notes.reduce((sum, text) => sum + Number(/for (\d+) ms/.exec(text)[1]), 0))
   } finally {
     vi.useRealTimers()
   }
