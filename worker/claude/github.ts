@@ -89,6 +89,8 @@ const LISTED_FILES = 300
 const MAX_SCREENSHOTS = 4
 const MAX_SCREENSHOT = 3_000_000
 const CHECKS = 'check.yml'
+const PAGE = 100
+const MAX_EVENT_PAGES = 5
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
 /** Who a workflow is when it uses the token that GitHub gives it (https://api.github.com/users/github-actions%5Bbot%5D). */
@@ -174,6 +176,18 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
     return response
   }
 
+  /** What happened to a pull request. They come oldest first, so without the last page the latest change of base
+   *  may be missing. Null if there are more than we read. */
+  const eventsOf = async (number: number): Promise<Fields[] | null> => {
+    const events: Fields[] = []
+    for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
+      const found = list(await read(`issues/${number}/events?per_page=${PAGE}&page=${page}`))
+      events.push(...found)
+      if (found.length < PAGE) return events
+    }
+    return null
+  }
+
   let unfinishedDeploy: ReturnType<GitHub['unfinishedDeploy']> | undefined // the same for every request
 
   return {
@@ -188,11 +202,10 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
     checks: async ({number, sha, createdAt}) => {
       const [{workflow_runs: runs}, events] = await Promise.all([
         read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`).then(fields),
-        read(`issues/${number}/events?per_page=100`).then(list),
+        eventsOf(number),
       ])
+      if (!events) return {state: 'running', url: ''}
       const since = events.filter(({event}) => event === 'base_ref_changed' || event === 'automatic_base_change_succeeded').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
-      // They come oldest first, so with a full page the latest change of base may be missing.
-      if (events.length >= 100) return {state: 'running', url: ''}
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
         // Skipped is what it is for a draft. Once that's ready, another one comes, if there wasn't one before.
@@ -213,7 +226,8 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       const branch = `${PREVIEWS}${number}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
       await write('POST', 'git/refs', {ref: `refs/heads/${branch}`, sha: main})
       try {
-        const merged = await write('POST', 'merges', {base: branch, head: sha, commit_message: `See what #${number} would change`}, [204, 409])
+        // Without a # before the number: GitHub would add an event to the pull request at each look.
+        const merged = await write('POST', 'merges', {base: branch, head: sha, commit_message: `See what pull request ${number} would change`}, [204, 409])
         if (merged.status === 409) return 'conflict'
         const isInMain = merged.status === 204 && await contains(main, sha)
         const {sha: preview, parents} = isInMain ? {sha: main, parents: [{sha: main}, {sha}]} : fields(await merged.json().catch(() => null))
