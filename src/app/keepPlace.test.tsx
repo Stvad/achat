@@ -25,7 +25,8 @@ const goToBottom = vi.fn(() => {
 })
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, atBottom, goTo, goToBottom}, {late: useState<Place | null>(null), drawBackTo, doubt, jumping})
+  const [late, setLate] = useState<Place | null>(null)
+  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, atBottom, goTo, goToBottom}, {late, setLate, drawBackTo, doubt, jumping})
   return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))

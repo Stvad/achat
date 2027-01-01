@@ -301,14 +301,14 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
     if (rest.length === 0) await chat.history.loadOlder(roomId)
   })
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
-  const late = useState<Place | null>(null)
+  const [late, setLate] = useState<Place | null>(null)
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, goingBack: late[0] !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
+  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, goingBack: late !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
   // Moving it from above what's on the screen to below leaves the list as high as it was, so nothing else tells of that.
   useLayoutEffect(settle, [settle, line])
   // Again whenever the view is to go there, because the list may have started anew since it was found first.
   useLayoutEffect(() => { if (unreadFrom) drawBackTo(unreadFrom) }, [unreadFrom, ahead, drawBackTo])
-  const stay = useKeepPlace(roomId, scroller, part, steady, {late, drawBackTo, doubt, jumping: jump !== null})
+  const stay = useKeepPlace(roomId, scroller, part, steady, {late, setLate, drawBackTo, doubt, jumping: jump !== null})
   const settled = showing && !lost
   const isInUse = !isOld && settled && !jump && !failed && !covered
   const isLooking = isInUse && counts

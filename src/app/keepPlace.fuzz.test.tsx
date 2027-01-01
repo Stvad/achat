@@ -91,7 +91,8 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
       atBottom.current = false
       setLost(null)
     }, [elsewhere])
-    stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, atBottom, goTo, goToBottom}, {late: useState<Place | null>(null), drawBackTo, doubt, jumping})
+    const [late, setLate] = useState<Place | null>(null)
+    stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, atBottom, goTo, goToBottom}, {late, setLate, drawBackTo, doubt, jumping})
     return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))

@@ -12,8 +12,8 @@ export const LATE_MS = 10_000
 /**
  * Goes back to where someone was reading after the list started over with the newest messages, as it
  * does when too much was missed while offline. After a while, or once the server refuses, it shows
- * those instead, and still goes back when the place is found soon, unless the person has done anything by then. So it does when it
- * can't be loaded: that can be only the connection, and then it looks again.
+ * those instead, and still goes back when the place is found soon, unless the person has done anything by then. When it
+ * can't be loaded, it does the same and looks again: it may be only the connection.
  * Returns what says that they have, where no touch does. `late` is what was lost, while the newest messages are shown instead.
  *
  * What was missed can be drawn at the same moment as the place, and then the view has just gone there (`useOpening`).
@@ -21,13 +21,12 @@ export const LATE_MS = 10_000
  */
 export const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[],
   {lost, isLost, atBottom, goTo, goToBottom}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'isLost' | 'atBottom' | 'goTo' | 'goToBottom'>,
-  {late: [late, setLate], drawBackTo, doubt, jumping}: {late: [Place | null, Dispatch<SetStateAction<Place | null>>]; drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
+  {late, setLate, drawBackTo, doubt, jumping}: {late: Place | null; setLate: Dispatch<SetStateAction<Place | null>>; drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
   const chat = useChat()
   const [found, setFound] = useState<{place: Place; id: string | null} | null>(null)
   const place = lost ?? late
-  const id = place && found?.place === place ? found.id : undefined
+  const id = found?.place === place ? found.id : undefined
   const isMissing = id === null
-  const [tries, setTries] = useState(0)
   const forget = useCallback(() => setLate(null), [setLate])
   /** Whether somebody has done something since it was lost. */
   const touched = useRef(false)
@@ -39,7 +38,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   }, [forget])
 
   useEffect(() => {
-    if (!place) return
+    if (!place || isMissing) return
     let stale = false
     chat.history.loadBackTo(roomId, place.eventId).then(id => {
       if (stale) return
@@ -47,8 +46,8 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
       setFound({place, id})
     }, () => !stale && setFound({place, id: null}))
     return () => { stale = true }
-  }, [chat, roomId, place, drawBackTo, tries])
-  useTryAgain(isMissing && found, useCallback(() => setTries(n => n + 1), []))
+  }, [chat, roomId, place, drawBackTo, isMissing])
+  useTryAgain(isMissing, useCallback(() => setFound(null), []))
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => {

@@ -127,10 +127,9 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   useEffect(() => { if (!isAway && !behind && isAllDrawn) before.current = {messages: here, isWhole: !hasOlder} }, [isAway, behind, isAllDrawn, here, hasOlder])
   const [opening, setOpening] = useState({...jumping ? DONE : SEARCHING, arrivals: 0, marks: 0})
   const change = useCallback((part: Partial<Opening>) => setOpening(now => ({...now, ...part})), [])
-  /** To a message, or back to a place. */
-  const isOnTheirWay = jumping || goingBack
-  const latest = useRef({isAway, isHidden, isAllDrawn, here, jumping: isOnTheirWay, behind, showing: opening.showing, wasAway: opening.absence !== null})
-  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, jumping: isOnTheirWay, behind, showing: opening.showing, wasAway: opening.absence !== null} })
+  const isLedElsewhere = jumping || goingBack
+  const latest = useRef({isAway, isHidden, isAllDrawn, here, isLedElsewhere, behind, showing: opening.showing, wasAway: opening.absence !== null})
+  useLayoutEffect(() => { latest.current = {isAway, isHidden, isAllDrawn, here, isLedElsewhere, behind, showing: opening.showing, wasAway: opening.absence !== null} })
   /** What was on the page when somebody last did something in the conversation. */
   const vouchedFor = useRef<readonly Message[] | null>(null)
   const vouch = useCallback(() => {
@@ -161,8 +160,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // What they did before they left doesn't keep the view where it is any more. Not each time that something else changes meanwhile.
   useEffect(() => {
     if (!isAway) return
-    const {jumping} = latest.current
-    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !jumping ? 'there' : now.view}))
+    const {isLedElsewhere} = latest.current
+    setOpening(now => (!hadOpened.current && !now.absence ? now : {...now, absence: now.absence ?? {}, view: now.view === 'theirs' && !isLedElsewhere ? 'there' : now.view}))
   }, [isAway, isHidden])
   useEffect(() => {
     if (!isAway || behind) return
@@ -178,7 +177,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       before.current = undefined // here only the chat knows what was missing
       setBehind(true)
       // As after being away, what they did before doesn't keep the view where it is.
-      if (!latest.current.jumping && !isSending(chat.messages(roomId))) setOpening(now => (now.view === 'theirs' ? {...now, view: 'there'} : now))
+      if (!latest.current.isLedElsewhere && !isSending(chat.messages(roomId))) setOpening(now => (now.view === 'theirs' ? {...now, view: 'there'} : now))
     }
     const hasCome = !before.current || newestIn(chat.messages(roomId)) !== newestIn(before.current.messages)
     setMissed(more ?? new Promise(resolve => setTimeout(resolve, wasHidden.current && !hasCome ? WAKE_MS : 0, false)))

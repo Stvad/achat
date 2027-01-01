@@ -107,11 +107,7 @@ const layOut = () => {
   return {height, view, rows, topOf}
 }
 
-it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
-  vi.useFakeTimers()
-  place = Promise.withResolvers()
-  const {height, view, rows, topOf} = layOut()
-  await open()
+const readFurtherUp = async ({rows, topOf}: Pick<ReturnType<typeof layOut>, 'rows' | 'topOf'>) => {
   const scroller = page.querySelector('.timeline')!
   await act(async () => {
     scroller.scrollTop = 1000
@@ -119,7 +115,15 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   })
   const read = rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')!
   const whereItIs = () => topOf(page.querySelector(`[data-event="${read}"]`)!)
-  const before = whereItIs()
+  return {read, whereItIs, before: whereItIs()}
+}
+
+it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {height, view, rows, topOf} = layOut()
+  await open()
+  const {read, whereItIs, before} = await readFurtherUp({rows, topOf})
 
   await load(lines(900, 960))
   expect(page.querySelector('[data-opening]')).not.toBeNull()
@@ -165,14 +169,7 @@ it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))
   place = Promise.withResolvers()
   const {rows, topOf} = layOut()
   await open()
-  const scroller = page.querySelector('.timeline')!
-  await act(async () => {
-    scroller.scrollTop = 1000
-    scroller.dispatchEvent(new Event('scroll', {bubbles: true}))
-  })
-  const read = rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')!
-  const whereItIs = () => topOf(page.querySelector(`[data-event="${read}"]`)!)
-  const before = whereItIs()
+  const {read, whereItIs, before} = await readFurtherUp({rows, topOf})
   const unread = Promise.withResolvers<string>()
   vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
   for (const step of steps) await breaksOff[step]()
