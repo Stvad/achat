@@ -9,6 +9,8 @@ export type SyncState = 'stuck' | 'failing' | 'fine'
 const AT_ONCE_MS = 5000
 /** No server takes that long to say that there's no news, nor for the next part of a large answer. */
 const NO_ANSWER_MS = 60_000
+/** How long the engine has the server wait for news, when it has nothing else to ask. */
+const USUAL_WAIT_MS = 30_000
 /** With the first 20 rooms the engine begins, and begins again after each failure. Then it asks for the first 100, or as
  *  many as there are, which can be fewer. */
 const FIRST_REACH = 19
@@ -52,11 +54,14 @@ const withoutWaiting = async (request: Request): Promise<Request> => {
 
 /** What the engine calls the one for rooms, which brings their messages. */
 const ROOMS = 'room-list'
-/** Whom a sync is for (the engine has one for rooms, and one for keys), and the last room that it wants to know about. */
-const read = async (request: Request): Promise<{connection: string; lastRoom: number}> => {
+/** Whom a sync is for, and the last room that it wants to know about. The engine has one for rooms and one for keys. While neither runs, such as after a
+ *  failure, it also has a short one for keys, with the same name, if there's a message that it can't read. */
+const read = async (request: Request, waitMs: number): Promise<{connection: string; lastRoom: number; isShort: boolean}> => {
   const body = await request.clone().json().catch(() => null) as {conn_id?: unknown; lists?: Record<string, {ranges?: ([number, number] | null)[] | null} | null> | null} | null
   const ends = Object.values(body?.lists ?? {}).flatMap(list => list?.ranges ?? []).map(range => range?.[1])
-  return {connection: String(body?.conn_id), lastRoom: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
+  const name = String(body?.conn_id)
+  const isShort = name !== ROOMS && waitMs < USUAL_WAIT_MS
+  return {connection: isShort ? `${name}, short` : name, isShort, lastRoom: Math.max(0, ...ends.filter(end => typeof end === 'number'))}
 }
 
 /**
@@ -117,11 +122,14 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     if (!pathname.endsWith('/sync')) return send(input, init)
     let request = new Request(input, init)
     const position = searchParams.get('pos') ?? ''
-    const {connection, lastRoom} = await read(request)
+    const waitMs = Number(searchParams.get('timeout'))
+    const {connection, lastRoom, isShort} = await read(request, waitMs)
     const isForRooms = connection === ROOMS
-    const before = last.get(connection)
+    const latest = last.get(connection)
+    // Each short one begins anew, so that says nothing after one that was answered.
+    const before = isShort && !position && latest?.accepted ? undefined : latest
     /** The engine has all there is, and wants to wait for news. */
-    const hasAll = Number(searchParams.get('timeout')) > 0
+    const hasAll = waitMs > 0
     // Whoever goes from room to room has the engine give up each request before there's an answer. This one brings it at once.
     const mustAnswer = hasAll && isForRooms && !!before?.wasLeft
     if (mustAnswer) request = await withoutWaiting(request)
@@ -160,8 +168,9 @@ export const brakeSyncs = (send: typeof fetch, report: (state: SyncState) => voi
     }
     if (asked.tries > FREE_TRIES && !isStep) await wait(Math.min(FIRST_WAIT_MS * 2 ** (asked.tries - FREE_TRIES - 1), LONGEST_WAIT_MS) - since, request.signal, waiting)
     // If it goes on failing, the engine gives up the one for rooms too, and each time before there's an answer. But without
-    // keys new messages can't be read, so a single failure doesn't make it wait.
-    if (!isForRooms && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
+    // keys new messages can't be read, so a single failure doesn't make it wait. The short one never does: the engine
+    // asks for no rooms until it's through.
+    if (!isForRooms && !isShort && asked.tries > 1 && isLoading) await wait(NO_ANSWER_MS, request.signal, waitingForRooms)
 
     const began = performance.now()
     let tookMs = 0

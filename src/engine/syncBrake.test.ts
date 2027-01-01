@@ -516,6 +516,62 @@ it('has the sync for keys wait for nobody after a single failure, because withou
   expect(sent.length).toBe(3)
 })
 
+describe('the short sync for keys, for a message that can’t be read yet', () => {
+  const SHORT = 3000
+  it('waits for no rooms, because the engine asks for none before it’s through', async () => {
+    const {sent, server, sync, again} = setUp()
+    Object.assign(server, {status: 502, takes: 5})
+    await again(2, 'encryption')
+    await again(1, 'room-list', 19)
+    for (let i = 0; i < 2; i++) {
+      void sync('', 'encryption', undefined, undefined, SHORT)
+      await vi.advanceTimersByTimeAsync(5)
+    }
+    sent.splice(0)
+    void sync('', 'encryption', undefined, undefined, SHORT)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent.length).toBe(1)
+  })
+
+  it('is slowed down if it goes on failing', async () => {
+    const {sent, server, sync} = setUp()
+    Object.assign(server, {status: 502, takes: 5})
+    let isOver = false
+    const loop = async () => { while (!isOver) await sync('', 'encryption', undefined, undefined, SHORT) }
+    const done = loop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent.length).toBeLessThan(15)
+    isOver = true
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+  })
+
+  it('is never slowed down or called stuck while it’s answered, though each begins anew', async () => {
+    const {sent, told, sync, fails} = setUp()
+    for (let i = 0; i < 10; i++) {
+      void sync('', 'encryption', undefined, undefined, SHORT)
+      await vi.advanceTimersByTimeAsync(10)
+      await fails() // of the usual ones
+    }
+    expect([sent.length, told]).toEqual([10, []])
+  })
+
+  it('doesn’t make the usual one wait when it fails', async () => {
+    const {sent, server, sync} = setUp()
+    Object.assign(server, {status: 502, takes: 5})
+    for (let i = 0; i < 2; i++) {
+      void sync('', 'encryption', undefined, undefined, SHORT)
+      await vi.advanceTimersByTimeAsync(5)
+    }
+    Object.assign(server, {status: 200, takes: 2000})
+    sent.splice(0)
+    void sync(1, 'room-list', undefined, 19)
+    void sync(1, 'encryption')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent.length).toBe(2)
+  })
+})
+
 it.each([5, 6000])('brings messages also when the server takes 20 s for rooms, and refuses to sync keys after %i ms each time', async after => {
   let answered = 0
   const fetch = brakeSyncs(async input => {
