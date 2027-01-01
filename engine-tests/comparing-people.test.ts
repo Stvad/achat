@@ -6,7 +6,7 @@ import {expect, it} from 'vitest'
 import {replaceIdentity} from './accounts.ts'
 import {type Achat, deviceOf, pause, people, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, requestsTo, seesEmojiOf, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
-import {deafen} from './network.ts'
+import {deafen, isSend} from './network.ts'
 import {device, encryption, until, verify} from './shared.ts'
 
 const aliceWithKeys = async () => {
@@ -51,6 +51,29 @@ it('verifies each other in a chat of the two, once both have said that the emoji
   expect(await trust()).toBe('verified')
   const trusts = (client: MatrixClient, id: string) => soon(async () => expect((await client.getCrypto()!.getUserVerificationStatus(id)).isCrossSigningVerified()).toBe(true))
   await Promise.all([trusts(bob, aliceId), trusts(alice, bobId)])
+})
+
+it('goes on when the other one accepts before the server has said that it has the question', async () => {
+  const {alice, bob, achat: {chat: {verifyPerson}}, bobId, phone, trust} = await aliceWithKeys()
+  const asked = requestsTo(bob)
+  const room = await directChat(alice, bob)
+  const isSaid = Promise.withResolvers<void>()
+  phone.network.between = async (request, send) => {
+    const answer = await send(request)
+    if (isSend(request) && decodeURIComponent(request.url).includes(room)) await isSaid.promise
+    return answer
+  }
+  const starting = verifyPerson.start(bobId)
+  const question = await asked.nth(0)
+  await question.accept()
+  await pause(1000) // in which achat could hear of that
+  isSaid.resolve()
+  await starting
+  const his = await emojiIn(question)
+  await seesEmojiOf(verifyPerson, his)
+  await Promise.all([verifyPerson.match(), his.confirm()])
+  await untilIt(verifyPerson, DONE)
+  expect(await trust()).toBe('verified')
 })
 
 it('says that a chat is with somebody verified only while nobody else is in it, also after starting again', async () => {
