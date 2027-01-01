@@ -34,16 +34,18 @@ export const onAndroid = body => body.split(/[\n\v\f\r\u0085\u2028\u2029]/)
 /** Runs the real files, except for what reads and gets keys. Without `isQuiet` a notification can’t change without being shown to everyone again,
  *  as in Safari and not in Chromium. `network` is how long a picture takes that a notification has the address of. `android` is for Chrome there, as read in
  *  the source of version 159: `shown` is what it has noted and gives to the page, and `screen` is what somebody sees. `check` and `pass` are how long
- *  each notification is on its way to the screen after `showNotification` has answered. Firefox has `isQuiet` without `isChromium`.
+ *  each notification is on its way to the screen after `showNotification` has answered. `computer` is for Chromium there, as read in the source of version 162:
+ *  `display` is how long one takes from being noted to the screen, before `showNotification` answers, and whoever lists them meanwhile deletes what's noted.
+ *  Firefox has `isQuiet` without `isChromium`.
  *  `keepsOrder` if one that takes long to show holds up the next, as Chrome's database does. Only its pictures can let another one overtake it.
  *  The storage answers only `wakesAfter` so many milliseconds. `isSafari` keeps several with the same tag, and takes a moment to close one (WebKit's `WebPushDaemon.mm`, and its bug 258922). It lists them as the
  *  system does, in an order that nobody promises: `listed` changes it. */
-export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, listed = all => all, isQuiet = !isSafari, isChromium = isQuiet, android = null, platform = android ? 'Android' : 'macOS', fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, wakesAfter = 0, opensAddress} = {}) => {
+export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = false, listed = all => all, isQuiet = !isSafari, isChromium = isQuiet, android = null, computer = null, platform = android ? 'Android' : 'macOS', fetchKey = async () => ({why: 'not there', ms: 0, isRenewed: false}), openMessage = async message => message, show = 'message', rooms = structuredClone(ROOMS), pictures = {}, windows = [], decryptMessage = async () => undefined, before = async () => {}, after = async () => {}, slowly = async () => {}, network = async () => {}, put, wakesAfter = 0, opensAddress} = {}) => {
   const kept = {'/rooms': rooms, '/me': {id: ME}, ...(show && {'/show': {show, opensAddress}}), ...Object.fromEntries(Object.entries(pictures).map(([id, icon]) => [`/picture/${encodeURIComponent(id)}`, {icon}]))}
   const storage = {match: async path => kept[path] && Response.json(kept[path]), put: put ?? (async (path, answer) => { kept[path] = await answer.json() })}
   const shown = new Map()
   const history = []
-  const screen = android ? new Map() : shown
+  const screen = android || computer ? new Map() : shown
   /** Those that Chrome can take off the screen: the ones that it has shown or that were tapped since it was started. */
   const known = new Set()
   let [run, arriving, showing] = [0, Promise.resolve(), Promise.resolve()]
@@ -59,6 +61,9 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
       if (mine === run) screen.set(one.tag, one)
     })()
   }
+  let displaying = Promise.resolve()
+  /** None overtakes another here either. */
+  const display = one => (displaying = Promise.all([displaying, computer.display()]).then(() => void screen.set(one.tag, one)))
   /** By its tag, also if another one has taken its place. */
   const closeOnAndroid = tag => {
     shown.delete(tag)
@@ -100,12 +105,15 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
           history.push({title, body, icon, silent, renotify, actions, data, navigate})
           const key = isSafari ? `${tag} ${history.length}` : tag
           const close = () => shown.get(key) === one && shown.delete(key)
-          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : isSafari ? void setTimeout(close, 20) : close())}
+          const one = {tag, title, body, data, actions, close: () => (android ? closeOnAndroid(tag) : computer ? dismiss(tag) : isSafari ? void setTimeout(close, 20) : close())}
           shown.set(key, one)
           if (android) arrive(one)
+          if (computer) await display(one)
           await after()
         }),
         getNotifications: whileRunning(async ({tag} = {}) => {
+          // What isn't on the screen counts as left behind, whichever tag was asked for (`platform_notification_context_impl.cc`).
+          if (computer) for (const tag of shown.keys()) if (!screen.has(tag)) shown.delete(tag)
           const found = listed([...shown.values()].filter(one => tag === undefined || one.tag === tag))
           await slowly(tag)
           return found

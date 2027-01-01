@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react'
 import {useChatData, useWholeChat} from '@/app/context'
 import {roomHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
-import {fitsInOne} from '@/chat/words'
+import {fitsInOne, fitsPlain} from '@/chat/words'
 import {messageWith} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
@@ -13,7 +13,7 @@ const messageFor = (source: string | null): string => {
   if (source === null) throw new Error(NO_CODE)
   const message = messageWith(source)
   if (message === null) throw new Error(NO_NAME)
-  if (!fitsInOne(message)) throw new Error('This is too long for one message. You can still offer it to a conversation.')
+  if (!fitsPlain(message)) throw new Error('This is too long for one message. You can still offer it to a conversation.')
   return message
 }
 
@@ -27,7 +27,7 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void attempt(async () => setMessage(messageFor(await load()))), [])
   const send = () => attempt(async () => {
-    await chat.sendText(roomId, {body: message!})
+    await chat.sendText(roomId, {body: message!, ...(!fitsInOne(message!) && {plain: true as const})})
     onSent()
     location.hash = roomHref(roomId)
   })

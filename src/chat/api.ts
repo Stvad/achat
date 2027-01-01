@@ -178,6 +178,8 @@ export interface PersonValue {
 export interface OutgoingText {
   /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
+  /** Goes without its formatted version, for one that's too long with both (`fitsInOne`). Not for words that may hide something: everybody sees those then. */
+  plain?: true
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
   /** The message it answers. */
@@ -559,8 +561,8 @@ export type Comparison =
   | {step: 'matched'; isSlow: boolean; isKeyless?: boolean}
   | {step: 'done'}
   /** Nothing was verified, unless it `failed`, which can be half-way. `keyless`: this device counts as verified, and didn't get the
-   *  keys. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless'}
+   *  keys. `unasked`: two requests crossed, and the next one couldn't be sent. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless' | 'unasked'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
@@ -1086,8 +1088,9 @@ export interface ChatApi {
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */
     messages(text: string, options?: {roomId?: string}): Promise<SearchPage>
-    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive. */
-    index(): {reach: SearchReach; messages: number} | null
+    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive.
+     *  `changes` goes up when the same words may find something else, also if there are as many as before. */
+    index(): {reach: SearchReach; messages: number; changes: number} | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {

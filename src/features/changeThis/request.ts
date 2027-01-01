@@ -49,8 +49,6 @@ export const requestFor = ({words, whom, place, page}: Wish, version: string): s
   words.trim(),
 ].join('\n\n')
 
-/** What fits into one message of Claude's (worker/claude/task-prompt.md). */
-export const MOST_CODE = 5000
 /** The same for an extension that a conversation has. Claude's side goes by the first sentence, and takes nothing in the code for the
  *  person's words. The code comes last, because a long message gets cut. */
 export const suggestionFor = ({words, source}: {words: string; source: string}): string =>

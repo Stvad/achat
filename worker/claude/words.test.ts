@@ -1,7 +1,7 @@
 import {expect, it} from 'vitest'
 import type {Pull} from './github'
 import {describe as describePull, wordsOf} from './report'
-import {endsInQuestion, inWords, quote, readable} from './words'
+import {endsInQuestion, inWords, quote, readable, withinMessage} from './words'
 
 const htmlOf = (body: string) => inWords(body).formatted_body
 const quoted = (words: string) => (htmlOf(quote(words)) as string).replace(/^<blockquote>|<\/blockquote>$/g, '')
@@ -57,11 +57,18 @@ it('stays a quotation when the words pretend to be ours', () => {
 })
 
 it('goes without formatting rather than being refused for its size', () => {
-  const words = '> \n- \n'.repeat(1200)
-  expect(words.length).toBe(6000 + 1200)
-  for (const hostile of [words, '<'.repeat(6000), '😀*a* '.repeat(1000), '|a'.repeat(3000)])
-    expect(new TextEncoder().encode(JSON.stringify(inWords(quote(hostile)))).length).toBeLessThan(60_000)
-  expect(inWords(quote('<'.repeat(6100)))).not.toHaveProperty('format')
+  for (const part of ['> \n- \n', '<', '😀*a* ', '|a', '\n', 'あ', '"', '\\', 'a\n', '```a\n']) {
+    const words = withinMessage(part.repeat(20_000))
+    expect(new TextEncoder().encode(JSON.stringify(inWords(quote(words)))).length, part).toBeLessThan(60_000)
+  }
+  expect(inWords(quote('<'.repeat(10_000)))).not.toHaveProperty('format')
+  expect(inWords(quote('a'), 60_000)).not.toHaveProperty('format')
+})
+
+it('cuts only what doesn’t fit into a message, and no character in half', () => {
+  expect(withinMessage('a'.repeat(20_000))).toBe('a'.repeat(20_000))
+  expect(withinMessage('a'.repeat(20_001))).toBe(`${'a'.repeat(20_000)}…`)
+  expect(withinMessage(`a${'🍄'.repeat(20_000)}`)).toMatch(/^a(🍄)+…$/u)
 })
 
 it('shows a pull request’s words in a better layout than the one that it compares', () => {
@@ -88,6 +95,6 @@ it.each<[boolean, string]>([
 
 it('takes no time to tell, whatever the words are', () => {
   const before = performance.now()
-  for (const part of ['?', '*', '? ', '?*', '🙂', '\n', '>\n']) endsInQuestion(`${part.repeat(6000 / part.length)}x`)
+  for (const part of ['?', '*', '? ', '?*', '🙂', '\n', '>\n']) endsInQuestion(`${part.repeat(20_000 / part.length)}x`)
   expect(performance.now() - before).toBeLessThan(200)
 })
