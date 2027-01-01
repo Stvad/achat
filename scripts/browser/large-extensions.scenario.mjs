@@ -1,8 +1,11 @@
-// Extensions of 300 KB and of 2 MB, which go as files: from a message to turning one on, new versions, compared with the one before, and without a
+// Extensions of 300 KB and of 20 MB, which go as files: from a message to turning one on, new versions, compared with the one before, and without a
 // connection. What a browser does with that much is what only a browser can show. The rest is in engine-tests/longExtensions.test.ts.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {openRoom, until, uploadEncrypted} from './fixture.mjs'
+
+/** In bytes. `LARGE=48000000` tries one that's nearly as large as achat and the test server take. */
+const LARGE = Number(process.env.LARGE ?? 20_000_000)
 
 const line = i => (i % 9 ? `  // Flavour ${i}: a little sugar, and ${'more of it, '.repeat(i % 5)}then into the oven.` : '')
 const cake = (words, size) => {
@@ -67,7 +70,7 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
     await write(code)
     await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
     await page.locator('.message').nth(1).waitFor()
-    const update = page.getByRole('button', {name: 'Update “Birthday cake”'}).last()
+    const update = page.getByRole('button', {name: /^Update “Birthday cake”/}).last()
     await update.scrollIntoViewIfNeeded()
     const took = await timed(async () => {
       await update.click()
@@ -83,13 +86,13 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
     await cakes(words).waitFor()
     return took
   }
-  const second = cake('🍰 a slice', 2_000_000)
-  step(`a new version of 2 MB: shown after ${await take(second, '🍰 a slice', 'larger')}, and on`)
+  const second = cake('🍰 a slice', LARGE)
+  step(`a new version of ${LARGE / 1e6} MB: shown after ${await take(second, '🍰 a slice', 'larger')}, and on`)
   const third = second.replace('🍰 a slice', '🧁 a cupcake').replace('// Flavour 10:', '// Another flavour, 10:')
   const compared = take(third, '🧁 a cupcake', 'compared')
   await mine.locator('ins').first().waitFor()
-  assert.equal(await mine.locator('ins').count(), 2, 'of 2 MB only the lines that changed are new')
-  step(`the next one, compared with 2 MB: shown after ${await compared}, and on`)
+  assert.equal(await mine.locator('ins').count(), 2, 'only the lines that changed are new')
+  step(`the next one, compared with that: shown after ${await compared}, and on`)
 
   await context.setOffline(true)
   const started = await timed(async () => {
