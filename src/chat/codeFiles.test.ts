@@ -66,6 +66,20 @@ it('takes in no more than its message says, and nothing with a key that is none'
   for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('isn’t what its message says')
 })
 
+it('decrypts only the very file that the message names', async () => {
+  const {keep, load, files} = setUp()
+  const kept = await keep(CODE, true)
+  const decrypt = vi.spyOn(crypto.subtle, 'decrypt')
+  await expect(load({...kept, file: {...kept.file!, hashes: {sha256: 'x'}}} as CodeFile)).rejects.toThrow('isn’t what its message says')
+  const [[address, bytes]] = files
+  files.set(address, bytes.map((byte, i) => (i ? byte : byte ^ 1)))
+  await expect(load(kept)).rejects.toThrow('isn’t what its message says')
+  expect(decrypt).not.toHaveBeenCalled()
+  files.set(address, bytes)
+  expect(await load(kept)).toBe(CODE)
+  decrypt.mockRestore()
+})
+
 it('fetches nothing that’s more than somebody wanted, and says how much it is', async () => {
   const {keep, load, engine} = setUp()
   const kept = await keep(CODE, true)

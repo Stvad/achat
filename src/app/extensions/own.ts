@@ -160,9 +160,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** Where the account surely has the code, as far as this device has found out since achat started. The list can take a moment to say so. */
   const saved = new Set<string>()
-  /** A version of their own that the account can't have yet. Its list never names code that isn't there. */
+  /** A version of their own that the account isn't known to have, whether or not it's still here. Its list never names code that isn't there. */
   const isNewHere = (list: OwnExtensionList | null, extension: Kept) =>
-    isOwn(extension) && hasPlace(extension) && !!copy.code[extension.hash] && !saved.has(extension.at) && inList(list, extension)?.at !== extension.at
+    isOwn(extension) && hasPlace(extension) && !saved.has(extension.at) && inList(list, extension)?.at !== extension.at
   /** What the others may hear of one by now. Until the code of a new version is in the account, that's the version before. But off is off at once. */
   const tellable = (list: OwnExtensionList | null, extension: Kept): OwnExtension | null => {
     if (!isNewHere(list, extension)) return plain(extension)
@@ -203,6 +203,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const [tried, refused] = [new Set<string>(), new Set<string>()]
   /** Otherwise it's for the next start, or the next news. */
   const mayGoByItself = (source: string) => !isCostly() || sizeOf(source) <= LARGE
+  /** Only what the account confirms counts as there. Without a copy here, nothing can be done. */
+  const secure = async (own: ChatApi['ownExtensions'], {at, hash}: Kept, isKept: boolean, mayGo: (source: string) => boolean, signal?: AbortSignal) => {
+    if (isKept) return void saved.add(at)
+    const source = await codeOf(hash)
+    if (source !== null && mayGo(source)) await saveAt(own, at, source, signal)
+  }
+  /** Where the code of a conversation's ones is by now, until the list says so. It counts as a change, as every achat has it, and would weigh as much as what
+   *  another device decides meanwhile. So it's put in only with the newest list at hand. */
+  const places = new Map<string, {hash: string; at: string}>()
+  const putPlacesIn = () => {
+    const isSo = (each: Kept) => !each.at && mayRunHere(each) && places.get(each.id)?.hash === each.hash
+    if (copy.extensions.some(isSo)) set({extensions: copy.extensions.map(each => (isSo(each) ? {...each, at: places.get(each.id)!.at, changes: each.changes + 1} : each))})
+    places.clear()
+  }
   const isStillThere = ({id, at}: Kept) => copy.extensions.some(each => each.id === id && each.at === at)
   /** Puts new code of their own into the account. What fails is tried again, and holds up nothing else. */
   const saveNew = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
@@ -211,10 +225,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const work = async (signal?: AbortSignal) => {
         if (!isStillThere(extension) || refused.has(at)) return
         // It can have got there without this device hearing of it.
-        const source = await own.isKept({at, hash}).catch(() => false) ? null : await codeOf(hash)
-        if (source === null) saved.add(at)
-        // They want it there, but not again and again.
-        else if (!tried.has(at) || mayGoByItself(source)) await saveAt(own, at, source, signal)
+        // And they want it there, but not again and again.
+        await secure(own, extension, await own.isKept({at, hash}).catch(() => false), source => !tried.has(at) || mayGoByItself(source), signal)
       }
       if (!copy.longCode[hash]) await work().catch(error => console.warn('The code of an extension couldn’t be saved', error))
       else goOnLater(at, async signal => {
@@ -233,9 +245,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (at && !saved.has(at) && !isNewHere(list, extension)) goOnLater(at, async signal => {
         if (!isStillThere(extension) || refused.has(at)) return
         // Without an answer it may be there, and is asked about again with the next news.
-        const source = await own.isKept({at, hash}) ? null : await codeOf(hash)
-        if (source === null) saved.add(at)
-        else if (mayGoByItself(source)) await saveAt(own, at, source, signal)
+        await secure(own, extension, await own.isKept({at, hash}), mayGoByItself, signal)
       })
       // The list names a place only once the code is there. Until then the others have it from the conversation.
       if (!at && toCopy.has(id) && copy.longCode[hash] && mayRunHere(extension)) goOnLater(`${id} ${hash}`, async signal => {
@@ -243,7 +253,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         const isSo = () => copy.extensions.some(each => each.id === id && each.hash === hash && !each.at && mayRunHere(each))
         if (source === null || !isSo() || !mayGoByItself(source)) return
         await saveAt(own, place, source, signal)
-        if (isSo()) decide(id, now => ({at: place, changes: now.changes + 1}))
+        places.set(id, {hash, at: place})
+        if (!isOver()) void sync()
       })
     }
   }
@@ -255,6 +266,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (isOver() || (now && !isOurs && now.items.some(hasAgreedCode))) return null // to be asked about first
       const isNewest = isOurs && now !== null && now.revision >= copy.follows!.revision
       if (now) takeIn(now)
+      putPlacesIn()
       if (!isAhead(now, true)) return null
       // Not the id of a list that nobody agreed to here, though it's empty: an older one with that id may have things in it.
       // Kept before it's sent: if achat is closed before the answer, this device would ask about its own list, and tell nobody
@@ -342,7 +354,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       copy.extensions.forEach(({id}) => toCopy.add(id))
     }
     await saveNew(own, list)
-    if (isAhead(list, true)) await tell(own, list)
+    if (places.size || isAhead(list, true)) await tell(own, list)
     lookAfter(own, list)
   }
   /** Brings this device and the account to the same, one time after the other. */
@@ -790,7 +802,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         return !!decision?.hash && (decision.hash !== await hashOf(source) || !!(version && decision.version && version !== decision.version))
       },
     },
-    /** Takes those that achat got stuck with out of use, on this device. Before `connect`, which starts the others. */
+    /** Takes those that achat got stuck with out of use, on this device. */
     stop: (keys: readonly string[]) => {
       const isStuck = ({id}: Kept) => keys.includes(keyOf(id)) || keys.includes(oldKeyOf(userId, id))
       if (copy.extensions.some(isStuck)) set({extensions: copy.extensions.map(each => (isStuck(each) ? {...each, stuck: true, stuckIn: each.hash} : each))})

@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, countUnseen, inMarkedStretches, inStretches, isMuchLeft, seen} from './code'
+import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
@@ -152,4 +152,15 @@ describe('a message with an extension in it', () => {
     expect(messageWith(`${CLAIMS}// End.`)).toContain('*/\n// End.\n```')
     expect(messageWith('export default 1'), 'nobody could turn it on').toBeNull()
   })
+})
+
+it('puts long code into boxes of their own, each far below what a browser can lay out, and leaves out nothing', () => {
+  const boxesOf = (code: string) => inBoxes(inStretches(code))
+  expect(boxesOf('x()\n'.repeat(9000))).toMatchObject({isOnPage: true, boxes: {length: 1}})
+  expect(boxesOf('x()\n'.repeat(20_000))).toMatchObject({isOnPage: false, boxes: {length: 1}})
+  const code = '\n'.repeat(1_200_000)
+  const {boxes} = boxesOf(code)
+  expect([boxes.length, boxes.flat().map(({text}) => text).join('') === code]).toEqual([3, true])
+  for (const box of boxes) expect(box.reduce((sum, {rows}) => sum + rows, 0)).toBeLessThanOrEqual(500_000)
+  expect(boxesOf('').boxes).toHaveLength(1)
 })

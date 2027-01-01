@@ -41,7 +41,8 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   })
   /** What it does, and not the same words in its code. */
   const cakes = words => page.locator('small').getByText(words, {exact: true}).first()
-  const shownCode = () => mine.locator('pre').last().evaluate(element => element.textContent)
+  /** Long code stands in several boxes. */
+  const shownCode = () => mine.locator('figure:has(> pre)').last().evaluate(figure => [...figure.querySelectorAll('pre')].map(({textContent}) => textContent).join(''))
 
   const first = cake('🎂 a cake', 300_000)
   await write(first)
@@ -80,10 +81,14 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
     assert.ok(await shownCode() === code, 'all of the new code is shown')
     await shown()
     await shot(name)
+    await mine.locator('pre').last().scrollIntoViewIfNeeded()
+    await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(drawn))))) // what comes into sight is drawn a frame later
+    await shot(`${name}-code`)
     await settled()
     await mine.getByRole('button', {name: 'To the end'}).click()
     const button = mine.getByRole('button', {name: 'Update', exact: true})
     await until('the button to be in sight', () => button.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight))
+    await shot(`${name}-end`)
     await button.click()
     await cakes(words).waitFor()
     return took
