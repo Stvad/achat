@@ -58,8 +58,7 @@ export const run = async ({page, browserName, app, answers, step, shot}) => {
   await broken.next.goto(app)
   await broken.next.getByText('achat didn’t start.').waitFor()
   await shot('says-so', broken.next)
-  await new Promise(resolve => setTimeout(resolve, 3000)) // eslint-disable-line tests/no-waiting -- nothing says that it won’t load once more
-  assert.equal(loaded(), 1, 'it doesn’t load again and again')
+  assert.equal(loaded(), 1, 'it says so instead of loading again') // that it doesn’t later either is in scripts/start.test.mjs
   await broken.leave()
   step('and when that didn’t help, it says so and leaves it to the person')
 }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // public/sw/fetchKey.js against messages between devices made here, the way the Olm specification describes. That it can read what other
-// apps send, and the engine's real store, is for the browser scenarios `key-fetching*`.
+// apps send, and the engine's real store, is for the browser scenarios `key-fetching` and `key-fetching-login`.
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
 import {describe, expect, it, onTestFinished, vi} from 'vitest'
@@ -37,10 +37,11 @@ const roomKey = async (over = {}) => {
   return {id: base64(signer.open), ratchet, counter, sessionKey: base64([...start, ...signature])}
 }
 
+const LOGIN = {homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}
 /** Instead of ten seconds. */
 const REST_MS = 300
-/** A phone with a session with Bob's device, and what waits for it on the server. */
-const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}, borrowLogin = vi.fn(async () => ({homeserver: 'https://x', token: 't', store: 'store', userId: ME, deviceId: MY_DEVICE}))} = {}) => {
+/** A phone with a session with Bob's device, and what waits for it on the server. `elsewhere` has the keys of other logins on it, by store. */
+const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain = {}, content = {}, key = {}, before = [], identity = {}, verified, decoys = 0, device = {}, position = '17', account = {}, elsewhere = {}, renewLogin = undefined, borrowLogin = vi.fn(async () => LOGIN)} = {}) => {
   const [mine, theirs, sealing, signing, master, myKey] = [await pair('X25519', ['deriveBits']), await pair('X25519', ['deriveBits']), await pair('Ed25519', ['sign', 'verify']), await pair('Ed25519', ['sign', 'verify']), base64(random(32)), base64(random(32))]
   const curve = base64(random(32))
   const root = random(32)
@@ -79,25 +80,37 @@ const phone = async ({isNewChain, stored = 0, index = 0, isFirst = false, plain 
     return made
   }
   const inRange = ({from, to}, name) => name >= from && name <= to
-  const objectStore = name => ({
-    get: id => request(stores[name][id]), getAll: range => request(Object.entries(stores[name]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
-  })
   const modes = []
-  const indexedDB = {databases: async () => [{name: 'store::matrix-sdk-crypto'}], open: name => request({name, close() {}, transaction: (_, mode) => {
-    modes.push(mode)
-    return {objectStore}
-  }})}
-  const asked = []
-  const server = {failures: 0, isOn: () => Response.json({on: true})}
-  const fetch = async (url, {body, cache} = {}) => {
+  /** By name. */
+  const databases = new Map([...Object.entries(elsewhere).map(([store, more]) => [store, {...stores, ...more}]), ['store', stores]].map(([store, all]) => [`${store}::matrix-sdk-crypto`, all]))
+  let open = 0
+  const indexedDB = {databases: async () => [...databases.keys()].map(name => ({name})), open: name => {
+    const all = databases.get(name)
+    const objectStore = where => ({
+      get: id => request(all[where][id]), getAll: range => request(Object.entries(all[where]).filter(([id]) => inRange(range, id)).map(([, value]) => value)),
+    })
+    open++
+    return request({name, close: () => void open--, transaction: (_, mode) => {
+      modes.push(mode)
+      return {objectStore}
+    }})
+  }}
+  const [asked, tokens, openWhenAsked] = [[], [], []]
+  const server = {failures: 0, isOn: () => Response.json({on: true}), refusal: () => null, meanwhile: () => {}}
+  const fetch = async (url, {body, cache, headers} = {}) => {
     if (url === '/sw/fetching.json') return cache === 'no-store' ? server.isOn() : Response.json({on: true}) // what a cache may still have
     asked.push(JSON.parse(body))
+    tokens.push(headers.Authorization)
+    openWhenAsked.push(open)
+    server.meanwhile()
+    const refusal = server.refusal(headers.Authorization.slice('Bearer '.length))
+    if (refusal) return refusal
     if (server.failures-- > 0) throw new TypeError('Failed to fetch')
     return Response.json({extensions: {to_device: {events: [...before.map(one => (typeof one === 'function' ? one({curve, ratchet: theirs.open}) : one)), event]}}})
   }
-  const self = {borrowLogin}
+  const self = {borrowLogin, renewLogin}
   new Function('self', 'indexedDB', 'IDBKeyRange', 'fetch', readFileSync('public/sw/fetchKey.js', 'utf8').replace('REST_MS = 10_000', `REST_MS = ${REST_MS}`))(self, indexedDB, {bound: (from, to) => ({from, to})}, fetch)
-  return {wanted, asked, modes, server, stores, borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
+  return {wanted, asked, tokens, openWhenAsked, databases, modes, server, stores, borrowLogin, read: (over = {}) => self.fetchKey({roomId: ROOM, sessionId: wanted.id, sender: BOB, ...over})}
 }
 
 /** Looks like one of Bob's, and nobody can read it. */
@@ -318,6 +331,58 @@ it('doesn’t ask with a position that isn’t surely this login’s, because th
     expect((await read()).why).toBe('not these keys')
     expect(asked).toEqual([])
   }
+})
+
+it('asks from the position of its own login’s keys, whatever other keys are on the device', async () => {
+  // Of an earlier login with the same names, which is further than this one: the server would delete what achat hasn't had.
+  const further = {core: {next_batch_token: packed('99'), account: packed({user_id: ME, device_id: MY_DEVICE})}}
+  const {read, asked} = await phone({elsewhere: {'a store': further, 'the last store': further}})
+  expect((await read()).session).toBeDefined()
+  expect(asked.map(({extensions}) => extensions.to_device.since)).toEqual(['17'])
+})
+
+it('holds no keys open while it asks the server, or signing out would have to wait for that, and gives nothing once they’re deleted', async () => {
+  const {read, openWhenAsked, databases, server} = await phone()
+  server.meanwhile = () => databases.clear()
+  expect((await read()).session).toBeUndefined()
+  expect(openWhenAsked).toEqual([0])
+})
+
+describe('when the server doesn’t take the login any more', () => {
+  const noLonger = () => Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401})
+  const next = (...tokens) => vi.fn(async () => ({...LOGIN, token: tokens.shift(), isRenewed: true}))
+
+  it.each([['with the next one', ['second']], ['with the one after that, if a renewal that came late has ended the next one, too', ['ended', 'third']]])('goes on %s', async (_, given) => {
+    const renewLogin = next(...given)
+    const {read, tokens, server} = await phone({renewLogin})
+    server.refusal = token => (token === given.at(-1) ? null : noLonger())
+    expect(await read()).toMatchObject({session: expect.anything(), why: undefined, isRenewed: true})
+    expect(tokens).toEqual(['t', ...given].map(token => `Bearer ${token}`))
+    expect(renewLogin.mock.calls.map(([{token}]) => token), 'each time for the one that was refused').toEqual(['t', ...given].slice(0, -1))
+  })
+
+  it('tries two others at most, and says why', async () => {
+    const renewLogin = next('second', 'third', 'fourth')
+    const {read, server} = await phone({renewLogin})
+    server.refusal = noLonger
+    expect(await read()).toMatchObject({session: undefined, why: 'not renewed', isRenewed: true})
+    expect(renewLogin).toHaveBeenCalledTimes(2)
+  })
+
+  it('doesn’t ask the server again if there’s no other, and says why', async () => {
+    const {read, asked, server} = await phone({renewLogin: vi.fn(async () => ({why: 'achat is open'}))})
+    server.refusal = noLonger
+    expect((await read()).why).toBe('achat is open')
+    expect(asked).toHaveLength(1)
+  })
+
+  it('renews nothing because of a refusal that isn’t about the login, such as that of a hotel’s wifi', async () => {
+    const renewLogin = next('second')
+    const {read, server} = await phone({renewLogin})
+    server.refusal = () => new Response('<p>Sign in to the wifi', {status: 401})
+    expect((await read()).why).toBe('server')
+    expect(renewLogin).not.toHaveBeenCalled()
+  })
 })
 
 it('takes a key from somebody who is still verified', async () => {

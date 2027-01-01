@@ -29,10 +29,10 @@ it('goes only by files that few scenarios have to do with: what most go through 
 })
 
 it('runs all about the login for what keeps it, though many more go through that', () => {
-  const rare = [...MANY, 'key-fetching-late', 'key-fetching-old']
-  for (const path of KEEP_THE_LOGIN) expect(whichRun([path], {rare, touched: {...touched, scenarios: rare, files: {[path]: rare}}}), path).toEqual(['key-fetching-late', 'key-fetching-old'])
+  const rare = [...MANY, 'key-fetching-login']
+  for (const path of KEEP_THE_LOGIN) expect(whichRun([path], {rare, touched: {...touched, scenarios: rare, files: {[path]: rare}}}), path).toEqual(['key-fetching-login'])
   expect(KEEP_THE_LOGIN.filter(path => !existsSync(path)), 'they’re still called that').toEqual([])
-  expect(usualNames.filter(name => name.startsWith('key-fetching-')).length).toBeGreaterThan(2)
+  expect(usualNames).toContain('key-fetching-login')
 })
 
 it('leaves to the round what nothing is known about', () => {
