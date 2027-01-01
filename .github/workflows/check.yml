@@ -9,13 +9,13 @@ on:
   workflow_call: # before a deploy, so it isn't needed again for a push to main
     inputs:
       since:
-        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since may touch them. All run without it.
+        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since is about them. All run without it.
         type: string
         default: ''
   workflow_dispatch: # for a merge before it's put on main (scripts/merge.mjs)
     inputs:
       since: # the same
-        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since may touch them. All run without it.
+        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since is about them. All run without it.
         type: string
         default: ''
 
@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 
 # GitHub gives this account twenty machines at a time, and no way to say what goes first. So pull requests, drafts
-# included, get sixteen at most, and wait for each other in order: one at a time with the browser tests, and with the
+# included, get ten at most, and wait for each other in order: one at a time with the browser tests, and with the
 # others one with an odd number and one with an even one. Deploys and what's checked before it goes to main never wait
 # for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
 jobs:
@@ -64,9 +64,9 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        part: [1/5, 2/5, 3/5, 4/5, 5/5]
+        part: [1/2, 2/2]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15 # nine when all scenarios run
     concurrency:
       group: browser-${{ matrix.browser }}-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
       queue: max

@@ -47,7 +47,7 @@ export const linksOf = (recorded, rare, originOf) => {
 }
 
 /** All of `ours`, the code of the app. `built` are those that are in the build, `elsewhere` those that run outside of a page. If it isn't known
- *  what runs one, it's left out, and then counts for all. `uncalled` do nothing unless a function of theirs is called: if none was, no
+ *  what runs one, it's left out, and then counts for none. `uncalled` do nothing unless a function of theirs is called: if none was, no
  *  scenario can notice them. A folder's index says which parts there are, and every scenario runs that. So it's
  *  about what the whole folder is about. */
 export const filesOf = ({ours, links, seen, built, uncalled, elsewhere}) => Object.fromEntries(ours

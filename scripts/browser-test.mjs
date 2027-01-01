@@ -7,7 +7,7 @@
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
 // Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
 // LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs in each round on `main`: with
-// `--since`, a commit that was checked, it's left out unless what changed since then may touch what it's about (scripts/browser/selection.mjs).
+// `--since`, a commit that was checked, it's left out unless what changed since then touches what it's about (scripts/browser/selection.mjs).
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
 // With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
 // With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
@@ -24,7 +24,7 @@ import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
-import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
+import {usedBy, whyRare, whyRun} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 import touched from './browser/touched.json' with {type: 'json'}
@@ -47,15 +47,14 @@ const neededSince = (commit, names) => {
   const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
   const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
   const usedByScenario = new Map(rare.map(name => [name, usedBy(`scripts/browser/${name}.scenario.mjs`, read)]))
-  const everywhere = new Set(['scripts/browser-test.mjs', 'vite.config.ts'].flatMap(file => [...usedBy(file, read)]))
   const why = whyRun({
-    rare, everywhere, uses: name => usedByScenario.get(name), touched,
-    changed: readChanges(git('diff', '--name-status', '--no-renames', '-z', commit, 'HEAD')),
+    rare, uses: name => usedByScenario.get(name), touched,
+    changed: git('diff', '--name-only', '--no-renames', '-z', commit, 'HEAD').split('\0').filter(Boolean),
     now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
   })
   for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
   const left = rare.filter(name => !why.has(name))
-  if (left.length) console.log(`browser-test: left to the next round on main, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
+  if (left.length) console.log(`browser-test: left to the next round on main, because this change touches nothing that only a few are about: ${left.join(', ')}`)
   return names.filter(name => !left.includes(name))
 }
 const usualNames = all.filter(name => !APART.includes(name))

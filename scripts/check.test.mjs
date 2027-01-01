@@ -99,18 +99,18 @@ it('never has a run that leaves everything out cancel one that doesn’t', () =>
   expect([groupOf('pull_request', false), groupOf('pull_request', true), groupOf('push'), groupOf('workflow_dispatch')]).toEqual(['the pull request', 'this run', 'this run', 'this run'])
 })
 
-it('gives pull requests and drafts sixteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
+it('gives pull requests and drafts ten machines at most, in turns, and never makes a deploy or a merge wait', () => {
   const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
     return runs.flatMap(run => machinesOf(job).map(matrix =>
       new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, (text, end) => String(text).endsWith(end))))
   })
   const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), jobs.filter(job => !job.startsWith('check:'))]
-  expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(13) // its own don't wait for each other
-  expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(16)
+  expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(7) // its own don't wait for each other
+  expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(10)
   // Two in a row do without the browsers at the same time, as drafts are.
   for (const run of runs) expect(new Set(groupsIn('pull_request', [run, run + 1], draftJobs)).size, `runs ${run} and ${run + 1}`).toBe(6)
-  for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(13 * runs.length)
+  for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(7 * runs.length)
 })
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
