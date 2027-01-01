@@ -1,6 +1,7 @@
 import type {EditNews} from './editWatch'
 import type {CoreEvent, SendAttachmentRequest} from './generated/protocol'
 import type {ReceiptNews} from './receiptWatch'
+import type {SearchRequest} from './searchIndex'
 import type {SyncState} from './syncBrake'
 import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
 
@@ -20,6 +21,8 @@ export type EngineRequest =
   | {kind: 'sendAgain'; address: string}
   | {kind: 'inBackground'; address: string; is: boolean}
   | {kind: 'online'}
+  /** The worker that `searchIndex` asked for. */
+  | {kind: 'searchFailed'}
   | {kind: 'shutdown'}
 
 /** The engine fills in whatever is left out. */
@@ -42,5 +45,7 @@ export type EngineReply =
   /** Only the page can ask the browser. The answer is `inBackground`. */
   | {askBackground: string; isTooLong: boolean}
   | {deletionRefused: string}
+  /** Only the page can start that worker. */
+  | {searchIndex: SearchRequest}
   | {loaded: number}
   | {crashed: string}
