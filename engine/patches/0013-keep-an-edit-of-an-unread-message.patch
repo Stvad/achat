@@ -1,0 +1,118 @@
+The search keeps an edit that it reads before the original can be read.
+
+On a new device the keys come one after the other, and the store decrypts what it has in that order.
+The search can read a page of history before that. Then the store still has the original as
+`m.room.encrypted`, and an edit of type `m.room.message` counted as invalid: it was dropped, and noted
+as done for good. Now it waits for its original, as one does whose original isn't there at all.
+
+`engine-tests/lostEdit.test.ts` shows it (https://github.com/Stvad/achat/issues/1023). It can go once
+Sable's own `apply_room_message` doesn't ask `valid_replacements` about an original that is_utd().
+
+diff --git a/crates/sable-core/src/search/apply.rs b/crates/sable-core/src/search/apply.rs
+index c1fb814..bb0126e 100644
+--- a/crates/sable-core/src/search/apply.rs
++++ b/crates/sable-core/src/search/apply.rs
+@@ -297,12 +297,15 @@ async fn apply_room_message(
+         return Ok(());
+     }
+     let original = cached.as_deref().map(|(original, _)| original).or(fallback);
++    // The cache decrypts one session after another, so it can still hold the original encrypted.
++    // That says nothing about the edit, which waits like one whose original is unknown.
+     if is_edit
+         && let Some(original) = original
+         && (is_redacted(original)
+-            || valid_replacements(original, std::slice::from_ref(event))
+-                .next()
+-                .is_none())
++            || (!original.kind.is_utd()
++                && valid_replacements(original, std::slice::from_ref(event))
++                    .next()
++                    .is_none()))
+     {
+         return Ok(());
+     }
+diff --git a/crates/sable-core/src/search/tests/updates.rs b/crates/sable-core/src/search/tests/updates.rs
+index c744f2c..be32e99 100644
+--- a/crates/sable-core/src/search/tests/updates.rs
++++ b/crates/sable-core/src/search/tests/updates.rs
+@@ -3,7 +3,9 @@ use std::collections::HashSet;
+ use matrix_sdk::deserialized_responses::{
+     AlgorithmInfo, DecryptedRoomEvent, EncryptionInfo, TimelineEvent, VerificationState,
+ };
++use matrix_sdk::ruma::events::AnySyncTimelineEvent;
+ use matrix_sdk::ruma::room_version_rules::RedactionRules;
++use matrix_sdk::ruma::serde::Raw;
+ use matrix_sdk::ruma::{event_id, room_id, user_id};
+ use matrix_sdk::test_utils::mocks::MatrixMockServer;
+ use matrix_sdk_test::async_test;
+@@ -234,6 +236,70 @@ async fn test_pending_edits_are_validated_after_restart() {
+     assert_eq!(restored.store().pending_edits().await, 0);
+ }
+ 
++/// The key of a page has come, and the cache hasn't decrypted what it held of the room yet.
++async fn edit_beside_an_unreadable_original(events: Vec<TimelineEvent>) -> Vec<String> {
++    let server = MatrixMockServer::new().await;
++    let client = server.client_builder().build().await;
++    let room = room_id!("!updates:localhost").to_owned();
++    let (_room, cache, _handles) = empty_cache(&server, &client, &room).await;
++    let unreadable: Raw<AnySyncTimelineEvent> = serde_json::from_value(json!({
++        "type": "m.room.encrypted", "event_id": "$original", "sender": "@kris:localhost",
++        "origin_server_ts": 1000, "content": {
++            "algorithm": "m.megolm.v1.aes-sha2", "sender_key": "x", "device_id": "x",
++            "session_id": "late", "ciphertext": "x"
++        }
++    }))
++    .unwrap();
++    server
++        .sync_room(
++            &client,
++            matrix_sdk_test::JoinedRoomBuilder::new(&room).add_timeline_event(unreadable),
++        )
++        .await;
++    let held = loop {
++        if let Some(held) = cache.find_event(event_id!("$original")).await.unwrap() {
++            break held;
++        }
++        tokio::task::yield_now().await;
++    };
++    assert!(held.kind.is_utd());
++    let index = MessageIndex::new();
++    for event in events {
++        index
++            .ingest_with(&room, vec![event], &cache, &RedactionRules::V11, true)
++            .await
++            .unwrap();
++    }
++    assert_eq!(index.store().pending_edits().await, 0);
++    ["original", "edited"]
++        .into_iter()
++        .filter(|word| !in_room(&index, &room, word, 10, 0).is_empty())
++        .map(ToOwned::to_owned)
++        .collect()
++}
++
++#[async_test]
++async fn test_an_edit_is_kept_while_the_cache_cannot_read_its_original() {
++    let (original, edit) = (encrypted(&original()), encrypted(&edit()));
++    assert_eq!(
++        edit_beside_an_unreadable_original(vec![original.clone(), edit.clone()]).await,
++        ["edited"]
++    );
++    assert_eq!(
++        edit_beside_an_unreadable_original(vec![edit, original]).await,
++        ["edited"]
++    );
++}
++
++#[async_test]
++async fn test_an_edit_by_somebody_else_is_no_edit_of_an_unreadable_original() {
++    let theirs = changed(&edit(), "sender", json!("@troll:localhost"));
++    assert_eq!(
++        edit_beside_an_unreadable_original(vec![encrypted(&original()), encrypted(&theirs)]).await,
++        ["original"]
++    );
++}
++
+ #[async_test]
+ async fn test_redacting_a_pending_edit_before_restart_keeps_the_original() {
+     let server = MatrixMockServer::new().await;
