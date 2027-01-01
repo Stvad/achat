@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
+import type {OwnExtension} from '@/chat/api'
 import {inTime, SOON_MS} from './inTime'
 
 /** Reads something about each of these, again when they're others, or for another `version`. Undefined until all of it is there, and null for what
@@ -34,6 +35,12 @@ export const useAgreed = (id: string | undefined): string | null | undefined => 
   const hash = id === undefined ? null : own.agreedHash(id)
   const codes = useCodes(hash === null ? [] : [hash])
   return codes && (hash === null ? null : codes.get(hash) ?? null)
+}
+/** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
+export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {
+  const {own} = useExtensions()
+  const all = JSON.stringify(on.map(({roomId, eventId}) => [roomId, eventId]))
+  useEffect(() => void own.ofRooms.look((JSON.parse(all) as [string, string][]).map(([roomId]) => roomId)), [own, all])
 }
 /** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])

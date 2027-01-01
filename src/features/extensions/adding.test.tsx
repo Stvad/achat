@@ -102,6 +102,9 @@ it('begins with what it is where somebody sent it, all of its code and the warni
   expect(page.querySelector('h3')!.textContent).toBe('“Quiet”')
   expect(page.textContent).toContain('What its author saysHides the noise.')
   expect(page.textContent).toContain('From a message ofAnn@ann:x')
+  expect(page.querySelector('pre'), 'folded, with how much it is').toBeNull()
+  expect(page.textContent).toContain('All of its code, 3 lines, 75 B')
+  await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   const [turnOn, ...warnings] = [button('Turn on'), page.querySelector('.danger')!, [...page.querySelectorAll('.error')].find(({textContent}) => textContent!.includes('can’t tell who wrote this'))!]
   warnings.forEach(warning => expect(warning.compareDocumentPosition(turnOn) & Node.DOCUMENT_POSITION_FOLLOWING, 'before the button').toBeTruthy())
@@ -117,6 +120,9 @@ it('begins with the text box where the person writes it, or had begun to change 
   await press('Change the code')
   await type(`${CODE}\n// not so`)
   await press('Leave it as it was')
+  expect(page.querySelector('pre'), 'folded, with how much it is').toBeNull()
+  expect(page.textContent).toContain('All of its code, 3 lines, 75 B')
+  await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   await press('Change the code')
   await type(`${CODE}\n// mine`)
@@ -263,6 +269,7 @@ const edit = async () => {
   await press('Change the code')
   await type(EDITED)
   await press('Next')
+  await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(EDITED)
 }
 it('turns on and offers what’s shown, also after somebody changed it', async () => {
@@ -584,6 +591,7 @@ describe('long code that isn’t added yet', () => {
     await clock.pass(10)
     expect(JSON.stringify([...drafts.saved('extension')]).length, 'what the person decided needs room there, too').toBeLessThan(200)
     await again()
+    await press('Show its code')
     expect(page.querySelector('pre')!.textContent).toBe(LONG)
     expect(page.textContent).toContain('From a message ofAnn@ann:x')
     await press('Change the code')
@@ -612,6 +620,7 @@ describe('long code that isn’t added yet', () => {
     await type(`${CODE}\n${'x\u200b\n'.repeat(1001)}`)
     await press('Next')
     expect(page.textContent).toContain('1,001 characters in it can’t be seen, and are shown by their numbers')
+    await press('Show its code')
     expect([page.querySelectorAll('mark').length, page.querySelector('pre')!.textContent.split('\u200b').length]).toEqual([0, 1002])
     await act(async () => watched.forEach(come => come()))
     expect(page.querySelectorAll('mark')).toHaveLength(1001)

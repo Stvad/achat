@@ -72,6 +72,7 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
   expect(page.textContent).toContain('They see that you added it, and not that it’s from a message of Ann.')
   expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
+  await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')

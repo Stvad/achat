@@ -127,7 +127,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {isOn && state.kind !== 'own' && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
       {!hasNewer && <Taking key={extension.eventId} roomId={roomId} extension={extension} offered={isOn && !extensions.own.asking() && isCopy && name && encrypted && source === shown.code.source ? {name, source, version: shown.code.version} : null} />}
       {problem && <p className={problem instanceof Larger ? 'quiet' : 'error'} role="alert">{problem.message} <button className="chip" onClick={() => void load(problem instanceof Larger ? problem.size : LARGE)}>{problem instanceof Larger ? 'Get it' : 'Try again'}</button></p>}
-      {source === null ? !problem && <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the last version that you know'} />}<Code source={source} /></>}
+      {source === null ? !problem && <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the last version that you know'} />}<Code source={source} isFolded /></>}
       {hasNewer ? (
         <div className="newer" role="status">
           <p>This changed while you were looking. What you see isn’t what the conversation has now.</p>
@@ -213,7 +213,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
             <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
             <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}
-          <Code source={source} />
+          <Code source={source} isFolded />
           <Danger />
           <p>This sends the code to the conversation as a message, where everybody can look at it and turn it on for themselves. {staysOff ? 'For you it stays off.' : 'For you it’s on at once.'}</p>
           {error && <p className="error" role="alert">{error}</p>}

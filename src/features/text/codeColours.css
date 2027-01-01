@@ -1,5 +1,5 @@
 /* Mixed with the colour of words, because a theme can bring a light ground on a dark screen, or the other way round. */
-.text pre code {
+.text pre code, pre.coloured {
   --mixed: var(--ink) 40%;
   --code-string: color-mix(in oklab, var(--mixed), light-dark(#2f8f3a, #6fc47a));
   --code-removed: color-mix(in oklab, var(--mixed), light-dark(#d0403a, #f08a7c));

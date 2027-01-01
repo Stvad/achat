@@ -60,6 +60,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
       await look.click()
       await mine.getByRole('button', {name: 'To the end'}).waitFor()
     })
+    await press(mine.getByRole('button', {name: 'Show its code'}).first())
     assert.ok(await shownCode() === code, 'all of the new code is shown')
     await shown()
     await shot(name)

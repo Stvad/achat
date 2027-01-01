@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `ask`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny`, `acorn` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `ask`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -202,7 +202,7 @@ One that achat got stuck with is off only on the device where that happened.
 **A new version** in a message is found by its name (`versions.ts`). The button under the message says "Update", or that the person has this version or a newer one, going by when the server says each was sent. Where nobody knows that it's from the same person, it's never called an update. Where nobody knows which is older, it's called another version. There are two ways to agree to one:
 
 - **In one step**, with only what changed (`compare.ts`), all of the code one press away, and a button that leads back to the conversation. Only if it's surely from whom the one before surely was: an encrypted conversation, a verified sender, and a message that nobody changed. Not from one's own message, which can have pasted code. And only if the person agreed to the code that it's compared with on this device, or something in there would stay unseen.
-- **As something new** in all other cases, with every warning and all of the code. What changed is shown besides.
+- **As something new** in all other cases, with every warning and all of the code, which is folded. What changed is shown besides.
 
 A comparison hides nothing: characters that can't be seen are named as in all of the code, a line that moved is gone in one place and new in the other, and what's left out are only lines that stay, with how many. Where it would show less than all of the code, such as with one very long line, all of the code is shown.
 

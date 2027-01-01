@@ -79,6 +79,8 @@ What it gets and when it may send are rules for honest code, like the closed poi
 
 **Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, [long code](#long-extensions) also in the account, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together. The one exception is [below](#new-versions-without-asking).
 
+**What's on is what the conversation has.** A decision stays when somebody removes the extension from the conversation, because it can come back. So “Your extensions” asks the server what each of these conversations has by now, and leaves out what's gone: otherwise one that was removed and offered again would stand there twice, both of them on. Without an answer it shows what was decided.
+
 The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. An off holds until someone who knew of it turns the extension on. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
 
 From its copy, a device starts extensions at once and without a connection, and switching one off works without one, too. If the account's data is lost, or another app replaced it with something that isn't such a list, a device puts its copy back. A device that was never unlocked has only what was added on it.
@@ -145,7 +147,7 @@ The owner, 2026-12-31: “we probably want to default to files for something ove
 | `import` of 48 MB of functions | 0.7 s | 1.1 s |
 | `import` of one array with 600,000 objects | 2.9 s, four times slower | never: it gives up after 49 s |
 
-- **All of the code is on the page.** Up to about 50,000 rows, some 2 MB, all of it is drawn as well. Of more than that, the browser draws what's near the screen (`content-visibility`), and would take a slow phone seconds otherwise. Tried with code that had never been on the screen: selecting, copying and searching get all of it in Chromium and WebKit, but a screen reader gets nothing of what isn't drawn (Chromium; not tried with VoiceOver). So there, a line for screen readers says to scroll on. It's cut into stretches of 500 lines or 10,000 characters.
+- **All of the code is on the page** once it's unfolded ([below](#reading-the-code)). Up to about 50,000 rows, some 2 MB, all of it is drawn as well. Of more than that, the browser draws what's near the screen (`content-visibility`), and would take a slow phone seconds otherwise. Tried with code that had never been on the screen: selecting, copying and searching get all of it in Chromium and WebKit, but a screen reader gets nothing of what isn't drawn (Chromium; not tried with VoiceOver). So there, a line for screen readers says to scroll on. It's cut into stretches of 500 lines or 10,000 characters.
 - **Code of more than about 10,000 rows scrolls in a box of its own.** Chromium and WebKit both lay out no more than 33,554,432 px, which is 1.7 million rows, and whatever comes after that can't be reached. So the buttons below the code always can. One box has at most about 500,000 rows, and longer code stands in several, each with its number. Above it stands how much there is. A long comparison scrolls in a box as well.
 - **A thousand or more blanks in a row are shown by their number,** such as “3,000,000 spaces”. They would hide what comes after them. Copying gives the blanks themselves.
 - **Where a line is longer than that, a sign of achat's own says that it goes on.** Otherwise the cut would look like the end of the line, and the rest of a comment like code that runs. The cut is beside a word, so a search finds each word, but not a phrase that goes over a cut. Somebody who selects more than the code, such as the whole page, gets a line end at each of these cuts.
@@ -166,6 +168,16 @@ Not taken:
 - **Several entries of the account's data for one extension.** They can't be lost, but each device gets all of them with its first sync, for ever, since Matrix deletes none.
 - **Making it smaller first.** It would save traffic, and then achat had to guard against a small file that becomes an enormous one.
 - **Files for what extensions keep** (`chat.values`, [decision 28](0028-values-that-people-share.md)). A value has 1000 characters at most and changes with a tap. That would be an upload for each tap, and a value would be gone with its file.
+
+### Reading the code
+
+The owner, 2027-01-01: “the full code for the extension should probably be collapsed by default, both in room and in general settings. That's a lot of text.” And: “for extension code viewer we should show syntax highlighting”.
+
+- **All of the code is folded, one press away,** wherever it stands beside something to decide. What's in sight is how many lines and how much it is, and how many characters in it can't be seen. It's there before anybody can say yes, as before, and what runs is exactly that.
+- **It isn't folded where it stands for a comparison** that can't be made, or that somebody has still to wait for. Comparisons themselves stay as they are: they're short, and what an update is about.
+- **The colours go by what the language says,** from a parser for JavaScript (`colourCode.ts`, with Acorn, on a thread of its own). highlight.js, which colours messages, guesses. Tried: after `if (x) /[/*]/` it shows code that runs as a comment. That's wrong where somebody reads code to decide whether it may run. Acorn guesses in one place, too, whether a slash divides or begins a regular expression, and was wrong after a name `of`. So here its parser decides that. TypeScript's own parser checks it in a random test. Code that the parser can't read has no colours.
+- **Not by `codeColoursFacet`,** because an extension could give the next one's code colours that mislead.
+- **Up to 500,000 characters,** and only near the screen, because each coloured word is an element. Longer code stays plain. Measured on a cloud machine in Node: 0.9 million characters take the parser 0.1 s.
 
 ## The owner's answers
 
