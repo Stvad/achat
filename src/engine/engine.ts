@@ -2,7 +2,7 @@ import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
-import {noteSearchIndex} from './searchIndex'
+import {noteSearchIndex, startSearchWorker} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
@@ -149,6 +149,7 @@ export const startEngine = (): Engine => {
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
+  let searchWorker: Worker | undefined
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
@@ -170,6 +171,7 @@ export const startEngine = (): Engine => {
     removeEventListener('online', sayOnline)
     document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
+    searchWorker?.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
   }
@@ -208,6 +210,10 @@ export const startEngine = (): Engine => {
         if (isNew) handOff() // such as a video that was made smaller meanwhile
       }
       return uploadListeners.forEach(listener => listener(upload))
+    }
+    if ('searchIndex' in data) {
+      if (!ended) searchWorker = startSearchWorker(data.searchIndex, () => void ask('searchFailed', {kind: 'searchFailed'}).catch(() => {}))
+      return
     }
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {

@@ -902,9 +902,10 @@ export const notificationsOn = async (page, app) => {
   await worker.evaluate(() => {
     const show = self.registration.showNotification.bind(self.registration)
     self.shown = 0
+    self.withSound = []
     self.registration.showNotification = async (...given) => {
       await show(...given)
-      self.shown++
+      self.withSound[self.shown++] = !given[1].silent
     }
   })
   return {
@@ -914,6 +915,8 @@ export const notificationsOn = async (page, app) => {
     /** How many have been shown since, corrected ones too. */
     count: () => worker.evaluate(() => self.shown),
     untilShown: count => until(`${count} to have been shown`, () => worker.evaluate(count => self.shown >= count, count), 30_000), // also once achat has started and heard from the server
+    /** Whether the one after that many came with a sound. What's on the screen doesn't say: achat changes one without a sound, or shows it anew if the browser forgot it. */
+    hadSound: nth => worker.evaluate(nth => self.withSound[nth], nth),
     /** All that are on the screen. */
     now: () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body, tag, silent, data}) => ({title, body, tag, silent, roomId: data?.roomId, threadId: data?.threadId ?? null}))),
     /** What's kept for notifications (public/sw/kept.js). */

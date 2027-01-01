@@ -27,7 +27,7 @@ it('leaves none behind when one is shown again with another number just before i
   await phone.push({eventId: '$one', ...text('one')})
   await phone.push({eventId: '$two', ...text('two')})
   await wait(15_000)
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
   await wait(50)
   const read = phone.read([room(0)])
@@ -102,7 +102,7 @@ it.each([true, false])('leaves a message that is being shown for long while the 
   const read = phone.read([room(0)])
   await wait(10_000)
   await Promise.all([second, read])
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
 })
 
@@ -320,7 +320,7 @@ it('takes down nothing that has come since the app looked', async () => {
   expect(onScreen(phone)[0][1]).toContain('two')
 })
 
-it('shows none while achat is on the screen where the browser asks for none, and takes down what would lack the message', async () => {
+it('shows none for the open chat where the browser asks for none, and takes down what would lack the message', async () => {
   const windows = []
   for (const isAndroid of [true, false]) {
     windows.length = 0
@@ -334,7 +334,7 @@ it('shows none while achat is on the screen where the browser asks for none, and
   }
 })
 
-it('shows one for every push where the browser wants that, also while achat is on the screen', async () => {
+it('shows one for every push where the browser wants that, also for the open chat', async () => {
   const safari = device({isQuiet: false, windows: [{visibilityState: 'visible'}]})
   await safari.push(text('one'))
   expect([safari.history.length, safari.shown.size]).toEqual([1, 0])
@@ -401,7 +401,7 @@ it('takes down only what was tapped, not a message that came before achat was up
   void phone.tap(TAG, undefined, after(1000))
   await phone.push({eventId: '$two', ...text('two')})
   await wait(10_000)
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   const close = vi.fn()
   await phone.tap('', {tag: '', data: null, close})
   expect(close).toHaveBeenCalledOnce()
@@ -418,12 +418,12 @@ it('takes down a reminder that was only just shown so that it’s gone', async (
   }
 })
 
-it('takes down that of a thread while achat is on the screen, also if it can’t be read what was chosen', async () => {
+it('takes down that of a thread while it’s open, also if it can’t be read what was chosen', async () => {
   const windows = []
   const phone = phoneOn({windows})
   await phone.push({threadId: '$t', ...text('one')})
   await wait(5000)
-  windows.push({id: 'page', visibilityState: 'visible'})
+  windows.push({id: 'page', visibilityState: 'visible', open: [{roomId: GROUP, threadId: '$t'}]})
   phone.breakAt('/show')
   await phone.push({threadId: '$t', ...text('two')}, 5000)
   expect([onScreen(phone), phone.shown.size]).toEqual([[], 0])
@@ -467,7 +467,7 @@ it('goes by the database that the page and the service worker share, until someb
 })
 
 describe('while the browser says that achat is on the screen', () => {
-  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
+  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]], ['is from before it could say where', {cantSayWhere: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]], ['isn’t there after all', {pretends: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
     const windows = []
     const phone = phoneOn({windows})
     await phone.push({eventId: '$one', ...text('one')}, 5000)
@@ -492,8 +492,8 @@ describe('while the browser says that achat is on the screen', () => {
     expect(phone.history).toHaveLength(1)
   })
 
-  it('doesn’t wait where nobody is', async () => {
-    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', isLeft: true}]})
+  it.each([['nobody is', {isLeft: true}], ['the page is from before it could say what’s open', {cantSayWhere: true}]])('doesn’t wait where %s', async (_, page) => {
+    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', ...page}]})
     await phone.push({eventId: '$one', ...text('one')}, 50)
     expect(phone.history).toHaveLength(1)
   })
@@ -509,6 +509,114 @@ describe('while the browser says that achat is on the screen', () => {
     const mac = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', isLeft: true}]})
     await mac.push({eventId: '$one', ...text('one')}, 5000)
     expect([mac.history.map(({silent}) => silent), [...mac.shown.values()].map(({title}) => title)]).toEqual([[false], ['Dinner']])
+  })
+})
+
+describe('while somebody uses achat', () => {
+  const [room, thread] = [null, '$t'].map(threadId => ({roomId: GROUP, threadId}))
+  const using = (...open) => ({id: 'page', visibilityState: 'visible', open})
+  const reaction = {threadId: undefined, event: {type: 'm.reaction', content: {'m.relates_to': {rel_type: 'm.annotation', event_id: '$mine', key: '👍'}}}}
+  const invitation = {roomId: '!new:x', room: 'Boats', event: {type: 'm.room.member', content: {membership: 'invite'}}}
+  it.each([
+    ['a room', [room], ['room']],
+    ['a thread over its room', [thread], ['thread']],
+    ['a thread beside its room', [room, thread], ['room', 'thread']],
+    ['another chat', [{roomId: '!other:x', threadId: null}], []],
+    ['a thread of another chat', [{roomId: '!other:x', threadId: '$t'}], []],
+    ['only the list', [], []],
+  ])('leaves out what’s in front of them, and announces everything else with a sound: %s', async (_, open, quiet) => {
+    for (const [what, over] of Object.entries({room: text('one'), thread: {threadId: '$t', ...text('one')}, 'another thread': {threadId: '$u', ...text('one')}, invitation})) {
+      const phone = phoneOn({windows: [using(...open)]})
+      await phone.push(over, 5000)
+      expect(phone.history.map(({silent}) => silent), what).toEqual(quiet.includes(what) ? [] : [false])
+      expect(phone.screen.size, what).toBe(quiet.includes(what) ? 0 : 1)
+    }
+  })
+
+  it('leaves out a reaction only where something of its room is open, because it doesn’t say in which thread it is', async () => {
+    for (const [open, isQuiet] of [[[room], true], [[thread], true], [[{roomId: '!other:x', threadId: null}], false], [[], false]]) {
+      const phone = phoneOn({windows: [using(...open)]})
+      await phone.push(reaction, 5000)
+      expect(phone.screen.size).toBe(isQuiet ? 0 : 1)
+    }
+  })
+
+  it('goes by all windows with somebody in front', async () => {
+    for (const [windows, isQuiet] of [
+      [[using(), using(room)], true], [[{...using(room), isLeft: true}, using()], false], [[{...using(room), isLeft: true}, using(room)], true],
+      [[{...using(room), pretends: true}, using(room)], true], [[using(thread), using()], false],
+    ]) {
+      const phone = phoneOn({windows: windows.map((one, i) => ({...one, id: `page ${i}`}))})
+      await phone.push(text('one'), 5000)
+      expect(phone.screen.size, JSON.stringify(windows)).toBe(isQuiet ? 0 : 1)
+    }
+  })
+
+  it('doesn’t wait for a window in the background', async () => {
+    const phone = phoneOn({windows: [{id: 'back', visibilityState: 'hidden'}, using()]})
+    await phone.push(text('one'), 50)
+    expect(phone.history).toHaveLength(1)
+  })
+
+  it('shows one for every push in Safari, and leaves those that aren’t for what’s open', async () => {
+    const ipad = device({isSafari: true, windows: [using(thread)]})
+    await ipad.push({threadId: '$t', ...text('one')}, 1000)
+    await ipad.push(text('two'), 1000)
+    expect([ipad.history.map(({silent}) => silent), [...ipad.shown.values()].map(({body}) => body)]).toEqual([[true, false], [expect.stringContaining('two')]])
+  })
+
+  it('leaves one about the whole room that says nothing of where, because of what’s in another thread', async () => {
+    const phone = phoneOn({show: 'nothing', windows: [using(room)]})
+    await phone.push({threadId: '$t', ...text('one')}, 5000)
+    await phone.push(text('two'), 5000)
+    expect([onScreen(phone), phone.history.length]).toEqual([[['achat', 'New message']], 1])
+  })
+
+  describe('with “Only that something came”, where the server sends only ids', () => {
+    const only = eventId => ({eventId, threadId: undefined, sender: undefined, event: undefined})
+    const threadOf = eventId => ({$inRoom: null, $inThread: '$t'})[eventId]
+    it.each([
+      ['a room', [room], ['$inRoom']], ['a thread over its room', [thread], ['$inThread']], ['both', [room, thread], ['$inRoom', '$inThread']],
+      ['another chat', [{roomId: '!other:x', threadId: null}], []],
+    ])('goes by where the page says that a message is, and announces what it can’t find: %s', async (_, open, quiet) => {
+      for (const eventId of ['$inRoom', '$inThread', '$unknown']) {
+        const phone = phoneOn({show: 'nothing', windows: [{...using(...open), threadOf}]})
+        await phone.push(only(eventId), 5000)
+        expect(phone.screen.size, eventId).toBe(quiet.includes(eventId) ? 0 : 1)
+      }
+    })
+
+    it('leaves the one that’s there, which can be about another thread', async () => {
+      const windows = []
+      const phone = phoneOn({show: 'nothing', windows})
+      await phone.push(only('$inThread'), 5000)
+      windows.push({...using(room), threadOf})
+      await phone.push(only('$inRoom'), 5000)
+      expect([onScreen(phone), phone.history.length]).toEqual([[['achat', 'New message']], 1])
+    })
+  })
+
+  it('tells achat of each that it shows, which may have been read by then, and leaves the number on the icon to achat', async () => {
+    const page = {...using(), told: []}
+    const phone = phoneOn({windows: [page]})
+    await phone.push(text('one'), 5000)
+    expect(page.told).toEqual([{announced: true}])
+    expect(phone.setAppBadge).not.toHaveBeenCalled()
+  })
+
+  it('doesn’t go by the number of an achat that may not have heard of a message yet, unless the clock was set back', async () => {
+    const phone = phoneOn({windows: [using()]})
+    await phone.push({eventId: '$one', ...text('one')}, 5000)
+    const heardUntil = Date.now()
+    await phone.push({eventId: '$two', ...text('two')}, 5000)
+    const count = async () => {
+      await phone.tell(GROUP, ['$one'], 1, {isSure: true, heardUntil})
+      await wait(2000)
+      return onScreen(phone)[0][1]
+    }
+    expect(await count()).toMatch(/one[^]*two/)
+    vi.setSystemTime(heardUntil - 3_600_000)
+    expect(await count()).not.toContain('one')
   })
 })
 
@@ -623,7 +731,7 @@ describe('in Safari, which keeps several with the same tag', () => {
     for (const {title, body} of phone.history.slice(-2)) expect([title, body]).toEqual(['Dinner (4)', expect.stringMatching(/one[^]*two[^]*three[^]*four/)])
   })
 
-  it('takes down each that was shown while achat is on the screen', async () => {
+  it('takes down each that was shown while the chat is open', async () => {
     const phone = device({isSafari: true, windows: [{visibilityState: 'visible'}]})
     for (const id of ['one', 'two']) await phone.push({eventId: `$${id}`, ...text(id)})
     await wait(100)

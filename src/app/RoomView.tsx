@@ -1,4 +1,5 @@
 import {useEffect, type ReactNode} from 'react'
+import type {ChatApi} from '@/chat/api'
 import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
@@ -34,6 +35,14 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
 const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
   <Over key={`${id}/${argument}`} panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 )
+
+/** Whoever leaves a room or a thread doesn't wait for the message to answer any more, and finds what was there before. A thread that opens beside
+ *  its room leaves that where it is. Not in the text box, which isn't always drawn. */
+const useAnswerUntilLeft = (chat: ChatApi, roomId: string, threadId: string | null, isThere: boolean) => useEffect(() => {
+  if (!isThere) return
+  const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
+  return () => { if (composers.read(roomId).answers !== null) composers.finish(roomId) }
+}, [chat, roomId, threadId, isThere])
 
 export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
   const chat = useChat()
@@ -78,15 +87,12 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
     void (eventId && !saysWhere({panel, threadId}) ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
   }, [chat, jump, roomId, threadId, panel, argument, asked, arrived, toWrite])
-  // Whoever leaves doesn't wait for the message to answer any more, and finds what was there before. Here, because the text box isn't always drawn.
-  useEffect(() => () => {
-    const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
-    if (composers.read(roomId).answers !== null) composers.finish(roomId)
-  }, [chat, roomId, threadId])
-  const isPassing = leadsOn({panel, argument})
-  const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
   const isUnder = threadId !== null && !beside
+  useAnswerUntilLeft(chat, roomId, null, !isUnder)
+  useAnswerUntilLeft(chat, roomId, threadId, threadId !== null)
+  const isPassing = leadsOn({panel, argument})
+  const way = wayBack(roomId, threadId, around)
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
   const found = panels.find(({id}) => id === panel)

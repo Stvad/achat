@@ -22,7 +22,7 @@ const textOf = ({body, isFormatted, isReply}) => describe('m.room.message', {msg
 
 fuzz('nobody can write what looks like a message of someone else', 400, fc.property(fc.array(message, {minLength: 1, maxLength: 8}), all => {
   const messages = all.map(({name, ...one}) => ({who: nameOf(name) || '@x:x', text: textOf(one)}))
-  const {body} = toBody(messages.reduce(addMessage, []), true)
+  const body = toBody(messages.reduce(addMessage, []), true)
   const writers = messages.map(({who}) => who)
   /** Also as it is once Android has taken away what can't be seen in a name. */
   const saysWho = (seen, who) => [`${who}: `, onAndroid(`${who}: x`)[0].slice(0, -1)].some(begins => seen.startsWith(begins)) || [who, ...onAndroid(who)].some(name => seen.trimEnd().endsWith(` from ${name.trimEnd()}`))
@@ -59,15 +59,15 @@ fuzz('whatever is quoted says so on each line, and nothing else does', 300, fc.p
 }))
 
 const letters = fc.array(fc.constantFrom('a', 'bcd', ' ', '\n', '\n\n', 'x'.repeat(50), '“', 'words '.repeat(9)), {minLength: 1, maxLength: 25}).map(parts => `y${parts.join('')}`)
-fuzz('as much is shown as fits on a phone, of the newest first, and it’s known how many that is', 300, fc.property(fc.array(letters, {minLength: 1, maxLength: 6}), fc.boolean(), (bodies, named) => {
+fuzz('as much is shown as fits on a phone, of the newest first', 300, fc.property(fc.array(letters, {minLength: 1, maxLength: 6}), fc.boolean(), (bodies, named) => {
   const bare = text => text.replace(/[\s\u200E…”]/g, '')
   const messages = bodies.map((body, i) => ({who: `P${i}`, text: `${i}#${textOf({body, isFormatted: false})}`}))
-  const {body, shown} = toBody(messages, named)
+  const body = toBody(messages, named)
   const rows = body.split('\n')
   expect(rows.reduce((sum, row) => sum + Math.max(1, Math.ceil(row.replace(/\u200E |[…”]/g, '').length / 40)), 0)).toBeLessThanOrEqual(10)
   const seen = messages.filter((_, i) => body.includes(`${i}#`))
-  expect(seen).toEqual(messages.slice(-shown))
-  expect(shown).toBeGreaterThan(0)
+  expect(seen.length).toBeGreaterThan(0)
+  expect(seen).toEqual(messages.slice(-seen.length))
   // All but the oldest of them are there to the last letter.
   for (const {text} of seen.slice(1)) expect(bare(body.replace(/^(\u200E )+/gm, ''))).toContain(bare(text))
   if (body.includes('…')) expect(rows.length, 'no empty lines where something is missing').toBe(rows.filter(bare).length)

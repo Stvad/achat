@@ -531,7 +531,7 @@ const handleReminder = async ({id}) => {
   // In a group, anyone can take the group's name.
   const saysWho = title => !!room.person && words.nameOf(title) === said.who
   const saying = said
-    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
+    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where))}
     : {title: where || 'achat', body: 'Reminder about a message'}
   const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
   const options = {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)}
@@ -545,9 +545,15 @@ const handleReminder = async ({id}) => {
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.notes.openWindows()
-/** Whether somebody is looking at achat. That a window is visible isn't enough: it can be on a computer that was left alone, and Chrome on Android calls
- *  one visible that never came up. */
-const isLookedAt = async () => (await openWindows()).some(self.notes.isVisible) && await self.isSeen()
+/** Whether something is in one of these places. Without a `threadId` it can be anywhere in its room. */
+const isIn = ({roomId, threadId}, places) => places.some(place => place.roomId === roomId && (threadId === undefined || threadId === place.threadId))
+/** The same for a push. One with only ids, as where the person wants to see that something came and no more, doesn't say in which thread it is. Nor
+ *  does one about a reaction, but that's taken for seen with anything of its room. */
+const isPushIn = async (push, places) => {
+  if (push.threadId !== undefined || isReaction(push) || !isIn(push, places)) return isIn(push, places)
+  const threadId = await self.threadOf(push)
+  return threadId !== undefined && isIn({...push, threadId}, places)
+}
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */
@@ -623,7 +629,7 @@ const openText = async ({fetching, look, from, roomId}) => {
   const soon = await untilReadable(look, from, from + PATIENT_MS, roomId)
   if (soon.later !== null) return soon
   const looking = untilReadable(look, from, from + FOLLOW_MS, roomId)
-  if (await isLookedAt()) return looking // it isn't asleep, and takes the notification down
+  if (await self.openPlaces()) return looking // somebody is there, so it isn't asleep
   let fetched
   const asking = fetching(true).then(more => {
     fetched = more.fetched
@@ -723,13 +729,14 @@ const surelyKnownOf = async (roomId, until) => {
   return known.isUnsure ? knownOf(roomId, until) : known
 }
 
-/** What a notification says, by its data: as many of its messages as aren't read yet, and how many there are, unless all can be seen. */
+/** What a notification says, by its data: as many of its messages as aren't read yet, and how many there are. Also if all can be seen once it's
+ *  opened up, because somebody sees it folded first. */
 const sayingOf = ({heading, titled, lines, count, show, had, mentionedAt, reactions, about}) => {
   const {newest, toBody, reactedWith} = self.words
   if (reactions) return {title: heading, body: [reactedWith(reactions, titled), about].filter(Boolean).join('\n')}
   const unread = newest(lines, count)
-  const {body, shown} = toBody(unread, unread.some(({who}) => who !== titled), mentionedAt > had - count ? ['You were mentioned'] : [])
-  return {title: isOpen(show) && count > (self.onScreen.opensUp ? Math.max(shown, 1) : 1) ? `${heading} (${count})` : heading, body}
+  const body = toBody(unread, unread.some(({who}) => who !== titled), mentionedAt > had - count ? ['You were mentioned'] : [])
+  return {title: isOpen(show) && count > 1 ? `${heading} (${count})` : heading, body}
 }
 
 /** How many are unread where a notification is about, and which messages that includes, by what the app kept of its room (`KnownCounts` in
@@ -908,19 +915,20 @@ const give = async (tag, data, options) => {
   await ifForgotten(tag, shownAt, show) // only now, or an older one that gets over this one meanwhile would stay
 }
 
-/** Whether somebody has the room or the thread of this one open. */
-const isBeingRead = ({roomId, threadId}, reading) => roomId === reading?.roomId && (!threadId || threadId === reading.threadId)
 /** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
- *  those of what somebody is `reading`: they're taken down any moment. */
-const miscounted = async ({isSure, reading}, done) => {
+ *  those of what somebody is `reading` (a list, and one place or null from an older page): they're taken down any moment. If it `isSure`, achat has heard
+ *  of all that came before `heardUntil`, or for an older page, of all. */
+const miscounted = async ({isSure, heardUntil = Infinity, reading}, done) => {
+  const places = [reading ?? []].flat()
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
     const [{tag}, data] = [one, newestOf(one)]
-    if (!data?.had || done.has(tag) || coming.has(tag) || isBeingRead(data, reading)) continue
+    if (!data?.had || done.has(tag) || coming.has(tag) || isIn(data, places)) continue
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     // Right after a start, the app hears of what's new in threads only one after the other.
-    const count = unreadOf(data, known, isSure && data.threadId === null)
+    const isHeard = !(data.cameAt >= heardUntil && data.cameAt <= Date.now()) // the clock can be set back
+    const count = unreadOf(data, known, isSure && data.threadId === null && isHeard)
     // What says too much by now isn't shown again. The app takes it down, as it does with what was read.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
@@ -1043,18 +1051,20 @@ const handleMessage = async push => {
   let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
-    const inUse = await isLookedAt()
+    const places = await self.openPlaces()
+    const isOpenThere = await isPushIn(push, places ?? [])
+    const tagIf = isExact => (isAboutReaction ? reactionTag(roomId, isExact && reactedTo(push)) : tagOf(roomId, isExact ? push.threadId : undefined))
+    if (isOpenThere && self.onScreen.needsNoneWhileVisible) {
+      wasOpen = true
+      const tag = tagIf(true)
+      return tag === roomId ? undefined : takeDown(tag) // it would lack this message. One for the whole room stays, because it can be about other threads.
+    }
     const actions = isAboutReaction || isInvitation(push) ? [] : [REPLY]
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId, until)
       const {room, show, onlyCertain} = known
-      const tagIf = isExact => (isAboutReaction ? reactionTag(roomId, isExact && reactedTo(push)) : tagOf(roomId, isExact ? push.threadId : undefined))
-      if (inUse && self.onScreen.needsNoneWhileVisible) {
-        wasOpen = true
-        return takeDown(tagIf(isOpen(show) || known.isUnsure)) // it would lack this message
-      }
       const tag = tagIf(isOpen(show))
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
@@ -1069,23 +1079,26 @@ const handleMessage = async push => {
       const sounded = Math.max(lastSound('sounded'), isAboutReaction ? lastSound('buzzed') : 0)
       // All invitations together make one, and quiet nothing else.
       const invited = isInvitation(push) ? lastSound('invited', true) : 0
-      const isSilent = inUse || room.look?.silent === true || isRepeated || now - Math.max(sounded, invited) < QUIET_MS
+      const isSilent = isOpenThere || room.look?.silent === true || isRepeated || now - Math.max(sounded, invited) < QUIET_MS
       data[isAboutReaction ? 'buzzed' : 'sounded'] = isSilent ? sounded : now
       // A message in the room takes the invitation's place, and then this one still has to be known.
       if (isInvitation(push)) data.invited = isSilent ? invited : now
       else if (last?.invited) data.invited = last.invited
       data.nth = (last?.nth ?? 0) + 1 // not the time: a clock can be set back
+      data.cameAt = now
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
       const after = await knownOf(roomId, until)
       // Signed out, or chose to see less, while it was being put together. If either couldn't be read, it says the least already, or what was right.
       const isOutdated = !known.isUnsure && !after.isUnsure && wanted(after) !== wanted(known)
-      // On screen the app shows the message itself, and how many are unread. A newer one stays.
+      // Where it's open the app shows the message itself. A newer one stays. And while somebody is there, the app sets the number on its icon.
       if (after.isUnsure) lookAgain(tag, data)
-      if (isOutdated || inUse) await takeDown(tag, data.arrived)
-      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
-      if (!isOutdated) return
+      if (isOutdated || isOpenThere) await takeDown(tag, data.arrived)
+      else if (!places && show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
+      if (isOutdated) continue
+      if (places && !isOpenThere) await self.notes.tellPages({announced: true}) // it can have been read by now, and nothing else tells achat to look
+      return
     }
   })
   const noted = noteShown(wasOpen)

@@ -2,6 +2,16 @@
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 
+it('finds messages although the worker with the index didn’t load at first', async () => {
+  const {bob, roomId, phone, open} = await people()
+  phone.searchWorkers.failing = 1
+  const {chat, untilBobKnowsIt} = await open()
+  await untilBobKnowsIt()
+  await bob.sendTextMessage(roomId, 'We take the canoe')
+  await soon(async () => expect((await chat.search.messages('canoe', {roomId})).found.map(({body}) => body)).toEqual(['We take the canoe']))
+  expect(phone.searchWorkers.failing).toBe(0)
+})
+
 it('says when a search may find something else, also when there are as many messages as before', async () => {
   const {bob, roomId, open} = await people()
   const {chat, untilBobKnowsIt} = await open()
