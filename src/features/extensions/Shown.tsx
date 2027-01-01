@@ -1,44 +1,47 @@
-import {memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode} from 'react'
+import {memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
-import {inMB, MOST_IN_FILE} from '../../../shared/codeFile'
-import {countLines, countUnseen, inStretches, MOST_MARKS, seen, type Stretch} from './code'
+import {checkSize} from '../../../shared/codeFile'
+import {useNearView} from '../useNearView'
+import {countLines, countUnseen, inMarkedStretches, inStretches, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
-export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
+export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i} data-is={part.is}>{part.name}{part.endsLine && '\n'}</mark>))
 const MOST_OF_ERROR = 300
 /** In characters. With more, a text box takes too long for each letter. */
 const MOST_TO_TYPE = 1_000_000
 
-/** With `isLater`, characters that can't be seen are marked once it comes into sight. Until then they're on the page as they are, like everything else. */
-const Drawn = ({stretch: {text, rows}, isLater}: {stretch: Stretch; isLater: boolean}) => {
-  const box = useRef<HTMLSpanElement>(null)
-  const [isNear, setNear] = useState(!isLater)
-  useEffect(() => {
-    if (!isLater) return
-    const watching = new IntersectionObserver(seen => setNear(seen.at(-1)!.isIntersecting))
-    watching.observe(box.current!)
-    return () => watching.disconnect()
-  }, [isLater])
-  return <span ref={box} className="stretch" style={{containIntrinsicBlockSize: `auto ${rows}lh`}}>{isNear ? <Theirs text={text} /> : text}</span>
+const Box = ({stretch: {rows, goesOn}, box, children}: {stretch: Stretch; box?: Ref<HTMLSpanElement>; children: ReactNode}) => (
+  <span ref={box} className="stretch" data-goes-on={goesOn || undefined} style={{containIntrinsicBlockSize: `auto ${rows}lh`}}>{children}</span>
+)
+/** Its characters that can't be seen are marked once it comes near the screen. Until then they're on the page as they are, like everything else. It stays so
+ *  afterwards, or what somebody has selected would be lost. */
+const MarkedLater = ({stretch}: {stretch: Stretch}) => {
+  const [box, isNear] = useNearView<HTMLSpanElement>()
+  return <Box stretch={stretch} box={box}>{isNear ? <Theirs text={stretch.text} /> : stretch.text}</Box>
 }
-/** Each stretch is a box, and browsers put a line end between two boxes. In the middle of a line that would be other code. */
+/** Each stretch is a box, and browsers put a line end between two boxes. In the middle of a line that would be other code. Marks are copied as what they stand for. */
 const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
   const chosen = getSelection()
   const range = chosen?.rangeCount === 1 ? chosen.getRangeAt(0) : null
   if (!range || !event.currentTarget.contains(range.commonAncestorContainer)) return
-  event.clipboardData.setData('text/plain', range.cloneContents().textContent)
+  const copied = range.cloneContents()
+  copied.querySelectorAll<HTMLElement>('mark[data-is]').forEach(mark => { mark.textContent = mark.dataset.is! })
+  event.clipboardData.setData('text/plain', copied.textContent)
   event.preventDefault()
 }
 
-/** All of it is on the page, for searching and copying, too, and nothing can hide for not being there. But the browser draws only what's near the screen. */
+/** All of it is on the page, for searching and copying, too. But the browser draws only what's near the screen. */
 export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
-  const [stretches, unseen] = useMemo(() => [inStretches(source), countUnseen(source)], [source])
+  const {stretches, unseen, lines} = useMemo(() => {
+    const unseen = countUnseen(source)
+    return {unseen, lines: countLines(source), stretches: unseen > MOST_MARKS ? inMarkedStretches(source) : inStretches(source)}
+  }, [source])
   return (
     <figure>
-      <figcaption>{title}, {countLines(source)} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}</figcaption>
-      <pre onCopy={copyAsItIs}>{stretches.map((stretch, i) => <Drawn key={i} stretch={stretch} isLater={unseen > MOST_MARKS} />)}</pre>
+      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}</figcaption>
+      <pre onCopy={copyAsItIs}>{stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}</pre>
     </figure>
   )
 })
@@ -98,23 +101,35 @@ export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => {
   const [problem, setProblem] = useState('')
+  /** A file can take a while to be there. It's for nothing once somebody has gone on without it. */
+  const reading = useRef<object | null>(null)
+  useEffect(() => () => { reading.current = null }, [])
+  const mayReplace = () => !source.trim() || confirm('Put something else in the place of the code that’s here?')
   const change = (next: string) => {
+    reading.current = null
     setProblem('')
     onChange(next)
   }
   const isLong = source.length > MOST_TO_TYPE
   const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const [pasted, {selectionStart, selectionEnd}] = [event.clipboardData.getData('text/plain'), event.currentTarget]
+    const [pasted, {value, selectionStart, selectionEnd}] = [event.clipboardData.getData('text/plain'), event.currentTarget] // its `value` counts line ends as it does
     if (pasted.length <= MOST_TO_TYPE) return
     event.preventDefault()
-    change(source.slice(0, selectionStart) + pasted + source.slice(selectionEnd))
+    change(value.slice(0, selectionStart) + pasted + value.slice(selectionEnd))
   }
   const read = async (file: File) => {
-    if (file.size > MOST_IN_FILE) return setProblem(`This is too long: ${inMB(file.size, Math.ceil)}, and ${inMB(MOST_IN_FILE)} is the most.`)
+    const now = reading.current = {}
+    const isCurrent = () => reading.current === now
     try {
-      change(everyCharacterOf(new Uint8Array(await file.arrayBuffer())))
+      checkSize(file)
+    } catch (why) {
+      return setProblem((why as Error).message)
+    }
+    try {
+      const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
+      if (isCurrent() && mayReplace()) change(code)
     } catch {
-      setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
+      if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
     }
   }
   return (
@@ -128,7 +143,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
           event.target.value = '' // or the same one couldn't be taken again after a change
           if (file) void read(file)
         }} /></label>
-        {isLong && <button className="chip" onClick={() => change('')}>Begin anew</button>}
+        {isLong && <button className="chip" onClick={() => { if (mayReplace()) change('') }}>Begin anew</button>}
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
     </>

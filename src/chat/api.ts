@@ -4,15 +4,13 @@ import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
-import type {Following} from '@/engine/engine'
-import type {Fetching} from './codeFiles'
+import type {Fetching, Following} from './codeFiles'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
-export type {Following} from '@/engine/engine'
-export type {Fetching} from './codeFiles'
+export type {Fetching, Following} from './codeFiles'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
@@ -1063,6 +1061,8 @@ export interface ChatApi {
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
     /** What its message says of it, without the code, which can be a large file. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
+    /** Whether the server says that it doesn't have its file any more. */
+    isLost(roomId: string, extension: RoomExtension): Promise<boolean>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
@@ -1080,7 +1080,7 @@ export interface ChatApi {
     /** Whether exactly this code is there, as far as can be known without fetching it. */
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. */
-    save(at: string, source: string): Promise<void>
+    save(at: string, source: string, following?: Following): Promise<void>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */

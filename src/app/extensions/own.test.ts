@@ -1,5 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {Another, Refused} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
+import {Larger} from '../../../shared/codeFile'
 import {forgetExtensions} from './code'
 import {isOn} from './merge'
 import {createAccount} from './own.testing'
@@ -1229,13 +1231,13 @@ describe('new versions in a conversation that needn’t ask', () => {
     const {page, device} = await taking()
     const {load} = account.chat.roomExtensions
     let answer = () => {}
-    vi.spyOn(account.chat.roomExtensions, 'load').mockImplementation(async (...given) => {
+    const asked = vi.spyOn(account.chat.roomExtensions, 'load').mockImplementation(async (...given) => {
       await new Promise<void>(resolve => { answer = resolve })
       return load(...given)
     })
     page.own.ofRooms.run(ROOM, [version(2)])
-    await new Promise(resolve => setImmediate(resolve))
     expect(state(page, 2), 'it doesn’t ask meanwhile').toBe('starting')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled())
     page.own.ofRooms.taking.stop(ROOM, version(2))
     answer()
     await settle()
@@ -1826,14 +1828,11 @@ describe('long code, which the account has as a file', () => {
     const save = vi.spyOn(account.chat.ownExtensions, 'save').mockReturnValueOnce(new Promise(() => {}))
     await own.put({...put(LONG), name: 'Long'}, 'one')
     await own.put({...put(`${LONG}2`), name: 'Longer'}, 'two')
-    const pass = async () => {
-      for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
-    }
-    await pass()
-    expect([save.mock.calls.length, account.server.lists.at(-1)]).toEqual([1, null])
-    await vi.advanceTimersByTimeAsync(15 * 60_000)
-    await pass()
-    expect(account.server.lists.at(-1)!.items.map(({id}) => id)).toContain('two')
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(account.server.lists.at(-1)).toBeNull()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    await vi.waitFor(() => expect(account.server.lists.at(-1)?.items.map(({id}) => id)).toContain('two'))
+    expect(save.mock.calls[0][2]!.signal!.aborted, 'or two would go at once').toBe(true)
   })
 
   it('isn’t uploaded again by itself over a phone’s own connection if it’s large, but a new one of theirs is', async () => {
@@ -1850,6 +1849,91 @@ describe('long code, which the account has as a file', () => {
     vi.stubGlobal('navigator', {...navigator, connection: {type: 'wifi'}})
     await device.open()
     expect(account.server.lost.size).toBe(0)
+  })
+
+  const LARGE = `long ${'x'.repeat(5_000_000)}`
+  const over = (type: 'cellular' | 'wifi') => vi.stubGlobal('navigator', {...navigator, connection: {type}})
+  /** As the chat does: above `most`, only the size is known. */
+  const loadsLarge = () => vi.spyOn(account.chat.ownExtensions, 'load').mockImplementation(async ({at}, {most = Infinity} = {}) => {
+    const source = account.server.code.get(at)!
+    if (source.length > most) throw new Larger(source.length)
+    return source
+  })
+
+  it('comes by itself to another device that agreed to the list, but not over a phone’s own connection if it’s large', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LARGE), name: 'Large'}, 'one')
+    await settle()
+    const load = loadsLarge()
+    over('cellular')
+    const first = await tablet.open()
+    expect([first.own.state('one').kind, load.mock.calls.every(([, following]) => following!.most === 5_000_000)]).toEqual(['missing', true])
+    over('wifi')
+    expect((await tablet.open()).own.state('one').kind).toBe('on')
+  })
+
+  it('isn’t fetched for somebody who hasn’t looked at it or has it off, until they want to see it', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LARGE), name: 'Large'}, 'one')
+    await settle()
+    const load = loadsLarge()
+    const another = await account.createDevice().open()
+    await another.own.accept(another.own.asking()!, new Set())
+    await settle()
+    const isAsked = () => load.mock.calls.every(([, following]) => following!.most === 5_000_000)
+    expect([another.own.state('one').kind, isAsked()]).toEqual(['new', true])
+    ;(await phone.open()).own.turnOff('one')
+    await settle()
+    const {own} = await tablet.open()
+    expect([own.state('one').kind, isAsked()]).toEqual(['off', true])
+    expect(await own.get(shownIn({own}), {most: 6_000_000})).toBe(LARGE)
+    expect(own.hasCode(shownIn({own}).hash)).toBe(true)
+  })
+
+  it('isn’t fetched again and again if the server has something else for it', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    const load = vi.spyOn(account.chat.ownExtensions, 'load').mockRejectedValue(new Another())
+    await tablet.open()
+    const {length} = load.mock.calls
+    await account.tell()
+    await settle()
+    expect([length, load.mock.calls.length]).toEqual([1, 1])
+  })
+
+  it('isn’t fetched again and again if the device has no room for it', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LARGE), name: 'Large'}, 'one')
+    await settle()
+    const load = loadsLarge()
+    const {own} = await (async () => {
+      const opening = tablet.open()
+      const {open} = caches
+      vi.stubGlobal('caches', {...caches, open: async (name: string) => ({...await open(name), put: async () => { throw new Error('QuotaExceededError') }})})
+      return opening
+    })()
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const whole = () => load.mock.calls.filter(([, following]) => following!.most === undefined).length
+    expect([own.state('one').kind, whole()]).toEqual(['missing', 1])
+    for (let i = 0; i < 5; i++) {
+      await account.tell()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+    }
+    expect(whole()).toBe(1)
+  })
+
+  it.each([['it’s large and goes over a phone’s own connection', LARGE, new Error('The connection was lost.')], ['the server will never take it', LONG, new Refused('Too large.')]])('isn’t uploaded again and again if %s', async (_, source, why) => {
+    over('cellular')
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const save = vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(why)
+    const {own} = await account.createDevice().open()
+    await own.put({...put(source), name: 'Large'}, 'one')
+    for (let i = 0; i < 5; i++) {
+      await settle()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+    }
+    expect([save.mock.calls.length, own.state('one').kind, own.isUntold()]).toEqual([1, 'on', true])
   })
 
   it('isn’t uploaded again while nobody knows whether the server still has it', async () => {
@@ -1873,7 +1957,7 @@ describe('long code, which the account has as a file', () => {
     const opening = phone.open()
     await vi.waitFor(() => expect(there).toHaveBeenCalled())
     ran.push([...phone.ran].filter(source => source === LONG))
-    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
     await opening
     expect(ran).toEqual([[LONG]])
   })

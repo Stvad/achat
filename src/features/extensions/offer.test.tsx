@@ -75,7 +75,7 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
   await press('Offer it')
-  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}]])
+  expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, expect.objectContaining({signal: expect.any(AbortSignal)}) as object]])
   expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')

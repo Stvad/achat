@@ -2,9 +2,9 @@ import {useEffect, useState} from 'react'
 import {useChat, useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
-import {useSettled} from '@/app/settled'
+import {dropSecondTap, useSettled} from '@/app/settled'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
-import {checkSize, LARGE, Larger, sizeOf} from '../../../shared/codeFile'
+import {checkSize, inMB, LARGE, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
@@ -13,7 +13,7 @@ import {inTime, SOON_MS} from './inTime'
 import {AllThatCame, Taking} from './Taking'
 import {useAgreed, useMayChange} from './useCodes'
 import {useIsUnverified} from './useIsUnverified'
-import {Progress, sizeIn, useTransfer} from './transfer'
+import {CalledOff, Progress, useTransfer} from './transfer'
 import {useUnsentCode} from './unsent'
 import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
@@ -49,14 +49,14 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const problem = useStill(failure)
   const {busy, error, attempt} = useAttempt()
   const transfer = useTransfer()
-  /** Without `most`, they've asked for it, however long it is. */
-  const load = async (most?: number, size: number | null = null) => {
+  /** `most` is what they've been told, because by now there can be another version. */
+  const load = async (most: number) => {
     setProblem(null)
     try {
       const had = await inTime(extensions.own.ofRooms.agreedBefore(roomId, extension), SOON_MS).catch(() => null)
       const own = await extensions.approved(roomId, extension)
       const [{code, isLost}, old] = await Promise.all([
-        transfer.follow(size, following => extensions.own.ofRooms.load(chat, roomId, extension, {...following, most})), had && inTime(chat.roomExtensions.look(roomId, {...extension, eventId: had.eventId}), SOON_MS).catch(() => null),
+        transfer.follow(following => extensions.own.ofRooms.load(chat, roomId, extension, {...following, most})), had && inTime(chat.roomExtensions.look(roomId, {...extension, eventId: had.eventId}), SOON_MS).catch(() => null),
       ])
       setShown({extension, code, isLost, before: had && {...had, isNext: had.isLast && !!old && isNextOf(had.hash, old, code)}, approved: own, swapped: await extensions.isSwapped(roomId, extension, code.source, code.version)})
     } catch (e) {
@@ -119,8 +119,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {shown?.isLost && isCopy && !hasNewer && <p><b>The server has lost the code of this one.</b> You still have it, but nobody else can turn it on any more. {mayChange ? <button className="chip" onClick={() => onReplace(source!)}>Offer it again</button> : 'Whoever has it on and may change which extensions this conversation has can offer it again.'}</p>}
       {isOn && state.kind !== 'own' && isCopy && name && <Answering key={source} id={extensions.own.ofRooms.idOf(roomId, extension)} name={name} only={roomId} isOfRoom />}
       {!hasNewer && <Taking key={extension.eventId} roomId={roomId} extension={extension} offered={isOn && !extensions.own.asking() && isCopy && name && encrypted && source === shown.code.source ? {name, source, version: shown.code.version} : null} />}
-      {problem && <p className={problem instanceof Larger ? 'quiet' : 'error'} role="alert">{problem.message} <button className="chip" onClick={() => void load(undefined, sizeIn(problem))}>{problem instanceof Larger ? 'Get it' : 'Try again'}</button></p>}
-      {source === null ? !problem && <p className="quiet">Loading…<Progress transfer={transfer} /></p> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the last version that you know'} />}<Code source={source} /></>}
+      {problem && <p className={problem instanceof Larger ? 'quiet' : 'error'} role="alert">{problem.message} <button className="chip" onClick={() => void load(problem instanceof Larger ? problem.size : LARGE)}>{problem instanceof Larger ? 'Get it' : 'Try again'}</button></p>}
+      {source === null ? !problem && <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the last version that you know'} />}<Code source={source} /></>}
       {hasNewer ? (
         <div className="newer" role="status">
           <p>This changed while you were looking. What you see isn’t what the conversation has now.</p>
@@ -173,7 +173,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
   })
   /** One that somebody else put there meanwhile, which the person has to see before theirs takes its place. */
   const transfer = useTransfer()
-  const [theirs, setTheirs] = useState<ExtensionCode | 'unread' | null>(null)
+  const [theirs, setTheirs] = useState<ExtensionCode | Error | null>(null)
   const add = () => attempt(async () => {
     const now = await chat.roomExtensions.current(roomId)
     const there = now.find(({id}) => id === replacing)
@@ -182,10 +182,13 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
       throw new Error('Somebody removed this extension from the conversation meanwhile. You can add yours as a new one.')
     }
     if (there && there.eventId !== onto) {
-      setTheirs(await transfer.follow(null, following => chat.roomExtensions.load(roomId, there, following)).catch(() => 'unread'))
+      setTheirs(await transfer.follow(following => chat.roomExtensions.load(roomId, there, {...following, most: LARGE})).catch((why: Error) => {
+        if (why instanceof CalledOff) throw why // they haven't seen it
+        return why
+      }))
       return onChange({...unsent, onto: there.eventId})
     }
-    const added = await transfer.follow(sizeOf(source), following => chat.roomExtensions.put(roomId, {name: readClaims(source).name!, source}, replacing ?? undefined, now, following))
+    const added = await transfer.follow(following => chat.roomExtensions.put(roomId, {name: readClaims(source).name!, source}, replacing ?? undefined, now, following))
     try {
       if (staysOff) extensions.turnOff(roomId, added) // or it would ask about what they have off
       else await extensions.turnOn(roomId, added, source, {version: added.version, isNext: true})
@@ -200,7 +203,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
       {looking ? (
         <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           <Named name={readClaims(source).name ?? ''} isNext />
-          {theirs === 'unread' ? <p><b>This conversation got another version meanwhile, and achat couldn’t read it.</b> Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p> : theirs ? <>
+          {theirs instanceof Error ? <p><b>This conversation got another version meanwhile, {theirs instanceof Larger ? `which has ${inMB(theirs.size)}, so achat hasn’t fetched it` : 'and achat couldn’t read it'}.</b> Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p> : theirs ? <>
             <p><b>This conversation got another version meanwhile,</b> from <Theirs text={theirs.writtenBy} />. Yours isn’t sent yet. If you update it now, yours takes the place of that one.</p>
             <Changes before={theirs.source} now={source} since="that version" otherwise={<Code source={theirs.source} title="All of that version" />} />
           </> : typeof have === 'string' && <Changes before={have} now={source} />}
@@ -211,7 +214,10 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
           <Progress transfer={transfer} />
           <div className="answers">
             <button className="secondary" disabled={busy} onClick={() => setLooking(false)}>Back</button>
-            <button className="primary" disabled={busy} onClick={() => void add()}>{busy ? 'One moment…' : replacing ? 'Update' : 'Add'}</button>
+            <button className="primary" disabled={busy} onClick={event => {
+              dropSecondTap(event) // or it would call off what it has just begun
+              void add()
+            }}>{busy ? 'One moment…' : replacing ? 'Update' : 'Add'}</button>
           </div>
         </section>
       ) : (

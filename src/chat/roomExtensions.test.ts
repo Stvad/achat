@@ -402,6 +402,20 @@ describe('code that’s too long for a message', () => {
     for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('can’t be read')
   })
 
+  it('can be called off until others can see it, and says when that is', async () => {
+    const {extensions, sendRawEvent, server} = start()
+    const over = new AbortController()
+    server.putFile.mockImplementationOnce(async () => {
+      over.abort(new Error('called off'))
+      return 'mxc://one.example/late'
+    })
+    const onOut = vi.fn(() => expect(sendRawEvent).not.toHaveBeenCalled())
+    await expect(extensions.put(ROOM, {name: 'Links', source: LONG}, undefined, undefined, {signal: over.signal, onOut})).rejects.toThrow('called off')
+    expect([sendRawEvent.mock.calls.length, onOut.mock.calls.length]).toEqual([0, 0])
+    await extensions.put(ROOM, {name: 'Links', source: LONG}, undefined, undefined, {onOut}).catch(() => {}) // the message is out, and nothing here brings it back
+    expect(onOut).toHaveBeenCalledOnce()
+  })
+
   it('is refused before anything is sent if it’s longer than achat takes', async () => {
     const {extensions, sendRawEvent, server} = start()
     await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(50_000_001)})).rejects.toThrow('50.1 MB, and 50 MB is the most')

@@ -3,7 +3,7 @@ import {useChatData, useWholeChat} from '@/app/context'
 import {hrefNow, roomHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import {fitsInOne, fitsPlain} from '@/chat/words'
-import {checkSize, sizeOf} from '../../../shared/codeFile'
+import {checkSize} from '../../../shared/codeFile'
 import {messageWith, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
@@ -38,7 +38,7 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
   const send = () => attempt(async () => {
     const [{words, source}, from] = [message!, hrefNow()]
     if (source === undefined) await chat.sendText(roomId, {body: words, ...(!fitsInOne(words) && {plain: true as const})})
-    else await transfer.follow(sizeOf(source), following => chat.extensionFiles.send(roomId, {source, words}, following))
+    else await transfer.follow(following => chat.extensionFiles.send(roomId, {source, words}, following))
     onSent()
     if (hrefNow() === from) location.hash = roomHref(roomId)
   })

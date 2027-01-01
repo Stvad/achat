@@ -1,7 +1,7 @@
 import {CODE_TYPE, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionInFile, Message} from './api'
-import {createCodeFiles, parseCodeFile, type CodeFile} from './codeFiles'
+import {createCodeFiles, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {eventIdOf, fields, mayBeEncrypted, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
 import {fileIn, fileOf} from './shared'
@@ -48,11 +48,11 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
       if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
       return {source, trustIssue: found.trustIssue}
     },
-    send: async (roomId, {source, words}, following) => {
+    send: async (roomId, {source, words}, following = {}) => {
       const {name} = readClaims(source)
       if (name === null) throw new Error('This extension has no name.')
       const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId), following)
-      following?.signal?.throwIfAborted()
+      goOut(following)
       await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: {
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
       }})

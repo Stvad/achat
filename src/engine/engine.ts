@@ -52,7 +52,7 @@ export interface AttachmentThumbnail {
 
 /** For a file that can take a while. */
 export interface Following {
-  /** Called with how many bytes have come or gone out. */
+  /** Called with how many bytes of it have come or gone out. */
   onProgress?: (bytes: number) => void
   signal?: AbortSignal
 }
@@ -238,9 +238,6 @@ export const startEngine = (): Engine => {
     signal?.addEventListener('abort', callOff)
     try {
       return await answer
-    } catch (error) {
-      signal?.throwIfAborted() // or it would look as if the server had failed
-      throw error
     } finally {
       following.delete(call)
       signal?.removeEventListener('abort', callOff)

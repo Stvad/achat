@@ -2,6 +2,7 @@ import {expect, it, vi} from 'vitest'
 import type {RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import type {Extensions} from '@/app/context'
+import {createHash} from 'node:crypto'
 import {readClaims} from '../../../shared/extension'
 import {lookIn, offer} from './offering'
 
@@ -13,14 +14,14 @@ const setUp = (sources: Record<string, string | null>, {change = true, mine = fa
   const found = (id: string) => {
     const source = sources[id]
     if (source === null) throw new Error('Its code can’t be read.')
-    return {source, name: readClaims(source).name, writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
+    return {source, name: readClaims(source).name, hash: createHash('sha256').update(source).digest('hex'), size: source.length, writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
   }
   const load = vi.fn(async (_: string, {id}: RoomExtension) => found(id))
   const chat = standIn({
     roomExtensions: {
       mayChange: async () => change,
       current: vi.fn(async () => Object.keys(sources).map((id): RoomExtension => ({id, eventId: `$${id}`, addedBy: '@bob:x'}))),
-      look: async (_: string, {id}: RoomExtension) => found(id), load,
+      look: async (_: string, {id}: RoomExtension) => found(id), load, isLost,
       put,
     },
   })
@@ -32,6 +33,7 @@ const makeMine = () => {
   const turnOn = vi.fn(async () => {})
   return {turnOn, extensions: {own: {ofRooms: {turnOn}}} as unknown as Pick<Extensions, 'own'>}
 }
+const isLost = vi.fn(async () => false)
 const MINE = {id: 'mine', hash: 'hash'}
 
 it('finds the one with its name, and whose that is', async () => {
@@ -52,6 +54,13 @@ it('takes the one that’s there if it’s exactly this one, also for somebody w
   await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), insteadOf: MINE}, there)
   expect(put).not.toHaveBeenCalled()
   expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined, version: undefined, isNext: false})
+})
+
+it('sends it anew if the server has lost the file of the one that’s there', async () => {
+  isLost.mockResolvedValueOnce(true)
+  expect(await setUp({x: code('Links')}).look(code('Links'))).toMatchObject({same: null, before: {id: 'x', by: 'Bob'}})
+  isLost.mockRejectedValueOnce(new Error('The server doesn’t say.'))
+  expect(await setUp({x: code('Links')}).look(code('Links'))).toMatchObject({same: {source: code('Links')}})
 })
 
 it('says why if they may not, or if nobody answers', async () => {

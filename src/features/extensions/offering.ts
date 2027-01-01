@@ -41,7 +41,7 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
   const sameName = readable.filter(each => each.name === name)
   const hash = await hashOf(source)
   /** What's sent in a message's text can get or lose an end on the way. A file can't, and may be large, so it's only known by its hash. */
-  const sourceOf = async ({extension, hash: its, size}: (typeof sameName)[number]) => (its === hash ? source : size > IN_TEXT ? null : (await inTime(roomExtensions.load(room.id, extension), ANSWER_MS).catch(() => null))?.source ?? null)
+  const sourceOf = async ({extension, hash: its, size}: (typeof sameName)[number]) => (its === hash ? await roomExtensions.isLost(room.id, extension).catch(() => false) ? null : source : size > IN_TEXT ? null : (await inTime(roomExtensions.load(room.id, extension), ANSWER_MS).catch(() => null))?.source ?? null)
   const codes = await Promise.all(sameName.map(async each => ({extension: each.extension, version: each.version, source: await sourceOf(each)})))
   const same = codes.find((code): code is typeof code & {source: string} => code.source?.trim() === source.trim()) ?? null
   if (!same && !await inTime(roomExtensions.mayChange(room.id), ANSWER_MS)) throw new Error(`You may not change which extensions “${room.name}” has. An admin can allow it for everyone, on the conversation’s page “Extensions”.`)

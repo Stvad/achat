@@ -14,8 +14,8 @@ export const sizeOf = (text: string): number => new TextEncoder().encode(text).l
 /** What's too large is rounded up, or it would look as large as what it may be. */
 export const inMB = (bytes: number, round = Math.round): string => `${(round(bytes / 100_000) / 10).toLocaleString('en')} MB`
 /** Throws if achat takes no code as long as this. So it's never turned on, and never sent. */
-export const checkSize = (source: string): void => {
-  const size = sizeOf(source)
+export const checkSize = (source: string | File): void => {
+  const size = typeof source === 'string' ? sizeOf(source) : source.size
   if (size > MOST_IN_FILE) throw new Error(`This is too long: ${inMB(size, Math.ceil)}, and ${inMB(MOST_IN_FILE)} is the most.`)
 }
 

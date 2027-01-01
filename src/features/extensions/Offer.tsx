@@ -9,7 +9,6 @@ import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
 import {Code, NO_CODE, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
-import {sizeOf} from '../../../shared/codeFile'
 
 /** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. */
 export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0) => {
@@ -46,8 +45,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
       const from = hrefNow()
       setSending(true)
       await attempt(async () => {
-        const {offered} = found!
-        await offer(chat, extensions, about, offered, there!, act => transfer.follow(sizeOf(offered.source), act)) // as it was when they were told what happens
+        await offer(chat, extensions, about, found!.offered, there!, transfer.follow) // as it was when they were told what happens
         onSent()
         if (hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })

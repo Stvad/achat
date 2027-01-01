@@ -2,7 +2,7 @@ import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
 import {sizeOf} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
-import {createCodeFiles, fitsInEvent, parseCodeFile, type CodeFile} from './codeFiles'
+import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
 import {hashOf} from './hash'
@@ -213,13 +213,17 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     },
     current,
     look,
+    isLost: async (roomId, extension) => {
+      const {code} = await messageOf(roomId, extension)
+      return !!code.file && await engine.hasMedia(addressOf(code.file)) === false
+    },
     load: async (roomId, extension, following) => {
       const {about, content, code} = await messageOf(roomId, extension)
       const source = code.file ? await files.load(code.file, following) : code.source
       if (code.file && readClaims(source).name !== code.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
       return {...about, source, isAsWritten: isAsWritten(content, source)}
     },
-    put: async (roomId, {name, source}, replacing, seen, following) => {
+    put: async (roomId, {name, source}, replacing, seen, following = {}) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
@@ -230,7 +234,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         body: bodyOf(name, isNew),
       })
       const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
-      following?.signal?.throwIfAborted()
+      goOut(following)
       const content = contentWith(code)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})

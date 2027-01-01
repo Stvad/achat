@@ -29,7 +29,7 @@ let drafts: ReturnType<ReturnType<typeof createDevice>['reopen']>
 const put = vi.fn(async () => ({id: 'new', eventId: '$new', addedBy: '@me:x'}))
 /** What's called once something comes into sight. */
 const watched: (() => void)[] = []
-const FOLLOWING = {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}
+const FOLLOWING = expect.objectContaining({signal: expect.any(AbortSignal)}) as object
 let mayChange: boolean
 const makeChat = () => standIn({
   rooms: () => rooms, room: () => rooms[0], ownExtensions: {list: () => null}, get drafts() { return drafts },

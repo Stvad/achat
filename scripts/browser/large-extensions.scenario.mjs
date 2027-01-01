@@ -2,7 +2,7 @@
 // connection. What a browser does with that much is what only a browser can show. The rest is in engine-tests/longExtensions.test.ts.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {openRoom, until, uploadEncrypted} from './fixture.mjs'
+import {hold, openRoom, until, uploadEncrypted} from './fixture.mjs'
 
 /** In bytes. `LARGE=48000000` tries one that's nearly as large as achat and the test server take. */
 const LARGE = Number(process.env.LARGE ?? 20_000_000)
@@ -24,7 +24,7 @@ export default ({messageExtrasFacet, React: {createElement: h}}) => {
   return start + lines.join('\n') + end
 }
 
-export const run = async ({page, context, app, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
   await unlock()
@@ -66,18 +66,19 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
   step(`300 KB from a message: shown after ${opened}, and on`)
 
   /** A new version, from the button under its message on. */
-  const take = async (code, words, name, beforeTaking = async () => {}) => {
+  const take = async (code, words, name, {before = async () => {}, shown = async () => {}}) => {
     await write(code)
     await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
     await page.locator('.message').nth(1).waitFor()
     const update = page.getByRole('button', {name: /^Update “Birthday cake”/}).last()
     await update.scrollIntoViewIfNeeded()
-    await beforeTaking(update)
+    await before(update)
     const took = await timed(async () => {
       await update.click()
       await mine.getByRole('button', {name: 'To the end'}).waitFor()
     })
     assert.ok(await shownCode() === code, 'all of the new code is shown')
+    await shown()
     await shot(name)
     await settled()
     await mine.getByRole('button', {name: 'To the end'}).click()
@@ -88,13 +89,8 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
     return took
   }
   const second = cake('🍰 a slice', LARGE)
-  step(`a new version of ${LARGE / 1e6} MB: shown after ${await take(second, '🍰 a slice', 'larger', async update => {
-    const isDownload = url => /\/media\/download\//.test(url.pathname)
-    let isHeld = true
-    await context.route(isDownload, async route => {
-      await until('the button to be pressed again', () => !isHeld)
-      await route.continue().catch(() => {}) // it was called off
-    })
+  step(`a new version of ${LARGE / 1e6} MB: shown after ${await take(second, '🍰 a slice', 'larger', {before: async update => {
+    const letThrough = hold(gate, 'downloadsHeld')
     await update.click()
     const cancel = page.getByRole('button', {name: 'Cancel'})
     await cancel.waitFor()
@@ -102,14 +98,15 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
     await shot('getting')
     await cancel.click()
     await page.getByText('You called that off.').waitFor()
-    isHeld = false
-    await context.unroute(isDownload)
-  })}, and on`)
+    letThrough()
+  }})}, and on`)
   const third = second.replace('🍰 a slice', '🧁 a cupcake').replace('// Flavour 10:', '// Another flavour, 10:')
-  const compared = take(third, '🧁 a cupcake', 'compared')
-  await mine.locator('ins').first().waitFor()
-  assert.equal(await mine.locator('ins').count(), 2, 'only the lines that changed are new')
-  step(`the next one, compared with that: shown after ${await compared}, and on`)
+  const compared = await take(third, '🧁 a cupcake', 'compared', {shown: async () => {
+    if (second.length + third.length > 50_000_000) return mine.getByText('Too much is different').waitFor() // `MOST_TO_COMPARE`
+    await mine.locator('ins').first().waitFor()
+    assert.equal(await mine.locator('ins').count(), 2, 'only the lines that changed are new')
+  }})
+  step(`the next one, compared with that: shown after ${compared}, and on`)
 
   await context.setOffline(true)
   const started = await timed(async () => {

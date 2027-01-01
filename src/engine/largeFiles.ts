@@ -1,6 +1,6 @@
 import type {AskForFile} from './notYet'
-import type {Borrow} from './deliveries'
-import type {UploadNews} from './uploads'
+import {inTime, type Borrow, type IsDelivered} from './deliveries'
+import {TELL_EVERY_MS, type UploadNews} from './uploads'
 
 /** Files that go past the Rust engine: what that takes of memory for one, it keeps for as long as achat is open, and it can't say how far it has got.
  *  They go out and come as they are. Whoever calls has encrypted them, and looks at what came. */
@@ -9,10 +9,12 @@ interface Doors {
   /** `fetch` that says how much has gone out, and gives up on a dead connection (uploads.ts). */
   upload: (tell: (news: UploadNews) => void) => typeof fetch
   askForFile: AskForFile
+  isDelivered: IsDelivered
   borrow: Borrow
 }
 /** With nothing new for so long, the connection is dead, or the server is. */
 const SILENCE_MS = 60_000
+const [RENEWED_MS, LOOK_MS] = [40_000, 1000]
 
 const refuse = (code: string, errcode: string | null = null, status: number | null = null): never => {
   throw new Error(JSON.stringify({code, report: {frames: [], http: {status, errcode}}}))
@@ -22,63 +24,67 @@ const errcodeOf = async (answer: Response): Promise<string | null> => {
   return typeof errcode === 'string' ? errcode : null
 }
 
-/** The browser's storage can hang. */
-const LOGIN_MS = 20_000
-const inTime = <T>(work: Promise<T>): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout>
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(reject, LOGIN_MS, new Error('The login couldn’t be read in time')) })
-  return Promise.race([work, late]).finally(() => clearTimeout(timer))
-}
+const addressOf = (server: string, address: string) => `${server}/_matrix/client/v1/media/download/${address.slice('mxc://'.length)}`
 
-export const createLargeFiles = ({send, upload, askForFile, borrow}: Doors) => {
+export const createLargeFiles = ({send, upload, askForFile, isDelivered, borrow}: Doors) => {
   const login = async () => {
     const found = await inTime(borrow())
-    return found.why === undefined ? {server: found.homeserver, headers: {authorization: `Bearer ${found.token}`}} : refuse('unavailable')
+    return found.why === undefined ? {server: found.homeserver, authorization: `Bearer ${found.token}`} : refuse('unavailable')
+  }
+  /** Only the engine renews the login, and it does so with its next request. So when it has run out, this waits for that, and asks once more. */
+  const withLogin = async (act: (login: {server: string; authorization: string}) => Promise<Response>, {signal}: AbortController): Promise<Response> => {
+    const first = await login()
+    const answer = await act(first)
+    if (answer.status !== 401) return answer
+    for (let looks = 0; looks < RENEWED_MS / LOOK_MS && !signal.aborted; looks++) {
+      const now = await login()
+      if (now.authorization !== first.authorization) return act(now)
+      await new Promise(resolve => setTimeout(resolve, LOOK_MS))
+    }
+    return answer
   }
   return {
     /** Takes in no more than `most` bytes, whatever the server sends. */
-    get: async (address: string, most: number, tell: (bytes: number) => void, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
-      const {server, headers} = await login()
-      const over = new AbortController()
+    get: async (address: string, most: number, tell: (bytes: number) => void, over: AbortController): Promise<Uint8Array<ArrayBuffer>> => {
       const end = () => over.abort()
       let timer = setTimeout(end, SILENCE_MS)
-      signal.addEventListener('abort', end)
-      if (signal.aborted) end()
       try {
-        const answer = await askForFile(send, `${server}/_matrix/client/v1/media/download/${address.slice('mxc://'.length)}`, {headers, signal: over.signal})
+        const answer = await withLogin(({server, authorization}) => askForFile(send, addressOf(server, address), {headers: {authorization}, signal: over.signal}), over)
         if (!answer.ok) {
           const errcode = await errcodeOf(answer)
           return refuse(errcode === 'M_NOT_FOUND' || errcode === 'M_NOT_YET_UPLOADED' ? 'media_not_found' : 'unavailable', errcode, answer.status)
         }
-        const pieces: Uint8Array<ArrayBuffer>[] = []
-        let size = 0
+        const all = new Uint8Array(most)
+        let [size, toldAt] = [0, -Infinity]
         const reader = answer.body!.getReader()
         for (;;) {
           const {done, value} = await reader.read()
-          if (done) break
+          if (done) return all.subarray(0, size)
+          if (size + value.length > most) return refuse('too_large')
+          all.set(value, size)
           size += value.length
-          if (size > most) return refuse('too_large')
-          pieces.push(value)
           clearTimeout(timer)
           timer = setTimeout(end, SILENCE_MS)
+          if (performance.now() - toldAt < TELL_EVERY_MS) continue
+          toldAt = performance.now()
           tell(size)
         }
-        const all = new Uint8Array(size)
-        pieces.reduce((at, piece) => (all.set(piece, at), at + piece.length), 0)
-        return all
       } finally {
         clearTimeout(timer)
-        signal.removeEventListener('abort', end)
         end()
       }
     },
     /** Gives the address. */
-    put: async (bytes: Uint8Array<ArrayBuffer>, tell: (bytes: number) => void, signal: AbortSignal): Promise<string> => {
-      const {server, headers} = await login()
-      const answer = await upload(({sent}) => tell(sent))(`${server}/_matrix/media/v3/upload`, {method: 'POST', headers: {...headers, 'content-type': 'application/octet-stream'}, body: bytes, signal})
+    put: async (bytes: Uint8Array<ArrayBuffer>, tell: (bytes: number) => void, over: AbortController): Promise<string> => {
+      const answer = await withLogin(({server, authorization}) => upload(({sent}) => tell(sent))(`${server}/_matrix/media/v3/upload`, {method: 'POST', headers: {authorization, 'content-type': 'application/octet-stream'}, body: bytes, signal: over.signal}), over)
       if (!answer.ok) return refuse('unavailable', await errcodeOf(answer), answer.status)
       const {content_uri: address} = await answer.json() as {content_uri?: unknown}
       return typeof address === 'string' ? address : refuse('unavailable')
+    },
+    /** Null if that can't be found out. The engine would answer from what it has kept. Synapse counts this as a use, and first deletes what nobody has used for long. */
+    has: async (address: string): Promise<boolean | null> => {
+      const found = await login().catch(() => null)
+      return found && isDelivered(send, addressOf(found.server, address), found.authorization)
     },
   }
 }

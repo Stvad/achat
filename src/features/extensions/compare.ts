@@ -12,6 +12,8 @@ export type Piece = readonly Part[] | {leftOut: number}
 const [MOST_AT_ONCE, MOST_IN_ALL] = [4_000_000, 16_000_000]
 /** Each is a box of its own on the page. */
 const MOST_CHANGED = 20_000
+/** In characters of both. Comparing them takes about five times as much memory, and a phone that runs out of it ends achat. */
+const MOST_TO_COMPARE = 50_000_000
 /** In a longer line, nobody finds what changed. */
 const LONGEST_LINE = 400
 const LONGEST_AROUND = 10_000
@@ -119,6 +121,7 @@ const inPieces = (before: readonly string[], now: readonly string[], mostAtOnce:
  * version, and without those that are gone the new one. Null if somebody would see less in it than in all of the code.
  */
 export const compare = (before: string, now: string, mostAtOnce = MOST_AT_ONCE): readonly Part[] | null => {
+  if (before.length + now.length > MOST_TO_COMPARE) return null
   const steps = inPieces(before.split('\n'), now.split('\n'), mostAtOnce)
   if (!steps) return null
   const parts = joined(steps)
@@ -150,4 +153,10 @@ export const nearChanges = (parts: readonly Part[]): readonly Piece[] => {
     show({kind, lines: lines.slice(lines.length - before)})
   })
   return shown
+}
+
+/** What's shown of all that. */
+export const changesIn = (before: string, now: string): readonly Piece[] | null => {
+  const parts = compare(before, now)
+  return parts && nearChanges(parts)
 }

@@ -2,19 +2,18 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, countUnseen, inStretches, isMuchLeft, seen} from './code'
+import {countLines, countUnseen, inMarkedStretches, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
-  ['a\u202eb', ['a', {unseen: 'U+202E'}, 'b']], ['\u200bx', [{unseen: 'U+200B'}, 'x']], ['a\u00a0b', ['a', {unseen: 'U+00A0'}, 'b']],
-  ['x\r\n\ty z', ['x\r\n\ty z']], ['// x\u2028y()', ['// x', {unseen: 'U+2028'}, '\n', 'y()']], ['x\ry', ['x', {unseen: 'U+000D'}, '\n', 'y']], ['\u3164', [{unseen: 'U+3164'}]], ['e\u0301', ['e', {unseen: 'U+0301'}]], ['\u{e0041}', [{unseen: 'U+E0041'}]],
-  ['\ud800', [{unseen: 'U+D800'}]], ['plain é “text” 你好', ['plain é “text” 你好']], ['', []],
-])('shows what’s hidden in %j', (text, parts) => expect(seen(text)).toEqual(parts))
+  ['a\u202eb', ['a', '<U+202E>', 'b']], ['\u200bx', ['<U+200B>', 'x']], ['a\u00a0b', ['a', '<U+00A0>', 'b']],
+  ['x\r\n\ty z', ['x\r\n\ty z']], ['// x\u2028y()', ['// x', '<U+2028>\n', 'y()']], ['x\ry', ['x', '<U+000D>\n', 'y']], ['\u3164', ['<U+3164>']], ['e\u0301', ['e', '<U+0301>']], ['\u{e0041}', ['<U+E0041>']],
+  ['\ud800', ['<U+D800>']], ['plain é “text” 你好', ['plain é “text” 你好']], ['', []],
+])('shows what’s hidden in %j', (text, parts) => expect(seen(text).map(part => (typeof part === 'string' ? part : `<${part.name}>${part.endsLine ? '\n' : ''}`))).toEqual(parts))
 
 it('leaves nothing out', () => {
   fc.assert(fc.property(fc.string({unit: 'binary'}), text => {
-    const back = seen(text).map(part => (typeof part === 'string' ? part : String.fromCodePoint(parseInt(part.unseen.slice(2), 16)))).join('')
-    expect(back.replace(/([\r\u2028\u2029])\n/g, '$1')).toBe(text.replace(/\r\n/g, '\r'))
+    expect(seen(text).map(part => (typeof part === 'string' ? part : part.is)).join('')).toBe(text)
   }))
 })
 
@@ -29,13 +28,33 @@ it('leaves out nothing, cuts no character in two, and draws never much at once, 
     const code = pieces.map(({text, times}) => text.repeat(times)).join('')
     const all = inStretches(code)
     expect(all.map(({text}) => text).join('') === code).toBe(true)
+    expect(all.some(({text}, i) => text.endsWith('\r') && all[i + 1]?.text.startsWith('\n')), 'or an end of a line would look like two').toBe(false)
     for (const {text, rows} of all) {
       expect(text.length).toBeLessThanOrEqual(10_000)
       expect(text.split('\n').length).toBeLessThanOrEqual(501)
-      expect(/^[\udc00-\udfff]|^\n.*|[\ud800-\udbff]$/.test(text) && !/^\n/.test(text)).toBe(false)
+      expect(/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(text)).toBe(false)
       expect(rows).toBeGreaterThanOrEqual(text ? 1 : 0)
     }
   }), {numRuns: 50})
+})
+it('cuts a long line beside a word and not in it, where a search would miss it', () => {
+  for (const before of [9990, 9995, 9999]) {
+    const all = inStretches(`${' '.repeat(before)}fetch(x)${' '.repeat(500)}`)
+    expect(all.some(({text}) => text.includes('fetch'))).toBe(true)
+  }
+  expect(inStretches('x'.repeat(10_001)).map(({text, goesOn}) => [text.length, goesOn])).toEqual([[10_000, false], [1, true]])
+})
+it.each(['\r', '\u2028', '\u2029'])('doesn’t say that a line goes on after %j, which ends it for the browser', end => {
+  const code = `//${'x'.repeat(9_997)}${end}send() // ${'x'.repeat(20)}`
+  const marked = `${'\u200b'.repeat(999)}${end}send()${'\u200b'.repeat(600)}`
+  for (const all of [inStretches(code), inMarkedStretches(marked)]) expect([all[1].text.startsWith('send()'), all[1].goesOn]).toEqual([true, false])
+})
+it('puts no more marks into one stretch than can be drawn at once', () => {
+  const code = `a\n${'\u200b'.repeat(4500)}\nb`
+  const all = inMarkedStretches(code)
+  expect(all.map(({text}) => text).join('')).toBe(code)
+  expect(Math.max(...all.map(({text}) => countUnseen(text)))).toBeLessThanOrEqual(1000)
+  expect(all.filter(({goesOn}) => goesOn).length).toBeGreaterThan(2)
 })
 it('counts what can’t be seen in all of the code', () => expect(countUnseen(`a\u200b${'x'.repeat(20_000)}\u202e\r\n\tb`)).toBe(2))
 

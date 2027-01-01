@@ -3,15 +3,20 @@ import {nameOf, UNSEEN} from '../../../shared/extension'
 /** A line of code ends at these too, so what follows a comment there isn't part of it. */
 const ENDS_LINE = /[\r\u2028\u2029]/
 
-/** Text cut into what can be shown as it is, and the names of characters that can't. */
-export const seen = (text: string): (string | {unseen: string})[] => {
-  const parts: (string | {unseen: string})[] = []
+/** `is` is the character itself, and `name` stands for it. */
+export interface Unseen {
+  name: string
+  is: string
+  endsLine: boolean
+}
+/** Text cut into what can be shown as it is, and characters that can't. */
+export const seen = (text: string): (string | Unseen)[] => {
+  const parts: (string | Unseen)[] = []
   let end = 0
-  for (const {0: character, index} of text.matchAll(UNSEEN)) {
+  for (const {0: is, index} of text.matchAll(UNSEEN)) {
     if (index > end) parts.push(text.slice(end, index))
-    parts.push({unseen: nameOf(character)})
-    if (ENDS_LINE.test(character)) parts.push('\n')
-    end = index + character.length
+    parts.push({name: nameOf(is), is, endsLine: ENDS_LINE.test(is)})
+    end = index + is.length
   }
   return end < text.length ? [...parts, text.slice(end)] : parts
 }
@@ -22,23 +27,31 @@ export interface Stretch {
   text: string
   /** About how many rows it takes, for what isn't drawn yet. */
   rows: number
+  /** It begins in the middle of a line, as the browser reads code. That has to be seen, or the rest of a comment could pass for code that runs. */
+  goesOn: boolean
+}
+const isWithin = (code: string, at: number, what: RegExp) => what.test(code.slice(at - 1, at + 1))
+/** Where to cut a line that's too long: not in the middle of a word, which nobody would find then, and never in the middle of a character. */
+const placeIn = (code: string, start: number, most: number): number => {
+  const last = start + most
+  for (let at = last; at > last - most / 10; at--) if (!isWithin(code, at, /^(?:[\w$\ud800-\udbff].|\r\n)$/s)) return at
+  return isWithin(code, last, /^(?:[\ud800-\udbff][\udc00-\udfff]|\r\n)$/) ? last - 1 : last
 }
 /** Cuts code into what's drawn together: after a line end, or in a line that's too long for that. All of them in a row are all of the code. */
-export const inStretches = (code: string): readonly Stretch[] => {
+export const inStretches = (code: string, most = MOST_CHARACTERS): readonly Stretch[] => {
   const stretches: Stretch[] = []
-  let [start, lines, rows] = [0, 0, 0]
+  let [start, lines, rows, goesOn] = [0, 0, 0, false]
   const cut = (end: number) => {
-    stretches.push({text: code.slice(start, end), rows})
-    ;[start, lines, rows] = [end, 0, 0]
+    stretches.push({text: code.slice(start, end), rows, goesOn})
+    ;[start, lines, rows, goesOn] = [end, 0, 0, !/[\n\r\u2028\u2029]/.test(code[end - 1])]
   }
   for (let from = 0; from < code.length;) {
     const at = code.indexOf('\n', from)
     const end = at < 0 ? code.length : at + 1
-    if (end - start > MOST_CHARACTERS && from > start) cut(from)
-    while (end - start > MOST_CHARACTERS) {
-      const most = start + MOST_CHARACTERS
-      rows = MOST_CHARACTERS / CHARACTERS_IN_ROW
-      cut(/^(?:[\ud800-\udbff][\udc00-\udfff]|\r\n)$/.test(code.slice(most - 1, most + 1)) ? most - 1 : most) // never in the middle of one character
+    if (end - start > most && from > start) cut(from)
+    while (end - start > most) {
+      rows = Math.ceil(most / CHARACTERS_IN_ROW)
+      cut(placeIn(code, start, most))
     }
     rows += Math.ceil((end - Math.max(from, start)) / CHARACTERS_IN_ROW)
     if (++lines === MOST_LINES) cut(end)
@@ -47,6 +60,9 @@ export const inStretches = (code: string): readonly Stretch[] => {
   if (start < code.length || !stretches.length) cut(code.length)
   return stretches
 }
+/** The same, with at most `MOST_MARKS` characters that can't be seen in each. */
+export const inMarkedStretches = (code: string): readonly Stretch[] => inStretches(code).flatMap(stretch =>
+  (countUnseen(stretch.text) <= MOST_MARKS ? [stretch] : inStretches(stretch.text, MOST_MARKS).map((part, i) => (i ? part : {...part, goesOn: stretch.goesOn}))))
 /** Keeps nothing of what it finds, because that can be a million. */
 const countIn = (text: string, what: RegExp): number => {
   const finding = new RegExp(what)

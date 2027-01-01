@@ -150,7 +150,7 @@ it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repe
   expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
   expect(page.textContent).toContain('With this file, 3 lines')
   await press('Send')
-  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, {signal: expect.any(AbortSignal), onProgress: expect.any(Function)}]])
+  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
   expect(sent).not.toHaveBeenCalled()
 })
 
@@ -164,6 +164,8 @@ it('sends nothing any more if it’s closed while a long one is on its way, and 
   await show(async () => `${CODE}\n//${'x'.repeat(50_000)}`)
   await press('Ann')
   await press('Send')
+  await act(async () => sentFile.mock.lastCall![2]!.onProgress!(1_000_000, 48_000_000))
+  expect(button('Cancel')).toBeDefined()
   const before = [signal.aborted, location.hash]
   await act(async () => root.render(null))
   expect(signal.aborted).toBe(true)

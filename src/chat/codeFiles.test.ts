@@ -66,6 +66,14 @@ it('takes in no more than its message says, and nothing with a key that is none'
   for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('isn’t what its message says')
 })
 
+it('fetches nothing that’s more than somebody wanted, and says how much it is', async () => {
+  const {keep, load, engine} = setUp()
+  const kept = await keep(CODE, true)
+  await expect(load(kept, {most: kept.size - 1})).rejects.toMatchObject({size: kept.size})
+  expect(engine.getFile).not.toHaveBeenCalled()
+  expect(await load(kept, {most: kept.size})).toBe(CODE)
+})
+
 it('can be called off, which isn’t called a failure', async () => {
   const {keep, load} = setUp()
   const kept = await keep(CODE, true)

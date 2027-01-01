@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
-import type {Following, Message, TrustIssue} from '@/chat/api'
+import type {Fetching, Message, TrustIssue} from '@/chat/api'
 import {inMB, LARGE} from '../../../shared/codeFile'
 import {besidesQuotes, extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
@@ -20,7 +20,7 @@ interface Brought {
   /** Whether code that the person has is the same. `code` is null if it isn't on this device. */
   isSame(hash: string, code: string | null): boolean
   /** Of a file only its name and hash are known until somebody wants to see it. */
-  source: string | {size: number; load: (following: Following) => Promise<{source: string; trustIssue: TrustIssue | null}>}
+  source: string | {size: number; load: (following: Fetching) => Promise<{source: string; trustIssue: TrustIssue | null}>}
 }
 const HEAVIER: readonly (TrustIssue['level'] | undefined)[] = [undefined, 'sign', 'note', 'warning']
 /** The worse of what's known of the message on the screen and of the same as it was found with its file. */
@@ -68,7 +68,7 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   })
   const {source} = brought
   const press = () => (typeof source === 'string' ? open(source, message.trustIssue) : void attempt(async () => {
-    const found = await transfer.follow(source.size, source.load)
+    const found = await transfer.follow(following => source.load({...following, most: source.size}))
     open(found.source, worse(message.trustIssue, found.trustIssue))
   }))
   const button = (label: ReactNode) => <button className="chip" disabled={busy} onClick={press}>{busy ? 'One moment…' : <>{label}{typeof source !== 'string' && source.size > LARGE && ` (${inMB(source.size)})`}</>}</button>

@@ -95,9 +95,9 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
       // Not knowing isn't a no, or each start without a good connection would upload it again.
       return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
-    save: async (at, source) => {
+    save: async (at, source, following) => {
       checkLength(source)
-      await account.setSealedData({event_type: codeAt(at), content: isLong(source) ? {file: await files.keep(source, true)} : {source}})
+      await account.setSealedData({event_type: codeAt(at), content: isLong(source) ? {file: await files.keep(source, true, following)} : {source}})
     },
     forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,

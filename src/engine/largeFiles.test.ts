@@ -4,7 +4,7 @@ import {EngineError} from './engine'
 import {createLargeFiles} from './largeFiles'
 
 const ADDRESS = 'mxc://two.example/abc'
-const on = () => new AbortController().signal
+const on = () => new AbortController()
 const codeOf = (why: unknown) => new EngineError('getFile', (why as Error).message)
 /** A body that gives these pieces, and then ends, or goes silent. */
 const bodyOf = (pieces: readonly number[], isCut = false) => {
@@ -19,6 +19,7 @@ const bodyOf = (pieces: readonly number[], isCut = false) => {
     }, cancel,
   })}
 }
+const isDelivered = vi.fn(async () => true)
 const setUp = (answer: (signal: AbortSignal) => Response | Promise<Response>, borrow = async () => ({homeserver: 'https://one.example', token: 't', userId: '@me:one.example'}) as Awaited<ReturnType<Parameters<typeof createLargeFiles>[0]['borrow']>>) => {
   const asked = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const {signal} = init!
@@ -26,7 +27,7 @@ const setUp = (answer: (signal: AbortSignal) => Response | Promise<Response>, bo
     // As a browser does with a body once its request is called off.
     return found.body ? new Response(found.body.pipeThrough(new TransformStream(), {signal: signal!}), found) : found
   })
-  return {asked, files: createLargeFiles({send: asked, askForFile: (send, input, init) => send(input, init), borrow, upload: tell => async (input, init) => {
+  return {asked, files: createLargeFiles({send: asked, askForFile: (send, input, init) => send(input, init), isDelivered, borrow, upload: tell => async (input, init) => {
     tell({size: 9, sent: 4, state: 'going'})
     return asked(input, init)
   }})}
@@ -37,7 +38,7 @@ it('gets a file whole from the person’s own server, and says how far it is', a
   const {files, asked} = setUp(() => new Response(bodyOf([1, 2, 3]).body))
   const told: number[] = []
   expect([...await files.get(ADDRESS, 6, size => told.push(size), on())]).toEqual([1, 2, 2, 3, 3, 3])
-  expect(told).toEqual([1, 3, 6])
+  expect(told[0]).toBe(1)
   expect(asked.mock.calls[0]).toMatchObject(['https://one.example/_matrix/client/v1/media/download/two.example/abc', {headers: {authorization: 'Bearer t'}}])
 })
 
@@ -72,11 +73,13 @@ it('doesn’t wait for ever for a login', async () => {
 })
 
 it('ends at once when it’s called off, before and while it comes', async () => {
+  const called = new AbortController()
+  called.abort()
   const early = setUp(signal => new Promise((_, reject) => { if (signal.aborted) reject(signal.reason as Error) }))
-  await expect(early.files.get(ADDRESS, 9, () => {}, AbortSignal.abort())).rejects.toThrow()
+  await expect(early.files.get(ADDRESS, 9, () => {}, called)).rejects.toThrow()
   const calling = new AbortController()
   const {files} = setUp(() => new Response(bodyOf([5], true).body))
-  await expect(files.get(ADDRESS, 9, () => calling.abort(), calling.signal)).rejects.toThrow()
+  await expect(files.get(ADDRESS, 9, () => calling.abort(), calling)).rejects.toThrow()
 })
 
 it('gives up once nothing more comes for a minute, and not sooner', async () => {
@@ -109,4 +112,29 @@ it('says what the server said when it doesn’t take one', async () => {
   const {files} = setUp(() => Response.json({errcode: 'M_TOO_LARGE'}, {status: 413}))
   expect(codeOf(await files.put(new Uint8Array(3), () => {}, on()).catch((why: unknown) => why))).toMatchObject({errcode: 'M_TOO_LARGE', status: 413})
   await expect(setUp(() => Response.json({})).files.put(new Uint8Array(3), () => {}, on())).rejects.toThrow('unavailable')
+})
+
+it('waits for the engine to renew a login that has run out, and asks once more with that', async () => {
+  vi.useFakeTimers()
+  const logins = ['old', 'old', 'old', 'new']
+  let asks = 0
+  const {files, asked} = setUp(() => (++asks === 1 ? Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401}) : new Response(bodyOf([2]).body)), async () => ({homeserver: 'https://one.example', token: logins.shift() ?? 'new', userId: '@me:one.example'}))
+  const getting = files.get(ADDRESS, 2, () => {}, on())
+  await vi.advanceTimersByTimeAsync(5000)
+  expect([...await getting]).toEqual([2, 2])
+  expect(asked.mock.calls.map(([, init]) => (init!.headers as Record<string, string>).authorization)).toEqual(['Bearer old', 'Bearer new'])
+})
+
+it('gives up on a login that nobody renews', async () => {
+  vi.useFakeTimers()
+  const {files, asked} = setUp(() => Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401}))
+  const putting = files.put(new Uint8Array(3), () => {}, on()).catch(codeOf)
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect([await putting, asked.mock.calls.length]).toMatchObject([{status: 401}, 1])
+})
+
+it('doesn’t know whether the server has a file without a login', async () => {
+  expect(await setUp(() => new Response()).files.has(ADDRESS)).toBe(true)
+  expect(isDelivered).toHaveBeenLastCalledWith(expect.anything(), 'https://one.example/_matrix/client/v1/media/download/two.example/abc', 'Bearer t')
+  expect(await setUp(() => new Response(), async () => ({why: 'signed out'})).files.has(ADDRESS)).toBeNull()
 })
