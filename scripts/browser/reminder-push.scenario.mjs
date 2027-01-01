@@ -38,8 +38,14 @@ export const run = async ({page, context, app, bob, friend, roomId, signIn, unlo
     pushes.push(new Uint8Array(await buffer(request)))
     response.writeHead(201).end()
   }).listen(await freePort(), '127.0.0.1')
-  const worker = await startWorker(await freePort(), {VAPID_PRIVATE_KEY: JSON.stringify(await createVapidKey())})
+  // It takes as long as signing in, which needs nothing of it.
+  const starting = startWorker(await freePort(), {VAPID_PRIVATE_KEY: JSON.stringify(await createVapidKey())})
+  starting.catch(() => {}) // that's said below
   try {
+    await page.goto(app)
+    await signIn()
+    await unlock()
+    const worker = await starting
     const synced = []
     answerPush(async (path, body) => {
       try {
@@ -55,9 +61,6 @@ export const run = async ({page, context, app, bob, friend, roomId, signIn, unlo
     const misunderstood = []
     page.on('console', message => /wasn’t told about the reminders.*TypeError/s.test(message.text()) && misunderstood.push(message.text()))
 
-    await page.goto(app)
-    await signIn()
-    await unlock()
     const settings = await openSettings(page)
     await settings.getByRole('button', {name: 'Turn on'}).click()
     await settings.getByText('Notifications are on.').waitFor()
@@ -119,7 +122,7 @@ export const run = async ({page, context, app, bob, friend, roomId, signIn, unlo
     await shot('tapped')
     step('the phone says who wrote what, and where, and a tap leads to the message')
   } finally {
-    worker.stop()
+    await starting.then(({stop}) => stop(), () => {})
     service.close()
   }
 }

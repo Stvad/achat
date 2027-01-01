@@ -1,7 +1,7 @@
 // A chat that's open on a computer while nobody is in front of it. What comes is announced there and on the person's phone, and stays new on both,
 // until somebody is back.
 import assert from 'node:assert/strict'
-import {openRoom, plainText, pretendPush, receiptsIn, until} from './fixture.mjs'
+import {notificationsOn, openRoom, plainText, pretendPush, receiptsIn, until} from './fixture.mjs'
 import {anotherOwnDevice} from './newcomer.mjs'
 
 export const browsers = ['chromium']
@@ -12,24 +12,6 @@ export const channel = 'chromium'
 export const prepare = async (context, about) => {
   await pretendPush(context, about)
   await context.addInitScript(() => { if (location.protocol !== 'about:') localStorage.setItem('achat.notifications', '{"wanted":true}') })
-}
-
-/** Pushes to this device, and the notifications that it shows. */
-const notificationsOn = async (page, app, roomId, bob) => {
-  const context = page.context()
-  await context.grantPermissions(['notifications'], {origin: app})
-  const devtools = await context.newCDPSession(page)
-  const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
-    const active = versions.find(({status}) => status === 'activated')
-    if (active) resolve(active.registrationId)
-  }))
-  await devtools.send('ServiceWorker.enable')
-  const registrationId = await registered
-  return {
-    push: (eventId, body) => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify({
-      type: 'message', roomId, eventId, unread: 1, threadId: null, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})}),
-    shown: () => context.serviceWorkers()[0].evaluate(async id => (await self.registration.getNotifications()).filter(({data}) => data?.roomId === id).length, roomId),
-  }
 }
 
 export const run = async world => {
@@ -50,21 +32,22 @@ export const run = async world => {
     Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'})
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  const [here, there] = [await notificationsOn(page, app, id, bob), await notificationsOn(phone, app, id, bob)]
+  const both = await Promise.all([page, phone].map(one => notificationsOn(one, app)))
   const unreadOn = of => of.getByRole('link', {name: /Lake house/}).getByText('2', {exact: true}).count()
 
-  // Nobody has touched the computer for that long.
-  await page.evaluate(() => {
+  // Nobody has touched the computer for that long. Its service worker has the same clock, or the page would take the question whether somebody is there for an old one.
+  const passTime = () => {
     const now = Date.now.bind(Date)
     Date.now = () => now() + 3 * 60_000
-  })
+  }
+  await Promise.all([page.evaluate(passTime), both[0].worker.evaluate(passTime)])
   let last
   for (const body of ['I do', 'and the oars']) {
     last = await say(body)
-    await Promise.all([here, there].map(({push}) => push(last, body)))
+    await Promise.all(both.map(({push}) => push({roomId: id, eventId: last, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})))
     await page.locator('.timeline').getByText(body, {exact: true}).waitFor()
   }
-  const showing = () => Promise.all([here.shown(), there.shown()])
+  const showing = () => Promise.all(both.map(async ({now}) => (await now()).filter(({roomId}) => roomId === id).length))
   await until('a notification on both', async () => (await showing()).join() === '1,1')
   await until('the phone to have heard of both messages', () => unreadOn(phone))
   await new Promise(resolve => setTimeout(resolve, 3000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read, and to take a notification down for that
