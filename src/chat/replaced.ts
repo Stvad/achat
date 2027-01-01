@@ -23,6 +23,7 @@ interface Closing {
   /** What this person wrote after that has been answered up to here, on any device. */
   settledTo: number
 }
+const CLOSING = 'm.room.tombstone'
 const SETTLED = 'dev.achat.closed_room'
 /** What was sent too late is told of for this long, or everybody's goodbyes in rooms that were closed long ago would be. */
 const TELL_MS = 7 * 24 * 3_600_000
@@ -74,7 +75,9 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
   addTo(room: RoomListItemView, summary: RoomSummary): RoomSummary
 } => {
   const closingOf = lookedUp<Closing>(async ({room_id: roomId, latest_event: latest}, before) => {
-    const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
+    const [kept] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: CLOSING, state_key: ''})).map(fields)
+    // The engine can say that a room is closed while it still answers from a copy of its state from before. Only this goes past that, to the server.
+    const closing = kept ?? (await rpc.room_state.fullState({room_id: roomId})).map(fields).find(({type, state_key: key}) => type === CLOSING && key === '')
     const by = typeof closing?.sender === 'string' ? closing.sender : ''
     const server = PERSON_ID.exec(by)?.[1]
     if (!server) return null
