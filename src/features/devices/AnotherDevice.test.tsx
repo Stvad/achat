@@ -2,12 +2,16 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {startTapping} from '@/app/settled.testing'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AnotherDevice} from './AnotherDevice'
 
 beforeEach(() => void vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
-afterEach(() => void vi.unstubAllGlobals())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 
 it.each([
   [false, ['press “Verify” beside this one'], ['Verify again']],
@@ -41,4 +45,16 @@ it('asks the others only when told to, and calls it off however it’s left', as
   expect([join, stop].map(({mock}) => mock.calls.length)).toEqual([1, 0])
   await act(async () => root.unmount())
   expect(stop).toHaveBeenCalledOnce()
+})
+
+it('asks again when the other device said that they match and the keys never came', async () => {
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  const join = vi.fn(async () => {})
+  const clock = startTapping()
+  await act(async () => root.render(<AppProvider chat={standIn({verification: {current: () => ({step: 'matched', isSlow: true, isKeyless: true}), isKeyless: () => true, join, stop: () => {}}})} runtime={resolveFacetRuntimeSync([])}><AnotherDevice /></AppProvider>))
+  await clock.pass(1000)
+  await clock.tap([...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Start again'))
+  expect(join).toHaveBeenCalledOnce()
+  await act(async () => root.unmount())
 })

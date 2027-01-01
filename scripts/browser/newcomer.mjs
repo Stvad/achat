@@ -1,5 +1,5 @@
 // For the recovery scenarios: people who only ever used achat, each on a device of their own.
-import {devicesKnownTo, fillSignIn, inConversation, openRoom, openSettings, PASSWORD, PATIENCE, post, untilHeard} from './fixture.mjs'
+import {devicesKnownTo, fillSignIn, openSettings, PASSWORD, PATIENCE, post, untilHeard} from './fixture.mjs'
 import {notePageErrors} from './problems.mjs'
 
 export const register = async (homeserver, user) => {
@@ -100,13 +100,6 @@ export const seesAsVerified = async (client, id, deviceId) => {
   return !!status?.signedByOwner
 }
 
-export const isUpload = ({method, path}) => method === 'POST' && /\/keys\/device_signing\/upload/.test(path)
-export const makeKey = page => page.getByRole('button', {name: 'Make my recovery key'}).click()
-export const openSetUp = async page => {
-  await page.getByRole('link', {name: 'Set it up'}).click()
-  await page.getByRole('button', {name: 'Make my recovery key'}).waitFor()
-}
-
 /** The id of the one achat that someone has besides `but`. The gate's token can't tell: every page goes through it. */
 export const ownDevice = async (homeserver, user, client, but) => {
   const {devices} = await (await fetch(`${homeserver}/_matrix/client/v3/devices`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).json()
@@ -123,15 +116,6 @@ export const emojiOn = async page => {
 
 /** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
 export const verificationStep = path => /\/sendToDevice\/m\.key\.verification\.(\w+)/.exec(path)?.[1]
-
-export const askOtherDevices = async page => {
-  await page.getByRole('link', {name: 'Use another device'}).click()
-  await page.getByRole('button', {name: 'Ask my other devices'}).click()
-}
-export const readsHistory = async page => {
-  await openRoom(page, /Secret plans/)
-  await inConversation(page, 'written before achat existed').waitFor()
-}
 
 /** One that another app made, and whose key nobody here has. */
 export const FOREIGN_BACKUP = {algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2', auth_data: {public_key: 'hSDwCYkwp1R0i33ctD73Wg2/Og0mOBr066SpjqqbTmo', signatures: {}}}
