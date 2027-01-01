@@ -7,6 +7,7 @@ const LEAVES = ['goto', 'reload', 'goBack', 'goForward', 'close']
 /** One that has ended may give no answer. */
 const PATIENCE_MS = 2000
 const BEGINS_MS = 20_000
+const OURS = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+\//
 /** Until they're recorded, or what runs at their start would be missing. */
 const WORKERS_WAIT = {autoAttach: true, waitForDebuggerOnStart: true, flatten: false}
 
@@ -41,7 +42,7 @@ export const startRecording = () => {
   /** Why it isn't whole. Then it says nothing for sure about what the scenario is about. */
   let problem = null
   const note = ({url, functions}) => {
-    const path = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/(?:assets\/|sw)[^?#]*\.js)$/.exec(url)?.[1]
+    const path = OURS.test(url) ? /^\/(?:assets\/|sw)[^?#]*\.js$/.exec(url.replace(OURS, '/'))?.[0] : undefined
     if (!path) return
     ran[path] ??= {}
     for (const {ranges, isBlockCoverage} of functions) {
@@ -124,7 +125,8 @@ export const startRecording = () => {
         askBefore(one, ['close'])
         one.on('page', page => {
           askBefore(page, LEAVES)
-          begin(followPage(one, page))
+          // One that was closed meanwhile is missing only if it had achat in it, and not a PDF, for example.
+          begin(followPage(one, page).catch(error => { if (!page.isClosed() || OURS.test(page.url())) throw error }))
         })
       }
       watch(context)

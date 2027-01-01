@@ -82,7 +82,7 @@ const browserThat = answer => {
   const newSession = () => Object.assign(new EventEmitter(), {send: async (method, params) => (await answer(method, params)) ?? {result: []}})
   const [ofPage, ofBrowser] = [newSession(), newSession()]
   const context = Object.assign(new EventEmitter(), {close: async () => {}, newCDPSession: async () => ofPage, browser: () => Object.assign(new EventEmitter(), {newBrowserCDPSession: async () => ofBrowser})})
-  const page = Object.fromEntries(['goto', 'reload', 'goBack', 'goForward', 'close'].map(name => [name, async () => {}]))
+  const page = {...Object.fromEntries(['goto', 'reload', 'goBack', 'goForward', 'close'].map(name => [name, async () => {}])), isClosed: () => false}
   return {context, page, ofPage, ofBrowser}
 }
 
@@ -92,6 +92,14 @@ it('says so if it couldn’t begin, or the rest would look as if that’s all th
   recording.watch(context)
   context.emit('page', page)
   expect(await recording.read()).toEqual({ran: {}, problem: 'no'})
+})
+
+it.each([['blob:http://localhost:1/a-pdf', null], ['about:blank', null], ['http://localhost:1/#/room/x', 'closed']])('a page with %s that was closed before it could begin: %s', async (address, problem) => {
+  const {context, page} = browserThat(method => { if (method === 'Profiler.enable') throw new Error('closed') })
+  const recording = startRecording()
+  recording.watch(context)
+  context.emit('page', {...page, isClosed: () => true, url: () => address})
+  expect((await recording.read()).problem).toBe(problem)
 })
 
 it('follows a service worker by itself and not with the page, and asks what it did before that', async () => {
