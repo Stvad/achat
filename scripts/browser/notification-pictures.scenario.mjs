@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {addExtension, keptPaths, pretendPush, signOut, until} from './fixture.mjs'
 
 export const everyFewHours = 'a missing picture for some hours'
+export const browsers = ['chromium']
 
 export const prepare = async (context, about) => {
   await pretendPush(context, about)
@@ -17,8 +18,7 @@ export const prepare = async (context, about) => {
 const SURPRISE = `/** @name Surprise */
 export default ({notificationLooksFacet}) => notificationLooksFacet.of({id: 'surprise', look: ({name}) => name === 'Holiday plans' ? {show: 'name', silent: true, sign: '🎁', title: 'Dentist'} : null})`
 
-export const run = async ({page, app, browserName, alice, bob, signIn, unlock, step, shot}) => {
-  if (browserName !== 'chromium') return step('only where notifications can be pretended')
+export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {
   const {content_uri: url} = await alice.uploadContent(new Blob([readFileSync('public/icon-512.png')]), {type: 'image/png'})
   const {room_id: group} = await alice.createRoom({name: 'Holiday plans', invite: [bob.getUserId()]})
   await alice.sendStateEvent(group, 'm.room.avatar', {url}, '')

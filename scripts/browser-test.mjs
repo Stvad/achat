@@ -4,7 +4,7 @@
 //   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--since <commit>] [--again <report>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
-// it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
+// it gets another kind of Chromium: the usual one refuses all notifications, for example. With `browsers` it runs only in those. With `settings` it gets a
 // Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
 // LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs in each round on `main`: with
 // `--since`, a commit that was checked, it's left out unless what changed since then touches what it's about (scripts/browser/selection.mjs).
@@ -22,7 +22,7 @@ import {runCrowd} from './crowd.mjs'
 import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
-import {partOf} from './browser/parts.mjs'
+import {jobsFor, partOf} from './browser/parts.mjs'
 import {all, neededSince, usualNames} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
@@ -38,8 +38,7 @@ if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE i
 
 const chosen = only ?? (since ? neededSince(since, console.log) : usualNames)
 
-const usual = () => partOf(chosen
-  .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
+const usual = () => partOf(jobsFor(chosen, browserNames)
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
 /** None if there's no report: then that run hasn't got as far. */
 const failedIn = report => (existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')).runs : []).filter(({failed}) => failed !== null)

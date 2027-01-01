@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {openRoom, plainText, pretendPush, receiptsIn, until} from './fixture.mjs'
 import {anotherOwnDevice} from './newcomer.mjs'
 
+export const browsers = ['chromium']
+
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
 
@@ -32,7 +34,6 @@ const notificationsOn = async (page, app, roomId, bob) => {
 
 export const run = async world => {
   const {page, browserName, app, alice, bob, signIn, unlock, step} = world
-  if (browserName !== 'chromium') return step('only where pushes can be made')
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)
   const say = async body => (await (await plainText(bob, id, body)).json()).event_id

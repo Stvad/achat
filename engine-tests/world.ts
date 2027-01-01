@@ -3,12 +3,20 @@
 import {Storage, Window} from 'happy-dom'
 import type {EngineReply} from '../src/engine/messages.ts'
 import {notingEngine} from './askedEngine.ts'
-import {type Bundles, ORIGIN, readModule} from './bundle.ts'
+import {type Bundles, moduleAt, ORIGIN} from './bundle.ts'
 import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 import {createUploading} from './uploading.ts'
+
+const scripts = new Map<string, (world: unknown) => unknown>()
+/** `with`, so that a name leads to what the script itself has put there meanwhile, as `self.fetch`. */
+const scriptOf = (code: string) => {
+  const script = scripts.get(code) ?? new Function('world', `with (world) { ${code}\nreturn typeof achat === 'undefined' ? undefined : achat }`) as (world: unknown) => unknown
+  scripts.set(code, script)
+  return script
+}
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
@@ -57,13 +65,15 @@ export const createDevice = (bundles: Bundles) => {
     const underWay = new Set<Request>()
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
-      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readModule(request.url.split('/').at(-1)!), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
+      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? Object.defineProperty(new Response(''), 'url', {value: request.url}) : new Response(null, {status: 404})
       if (!connection) throw new TypeError('Failed to fetch')
       const mine = input instanceof Request ? [input, request] : [request]
       mine.forEach(one => underWay.add(one))
       // Also for one that's held back until there's another connection.
       const over = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      const broken = new Promise<never>((_, reject) => over.addEventListener('abort', () => reject(over.reason as Error)))
+      const broken = Promise.withResolvers<never>()
+      const breakOff = () => broken.reject(over.reason as Error)
+      over.addEventListener('abort', breakOff)
       const {method, url} = request
       let held: ReturnType<typeof setTimeout> | undefined
       /** For what a test does between achat and the server. */
@@ -92,9 +102,10 @@ export const createDevice = (bundles: Bundles) => {
       }
       try {
         over.throwIfAborted()
-        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken])
+        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken.promise])
         return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
       } finally {
+        over.removeEventListener('abort', breakOff) // Node keeps a signal that somebody listens to, and with it this whole world
         clearTimeout(held)
         mine.forEach(one => underWay.delete(one))
       }
@@ -134,6 +145,11 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
+      // Takes the engine by its address, already compiled. That's why `ask` answers with an empty file: reading 25 MB each time would be most of a start.
+      WebAssembly: Object.create(WebAssembly, {instantiateStreaming: {value: async ({url}: Response, imports: WebAssembly.Imports) => {
+        const module = await moduleAt(url)
+        return {module, instance: await WebAssembly.instantiate(module, imports)}
+      }}}) as typeof WebAssembly,
       // Node has these, and no browser does. Only a page has storage of that kind.
       process: undefined, Buffer: undefined, global: undefined, localStorage: undefined, sessionStorage: undefined,
       ...more,
@@ -151,8 +167,7 @@ export const createDevice = (bundles: Bundles) => {
         forget(timer)
         one.act()
       }),
-      // `with`, so that a name leads to what the script itself has put there meanwhile, as `self.fetch`.
-      run: (code: string): unknown => new Function('world', `with (world) { ${code}\nreturn typeof achat === 'undefined' ? undefined : achat }`)(all),
+      run: (code: string) => scriptOf(code)(all),
       end: () => {
         ended.abort()
         workers.forEach(worker => worker.terminate())

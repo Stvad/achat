@@ -1,0 +1,116 @@
+`account.set_sealed_data` only writes what it has sealed.
+
+Ours. It answers `document_locked` and sends nothing when this device has no key for it, or can't read that key. Reading stays
+as it is, also of what isn't sealed. achat then says that the recovery key is needed (`saveSealed` in src/chat/sealed.ts). Profile overrides, which achat
+doesn't use, are written by the same function.
+
+diff --git a/crates/sable-core/src/sdk_helpers_tests.rs b/crates/sable-core/src/sdk_helpers_tests.rs
+index a28f1c5..ca11c92 100644
+--- a/crates/sable-core/src/sdk_helpers_tests.rs
++++ b/crates/sable-core/src/sdk_helpers_tests.rs
+@@ -3719,6 +3719,77 @@ async fn recovery_adopts_an_account_data_key_that_seals_our_documents() {
+     assert!(document.can_seal);
+ }
+ 
++#[tokio::test]
++async fn sealed_account_data_is_only_written_sealed() {
++    use crate::sealed_account_data::{AccountDataKey, cache_key, is_sealed};
++
++    const DRAFTS: &str = "moe.sable.next.drafts";
++
++    let server = MatrixMockServer::new().await;
++    let store = tempfile::tempdir().unwrap();
++    let client = server
++        .client_builder()
++        .on_builder(|builder| builder.sqlite_store(store.path(), None))
++        .build()
++        .await;
++    Mock::given(method("PUT"))
++        .and(path_regex(r"/account_data/"))
++        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
++        .mount(server.server())
++        .await;
++    let core = core(&server, client.clone()).await;
++    let save = || {
++        core.run(crate::api::account::SetSealedDataParams {
++            event_type: DRAFTS.to_owned(),
++            content: json!({ "v": 1, "drafts": { "!room:example.org": "unsent" } }),
++        })
++    };
++    let written = async || {
++        server
++            .server()
++            .received_requests()
++            .await
++            .unwrap()
++            .into_iter()
++            .filter(|request| request.method == wiremock::http::Method::PUT)
++            .collect::<Vec<_>>()
++    };
++    let is_refused = |answer: Result<(), RpcError>| {
++        matches!(
++            answer,
++            Err(RpcError {
++                code: RpcCode::DocumentLocked,
++                ..
++            })
++        )
++    };
++    let rename = |from: &str, to: &str| {
++        rusqlite::Connection::open(store.path().join("matrix-sdk-state.sqlite3"))
++            .unwrap()
++            .execute_batch(&format!("ALTER TABLE {from} RENAME TO {to}"))
++            .unwrap();
++    };
++
++    assert!(is_refused(save().await), "there is no key");
++    assert_eq!(written().await.len(), 0);
++
++    cache_key(&client, &AccountDataKey::generate().unwrap()).await;
++    save().await.unwrap();
++    assert_eq!(written().await.len(), 1);
++
++    rename("kv_blob", "kv_blob_gone");
++    assert!(is_refused(save().await), "the key cannot be read");
++    assert_eq!(written().await.len(), 1);
++
++    rename("kv_blob_gone", "kv_blob");
++    save().await.unwrap();
++    let bodies = written().await;
++    assert_eq!(bodies.len(), 2);
++    for request in bodies {
++        assert!(is_sealed(&serde_json::from_slice(&request.body).unwrap()));
++    }
++}
++
+ /// An account-data event the server stores, served back slowly enough that two
+ /// unguarded read-modify-writes would both read the empty document.
+ #[derive(Clone, Default)]
+diff --git a/crates/sable-core/src/sealed_account_data.rs b/crates/sable-core/src/sealed_account_data.rs
+index 2e06fa1..545be04 100644
+--- a/crates/sable-core/src/sealed_account_data.rs
++++ b/crates/sable-core/src/sealed_account_data.rs
+@@ -293,16 +293,17 @@ impl SignedIn {
+             return Err(RpcCode::Unsupported.into());
+         }
+         let client = self.client();
+-        let content = match self
++        // Without the key, or if it cannot be read, nothing is sent.
++        let Some(key) = self
+             .core()
+             .with_open_stores(async || cached_key(client).await)
+             .await
+-        {
+-            Some(key) => key
+-                .seal(event_type, content)
+-                .or_failed(self.core(), "set_sealed_account_data_seal")?,
+-            None => content.clone(),
++        else {
++            return Err(RpcCode::DocumentLocked.into());
+         };
++        let content = key
++            .seal(event_type, content)
++            .or_failed(self.core(), "set_sealed_account_data_seal")?;
+         self.put_global_account_data(event_type.into(), &content, "set_sealed_account_data")
+             .await
+     }
