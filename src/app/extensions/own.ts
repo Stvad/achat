@@ -139,7 +139,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
 
-  const addCopy = (hash: string, address: string) => { if (!isOver() && !copy.code[hash]) set({code: {...copy.code, [hash]: address}}) }
+  /** There from before a large fetch that nobody asked for until it has worked: a device that had no room, or that ended achat over it, would do the same at each
+   *  start. Then it waits for a press. */
+  const noteOf = (hash: string) => `${PREFIX}large ${hash}`
+  const addCopy = (hash: string, address: string) => {
+    if (isOver() || copy.code[hash]) return
+    set({code: {...copy.code, [hash]: address}})
+    localStorage.removeItem(noteOf(hash))
+  }
   /** Keeps a copy of the code only if `take` takes it over. */
   const withCopy = async (source: string, take: (hash: string, address: string) => void) => {
     const {hash, address} = await keepCode(source)
@@ -331,7 +338,15 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }
     fetching.set(id, get({most: LARGE}).catch(error => {
       if (!(error instanceof Larger)) failed(error)
-      else if (mayRunHere(extension) && !isCostly()) goOnLater(`get ${hash}`, async signal => { if (!copy.code[hash]) await get({signal}).catch(failed) })
+      else if (mayRunHere(extension) && !isCostly() && !safe && localStorage.getItem(noteOf(hash)) === null) goOnLater(`get ${hash}`, async signal => {
+        if (copy.code[hash]) return
+        localStorage.setItem(noteOf(hash), '1')
+        let hasCome = false
+        await get({signal, onProgress: bytes => { hasCome ||= bytes > 0 }}).catch(why => {
+          if (!hasCome && !isOver()) localStorage.removeItem(noteOf(hash)) // it cost nothing
+          failed(why)
+        })
+      })
     }).finally(() => fetching.delete(id)))
   })
   const stateWithout = (hash: string): ExtensionState => ({kind: lostThere.has(hash) ? 'lost' : 'missing'})
@@ -786,7 +801,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
        *  `isLost` if the server doesn't have the file any more. */
       load: async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, roomId: string, extension: RoomExtension, following?: Fetching): Promise<{code: ExtensionCode; isLost: boolean}> => {
         try {
-          return {code: await roomExtensions.load(roomId, extension, following), isLost: false}
+          const code = await roomExtensions.load(roomId, extension, following)
+          const decision = decisionOnVersion(roomId, extension)
+          // It's on, and was only waiting for this.
+          if (decision && mayRunHere(decision) && decision.hash === code.hash && !copy.code[code.hash]) await withCopy(code.source, addCopy).catch(error => console.warn('The code of an extension couldn’t be kept', error))
+          return {code, isLost: false}
         } catch (failure) {
           const isLost = failure instanceof Gone
           const decision = decisionOnVersion(roomId, extension)

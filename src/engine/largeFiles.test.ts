@@ -19,6 +19,8 @@ const bodyOf = (pieces: readonly number[], isCut = false) => {
     }, cancel,
   })}
 }
+/** What was said of each address: whether it's of the person's own server. */
+const own: boolean[] = []
 const isDelivered = vi.fn(async () => true)
 const setUp = (answer: (signal: AbortSignal) => Response | Promise<Response>, borrow = async () => ({homeserver: 'https://one.example', token: 't', userId: '@me:one.example'}) as Awaited<ReturnType<Parameters<typeof createLargeFiles>[0]['borrow']>>) => {
   const asked = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -27,7 +29,10 @@ const setUp = (answer: (signal: AbortSignal) => Response | Promise<Response>, bo
     // As a browser does with a body once its request is called off.
     return found.body ? new Response(found.body.pipeThrough(new TransformStream(), {signal: signal!}), found) : found
   })
-  return {asked, files: createLargeFiles({send: asked, askForFile: (send, input, init) => send(input, init), isDelivered, borrow, upload: tell => async (input, init) => {
+  return {asked, files: createLargeFiles({send: asked, askForFile: (send, input, init, isOwn) => {
+    void isOwn!().then(is => own.push(is))
+    return send(input, init)
+  }, isDelivered, borrow, upload: tell => async (input, init) => {
     tell({size: 9, sent: 4, state: 'going'})
     return asked(input, init)
   }})}
@@ -137,4 +142,12 @@ it('doesn’t know whether the server has a file without a login', async () => {
   expect(await setUp(() => new Response()).files.has(ADDRESS)).toBe(true)
   expect(isDelivered).toHaveBeenLastCalledWith(expect.anything(), 'https://one.example/_matrix/client/v1/media/download/two.example/abc', 'Bearer t')
   expect(await setUp(() => new Response(), async () => ({why: 'signed out'})).files.has(ADDRESS)).toBeNull()
+})
+
+it('says whether a file is on the person’s own server, because another one’s trouble looks as if the file was lost', async () => {
+  own.length = 0
+  const {files} = setUp(() => new Response(bodyOf([1]).body))
+  await files.get(ADDRESS, 1, () => {}, on())
+  await setUp(() => new Response(bodyOf([1]).body)).files.get('mxc://one.example/abc', 1, () => {}, on())
+  expect(own).toEqual([false, true])
 })

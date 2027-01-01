@@ -29,10 +29,10 @@ const addressOf = (server: string, address: string) => `${server}/_matrix/client
 export const createLargeFiles = ({send, upload, askForFile, isDelivered, borrow}: Doors) => {
   const login = async () => {
     const found = await inTime(borrow())
-    return found.why === undefined ? {server: found.homeserver, authorization: `Bearer ${found.token}`} : refuse('unavailable')
+    return found.why === undefined ? {server: found.homeserver, authorization: `Bearer ${found.token}`, home: found.userId.slice(found.userId.indexOf(':') + 1)} : refuse('unavailable')
   }
   /** Only the engine renews the login, and it does so with its next request. So when it has run out, this waits for that, and asks once more. */
-  const withLogin = async (act: (login: {server: string; authorization: string}) => Promise<Response>, {signal}: AbortController): Promise<Response> => {
+  const withLogin = async (act: (login: {server: string; authorization: string; home: string}) => Promise<Response>, {signal}: AbortController): Promise<Response> => {
     const first = await login()
     const answer = await act(first)
     if (answer.status !== 401) return answer
@@ -49,7 +49,7 @@ export const createLargeFiles = ({send, upload, askForFile, isDelivered, borrow}
       const end = () => over.abort()
       let timer = setTimeout(end, SILENCE_MS)
       try {
-        const answer = await withLogin(({server, authorization}) => askForFile(send, addressOf(server, address), {headers: {authorization}, signal: over.signal}), over)
+        const answer = await withLogin(({server, authorization, home}) => askForFile(send, addressOf(server, address), {headers: {authorization}, signal: over.signal}, async () => address.startsWith(`mxc://${home}/`)), over)
         if (!answer.ok) {
           const errcode = await errcodeOf(answer)
           return refuse(errcode === 'M_NOT_FOUND' || errcode === 'M_NOT_YET_UPLOADED' ? 'media_not_found' : 'unavailable', errcode, answer.status)

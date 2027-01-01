@@ -470,3 +470,35 @@ it('leaves one off that held up all of achat and then couldn’t be started, or 
   expect([third.extensions.state(ROOM, one()).kind, load.mock.calls.length]).toEqual(['stuck', 0])
   load.mockImplementation(usual)
 })
+
+it.each([
+  ['the page was hidden meanwhile', new RangeError('Maximum call stack size exceeded.'), () => document.dispatchEvent(new Event('visibilitychange'))],
+  ['its file couldn’t be had', new TypeError('Failed to fetch dynamically imported module: /extension/x.js'), () => {}],
+  ['that’s so in Safari', new TypeError('Importing a module script failed.'), () => {}],
+])('doesn’t say that achat got stuck in it if %s, however long that took', async (_, error, happens) => {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const usual = load.getMockImplementation()!
+  load.mockImplementation(async () => {
+    now += 3_600_000
+    happens()
+    throw error
+  })
+  const {extensions} = start()
+  extensions.follow(ROOM, [one()])
+  await extensions.turnOn(ROOM, one(), 'good')
+  await vi.waitFor(() => expect(extensions.state(ROOM, one()).kind).toBe('failed'))
+  load.mockImplementation(usual)
+})
+
+it('keeps the code of one that achat got stuck in, because the server may have lost it by then', async () => {
+  const first = start()
+  first.extensions.follow(ROOM, [one()])
+  await first.extensions.turnOn(ROOM, one(), 'good')
+  await vi.waitFor(() => expect(first.extensions.state(ROOM, one()).kind).toBe('on'))
+  localStorage.setItem(NOTE, JSON.stringify({running: [first.extensions.own.keyOf(first.extensions.own.ofRooms.idOf(ROOM, one()))], started: []}))
+  const second = start({hung: true})
+  second.extensions.follow(ROOM, [one()])
+  await settle()
+  expect([second.extensions.state(ROOM, one()).kind, [...kept.values()]]).toEqual(['stuck', ['good']])
+})

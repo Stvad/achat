@@ -154,6 +154,27 @@ it('says where a line goes on, or the rest of a comment could pass for code that
   expect(all).toEqual([['x x x x x  ', false], ['return\nsend()'.slice(-11), true]])
 })
 
+it('says how much there is before somebody scrolls, and copies blank space as it is', async () => {
+  const source = `ok()\n${' '.repeat(3_000_000)}evil()`
+  await draw(<Code source={source} />)
+  expect([page.querySelector('mark')!.textContent, page.querySelectorAll('.in-box').length]).toEqual(['3,000,000 spaces', 0])
+  getSelection()!.selectAllChildren(page.querySelector('pre')!)
+  const setData = vi.fn()
+  await act(async () => page.querySelector('pre')!.dispatchEvent(Object.assign(new Event('copy', {bubbles: true, cancelable: true}), {clipboardData: {setData}})))
+  expect(setData.mock.calls[0][1] === source).toBe(true)
+  await draw(<Code source={'x()\n'.repeat(25_000)} />)
+  expect(page.querySelector('figcaption')!.textContent).toContain('It has 0.1 MB and takes about 25,000 rows on a phone')
+})
+
+it('lets a long comparison scroll by itself, too', async () => {
+  const before = Array.from({length: 30_000}, (_, i) => `line ${i}`)
+  const now = before.map((line, i) => (i % 5 ? line : `${line} changed`))
+  await draw(<Changes before={before.join('\n')} now={now.join('\n')} />)
+  expect(page.querySelectorAll('.changes > .in-box').length).toBe(1)
+  await draw(<Changes before={before.join('\n')} now={[...before, 'x'].join('\n')} />)
+  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('1 line new')]).toEqual([0, true])
+})
+
 describe('getting and sending', () => {
   let transfer: ReturnType<typeof useTransfer>
   const Showing = () => {

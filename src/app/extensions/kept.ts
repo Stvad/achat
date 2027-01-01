@@ -68,9 +68,10 @@ export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extensi
 /** Whether nobody has looked yet at the code that it has. */
 export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
 export const isWaiting = (extension: Kept) => extension.waits !== null && extension.waits === extension.hash && (isUntold(extension) || !extension.version)
-export const mayRunHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.stuck && !extension.unseen && !isWaiting(extension)
-/** One of a room that's off leaves no copy here. The room has the code. */
-export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : mayRunHere(extension))
+const isOnHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.unseen && !isWaiting(extension)
+export const mayRunHere = (extension: Kept) => isOnHere(extension) && !extension.stuck
+/** One of a room that's off leaves no copy here. The room has the code. One that achat got stuck in does: by then, the server may have lost it. */
+export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : isOnHere(extension))
 /** Where it may still answer by itself, after something was decided. */
 export const stillAnswering = (extension: Kept): Kept['answers'] => {
   const {answers, hash, rooms} = extension

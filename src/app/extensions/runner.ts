@@ -30,6 +30,8 @@ const ran = new Map<string, Set<string>>()
 /** Nobody may sign in on a page where this is true. */
 export const hasRunExtensions = () => ran.size > 0
 
+/** As the browsers say that they couldn't get the file of an `import`. */
+const isUnreachable = (error: unknown) => error instanceof TypeError && /import/i.test(error.message)
 export type Load = (address: string) => Promise<{default: Extension}>
 const fromServiceWorker: Load = address => import(/* @vite-ignore */ address) as Promise<{default: Extension}>
 
@@ -80,6 +82,10 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
     })
     let cameBack = () => {}
     const began = performance.now()
+    /** Then the time says nothing: a phone lets such a page sleep. */
+    let wasHidden = document.visibilityState === 'hidden'
+    const onVisibility = () => { wasHidden = true }
+    document.addEventListener('visibilitychange', onVisibility)
     try {
       cameBack = watch.begin(key)
       ran.set(key, (ran.get(key) ?? new Set()).add(run.address))
@@ -109,9 +115,10 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       console.warn('An extension couldn’t be started', error)
       if (isWanted()) drop(key) // the version before it
       become({kind: 'failed', why: String(error)})
-      if (isWanted() && performance.now() - began > LONGEST_START_MS) onStuck(key)
+      if (isWanted() && !wasHidden && !isUnreachable(error) && performance.now() - began > LONGEST_START_MS) onStuck(key)
     } finally {
       cameBack()
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }
 

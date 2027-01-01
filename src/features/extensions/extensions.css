@@ -37,7 +37,7 @@
 .extensions pre { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); white-space: break-spaces; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; tab-size: 2; }
 /* Its own box, as in `.changes` below. The line end that it ends with begins no other line. */
 .extensions pre > .stretch { display: block; content-visibility: auto; unicode-bidi: bidi-override; }
-.extensions pre.in-box { max-height: 70dvh; overflow-y: auto; }
+.extensions .in-box { max-height: 70dvh; overflow-y: auto; }
 /* In achat's own look, which code can't have. Not in the text, so it isn't copied. */
 .extensions .stretch[data-goes-on]::before { content: 'still the same line'; display: inline-block; margin-right: .5em; padding: 0 .4em; border-radius: 4px; background: var(--ink); color: var(--panel); font: .7rem/1.4 system-ui, sans-serif; }
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
