@@ -13,7 +13,7 @@ const {basename} = require('node:path')
 const [args, here] = [[basename(process.argv[1]), ...process.argv.slice(2)].join(' '), __dirname]
 appendFileSync(here + '/calls', args.replace(/\\S+(?=\\/part-)/, '') + (process.env.LATE ? ' LATE' : '') + (process.env.CI ? '' : ' without CI') + '\\n')
 const {reports, hangs, fails} = JSON.parse(readFileSync(here + '/plan.json', 'utf8'))
-if (args === hangs) process.on('SIGTERM', () => {}) && setTimeout(() => {}, 20_000)
+if (args === hangs && !process.env.LATE) process.on('SIGTERM', () => {}) && setTimeout(() => {}, 20_000)
 else if (args === fails) {
   console.log('no space left')
   process.exit(1)
