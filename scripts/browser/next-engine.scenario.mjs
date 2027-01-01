@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import * as playwright from 'playwright'
 import {openRoom, sendVoice, until} from './fixture.mjs'
-import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
+import {engine, engineBytes, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
 export const everyFewHours = 'which version opens, and that no older engine follows a newer one, has random tests (sw-shell.fuzz.test.mjs)'
 
@@ -100,7 +100,7 @@ export const run = async world => {
   /** The new engine's answer, whose second half comes when `rest` is called. Until then it's slow but alive: after three
    *  seconds without a byte, public/sw.js would rightly ask anew at the next visit. */
   const inHalves = () => {
-    const bytes = readFileSync(`dist/assets/${engine}`)
+    const bytes = engineBytes
     let rest
     const come = new Promise(resolve => { rest = resolve })
     const send = async response => {

@@ -12,7 +12,7 @@ pnpm engine:update       # move to Sable's newest commit, with our patches
 
 Building needs an Apple silicon Mac, `brew install llvm` and about 6 GB, or 8 with `--dev`. The rest goes into `.local/engine/`. In a worktree, make that a link to the main checkout's, so that all of it is there only once, and run one build at a time. Builds run at low priority with 4 jobs; `CARGO_BUILD_JOBS` changes that. They stop when less than 2 GB of disk is left. Downloads are checked against `upstream.json`.
 
-Cloudflare refuses files over 25 MiB, and `sable_wasm_bg.wasm` is close to that.
+Cloudflare refuses files over 25 MiB, so the app's build compresses `sable_wasm_bg.wasm` and uploads only that ([decision 34](../docs/decisions/0034-the-engine-compressed.md)). Its own size no longer matters for that.
 
 ## Changing the engine
 
@@ -74,7 +74,7 @@ An older engine can also meet what a newer one has stored. Without a connection,
 
 ## How a new engine reaches a device
 
-It's 7 to 9 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). A file that has arrived is kept, so the next visit goes on from there. The engine itself is one file, and one that broke off begins anew. Updates without a new engine are there at the next start, as always.
+It's 7 MB. So a device that has a whole version goes on opening that one while the new engine loads, and offers the new version when all of it is here (`mayRunOn` in `public/sw.js`). A file that has arrived is kept, so the next visit goes on from there. The engine itself is one file, and one that broke off begins anew. Updates without a new engine are there at the next start, as always.
 
 `older` in `lock.json` has the engines before, each with the day until which it may still open. `pnpm engine:publish` gives the one that's live ten days, and the others keep theirs. So nobody stays behind for good, also when new engines come one after the other.
 

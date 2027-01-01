@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {attachSearchIndex, deleteSearchIndex, noteSearchIndex} from './searchIndex'
+import {attachSearchIndex, deleteSearchIndex, noteSearchIndex, startSearchWorker} from './searchIndex'
 
 const always = () => true
 const failure = (name: string) => Object.assign(new Error(name), {name})
@@ -88,25 +88,40 @@ it('leaves the index alone when another tab finishes erasing while the storage o
   expect(removeEntry).not.toHaveBeenCalled()
 })
 
-it('replaces a search worker that doesn’t load, waiting longer each time', async () => {
+it('gives the engine a way to the index at once, and another one for each worker that doesn’t load, waiting longer each time', async () => {
+  vi.stubGlobal('navigator', {locks: {request: async (_: string, hold: () => Promise<void>) => hold()}})
+  const [attachSearchPort, askPage] = [vi.fn<(port: MessagePort) => void>(), vi.fn<(request: {port: MessagePort; lifeline: string}) => void>()]
+  const replace = attachSearchIndex({attachSearchPort}, askPage)
+  expect(attachSearchPort, 'before the engine does anything else').toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(askPage).toHaveBeenCalledOnce())
+  const [[engines], [{port}]] = [attachSearchPort.mock.calls[0], askPage.mock.calls[0]]
+  const heard = new Promise(resolve => { engines.onmessage = ({data}) => resolve(data) })
+  port.postMessage('from the index')
+  expect(await heard).toBe('from the index')
+  engines.close()
+
   vi.useFakeTimers()
-  const workers: {onerror?: ((event: object) => void) | null; terminate: () => void; postMessage: () => void}[] = []
+  for (const [wait, times] of [[1000, 2], [2000, 3]]) {
+    replace()
+    await vi.advanceTimersByTimeAsync(wait - 1)
+    expect(attachSearchPort).toHaveBeenCalledTimes(times - 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect([attachSearchPort.mock.calls.length, askPage.mock.calls.length]).toEqual([times, times])
+  }
+  expect(new Set(askPage.mock.calls.map(([{lifeline}]) => lifeline)).size, 'one engine').toBe(1)
+})
+
+it('ends a search worker that doesn’t load, and says so once', () => {
+  const workers: {onerror?: ((event: object) => void) | null; terminate: () => void}[] = []
   vi.stubGlobal('Worker', class {
     terminate = vi.fn()
     postMessage = vi.fn()
     constructor() { workers.push(this) }
   })
-  const attachSearchPort = vi.fn()
-  const preventDefault = vi.fn()
-  attachSearchIndex({attachSearchPort})
+  const [onFailed, preventDefault] = [vi.fn(), vi.fn()]
+  startSearchWorker({port: new MessageChannel().port1, lifeline: 'engine'}, onFailed)
   workers[0].onerror!({message: 'no network', preventDefault})
   expect(workers[0].terminate).toHaveBeenCalled()
-  expect(preventDefault, 'or the app takes it for a crash of the engine').toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(2)
-  workers[1].onerror!({message: 'no network', preventDefault})
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(2)
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(3)
+  expect(preventDefault, 'or the app takes it for a crash').toHaveBeenCalled()
+  expect([onFailed.mock.calls.length, workers[0].onerror]).toEqual([1, null])
 })
