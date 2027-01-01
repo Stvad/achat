@@ -33,6 +33,8 @@ const resize = (isWide: boolean) => {
   // The page can be drawn between two of them.
   window_.listeners.forEach(listener => flushSync(listener))
 }
+const device = vi.hoisted(() => ({isOnlyTouched: false}))
+vi.mock('./shortcuts/keyboards', async original => ({...await original<typeof import('./shortcuts/keyboards')>(), isOnlyTouched: () => device.isOnlyTouched}))
 vi.mock('./Conversation', () => ({Conversation: ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => <>{textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}<Asks roomId={roomId} /></>}))
 let askHere: ReturnType<typeof useAsk>
 /** As what's in a conversation does it. */
@@ -52,9 +54,10 @@ const chatOf = (here: string | null): ChatApi => standIn({
   subscribe: listener => (changes.add(listener), () => changes.delete(listener)),
   room: id => ({id, name: id, topic: '', picture: null, personId: null, invited: false, encrypted: true}), messages: () => (here === null ? [] : inTheThread),
   identities: {watch: () => () => {}, isAloneWith: () => false}, roomExtensions: {open: () => () => {}, list: () => []},
-  threads: {here, in: () => inThread, of: async () => null},
+  threads: {here, in: (_: string, threadId: string) => (threadId === '$u' ? inOther : inThread), of: async () => null},
 })
 const inThread: ChatApi = chatOf('$t')
+const inOther: ChatApi = chatOf('$u')
 const extensions = {subscribe: () => () => {}, version: () => 0, follow: () => () => {}} as unknown as Extensions
 const PAGES = [{id: 'search', title: 'Search', beside: true, Component: () => <input autoFocus />}, {id: THREADS, title: 'Threads', beside: true, Component: () => <button>A thread</button>}, {id: 'about', title: 'About', beside: true, Component: () => <button>Leave</button>},
   {id: 'photo', title: 'Photo', Component: () => <button>Next</button>}, {id: 'sharedPhoto', title: 'Photo', under: 'about', Component: () => <button>Next</button>}]
@@ -78,6 +81,7 @@ let root: Root
 let end: () => void
 let chat: ChatApi
 beforeEach(() => {
+  device.isOnlyTouched = false
   localStorage.clear()
   drawn = []
   mayWrite = true
@@ -223,7 +227,8 @@ it('letters typed without a cursor go to the thread with the result, also once t
   expect([location.hash, placeOf(conversationAt(null))]).toEqual([thread, 'thread'])
 })
 
-it('“Reply” in a notification for another thread has the cursor in that, not in the one that was there', async () => {
+it.each([['with a mouse or a keyboard', false], ['on a tablet', true]])('“Reply” in a notification for another thread has the cursor in that, not in the one that was there, %s', async (_, isOnlyTouched) => {
+  device.isOnlyTouched = isOnlyTouched
   open(thread)
   write('thread')
   open(writeHref(LAKE, '$u', '$m'))

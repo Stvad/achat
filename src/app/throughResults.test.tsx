@@ -36,6 +36,8 @@ const lines = (from: number, to: number) => Array.from({length: to - from}, (_, 
 const QUOTING = line('495', {replyTo: {id: '$480', state: 'known', senderName: 'Ada', text: 'line 480', trustIssue: null, picture: null}})
 const QUOTING_OLD = line('494', {replyTo: {id: '$20', state: 'known', senderName: 'Ada', text: 'line 20', trustIssue: null, picture: null}})
 const NEWEST = [...lines(400, 494), QUOTING_OLD, QUOTING, ...lines(496, 500)]
+/** What the conversation has loaded. */
+let newest: readonly Message[]
 /** Far back, and what's around it. */
 const AROUND_OLD = lines(0, 40)
 const IN_THREAD = [line('450'), ...Array.from({length: 30}, (_, i) => line(`reply-${i}`, {threadId: '$450'}))]
@@ -52,14 +54,15 @@ const listWith = (messages: readonly Message[], eventId: string) => messages.fin
 const threadOf = async (_: string, eventId: string) => (eventId.startsWith('$reply') ? '$450' : null)
 const viewAt = (threadId: string | null, around: string | null): ChatApi => {
   const key = `${threadId} ${around}`
-  const messages = threadId !== null ? IN_THREAD : around !== null ? AROUND_OLD : NEWEST
+  const messages = threadId !== null ? IN_THREAD : around !== null ? AROUND_OLD : newest
   const view: ChatApi = views.get(key) ?? standIn({
     ready: () => true, subscribe: () => () => {}, version: () => 0, live: () => true, messages: () => messages, happenings: () => NONE, rooms: () => ROOMS,
     room: () => GARDEN,
     history: {hasOlder: () => false, hasNewer: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_, eventId) => listWith(messages, eventId)!.id, find: async (_, eventId) => {
       await server
-      if (listWith(messages, eventId)) return {id: listWith(messages, eventId)!.id, around}
-      return listWith(NEWEST, eventId) ? {id: listWith(NEWEST, eventId)!.id, around: null} : {id: listWith(AROUND_OLD, eventId)!.id, around: eventId}
+      const here = threadId === null && around === null ? newest : messages
+      if (listWith(here, eventId)) return {id: listWith(here, eventId)!.id, around}
+      return listWith(newest, eventId) ? {id: listWith(newest, eventId)!.id, around: null} : {id: listWith(AROUND_OLD, eventId)!.id, around: eventId}
     }},
     reading: {position: async () => '$499', firstUnread: async () => null, missed: () => null, markRead: async () => {}, typing: () => [], setTyping: async () => {}},
     identities: {mayWrite: () => false, others: () => null, doubts: () => NONE, watch: () => () => {}, isAloneWith: () => false},
@@ -123,6 +126,7 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = vi.fn()
   localStorage.clear()
   views.clear()
+  newest = NEWEST
   server = Promise.resolve()
   window_.isWide = true
   addresses = createAddresses() // `restoreAllMocks` ends it
@@ -263,6 +267,20 @@ it('a double click that closes the search leaves the thread that comes into its 
   await click('.thread .back')
   await settle()
   expect(location.hash).toBe(room)
+})
+
+it('going back to a result that isn’t loaded any more is no step of its own', async () => {
+  newest = [line('20'), ...NEWEST]
+  views.clear()
+  await act(async () => root.render(<AppProvider key="again" chat={viewAt(null, null)} runtime={runtime} extensions={extensions}><App /><Shortcuts /></AppProvider>))
+  await openSearch()
+  await press(result(OLD))
+  expect(routeNow()).toMatchObject({at: OLD, around: null})
+  const steps = addresses.all().length
+  await press(result('$440'))
+  newest = NEWEST // as after a long time without a connection
+  await back()
+  expect([routeNow().around, routeNow().at, addresses.all().length]).toEqual([OLD, OLD, steps])
 })
 
 it('a quote of an old message is a step of its own, and leaves the search there', async () => {
