@@ -677,6 +677,22 @@ describe('one that its conversation doesn’t have any more, because somebody re
     expect(on(page)).toEqual(['newest'])
   })
 
+  it('isn’t brought back by an answer that comes after a later one', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const answer = Promise.withResolvers<(typeof old)[]>()
+    vi.spyOn(account.chat.roomExtensions, 'ask').mockReturnValueOnce(answer.promise)
+    const looking = page.own.ofRooms.look()
+    await vi.advanceTimersByTimeAsync(31_000)
+    await looking
+    await page.own.ofRooms.look()
+    expect(on(page)).toEqual(['again'])
+    answer.resolve([old, again])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(on(page)).toEqual(['again'])
+  })
+
   it('says which version the conversation has by now, unless that can come by itself', async () => {
     const {phone} = await offeredAgain()
     const page = await phone.open()

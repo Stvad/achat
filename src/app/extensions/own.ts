@@ -62,8 +62,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
-  /** What the server said that a room has, and which of the person's were on when it was asked (`about`, by their messages). It says nothing of any other. */
-  const heardOf = new Map<string, {has: readonly RoomExtension[]; about: ReadonlySet<string>}>()
+  /** What the server said that a room has, and which of the person's were on when it was asked (`about`, by their messages). It says nothing of any other.
+   *  `nth` is the question's own number. */
+  const heardOf = new Map<string, {has: readonly RoomExtension[]; about: ReadonlySet<string>; nth: number}>()
   const isHeard = ({roomId, eventId}: Carried) => heardOf.get(roomId)?.about.has(eventId) === true
   const findIn = (those: readonly RoomExtension[] | undefined, {id}: Carried) => those?.find(each => each.id === id)
   const inOpened = (carried: Carried) => findIn(carriedBy.get(carried.roomId), carried)
@@ -478,11 +479,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const failedAt = new Map<string, number>()
   /** Somebody wanted to know before there was a chat to ask: a page's effects run before those of what's around it. */
   const toLookIn = new Set<string>()
+  let asked = 0
   const ask = async ({roomExtensions}: Asked, roomId: string) => {
     const about = new Set(onInRooms().filter(carried => carried.roomId === roomId).map(({eventId}) => eventId))
+    const nth = ++asked
     const has = await roomExtensions.ask(roomId)
-    if (isOver()) return
-    heardOf.set(roomId, {has, about})
+    // A slow answer can come after that to a later question, which knows better.
+    if (isOver() || nth < (heardOf.get(roomId)?.nth ?? 0)) return
+    heardOf.set(roomId, {has, about, nth})
     run()
   }
   const lookIn = async (roomId: string): Promise<void> => {
