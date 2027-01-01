@@ -235,6 +235,21 @@ it('a thread with a result has the conversation’s place, and closing the searc
   expect([location.hash, one('.thread')]).toEqual([search, null])
 })
 
+it('a double click that closes the search leaves the thread that comes into its place', async () => {
+  await open(threadHref(ROOM, '$450'))
+  await openSearch()
+  expect(routeNow()).toMatchObject({threadId: '$450', panel: 'search'})
+  const click = (selector: string) => act(async () => void one(selector)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 900, clientY: 30})))
+  await click('[data-panel=search] .back')
+  passTime(100)
+  await click('.thread .back')
+  expect(location.hash).toBe(threadHref(ROOM, '$450'))
+  passTime(1000)
+  await click('.thread .back')
+  await settle()
+  expect(location.hash).toBe(room)
+})
+
 it('a quote leaves the search there, and a photo over all that does, too', async () => {
   const panel = await openSearch()
   await act(async () => one('[data-event="$495"] .quote')!.click())

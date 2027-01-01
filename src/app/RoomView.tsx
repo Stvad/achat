@@ -11,7 +11,7 @@ import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref, useBehind, type Route} from './route'
-import {useSettled} from './settled'
+import {dropSecondTap, useSettled} from './settled'
 import {closeSheets} from './Sheet'
 import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
@@ -22,7 +22,10 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
   return (
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
-        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={onBack}>{leave}</button>
+        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={tap => {
+          dropSecondTap(tap) // what comes into sight can have the same button in the same place
+          onBack()
+        }}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
         {warning}
         {actions}
