@@ -11,7 +11,7 @@ it('lets the engine finish writing before it ends, except when another one has t
   vi.stubGlobal('Worker', class {
     postMessage = vi.fn()
     terminate = vi.fn()
-    constructor(url: URL) { if (!/searchWorker/.test(url.href)) workers.push(this) }
+    constructor() { workers.push(this) }
   })
   const [polite, late] = [startEngine(), startEngine()]
   const ending = polite.stop()
@@ -26,43 +26,30 @@ it('lets the engine finish writing before it ends, except when another one has t
   expect(workers[1].terminate).toHaveBeenCalled()
 })
 
-it('starts the search index beside the engine, shows it the way there before anything else, and ends both', async () => {
-  const workers: {url: string; postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void}[] = []
+it('starts the search worker when the engine asks for it, says if it didn’t load, and ends it with the engine, after which none starts', async () => {
+  const workers: {url: URL; postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void; onerror?: (event: object) => void}[] = []
   vi.stubGlobal('Worker', class {
-    url: string
+    onmessage?: (event: object) => void
     postMessage = vi.fn()
     terminate = vi.fn()
-    constructor(url: URL) {
-      this.url = url.href
-      workers.push(this)
-    }
-  })
-  const engine = startEngine()
-  const [worker, search] = workers
-  expect(search.url).toContain('searchWorker')
-  void engine.rpc.session.restore().catch(() => {})
-  const [[{searchPort}]] = worker.postMessage.mock.calls as [[{searchPort: MessagePort}]]
-  const [[other]] = search.postMessage.mock.calls as [[MessagePort]]
-  const heard = new Promise(resolve => { searchPort.onmessage = ({data}) => resolve(data) })
-  other.postMessage('from the index')
-  expect(await heard).toBe('from the index')
-  searchPort.close()
-  await engine.stop(true)
-  expect([worker.terminate, search.terminate].map(({mock}) => mock.calls.length)).toEqual([1, 1])
-})
-
-it('ends the search index with an engine that crashed', () => {
-  const ended: string[] = []
-  const workers: {onmessage?: (event: object) => void}[] = []
-  vi.stubGlobal('Worker', class {
-    postMessage = vi.fn()
-    terminate = () => void ended.push(/searchWorker/.test(this.url.href) ? 'search' : 'engine')
-    onmessage?: (event: object) => void
     constructor(readonly url: URL) { workers.push(this) }
   })
-  startEngine()
-  workers[0].onmessage!({data: {crashed: 'Out of memory'}})
-  expect(ended).toEqual(['engine', 'search'])
+  const engine = startEngine()
+  const ask = () => {
+    const searchIndex = {port: new MessageChannel().port1, lifeline: 'engine'}
+    workers[0].onmessage!({data: {searchIndex}})
+    return searchIndex
+  }
+  const wanted = ask()
+  expect(workers[1].url.href).toContain('searchWorker')
+  expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith(wanted, [wanted.port])
+  workers[1].onerror!({message: 'no network', preventDefault: () => {}})
+  expect(workers[0].postMessage).toHaveBeenLastCalledWith({id: 1, request: {kind: 'searchFailed'}}, [])
+  ask()
+  await engine.stop(true)
+  expect(workers[2].terminate).toHaveBeenCalled()
+  ask()
+  expect(workers, 'nothing would end it').toHaveLength(3)
 })
 
 it('gives the engine time to save its login, but ends one that never finishes', async () => {
@@ -87,16 +74,12 @@ it('passes on that the device has a connection again', () => {
   })
   startEngine()
   dispatchEvent(new Event('online'))
-  expect(postMessage).toHaveBeenLastCalledWith({id: 1, request: {kind: 'online'}}, [])
+  expect(postMessage).toHaveBeenCalledExactlyOnceWith({id: 1, request: {kind: 'online'}}, [])
 })
 
 it('keeps what it hears of edits until somebody listens', () => {
   const workers: {onmessage?: (event: object) => void}[] = []
-  vi.stubGlobal('Worker', class {
-    postMessage = vi.fn()
-    onmessage?: (event: object) => void
-    constructor() { workers.push(this) }
-  })
+  vi.stubGlobal('Worker', class { constructor() { workers.push(this) } })
   const engine = startEngine()
   const say = (fate: string) => workers[0].onmessage!({data: {editNews: {fate}}})
   say('sending')

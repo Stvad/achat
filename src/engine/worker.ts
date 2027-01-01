@@ -15,8 +15,8 @@ import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
 import {askAgainIfOvertaken} from './overtaken'
 import {answerFromNewest} from './recoveryKeyAsks'
+import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
-import {createSearchPorts} from './searchIndex'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
 import {watchReceipts} from './receiptWatch'
 import {renewFromDevice, type KeepLogin} from './renewals'
@@ -90,7 +90,7 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
-const searchPorts = createSearchPorts()
+let replaceSearchIndex = () => {}
 
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
@@ -105,7 +105,7 @@ const engine = session.then(async saved => {
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
-  await searchPorts.attach(core)
+  replaceSearchIndex = attachSearchIndex(core, searchIndex => send({searchIndex}, [searchIndex.port]))
   void deliveries.resume().catch(error => console.warn('What wasn’t delivered yet can’t be read', error))
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
@@ -171,6 +171,9 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
     case 'online': // Chromium says it only to the page
       self.dispatchEvent(new Event('online'))
       return {value: null}
+    case 'searchFailed':
+      replaceSearchIndex()
+      return {value: null}
     case 'shutdown':
       await core.shutdown()
       await (await session).settled()
@@ -179,8 +182,7 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
   }
 }
 
-self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest} | {searchPort: MessagePort}>) => {
-  if ('searchPort' in data) return searchPorts.take(data.searchPort)
+self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest}>) => {
   if (data.request.kind === 'inBackground') asking.get(data.request.address)?.(data.request.is) // also while the engine is still being loaded
   try {
     const {value, transfer} = await run(data.request, data.id)

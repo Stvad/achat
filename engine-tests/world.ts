@@ -36,6 +36,8 @@ export const createDevice = (bundles: Bundles) => {
       return Date.now() + ahead
     }
   }
+  /** How many of the next ones don't load, as when the connection goes. */
+  const searchWorkers = {failing: 0}
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -187,10 +189,10 @@ export const createDevice = (bundles: Bundles) => {
     /** Its ends of channels to other workers. Left open, answers would still come from there. */
     const ports = new Set<MessagePort>()
     const outside = {
-      onmessage: null as ((event: {data: unknown}) => void) | null, onerror: null as ((event: {message: string}) => void) | null,
+      onmessage: null as ((event: {data: unknown}) => void) | null, onerror: null as ((event: {message: string; preventDefault?: () => void}) => void) | null,
       postMessage: (data: unknown, transfer: Transferable[] = []) => {
         const copy: unknown = structuredClone(data, {transfer})
-        const port = copy instanceof MessagePort ? copy : (copy as {searchPort?: MessagePort}).searchPort
+        const {port} = copy as {port?: MessagePort}
         if (port) ports.add(port)
         else if (!isOver) noting.asked(copy as Parameters<typeof noting.asked>[0])
         setImmediate(() => { if (!isOver) (inside.world.onmessage as (event: {data: unknown}) => void)({data: copy}) })
@@ -210,12 +212,16 @@ export const createDevice = (bundles: Bundles) => {
       },
       close: () => outside.terminate(),
     })
-    inside.run(url.pathname.endsWith('/searchWorker.ts') ? bundles.searchWorker : bundles.worker)
+    const isForSearch = url.pathname.endsWith('/searchWorker.ts')
+    if (isForSearch && searchWorkers.failing > 0) {
+      searchWorkers.failing--
+      setImmediate(() => outside.onerror?.({message: 'It doesn’t load', preventDefault: () => {}}))
+    } else inside.run(isForSearch ? bundles.searchWorker : bundles.worker)
     return outside
   }
 
   return {
-    network,
+    network, searchWorkers,
     /** From then on achat hears of what others do, such as adding a device. */
     untilItHears: () => heard.promise,
     /** Puts the page's clock on, as if so much time had passed. Timers don't go off sooner, and the engine has a clock of its own. */

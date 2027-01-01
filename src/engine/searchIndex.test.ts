@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {createSearchPorts, deleteSearchIndex, noteSearchIndex, startSearchIndex} from './searchIndex'
+import {attachSearchIndex, deleteSearchIndex, noteSearchIndex, startSearchWorker} from './searchIndex'
 
 const always = () => true
 const failure = (name: string) => Object.assign(new Error(name), {name})
@@ -88,60 +88,40 @@ it('leaves the index alone when another tab finishes erasing while the storage o
   expect(removeEntry).not.toHaveBeenCalled()
 })
 
-const startWorkers = () => {
+it('gives the engine a way to the index at once, and another one for each worker that doesn’t load, waiting longer each time', async () => {
+  vi.stubGlobal('navigator', {locks: {request: async (_: string, hold: () => Promise<void>) => hold()}})
+  const [attachSearchPort, askPage] = [vi.fn<(port: MessagePort) => void>(), vi.fn<(request: {port: MessagePort; lifeline: string}) => void>()]
+  const replace = attachSearchIndex({attachSearchPort}, askPage)
+  expect(attachSearchPort, 'before the engine does anything else').toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(askPage).toHaveBeenCalledOnce())
+  const [[engines], [{port}]] = [attachSearchPort.mock.calls[0], askPage.mock.calls[0]]
+  const heard = new Promise(resolve => { engines.onmessage = ({data}) => resolve(data) })
+  port.postMessage('from the index')
+  expect(await heard).toBe('from the index')
+  engines.close()
+
   vi.useFakeTimers()
-  const workers: {onerror?: ((event: object) => void) | null; terminate: () => void; postMessage: () => void}[] = []
+  for (const [wait, times] of [[1000, 2], [2000, 3]]) {
+    replace()
+    await vi.advanceTimersByTimeAsync(wait - 1)
+    expect(attachSearchPort).toHaveBeenCalledTimes(times - 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect([attachSearchPort.mock.calls.length, askPage.mock.calls.length]).toEqual([times, times])
+  }
+  expect(new Set(askPage.mock.calls.map(([{lifeline}]) => lifeline)).size, 'one engine').toBe(1)
+})
+
+it('ends a search worker that doesn’t load, and says so once', () => {
+  const workers: {onerror?: ((event: object) => void) | null; terminate: () => void}[] = []
   vi.stubGlobal('Worker', class {
     terminate = vi.fn()
     postMessage = vi.fn()
     constructor() { workers.push(this) }
   })
-  return workers
-}
-
-it('replaces a search worker that doesn’t load, waiting longer each time', async () => {
-  const workers = startWorkers()
-  const give = vi.fn()
-  const preventDefault = vi.fn()
-  startSearchIndex(give)
+  const [onFailed, preventDefault] = [vi.fn(), vi.fn()]
+  startSearchWorker({port: new MessageChannel().port1, lifeline: 'engine'}, onFailed)
   workers[0].onerror!({message: 'no network', preventDefault})
   expect(workers[0].terminate).toHaveBeenCalled()
   expect(preventDefault, 'or the app takes it for a crash').toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(give).toHaveBeenCalledTimes(2)
-  workers[1].onerror!({message: 'no network', preventDefault})
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(give).toHaveBeenCalledTimes(2)
-  await vi.advanceTimersByTimeAsync(1000)
-  expect(give).toHaveBeenCalledTimes(3)
-})
-
-it('ends the search worker that runs by then, and starts no other one', async () => {
-  const workers = startWorkers()
-  const end = startSearchIndex(vi.fn())
-  workers[0].onerror!({message: 'no network', preventDefault: vi.fn()})
-  await vi.advanceTimersByTimeAsync(1000)
-  end()
-  expect(workers[1].terminate).toHaveBeenCalled()
-
-  const endWaiting = startSearchIndex(vi.fn())
-  workers[2].onerror!({message: 'no network', preventDefault: vi.fn()})
-  endWaiting()
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(workers).toHaveLength(3)
-})
-
-it('gives the engine the way to the search worker that loaded, also if that took several', async () => {
-  const [first, second, third] = ['first', 'second', 'third'] as unknown as MessagePort[]
-  const ports = createSearchPorts()
-  const attachSearchPort = vi.fn()
-  const attached = ports.attach({attachSearchPort})
-  await Promise.resolve()
-  expect(attachSearchPort).not.toHaveBeenCalled()
-  ports.take(first)
-  ports.take(second)
-  await attached
-  expect(attachSearchPort).toHaveBeenCalledExactlyOnceWith(second)
-  ports.take(third)
-  expect(attachSearchPort).toHaveBeenLastCalledWith(third)
+  expect([onFailed.mock.calls.length, workers[0].onerror]).toEqual([1, null])
 })

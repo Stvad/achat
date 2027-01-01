@@ -1,4 +1,5 @@
 import type {SableCore} from './generated/sable_wasm.js'
+import {holdLifeline} from './lifeline'
 
 /** Where the search worker keeps its files, and nothing else does. It chooses the name itself. */
 const FOLDER = '.opfs-sahpool'
@@ -12,45 +13,38 @@ export const noteSearchIndex = () => {
   navigator.storage?.getDirectory?.().then(() => localStorage.setItem(ON_DISK, 'yes'), () => {})
 }
 
-/** Starts the worker with the index, and gives the engine a way to it, again whenever the worker has to be replaced: if one didn't load, the engine would
- *  wait for its answers and then find nothing. Returns what ends it.
- *  The page starts it, not the engine's worker: a worker inside another one sometimes outlives its page in WebKit, where nothing can reach it any more, and
- *  keeps the files open. Then nobody can search or sign out until the browser ends. */
-export const startSearchIndex = (give: (port: MessagePort) => void, retryMs = 1000): (() => void) => {
+/** For the page to start the worker with the index. `port` leads to the engine, and the worker ends with the engine that has the `lifeline`. */
+export interface SearchRequest {port: MessagePort; lifeline: string}
+
+/** Without the index the engine can search only unencrypted rooms, on the server. It has to be there
+ *  from the start: the engine soon reads how far it got, and without that fetches all history again.
+ *  Returns what replaces a worker that didn't load, as the engine would wait for its answers and then find nothing. */
+export const attachSearchIndex = (core: Pick<SableCore, 'attachSearchPort'>, askPage: (request: SearchRequest) => void, retryMs = 1000): (() => void) => {
+  const lifeline = holdLifeline()
+  const attach = () => {
+    const {port1, port2} = new MessageChannel()
+    core.attachSearchPort(port2)
+    lifeline.then(lifeline => askPage({port: port1, lifeline}), error => console.warn('Search in encrypted rooms doesn’t work here', error))
+  }
+  attach()
+  return () => {
+    setTimeout(attach, retryMs)
+    retryMs *= 2
+  }
+}
+
+/** Only the page may start it: in WebKit a worker inside another one can outlive its page and keep the files open (docs/architecture.md). */
+export const startSearchWorker = (request: SearchRequest, onFailed: () => void): Worker => {
   const worker = new Worker(new URL('./searchWorker.ts', import.meta.url), {type: 'module'})
-  let end = () => worker.terminate()
   worker.onerror = event => {
     event.preventDefault() // or it counts as a crash of achat
     console.warn('Search in encrypted rooms doesn’t work here yet', event.message)
     worker.onerror = null
     worker.terminate()
-    const timer = setTimeout(() => { end = startSearchIndex(give, retryMs * 2) }, retryMs)
-    end = () => clearTimeout(timer)
+    onFailed()
   }
-  const {port1, port2} = new MessageChannel()
-  worker.postMessage(port1, [port1])
-  give(port2)
-  return () => end()
-}
-
-/** The engine's end of that. Without the index it can search only unencrypted rooms, on the server. */
-export const createSearchPorts = () => {
-  const first = Promise.withResolvers<void>()
-  let newest: MessagePort
-  let engine: Pick<SableCore, 'attachSearchPort'> | undefined
-  return {
-    take: (port: MessagePort) => {
-      newest = port
-      engine?.attachSearchPort(port)
-      first.resolve()
-    },
-    /** Before the engine does anything: it soon reads how far the index got, and without it fetches all history again. */
-    attach: async (core: Pick<SableCore, 'attachSearchPort'>) => {
-      await first.promise
-      engine = core
-      core.attachSearchPort(newest)
-    },
-  }
+  worker.postMessage(request, [request.port])
+  return worker
 }
 
 class NoStorage extends Error {}

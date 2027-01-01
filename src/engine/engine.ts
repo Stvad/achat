@@ -2,7 +2,7 @@ import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
-import {noteSearchIndex, startSearchIndex} from './searchIndex'
+import {noteSearchIndex, startSearchWorker} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
@@ -128,7 +128,6 @@ export const frameAttachment = async (file: Blob, thumbnail: AttachmentThumbnail
 export const startEngine = (): Engine => {
   noteSearchIndex()
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
-  const endSearchIndex = startSearchIndex(searchPort => worker.postMessage({searchPort}, [searchPort])) // the engine waits for it
   const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
   const following = new Map<number, (bytes: number) => void>()
   const eventListeners = new Set<(event: CoreEvent) => void>()
@@ -150,6 +149,7 @@ export const startEngine = (): Engine => {
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
+  let searchWorker: Worker | undefined
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
@@ -171,7 +171,7 @@ export const startEngine = (): Engine => {
     removeEventListener('online', sayOnline)
     document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
-    endSearchIndex()
+    searchWorker?.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
   }
@@ -210,6 +210,10 @@ export const startEngine = (): Engine => {
         if (isNew) handOff() // such as a video that was made smaller meanwhile
       }
       return uploadListeners.forEach(listener => listener(upload))
+    }
+    if ('searchIndex' in data) {
+      if (!ended) searchWorker = startSearchWorker(data.searchIndex, () => void ask('searchFailed', {kind: 'searchFailed'}).catch(() => {}))
+      return
     }
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {

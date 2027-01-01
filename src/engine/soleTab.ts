@@ -5,7 +5,6 @@
  */
 const NAME = 'achat-client'
 const ENGINE = 'achat-engine'
-const SEARCH = 'achat-search'
 const KEEPS = 'achat-keeps-login'
 const [PLEASE, ALIVE] = ['hand over', 'alive']
 const ASK_AGAIN_MS = 1000
@@ -109,11 +108,11 @@ export const claimTab = (onTakenOver: (tooLate: boolean) => Promise<void>): Prom
  * frozen may go on for a moment before it hears of that, so it can ask with what this resolves to.
  * That says no only if another surely took its place: who gets a no doesn't save its login.
  */
-export const replaceWorker = (onReplaced: () => void, name = ENGINE): Promise<() => Promise<boolean>> => new Promise((placed, failed) => {
+export const replaceWorker = (onReplaced: () => void): Promise<() => Promise<boolean>> => new Promise((placed, failed) => {
   let running = false
-  navigator.locks.request(name, {steal: true}, () => {
+  navigator.locks.request(ENGINE, {steal: true}, () => {
     running = true
-    const isHeld = watchLock(name)
+    const isHeld = watchLock(ENGINE)
     placed(async () => {
       for (;;) {
         const asked = Date.now()
@@ -125,9 +124,6 @@ export const replaceWorker = (onReplaced: () => void, name = ENGINE): Promise<()
     return new Promise<never>(() => {})
   }).catch(error => (running ? onReplaced() : failed(error)))
 })
-
-/** The same for the worker with the search index, whose files only one can have open. */
-export const replaceSearchWorker = (onReplaced: () => void) => replaceWorker(onReplaced, SEARCH)
 
 /** Tells the service worker that this worker's engine gets its login from the device (public/sw/login.js), unlike one from before that. For as
  *  long as the worker is there, and before it has its place. */

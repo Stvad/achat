@@ -19,7 +19,7 @@ const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () =>
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget(), forgetKept: async () => {}, lookAtKept: async () => ({match: async () => undefined})}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
-vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, startSearchIndex: () => () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
+vi.mock('@/engine/searchIndex', () => ({noteSearchIndex: () => {}, deleteSearchIndex: (wanted: () => boolean) => outside.deleteIndex(wanted)}))
 vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}}}),
 }))
