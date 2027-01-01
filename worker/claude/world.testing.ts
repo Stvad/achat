@@ -287,9 +287,9 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     throw new Error(`Not faked: ${method} ${path}`)
   }
   /** Where the page that `path` asks for begins and ends. */
-  const pageOf = (path: string): [number, number] => {
+  const rangeOf = (path: string): [number, number] => {
     const asked = new URLSearchParams(path.split('?')[1])
-    const [size, page] = [Number(asked.get('per_page') ?? 30), Number(asked.get('page') ?? 1)]
+    const [size, page] = [Number(asked.get('per_page')), Number(asked.get('page'))]
     return [(page - 1) * size, page * size]
   }
   const github = (method: string, path: string, init: RequestInit) => {
@@ -297,7 +297,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** What merging `pull` into that commit of the main branch would change. */
     const changesTo = (main?: string) => (main === world.main ? world.files : main === before?.main ? before?.files : undefined)
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(...pageOf(path)))
+    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(...rangeOf(path)))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, sha = contains ? 'deployed' : 'before', ...run} = world.deploy ?? {}

@@ -88,9 +88,9 @@ const TIMEOUT = 20_000
 const LISTED_FILES = 300
 const MAX_SCREENSHOTS = 4
 const MAX_SCREENSHOT = 3_000_000
-const CHECKS = 'check.yml'
 const PAGE = 100
 const MAX_EVENT_PAGES = 5
+const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
 /** Who a workflow is when it uses the token that GitHub gives it (https://api.github.com/users/github-actions%5Bbot%5D). */
