@@ -4,7 +4,8 @@
 // Without a commit it does nothing, as for a deploy. On GitHub each of the three machines of `check.yml` does this for a pull request, after its usual tests.
 import {execFileSync, spawnSync} from 'node:child_process'
 
-const ENOUGH_MS = 75_000 // the first fifteen seconds go by until the homeserver is there
+/** So that it's a minute in all: the last tests still have to end. */
+const ENOUGH_MS = 50_000
 
 /** Only the files themselves, not what they share: nearly all would have to run again then. */
 export const testsIn = changed => changed.flatMap(path => /^engine-tests\/(.+\.test\.ts)$/.exec(path)?.[1] ?? [])
