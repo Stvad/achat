@@ -1,4 +1,3 @@
-import {createStay} from '@/app/attendance'
 import {readSpeed, saveSpeed, toSpeed} from './speed'
 
 /** Something to play. The player knows nothing about messages. */
@@ -58,11 +57,9 @@ export const createPlayer = (audio: HTMLAudioElement = new Audio()): Player => {
   let url = ''
   let speed = readSpeed()
   let started = 0
-  const stay = createStay()
 
   const show = (id: string, change: Partial<Playback>) => {
     views.set(id, {...(views.get(id) ?? IDLE), ...change})
-    stay(track !== null && views.get(track.id)?.state === 'playing')
     listeners.forEach(listener => listener())
   }
   const session = 'mediaSession' in navigator ? navigator.mediaSession : null

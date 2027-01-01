@@ -8,7 +8,7 @@ So achat asks whether **somebody is there** (`src/app/attendance.ts`):
 
 - It's on the screen, and no other window has the focus. Whoever turns to another one is gone at once. They're back when they turn to achat again or touch it, and not by a mouse that only moves over it.
 - Within the last 30 seconds they touched it, typed, scrolled or moved the mouse over it. Opening achat, turning to its window or tapping one of its notifications counts too, once it has drawn something. Scrolling alone doesn't, because browsers scroll by themselves as well, so a screen reader that only scrolls isn't noticed.
-- While they record a voice message, or a voice message or a video plays in achat, the 30 seconds begin only when that's over. A feature says so with `createStay` or `useStay`.
+- While they record a voice message, or a video plays in achat, the 30 seconds begin only when that's over. A feature says so with `createStay` or `useStay`. Not while a voice message plays: whoever listens needn't look, and can have put the phone down (the owner, 2027-01-01).
 
 All that means "seen" goes by this: messages, reactions, and whether a notification is needed (`public/sw/tap.js`).
 
@@ -16,7 +16,7 @@ Otherwise it's as if achat were in the background. What comes is announced, stay
 
 **What that costs:** whoever only reads along, without touching anything for 30 seconds, gets a notification, and the chat stops scrolling until they do something. A chat beside one's work announces each message, also in the middle of a conversation.
 
-**What's left:** a message that comes within 30 seconds after somebody has left the computer, with achat in front, still counts as read. So does one that comes while something plays that nobody listens to, which can go on for ever with a video that repeats.
+**What's left:** a message that comes within 30 seconds after somebody has left the computer, with achat in front, still counts as read. So does one that comes while a video plays that nobody watches, which can go on for ever with one that repeats.
 
 **What browsers say about the focus:** no event tells that it went from a frame on the page to another window, so `document.hasFocus()` is asked each time. But only once the browser has said that achat has it: a page can start without (seen in Safari), and then nothing would ever count as read. A touch or a key proves it in any case.
 
