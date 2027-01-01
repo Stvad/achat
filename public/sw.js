@@ -1130,13 +1130,12 @@ self.addEventListener('message', event => {
 /** Where a tap leads: as an address, and as a message for a window that's there. */
 const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   if (!roomId) return {address: '/'}
-  // As `tappedHref` in src/app/route.ts makes it: a page that began with this address knows by it that it was opened by the tap. The app looks whether what
-  // arrived is in a thread. Never that thread's own address, with nothing after it: to one that's open already, Safari would load achat anew.
+  // As `tappedHref` in src/app/route.ts makes it. The app looks whether what arrived is in a thread. Never that thread's own address, with nothing after it: to one that's open already, Safari would load achat anew.
   const inThread = threadId ? ['thread', threadId] : []
   const place = [roomId, ...(toWrite && arrived ? [...inThread, 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : [...inThread, ...(arrived ? ['arrived', arrived] : [])])]
   return {
     address: `/#/room/${place.map(encodeURIComponent).join('/')}`,
-    message: {openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})},
+    message: {openRoom: roomId, atMessage: eventId, inThread: threadId, arrived, ...(toWrite && {toWrite})},
   }
 }
 

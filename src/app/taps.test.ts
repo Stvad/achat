@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {isSomebodyThere, THERE_MS} from './attendance'
-import {readRoute, roomHref, tappedHref, threadHref, type Tapped} from './route'
+import {arrivedHref, readRoute, roomHref, tappedHref, threadHref, writeHref, type Tapped} from './route'
 import {followNotificationTaps} from './taps'
 
 afterEach(() => {
@@ -106,9 +106,7 @@ const leadOn = (href: string) => {
 }
 it.each<[string, string, Tapped]>([
   ['the room, and “Reply” in it', ROOM, {arrived: '$e', toWrite: true, inThread: null}],
-  ['the room, and a message that can be in a thread', ROOM, {arrived: '$e'}],
   ['the room, and a reminder', ROOM, {atMessage: '$m'}],
-  ['a thread of that room, and a message in the room', THREAD, {arrived: '$e'}],
   ['a thread of that room, and “Reply” in the room', THREAD, {arrived: '$e', toWrite: true, inThread: null}],
 ])('follows a tap that it only hears of in the question, when it already shows %s', (_, from, where) => {
   const {ask, said, draw} = start()
@@ -151,7 +149,8 @@ it('follows a tap once, in whatever order it hears of it, and the next one of th
 
 it('doesn’t go a second time in a window that the tap opened, but does in one that only loaded anew in the same room', () => {
   const at = Date.now() - 5
-  const reply = {openRoom: '!a:x', arrived: '$e', toWrite: true, at}
+  const opened = writeHref('!a:x', undefined, '$e')
+  const reply = {openRoom: '!a:x', arrived: '$e', toWrite: true, at, address: `/${opened}`}
   const goesAgain = (beganWith: string, to = reply) => {
     location.hash = beganWith
     const {ask, draw} = start()
@@ -159,12 +158,21 @@ it('doesn’t go a second time in a window that the tap opened, but does in one 
     ask({isSeen: true, mayGo: true, to})
     draw()
     draw()
-    return location.hash === tappedHref(to)
+    return location.hash === opened
   }
-  const opened = tappedHref(reply)!
   expect(goesAgain(opened)).toBe(false)
   expect(goesAgain(ROOM)).toBe(true)
   expect(goesAgain(opened, {...reply, at: Date.now() + 5}), 'tapped again, once it was there').toBe(true)
+})
+
+it('goes back to what a window was opened with, if that’s tapped again after something else', () => {
+  const at = Date.now() - 5
+  const [first, other] = ['$e', '$f'].map(arrived => ({openRoom: '!a:x', arrived, address: `/${arrivedHref('!a:x', arrived)}`}))
+  location.hash = arrivedHref('!a:x', '$e')
+  const {tell} = start()
+  tell({...other, at})
+  tell({...first, at: at + 1})
+  expect(location.hash).toBe(arrivedHref('!a:x', '$e'))
 })
 
 it('goes only where the last of several taps leads', () => {

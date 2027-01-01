@@ -181,21 +181,22 @@ it.each([
 })
 
 it.each([
-  ['the thread gets the cursor on a computer', '(any)', '$t', 'thread'],
-  ['nobody has it where only fingers are, or the keyboard would stay', '(pointer: coarse)', '$t', null],
-  ['the thread goes, and the cursor in it, for a message in the room', '(any)', null, null],
-])('what’s written after a tap doesn’t get into the other text box beside it: %s', async (_, has, threadId, cursor) => {
+  ['in the thread on a computer', '(any)', '.conversation', 'thread'],
+  ['nowhere if only fingers are used, or a phone’s keyboard would come up', '(pointer: coarse)', '.conversation', null],
+  ['still in the thread if it was there', '(pointer: coarse)', '.thread', 'thread'],
+])('after a tap that leads to a thread beside its room, the cursor is %s', async (_, has, from, cursor) => {
   vi.stubGlobal('matchMedia', (query: string) => ({matches: query === has, addEventListener: () => {}, removeEventListener: () => {}}))
   isBeside = true
   const at = threadHref('!r', '$t')
   goExactly(at)
   await show({}, readRoute(at))
-  const boxIn = (conversation: string) => page.querySelector<HTMLElement>(`${conversation} textarea`)!
-  boxIn(threadId === null ? '.thread' : '.conversation').focus()
-  const to = arrivedHref('!r', '$e', threadId)
+  page.querySelector<HTMLElement>(`${from} textarea`)!.focus()
+  const sheets = ['.conversation', '.thread'].map(where => page.querySelector(where)!.appendChild(Object.assign(document.createElement('dialog'), {open: true})))
+  const to = arrivedHref('!r', '$e', '$t')
   goExactly(to)
   await show({}, readRoute(to))
-  await vi.waitFor(() => expect(location.hash).toBe(threadHref('!r', threadId)))
-  await show({}, readRoute(location.hash))
+  await vi.waitFor(() => expect(location.hash).toBe(at))
   expect(document.activeElement?.closest('.thread, .conversation')?.className.split(' ').at(-1) ?? null).toBe(cursor)
+  expect(sheets.map(({open}) => open), 'the room’s would give the cursor back to its text box').toEqual([false, true])
+  sheets.forEach(sheet => sheet.remove())
 })

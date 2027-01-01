@@ -1,7 +1,7 @@
 // Taps on notifications while achat is open: goes where they lead, and tells the service worker (public/sw/tap.js) what came of it. That
 // can't see it from outside. Chrome on Android calls a window visible before Android brings it up, and also if Android never does.
 import {isSomebodyThere, noteOnceDrawn, onceDrawn} from './attendance'
-import {goWhereTapped, isWhereTapped, tappedHref, type Tapped} from './route'
+import {goWhereTapped, isWhereTapped, type Tapped} from './route'
 
 /** As in public/sw/tap.js, which goes by it: this page knows the question. */
 const TELLS = 'achat-tells-if-seen'
@@ -25,8 +25,8 @@ export const followNotificationTaps = () => {
   const [beganAt, beganWith] = [Date.now(), location.hash]
   let followed: unknown
   /** The service worker says twice where a tap leads, in case the page misses the first. The address can't tell whether it did: it may have shown that
-   *  room before. A window that the tap opened began with the address. */
-  const hasFollowed = (to: Tapped) => typeof to.at === 'number' && (to.at === followed || (beganAt >= to.at && beganWith === tappedHref(to)))
+   *  room before. A window that the tap opened began with the address, until another tap leads elsewhere. */
+  const hasFollowed = (to: Tapped) => typeof to.at === 'number' && (to.at === followed || (followed === undefined && beganAt >= to.at && to.address === `/${beganWith}`))
   /** Once for each tap: a second time would take the cursor from somebody who has begun to write. */
   const follow = (to: Tapped) => {
     if (hasFollowed(to)) return

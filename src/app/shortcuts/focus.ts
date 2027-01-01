@@ -158,14 +158,15 @@ export const focusAt = (to: Route, from: Route) => {
   box.focus()
 }
 
-/** Call it once a notification has led to the room or to its thread. A cursor that's still in the other one beside it would take what's written next. On a
- *  computer the thread gets it, as when it opens. */
-export const leaveOtherBox = (threadId: string | null) => {
+/** Whether a thread has the cursor as soon as it opens beside its room. Not where that would bring up a phone's keyboard. */
+export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched()
+/** Call it once a notification has led to a thread. It can have been open beside the room already, with the cursor in the room's text box, and what's
+ *  written next would go to everybody. */
+export const leaveRoomBox = () => {
   lastUsed = null // or letters that are typed without a cursor would go there
-  const box = textBoxIn(document.querySelector(threadId === null ? '.conversation' : '.thread'))
-  if (box && threadId !== null && hasRoomBeside() && !isOnlyTouched()) return box.focus({preventScroll: true})
-  const at = document.activeElement
-  if (at instanceof HTMLTextAreaElement && at !== box && at.closest(CONVERSATION)) at.blur()
+  const [box, at] = [textBoxIn(document.querySelector('.thread')), document.activeElement]
+  if (box && isThreadForWriting()) box.focus({preventScroll: true})
+  else if (at instanceof HTMLElement && at.closest('.conversation')) at.blur()
 }
 
 /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. Not from inside an open sheet, which keeps the focus. */

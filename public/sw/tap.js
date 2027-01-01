@@ -113,8 +113,8 @@
     const mine = coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
-    /** With `at`, by which a page knows that it has followed this tap already. */
-    const where = message && {...message, at}
+    /** By `at`, a page knows that it has followed this tap already, and by `address` that the tap opened it. */
+    const where = message && {...message, at, address}
     const [windows, failed] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),

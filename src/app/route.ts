@@ -132,11 +132,12 @@ const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
   return () => removeEventListener('hashchange', listener)
 }
-/** Where a tapped notification leads, as the service worker says it (`leadTo` in public/sw.js). `at` is when it was tapped, and tells one tap from another. */
-export interface Tapped { openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown; at?: unknown }
+/** Where a tapped notification leads, as the service worker says it (`leadTo` in public/sw.js). `at` is when it was tapped, and tells one tap from another.
+ *  `address` is what a new window would open with. */
+export interface Tapped { openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown; at?: unknown; address?: unknown }
 /** Undefined if it isn't known whether the message is in a thread. */
 const threadOf = ({inThread}: Tapped) => (typeof inThread === 'string' || inThread === null ? inThread : undefined)
-/** The same address as the service worker opens a new window with. Null if the tap leads nowhere in particular. */
+/** Null if the tap leads nowhere in particular. */
 export const tappedHref = (tapped: Tapped): string | null => {
   const {openRoom: roomId, atMessage, arrived, toWrite} = tapped
   if (typeof roomId !== 'string') return null
