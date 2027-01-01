@@ -58,6 +58,7 @@ These stay, because the record of what a scenario is about can miss something, a
 | `oauth` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there |
 | `signed-out` | That being signed out by the server loses neither messages nor keys, that the microphone goes off then, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
+| `large-extensions` | That nothing of an extension that came as a file runs in a real page before somebody turns it on, and that all of its code is shown before that, however long it is |
 | `half-deployed` | That achat opens although its script was missing at first. It runs hardly any of achat's code, so the record can't say when it's needed |
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
 | `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |

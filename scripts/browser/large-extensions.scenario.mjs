@@ -2,14 +2,12 @@
 // What a browser does with that much is what only a browser can show. The rest is in engine-tests/longExtensions.test.ts.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {hold, openRoom, press, until, uploadEncrypted} from './fixture.mjs'
-
-export const everyFewHours = 'what a browser does with very long code: that nothing runs before somebody turns it on has fast tests'
+import {hold, openRoom, press, until, untilNextPress, uploadEncrypted} from './fixture.mjs'
 
 /** In bytes. `LARGE=48000000` tries one that's nearly as large as achat and the test server take. */
 const LARGE = Number(process.env.LARGE ?? 6_000_000)
 
-/** Mostly short, so that there are more than half a million: that's what's hard for a browser, and more than one box holds (`MOST_IN_BOX` in code.ts). */
+/** Mostly short, so that there are more than half a million: as many rows to draw as 20 MB of usual code has, and more than one box holds (`MOST_IN_BOX` in code.ts). */
 const line = i => (i % 9 ? `// ${i}${i % 50 ? '' : `: a little sugar, and ${'more of it, '.repeat(i % 7)}then into the oven`}` : '')
 const cake = (words, size) => {
   const start = `/**
@@ -69,10 +67,12 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
     await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(drawn))))) // what comes into sight is drawn a frame later
     await shot(`${name}-code`)
     await press(mine.getByRole('button', {name: 'To the end'}))
+    const pressedAt = Date.now()
     const button = mine.getByRole('button', {name: turnOnAs, exact: true})
     await until('the button to be in sight', () => button.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight))
     await shot(`${name}-end`)
     assert.equal(await ran(), ranBefore, 'nothing of it runs before somebody says so')
+    await untilNextPress(pressedAt)
     await press(button)
     await until('it to run', async () => await ran() === words)
     await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)

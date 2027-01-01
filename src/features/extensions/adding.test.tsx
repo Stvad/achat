@@ -394,6 +394,19 @@ it('goes back to the version before once, also with a double tap or a held key',
   expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE)
 })
 
+it('turns nothing on with the second half of a double tap on “To the end”, which “Turn on” comes under', async () => {
+  const add = vi.spyOn(extensions.own, 'put')
+  await openSent()
+  page.querySelector<HTMLElement>('.decision')!.scrollIntoView = () => {}
+  await press('To the end')
+  await clock.pass(HALF_TO_HALF_MS)
+  await clock.tap(button('Turn on'))
+  expect(add).not.toHaveBeenCalled()
+  await clock.pass(1)
+  await clock.tap(button('Turn on'))
+  expect(add).toHaveBeenCalledOnce()
+})
+
 it('has every warning in the part with the button, where “To the end” leads', async () => {
   await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// old`, rooms: null}))
   const warningsFor = async (from: {encrypted?: boolean; trustIssue?: TrustIssue}) => {

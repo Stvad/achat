@@ -338,6 +338,10 @@ export const press = async button => {
   await button.click()
 }
 
+/** achat takes a press within 0.4 s of the one before, and less than 40 px from it, for the second half of a double tap, and does nothing (`dropSecondTap` in
+ *  src/app/settled.tsx). Nothing on the page says so, and how far apart two buttons are depends on the letters that a computer has. So wait as a person does. */
+export const untilNextPress = pressedAt => until('the next press not to be the second half of a double tap', () => Date.now() - pressedAt > 500)
+
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
   await page.getByLabel('Server', {exact: true}).fill(server)
