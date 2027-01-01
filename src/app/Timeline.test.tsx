@@ -355,6 +355,26 @@ it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])(
   else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
 })
 
+it('stays where they were for who had begun to write before any of what they missed came, with the line just below, and takes nothing of it for read', async () => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {height, view, topOf} = layOut({line: 30})
+  ;[missed, isLive, firstUnreadId] = [Promise.withResolvers(), false, null]
+  await open() // from what's stored
+  await act(async () => void dispatchEvent(new Event('input')))
+  isLive = true
+  await load(lines(520, 540)) // more than one answer brings
+  await load(lines(0, 540))
+  await act(async () => place.resolve('499'))
+  firstUnreadId = '$500'
+  await act(async () => missed!.resolve(true))
+  for (const type of ['pointerdown', 'pointercancel']) await tell(type)
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  expect(firstUnread()).toBe('$500')
+  expect(topOf(page.querySelector('[data-event="$499"]')!)).toBe(view - height)
+  expect(markRead.mock.calls.filter(([, upTo]) => upTo?.eventId !== '$499')).toEqual([])
+})
+
 it('counts as read what was there when they sent something, also when the word that this is all comes after that', async () => {
   layOut()
   missed = Promise.withResolvers()
