@@ -3,7 +3,7 @@ import {heic, jpeg, joined, latin1, png, pngChunk} from './photos.testing'
 import {hasLocation} from './placeInFile'
 import {showable, smallerPhotos} from './smallerPhotos'
 
-// Nothing here can draw, so this stands in for it. What browsers make of real photos is in scripts/browser/photo-size.scenario.mjs.
+// Nothing here can draw, so this stands in for it. What browsers make of real photos is in scripts/browser/video-size.scenario.mjs.
 
 /** What the photo is like that's decoded next. */
 let photo: {width: number; height: number; grey: number; alpha: number}
