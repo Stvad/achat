@@ -2,27 +2,62 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, inStretches, isMuchLeft, seen} from './code'
+import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
-  ['a\u202eb', ['a', {unseen: 'U+202E'}, 'b']], ['\u200bx', [{unseen: 'U+200B'}, 'x']], ['a\u00a0b', ['a', {unseen: 'U+00A0'}, 'b']],
-  ['x\r\n\ty z', ['x\r\n\ty z']], ['// x\u2028y()', ['// x', {unseen: 'U+2028'}, '\n', 'y()']], ['x\ry', ['x', {unseen: 'U+000D'}, '\n', 'y']], ['\u3164', [{unseen: 'U+3164'}]], ['e\u0301', ['e', {unseen: 'U+0301'}]], ['\u{e0041}', [{unseen: 'U+E0041'}]],
-  ['\ud800', [{unseen: 'U+D800'}]], ['plain é “text” 你好', ['plain é “text” 你好']], ['', []],
-])('shows what’s hidden in %j', (text, parts) => expect(seen(text)).toEqual(parts))
+  ['a\u202eb', ['a', '<U+202E>', 'b']], ['\u200bx', ['<U+200B>', 'x']], ['a\u00a0b', ['a', '<U+00A0>', 'b']],
+  ['x\r\n\ty z', ['x\r\n\ty z']], ['// x\u2028y()', ['// x', '<U+2028>\n', 'y()']], ['x\ry', ['x', '<U+000D>\n', 'y']], ['\u3164', ['<U+3164>']], ['e\u0301', ['e', '<U+0301>']], ['\u{e0041}', ['<U+E0041>']],
+  ['\ud800', ['<U+D800>']], ['plain é “text” 你好', ['plain é “text” 你好']], ['', []],
+])('shows what’s hidden in %j', (text, parts) => expect(seen(text).map(part => (typeof part === 'string' ? part : `<${part.name}>${part.endsLine ? '\n' : ''}`))).toEqual(parts))
 
 it('leaves nothing out', () => {
   fc.assert(fc.property(fc.string({unit: 'binary'}), text => {
-    const back = seen(text).map(part => (typeof part === 'string' ? part : String.fromCodePoint(parseInt(part.unseen.slice(2), 16)))).join('')
-    expect(back.replace(/([\r\u2028\u2029])\n/g, '$1')).toBe(text.replace(/\r\n/g, '\r'))
+    expect(seen(text).map(part => (typeof part === 'string' ? part : part.is)).join('')).toBe(text)
   }))
 })
 
-it.each([[0, 1], [499, 1], [500, 2], [1400, 3]])('cuts long code only after line ends, and %i of them make %i stretches', (ends, count) => {
-  const text = Array.from({length: ends + 1}, (_, i) => (i % 4 ? `line ${i}\r` : '')).join('\n')
-  const all = inStretches(text)
+it.each([[0, 1], [499, 1], [501, 2], [1400, 3]])('cuts long code only after line ends, and %i of them make %i stretches', (ends, count) => {
+  const text = `${'x()\n'.repeat(ends)}y`
+  const all = inStretches(text).map(({text}) => text)
   expect([all.length, all.join('') === text, all.slice(0, -1).every(one => one.endsWith('\n'))]).toEqual([count, true, true])
 })
+it('leaves out nothing, cuts no character in two, and draws never much at once, however long a line is', () => {
+  const piece = fc.record({text: fc.constantFrom('x', '👀', '\r\n', '\n', '\u200b', 'x()\n'), times: fc.nat(12_000)})
+  fc.assert(fc.property(fc.array(piece, {maxLength: 5}), pieces => {
+    const code = pieces.map(({text, times}) => text.repeat(times)).join('')
+    const all = inStretches(code)
+    expect(all.map(({text}) => text).join('') === code).toBe(true)
+    expect(all.some(({text}, i) => text.endsWith('\r') && all[i + 1]?.text.startsWith('\n')), 'or an end of a line would look like two').toBe(false)
+    for (const {text, rows, blank} of all) {
+      if (blank) continue // one mark
+      expect(text.length).toBeLessThanOrEqual(10_000)
+      expect(text.split('\n').length).toBeLessThanOrEqual(501)
+      expect(/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(text)).toBe(false)
+      expect(rows).toBeGreaterThanOrEqual(text ? 1 : 0)
+    }
+  }), {numRuns: 50})
+})
+it('cuts a long line beside a word and not in it, where a search would miss it', () => {
+  for (const before of [9990, 9995, 9999]) {
+    const all = inStretches(`${' '.repeat(before)}fetch(x)${' '.repeat(500)}`)
+    expect(all.some(({text}) => text.includes('fetch'))).toBe(true)
+  }
+  expect(inStretches('x'.repeat(10_001)).map(({text, goesOn}) => [text.length, goesOn])).toEqual([[10_000, false], [1, true]])
+})
+it.each(['\r', '\u2028', '\u2029'])('doesn’t say that a line goes on after %j, which ends it for the browser', end => {
+  const code = `//${'x'.repeat(9_997)}${end}send() // ${'x'.repeat(20)}`
+  const marked = `${'\u200b'.repeat(999)}${end}send()${'\u200b'.repeat(600)}`
+  for (const all of [inStretches(code), inMarkedStretches(marked)]) expect([all[1].text.startsWith('send()'), all[1].goesOn]).toEqual([true, false])
+})
+it('puts no more marks into one stretch than can be drawn at once', () => {
+  const code = `a\n${'\u200b'.repeat(4500)}\nb`
+  const all = inMarkedStretches(code)
+  expect(all.map(({text}) => text).join('')).toBe(code)
+  expect(Math.max(...all.map(({text}) => countUnseen(text)))).toBeLessThanOrEqual(1000)
+  expect(all.filter(({goesOn}) => goesOn).length).toBeGreaterThan(2)
+})
+it('counts what can’t be seen in all of the code', () => expect(countUnseen(`a\u200b${'x'.repeat(20_000)}\u202e\r\n\tb`)).toBe(2))
 
 it('counts every line that the code has', () => expect(countLines('a\r\nb\nc\rd\u2028e\u2029f')).toBe(6))
 
@@ -118,4 +153,35 @@ describe('a message with an extension in it', () => {
     expect(messageWith(`${CLAIMS}// End.`)).toContain('*/\n// End.\n```')
     expect(messageWith('export default 1'), 'nobody could turn it on').toBeNull()
   })
+})
+
+it('puts long code into boxes of their own, each far below what a browser can lay out, and leaves out nothing', () => {
+  const boxesOf = (code: string) => inBoxes(inStretches(code))
+  expect(boxesOf('x()\r'.repeat(20_000)), 'each of these ends a line, too').toMatchObject({isOnPage: false, rows: 20_000})
+  expect(boxesOf('x()\n'.repeat(9000))).toMatchObject({isOnPage: true, boxes: {length: 1}})
+  expect(boxesOf('x()\n'.repeat(20_000))).toMatchObject({isOnPage: false, boxes: {length: 1}})
+  const code = 'x\n'.repeat(1_200_000)
+  const {boxes} = boxesOf(code)
+  expect([boxes.length, boxes.flat().map(({text}) => text).join('') === code]).toEqual([3, true])
+  for (const box of boxes) expect(box.reduce((sum, {rows}) => sum + rows, 0)).toBeLessThanOrEqual(500_000)
+  expect(boxesOf('').boxes).toHaveLength(1)
+})
+
+it('names very much blank space, which would hide what comes after it, and leaves out none of it', () => {
+  const named = (code: string) => {
+    const all = inStretches(code)
+    expect(all.map(({text}) => text).join('') === code).toBe(true)
+    return all.map(({text, blank, goesOn}) => [blank ?? text, goesOn])
+  }
+  expect(named(`ok()\n${' '.repeat(3_000_000)}evil()`)).toEqual([['ok()\n', false], ['3,000,000 spaces', false], ['evil()', true]])
+  expect(named(`ok()${'\n'.repeat(5000)}evil()`)).toEqual([['ok()', false], ['5,000 empty lines', true], ['evil()', false]])
+  expect(named(` ${'\t '.repeat(600)}`)).toEqual([['1,201 blank characters', false]])
+  // What follows runs, and isn't part of the comment.
+  const blank = ' '.repeat(1000)
+  expect(named(`// a\n\n${blank}evil()`)).toEqual([['// a', false], ['1,002 blank characters, with 2 line ends among them', true], ['evil()', false]])
+  expect(named(`// a\n${'\t'.repeat(1000)}evil()`)).toEqual([['// a', false], ['1,001 blank characters, with a line end among them', true], ['evil()', false]])
+  expect(named(`// a${blank}\r${blank}evil()`).at(-1)).toEqual(['evil()', false])
+  expect(named(`// a${blank}harmless()`)).toEqual([['// a', false], ['1,000 spaces', true], ['harmless()', true]])
+  expect(named(`// a${blank}\r${blank}${'x '.repeat(5100)}`).map(([, goesOn]) => goesOn)).toEqual([false, true, false, true])
+  expect(named(`a${' '.repeat(999)}b`)).toHaveLength(1)
 })

@@ -234,7 +234,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', name: null, hash: createHash('sha256').update('export default 1').digest('hex'), writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', name: null, hash: createHash('sha256').update('export default 1').digest('hex'), size: 16, writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -388,7 +388,7 @@ describe('code that’s too long for a message', () => {
     await room.extensions.put(ROOM, {name: 'Links', source: 'short'}, 'a')
     const {version} = await room.extensions.look(ROOM, code)
     expect(sentBy(room)[0]['dev.achat.extension']).toEqual({id: 'a', source: 'short', after: version, afterId: '$1'})
-    expect(room.server.media).not.toHaveBeenCalled()
+    expect(room.server.getFile).not.toHaveBeenCalled()
     await expect(room.extensions.load(ROOM, code)).rejects.toThrow('isn’t on the server any more')
   })
 
@@ -402,10 +402,24 @@ describe('code that’s too long for a message', () => {
     for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('can’t be read')
   })
 
-  it('is refused before anything is sent if it’s more than anybody could look at', async () => {
+  it('can be called off until others can see it, and says when that is', async () => {
     const {extensions, sendRawEvent, server} = start()
-    await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(3_000_001)})).rejects.toThrow('3.1 MB, and 3 MB is the most')
-    expect([sendRawEvent.mock.calls.length, server.upload.mock.calls.length]).toEqual([0, 0])
+    const over = new AbortController()
+    server.putFile.mockImplementationOnce(async () => {
+      over.abort(new Error('called off'))
+      return 'mxc://one.example/late'
+    })
+    const onOut = vi.fn(() => expect(sendRawEvent).not.toHaveBeenCalled())
+    await expect(extensions.put(ROOM, {name: 'Links', source: LONG}, undefined, undefined, {signal: over.signal, onOut})).rejects.toThrow('called off')
+    expect([sendRawEvent.mock.calls.length, onOut.mock.calls.length]).toEqual([0, 0])
+    await extensions.put(ROOM, {name: 'Links', source: LONG}, undefined, undefined, {onOut}).catch(() => {}) // the message is out, and nothing here brings it back
+    expect(onOut).toHaveBeenCalledOnce()
+  })
+
+  it('is refused before anything is sent if it’s longer than achat takes', async () => {
+    const {extensions, sendRawEvent, server} = start()
+    await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(50_000_001)})).rejects.toThrow('50.1 MB, and 50 MB is the most')
+    expect([sendRawEvent.mock.calls.length, server.putFile.mock.calls.length]).toEqual([0, 0])
   })
 })
 

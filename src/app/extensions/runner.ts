@@ -22,12 +22,16 @@ interface Run extends Wanted {
 }
 
 const SETTLED_MS = 3000
+/** Whatever takes longer and then fails has held up all of achat, and would do so at each start. */
+const LONGEST_START_MS = 10_000
 
 /** By extension: the addresses of the code that this page has run. It stays in the page even when they're off. */
 const ran = new Map<string, Set<string>>()
 /** Nobody may sign in on a page where this is true. */
 export const hasRunExtensions = () => ran.size > 0
 
+/** As the browsers say that they couldn't get the file of an `import`. */
+const isUnreachable = (error: unknown) => error instanceof TypeError && /import/i.test(error.message)
 export type Load = (address: string) => Promise<{default: Extension}>
 const fromServiceWorker: Load = address => import(/* @vite-ignore */ address) as Promise<{default: Extension}>
 
@@ -35,9 +39,9 @@ const fromServiceWorker: Load = address => import(/* @vite-ignore */ address) as
  * Starts and stops extensions. It runs only what is on this device already, because the person agreed to it.
  *
  * They run in the page and can reach what the page can. Only what they contribute is limited to their `reach`.
- * `answersAs` gives the name of one that may answer by itself in a room.
+ * `answersAs` gives the name of one that may answer by itself in a room. `onStuck` hears of one that held achat up for long and couldn't be started.
  */
-export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, answersAs: (key: string, roomId: string) => string | null = () => null) => {
+export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, answersAs: (key: string, roomId: string) => string | null = () => null, onStuck: (key: string) => void = () => {}) => {
   const watch = createWatch()
   const layers = createLayers(runtime)
   const listeners = new Set<() => void>()
@@ -77,6 +81,11 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       become(state)
     })
     let cameBack = () => {}
+    const began = performance.now()
+    /** Then the time says nothing: a phone lets such a page sleep. */
+    let wasHidden = document.visibilityState === 'hidden'
+    const onVisibility = () => { wasHidden = true }
+    document.addEventListener('visibilitychange', onVisibility)
     try {
       cameBack = watch.begin(key)
       ran.set(key, (ran.get(key) ?? new Set()).add(run.address))
@@ -106,8 +115,10 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       console.warn('An extension couldn’t be started', error)
       if (isWanted()) drop(key) // the version before it
       become({kind: 'failed', why: String(error)})
+      if (isWanted() && !wasHidden && !isUnreachable(error) && performance.now() - began > LONGEST_START_MS) onStuck(key)
     } finally {
       cameBack()
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }
 

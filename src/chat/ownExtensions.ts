@@ -5,15 +5,15 @@ import {hashOf} from './hash'
 import {fieldsOf} from './raw'
 import {askSealed, saveSealed} from './sealed'
 import {createSealedList} from './sealedList'
-import {checkReadable} from '../../shared/codeFile'
+import {checkSize} from '../../shared/codeFile'
 
 const LIST = 'dev.achat.extensions'
-/** One for each, because an event may have 64 KB. The server sees these names. */
 const LOCKED = 'Enter your recovery key first, in Settings under “Recovery”.'
+/** One for each, because an event may have 64 KB. The server sees these names. */
 const codeAt = (at: string) => `dev.achat.extension.${at}`
 /** Throws if it couldn't be saved. To be asked first, because the account hears of it only later. */
 export const checkLength = (content: string | readonly OwnExtension[]): void => {
-  if (typeof content === 'string') checkReadable(content)
+  if (typeof content === 'string') checkSize(content)
   else if (!fitsInEvent({content})) throw new Error('You have too many extensions to save another one.')
 }
 /** Whether code is kept as a file. Files can get lost, so of a long one that a room carries, the account has a copy of its own. */
@@ -88,23 +88,23 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   return {
     list: saved.whole,
     update: saved.update,
-    load: async from => {
+    load: async (from, following) => {
       const kept = await entry(from)
       if (!kept) throw new Error('Its code hasn’t arrived on this device yet.')
-      return kept.file ? files.load(kept.file) : kept.source
+      return kept.file ? files.load(kept.file, following) : kept.source
     },
     isKept: async from => {
       const kept = await entry(from)
       // Not knowing isn't a no, or each start without a good connection would upload it again.
       return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
-    save: async (at, source) => {
+    save: async (at, source, following) => {
       checkLength(source)
       const place = codeAt(at)
       let asked = await askSealed(account, place)
       if (!isLong(source)) return saveSealed(account, place, {source}, asked, LOCKED)
       if (!asked.can_seal) throw new Error(LOCKED) // before minutes of uploading
-      const file = await files.keep(source, true)
+      const file = await files.keep(source, true, following)
       asked = await askSealed(account, place)
       await saveSealed(account, place, {file}, asked, LOCKED)
     },

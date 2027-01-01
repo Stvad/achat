@@ -9,6 +9,10 @@ export type EngineRequest =
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'hasMedia'; address: string}
+  | {kind: 'getFile'; address: string; most: number}
+  | {kind: 'putFile'; bytes: Uint8Array<ArrayBuffer>}
+  /** Calls off another one. */
+  | {kind: 'callOff'; call: number}
   /** `size` is the file's alone. */
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>; size: number; mayFollow: boolean}
   | {kind: 'dropDelivery'; address: string}
@@ -24,6 +28,8 @@ export type AttachmentDetails = Pick<SendAttachmentRequest, 'room_id' | 'filenam
 export type EngineReply =
   | {id: number; value: unknown}
   | {id: number; error: string}
+  /** How many bytes of a file have come, or gone out. */
+  | {call: number; bytes: number}
   | {events: CoreEvent[]}
   | {log: string}
   | {sync: SyncState}

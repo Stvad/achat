@@ -36,7 +36,10 @@
 /* Shows every character in the order it has in the file, however long the line and whatever the script. */
 .extensions pre { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); white-space: break-spaces; overflow-wrap: anywhere; direction: ltr; unicode-bidi: bidi-override; tab-size: 2; }
 /* Its own box, as in `.changes` below. The line end that it ends with begins no other line. */
-.extensions pre > .stretch { display: block; unicode-bidi: bidi-override; }
+.extensions pre > .stretch { display: block; content-visibility: auto; unicode-bidi: bidi-override; }
+.extensions .in-box { max-height: 70dvh; overflow-y: auto; }
+/* In achat's own look, which code can't have. Not in the text, so it isn't copied. */
+.extensions .stretch[data-goes-on]::before { content: 'still the same line'; display: inline-block; margin-right: .5em; padding: 0 .4em; border-radius: 4px; background: var(--ink); color: var(--panel); font: .7rem/1.4 system-ui, sans-serif; }
 .extensions mark { padding: 0 .2em; border-radius: 4px; background: var(--error); color: var(--panel); }
 .undecided-extension { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 44px; padding: .4rem 1rem; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: .9rem; text-decoration: none; }
 .undecided-extension b { flex: none; color: var(--accent); }
@@ -60,7 +63,12 @@
 .extension-version[data-unknown] { visibility: hidden; }
 .changes > p { margin: 0; }
 .extensions .changes pre { padding: .4rem 0; }
-.changes pre > * { position: relative; display: block; min-height: 1lh; padding: 0 .75rem 0 1.6rem; color: inherit; text-decoration: none; unicode-bidi: bidi-override; /* its own box, so what `pre` says doesn't reach it */ }
+.changes pre > * { position: relative; display: block; min-height: 1lh; padding: 0 .75rem 0 1.6rem; color: inherit; text-decoration: none; unicode-bidi: bidi-override; /* its own box, so what `pre` says doesn't reach it */ content-visibility: auto; contain-intrinsic-block-size: auto 1lh; }
+.extensions .chip input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.extensions .chip:has(input[type=file]) { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.extensions .chip:has(:focus-visible) { outline: 2px solid var(--accent); }
+.under-way { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; color: var(--quiet); font-size: .9rem; }
+.under-way progress { flex: 1 1 8rem; min-width: 6rem; accent-color: var(--accent); }
 .changes pre > :is(ins, del)::before { position: absolute; left: .6rem; font-weight: 700; }
 .changes ins { background: light-dark(#d9f0dc, #1f4028); }
 .changes del { background: light-dark(#f8dcd6, #54291f); }

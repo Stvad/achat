@@ -23,6 +23,7 @@ import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
 import {keepListCopies} from './listCopies'
 import {followUploads} from './uploads'
+import {createLargeFiles} from './largeFiles'
 import {keepVerificationOrder} from './verificationOrder'
 import '../../public/sw/deliveries.js'
 import '../../public/sw/login.js'
@@ -105,7 +106,20 @@ const engine = session.then(async saved => {
 })
 engine.catch(error => send({crashed: `The engine didn’t start: ${error}`}))
 
-const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: Transferable[]}> => {
+const largeFiles = createLargeFiles({send: usual, upload: tell => followUploads(usual, tell), askForFile, isDelivered, borrow: () => borrowLogin({besideEngine: true})})
+/** Files on their way, by the call that asked for them. */
+const underWay = new Map<number, AbortController>()
+const transfer = async <T>(call: number, act: (tell: (bytes: number) => void, over: AbortController) => Promise<T>): Promise<T> => {
+  const over = new AbortController()
+  underWay.set(call, over)
+  try {
+    return await act(bytes => send({call, bytes}), over)
+  } finally {
+    underWay.delete(call)
+  }
+}
+
+const run = async (request: EngineRequest, id: number): Promise<{value: unknown; transfer?: Transferable[]}> => {
   const core = await engine
   switch (request.kind) {
     case 'call':
@@ -123,12 +137,17 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
-    case 'hasMedia': {
-      // The engine answers from what it has kept. Synapse counts this as a use, and first deletes what nobody has used for long.
-      const login = await borrowLogin({besideEngine: true}).catch(() => null)
-      if (!login || login.why !== undefined) return {value: null}
-      return {value: await isDelivered(usual, `${login.homeserver}/_matrix/client/v1/media/download/${request.address.slice('mxc://'.length)}`, `Bearer ${login.token}`)}
+    case 'hasMedia':
+      return {value: await largeFiles.has(request.address)}
+    case 'getFile': {
+      const bytes = await transfer(id, (tell, over) => largeFiles.get(request.address, request.most, tell, over))
+      return {value: bytes, transfer: [bytes.buffer]}
     }
+    case 'putFile':
+      return {value: await transfer(id, (tell, over) => largeFiles.put(request.bytes, tell, over))}
+    case 'callOff':
+      underWay.get(request.call)?.abort()
+      return {value: null}
     case 'attachment':
       deliveries.announce(request.size, request.mayFollow)
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)
@@ -157,7 +176,7 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
 self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest}>) => {
   if (data.request.kind === 'inBackground') asking.get(data.request.address)?.(data.request.is) // also while the engine is still being loaded
   try {
-    const {value, transfer} = await run(data.request)
+    const {value, transfer} = await run(data.request, data.id)
     send({id: data.id, value}, transfer)
   } catch (error) {
     send({id: data.id, error: error instanceof Error ? error.message : String(error)})
