@@ -8,7 +8,7 @@ const TIMES = Math.max(2, Math.min(20, Math.floor(120 / files.length)))
 const {environment, globalSetup, root, setupFiles, silent, testTimeout} = usual.test!
 
 export default defineConfig({test: {
-  root, globalSetup, silent,
+  root, globalSetup, silent, sequence: {shuffle: true},
   maxWorkers: 10, // more than GitHub's machines have processors: what fails only now and then mostly does so in a crowd
-  projects: Array.from({length: TIMES}, (_, time) => ({test: {environment, testTimeout, name: `${time + 1}`, include: files, setupFiles: [setupFiles as string, './untilTimeIsUp.ts']}})),
+  projects: Array.from({length: TIMES}, (_, time) => ({test: {environment, testTimeout, name: `${time + 1}`, include: files, sequence: {shuffle: true}, runner: './inAnyOrder.ts', setupFiles: [setupFiles as string, './untilTimeIsUp.ts']}})),
 }})
