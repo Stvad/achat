@@ -109,9 +109,9 @@ export const missedIn = kind => async ({page, gate, app, context, homeserver, al
     assert.ok(await here.below() < 2)
     step(`${name}: what comes while somebody looks still scrolls in`)
 
-    const [letGo, held] = [hold(gate, 'syncsHeld'), gate.answersHeld]
+    const [letGo, stopped] = [hold(gate, 'syncsHeld'), gate.syncsStopped]
     await here.say('at once', 1)
-    await until('the request that was already waiting to have its answer', () => gate.answersHeld > held)
+    await until('a sync to be stopped: one that was waiting for news has its answer, or the next one is on its way', () => gate.syncsStopped > stopped)
     await here.say('at once', 40, 1)
     letGo()
     await isAtFirst(here, 'at once', {heardOne: true})

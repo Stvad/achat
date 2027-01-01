@@ -176,7 +176,9 @@ export const startGate = async homeserver => {
     /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
-    syncsHeld: null, answersHeld: 0, stop: () => server.close(),
+    syncsHeld: null, stop: () => server.close(),
+    /** How many have begun to wait for that, on their way to the server or back. */
+    syncsStopped: 0,
     /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
     lookupsHeld: null,
     /** The requests that have no answer yet. */
@@ -213,6 +215,11 @@ export const startGate = async homeserver => {
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
     const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
     const say = noteRequest(note, who, incoming, response)
+    const holdSync = async () => {
+      if (!gate.syncsHeld || !/\/sync\?/.test(incoming.url)) return
+      gate.syncsStopped++
+      await gate.syncsHeld
+    }
     if (incoming.method !== 'OPTIONS') {
       gate.unanswered.add(incoming)
       response.once('close', () => gate.unanswered.delete(incoming))
@@ -236,7 +243,7 @@ export const startGate = async homeserver => {
       heard.get(token).push(brought.get(after))
       brought.delete(after)
     }
-    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    await holdSync()
     if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
@@ -262,10 +269,7 @@ export const startGate = async homeserver => {
     if (gate.hasShortSyncs && to.pathname.endsWith('/sync') && to.searchParams.get('timeout') > 1000) to.searchParams.set('timeout', '1000')
     const outgoing = forward(to, {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       await late(who, 'answer', incoming.method, incoming.url)
-      if (/\/sync\?/.test(incoming.url)) {
-        if (gate.syncsHeld) gate.answersHeld++
-        await gate.syncsHeld
-      }
+      await holdSync()
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
@@ -668,6 +672,20 @@ export const isBesideRooms = (page, screen) => until('it to have its place besid
   const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
   return list && beside && beside.x >= list.x + list.width && beside.width > list.width
 })
+
+/** How many files in the browser's file storage have a message's word in them. The search index is there. */
+export const indexFilesWith = (page, word) => page.evaluate(async wanted => {
+  const root = await navigator.storage.getDirectory?.().catch(() => null)
+  const texts = []
+  const read = async folder => {
+    for await (const entry of folder.values()) {
+      if (entry.kind === 'directory') await read(entry)
+      else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
+    }
+  }
+  if (root) await read(root)
+  return texts.filter(text => text.includes(wanted)).length
+}, word)
 
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()

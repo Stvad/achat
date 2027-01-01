@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {openRoom, signOut, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
+export const everyFewHours = 'nothing gets lost that isn’t still in the other app'
+
 const share = (page, texts, files = []) => page.evaluate(async ([texts, files]) => {
   await navigator.serviceWorker.ready
   const {share_target: {action, method, enctype, params}} = await (await fetch('/manifest.webmanifest')).json()

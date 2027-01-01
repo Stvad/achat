@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, decrypted, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 
+export const everyFewHours = 'a video goes as it is if this breaks, or not at all, and says so'
+
 /** The usual one has no H.264. */
 export const channel = 'chromium'
 
@@ -102,9 +104,12 @@ export const run = async ({browserName, page, app, bob, roomId, signIn, unlock, 
   await staging.getByRole('checkbox', {name: /Include location/}).check()
   await staging.getByLabel('Caption').fill('from our walk')
   await send()
+  const sentAt = Date.now()
   await staging.waitFor({state: 'hidden'})
   await line.getByText('Making “walk.mov” smaller, then achat sends it. Keep achat open.').waitFor()
   await page.getByLabel('Message', {exact: true}).fill('it’ll take a moment')
+  // This Send is where the other one was. Nothing on the page says that a tap there still counts as the second half of a double tap.
+  await until('the next tap to count', () => Date.now() - sentAt > 400)
   await page.getByRole('button', {name: 'Send', exact: true}).click()
   await until('what was written meanwhile', () => contents().some(({body}) => body === 'it’ll take a moment'))
   await shot('behind')

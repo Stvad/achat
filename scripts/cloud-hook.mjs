@@ -30,7 +30,8 @@ const LEAVE = Number(process.env.ACHAT_LEAVE_MS ?? 3 * 60_000)
 /** Between two steps nobody should wait long for us, nor again right after that. */
 const HURRY_S = Number(process.env.ACHAT_HURRY_S ?? 8)
 const BACK_OFF = 60_000
-const MAX_WORDS = 6000 // as many as our Worker posts
+const MAX_WORDS = 20_000 // as many as our Worker posts (`MOST_SAID` in shared/workshop.ts)
+const MAX_WORDS_SIZE = 48_000 // a bit less than our Worker posts, with its marks (`MOST_BYTES_SAID` in worker/claude/words.ts)
 const [MAX_SHOWN, MAX_SHOWN_SIZE] = [4, 3_000_000] // as many and as large as our Worker takes
 const MAX_CONTEXT = 9000 // Claude Code cuts off more than 10,000 characters
 
@@ -130,9 +131,17 @@ const refuse = why => {
   process.exitCode = 1
 }
 
+/** What to tell Claude about words that don't fit into a message. Null if they do. */
+const tooLong = words => {
+  const size = Buffer.byteLength(JSON.stringify(words.replace(/^/gm, '│ ')))
+  if (words.length <= MAX_WORDS && size <= MAX_WORDS_SIZE) return null
+  return `that has ${words.length} characters and ${size} bytes, and a message can have ${MAX_WORDS} and ${MAX_WORDS_SIZE}. Letters of some alphabets take two or three bytes, and each line some more. Say it in fewer.`
+}
+
 const answerNow = key => {
-  const words = readFileSync(0, 'utf8').trim().slice(0, MAX_WORDS)
+  const words = readFileSync(0, 'utf8').trim()
   if (!words) return refuse(`Nothing was posted. Give it your words like this:\n${ANSWER}`)
+  if (tooLong(words)) return refuse(`Nothing was posted: ${tooLong(words)}`)
   answer(words, {midway: true})
   try {
     callBetweenSteps(key, {state: 'busy'})
@@ -302,7 +311,16 @@ const persist = async (act, tries) => {
 }
 
 const whenDone = async (key, {last_assistant_message: message, background_tasks: tasks = [], stop_hook_active: isAgain}) => {
-  const words = message?.slice(0, MAX_WORDS)
+  const words = message?.length > MAX_WORDS ? `${message.slice(0, MAX_WORDS - 1)}…` : message
+  // Once, so that it can't go on for ever. Cut off, an extension would have no button, and nobody would know why.
+  const wasAsked = existsSync(file('was-too-long'))
+  rmSync(file('was-too-long'), {force: true}) // here, because not every end of a turn posts words
+  const askForLess = () => {
+    if (wasAsked || !tooLong(message)) return false
+    writeFileSync(file('was-too-long'), '')
+    print({decision: 'block', reason: `Your last words weren’t posted in the chat: ${tooLong(message)} They come in place of these, so say all that matters again. If there’s an extension in them, its code has to be whole, up to “// End”.`})
+    return true
+  }
   // Something in the background will wake it, and couldn't while we wait here. Words before that only say
   // that it's waiting, unless somebody asked something. But only a subagent is sure to wake it. A forgotten
   // server never does, and then nobody would get these words.
@@ -312,6 +330,7 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
       return print({decision: 'block', reason: 'Something that you started still runs in the background, so your last words weren’t posted in the chat. If you’re waiting for it, just end your turn again. If not, stop it, and then say again what you wanted to say.'})
     const owesAnswer = existsSync(file('owes-an-answer'))
     if (words && owesAnswer) {
+      if (askForLess()) return
       answer(words, {goesOn: true})
       writeFileSync(file('turn-was-asked-for'), '') // and so is what comes of the rest
     }
@@ -322,6 +341,7 @@ const whenDone = async (key, {last_assistant_message: message, background_tasks:
     return next ? print({decision: 'block', reason: next}) : undefined
   }
   if (words) {
+    if (askForLess()) return
     answer(words, {asked: wasAskedFor()})
     rmSync(file('turn-was-asked-for'), {force: true})
   }

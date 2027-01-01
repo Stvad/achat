@@ -1,14 +1,19 @@
 import type {VerificationView} from '@/engine/generated/protocol'
 import {holdsKeys, lacksKeys, watchEncryption} from '@/engine/recovery'
 import type {ChatApi, Comparison} from './api'
-import {calledOffAt, createFlows, CROSSED, hasFailed, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
+import {calledOffAt, createFlows, CROSSED, hasFailed, isCalledOff, isHeard, SLOW_MS, toCompare, type Flow} from './comparison'
 import type {ChatCore} from './core'
 
 interface WithDevice extends Flow {
   /** The device that was picked, on one with the keys. */
   to?: string
-  /** It's the second try, after both devices asked at the same moment. */
+  /** Not the first try: both devices had asked at the same moment. */
   again?: boolean
+  /** The first one may have reached the other device only after the news that it's called off, and is open there then. The engine there calls
+   *  off both. */
+  mayMeetFirst?: boolean
+  /** So a request is over there, and didn't cross. */
+  hasAnswered?: boolean
   /** This device had no keys when it began, and is to get them. */
   isForKeys?: boolean
 }
@@ -46,9 +51,9 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     if (asker) void callOff(userId, asker)
     asker = null
   }
-  const ask = async (deviceId?: string, again = false): Promise<void> => {
+  const ask = async (deviceId?: string, again = false, mayMeetFirst = false): Promise<void> => {
     declineAsker()
-    const mine = Object.assign(begin(), {to: deviceId, again})
+    const mine = Object.assign(begin(), {to: deviceId, again, mayMeetFirst})
     try {
       // Whatever is called off by now, and not what may follow because this one is left.
       await flows.calledOff
@@ -63,7 +68,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String(error))) {
-        if (deviceId && !again) return ask(deviceId, true)
+        if (deviceId && (!again || mayMeetFirst)) return ask(deviceId, true, !again) // the engine refuses only once it's out
         mine.sending = undefined
         if (joining) return show(mine, {step: 'waiting', asked: false}) // the other one asks again
       }
@@ -72,17 +77,18 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       throw new Error('Your other devices can’t be asked right now. Try again in a moment.', {cause: error})
     }
   }
-  /** The engine calls off two requests that cross, and tells of the other one only then. The device with the keys asks once more. */
+  const askAgain = (deviceId: string, mayMeetFirst = false) => void ask(deviceId, true, mayMeetFirst).catch(error => {
+    console.warn('Asking again failed', error)
+    if (flows.current) return
+    flows.current = {userId, id: null, begins: true, now: {step: 'ended', why: 'unasked'}}
+    void changed()
+  })
+  /** The engine calls off two requests that cross, and tells of the other one only then. The device with the keys asks again, twice at most. */
   const askAgainAfterCrossing = () => {
     if (!hasKeys || !flows.current?.to || flows.current.again) return
     const {now} = flows.current
     if (now.step !== 'waiting' && !(now.step === 'ended' && now.why === 'declined')) return
-    void ask(flows.current.to, true).catch(error => {
-      console.warn('Asking again failed', error)
-      if (flows.current) return
-      flows.current = {userId, id: null, begins: true, now: {step: 'ended', why: 'failed'}}
-      void changed()
-    })
+    askAgain(flows.current.to, !!flows.current.sending && !flows.current.id)
   }
   /** Accepting is for a device without the keys only: whoever is verified gets them. */
   const accept = (id: string) => {
@@ -107,7 +113,11 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
 
   const advance = (mine: WithDevice, state: VerificationView) => {
     switch (state.phase) {
+      case 'waiting': // all that an app says that can compare only emoji
+        mine.hasAnswered = true
+        return
       case 'choose':
+        mine.hasAnswered = true
         if (!state.can_compare) return failed(mine)(new Error('The other device can’t compare emoji'))
         return flows.compare(mine)
       case 'compare':
@@ -127,6 +137,11 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       case 'accepted_elsewhere':
       case 'cancelled': {
         const {step} = mine.now
+        if (step === 'waiting' && mine.mayMeetFirst && !mine.hasAnswered && isCalledOff(state)) {
+          mine.id = null // called off already
+          mine.sending = undefined
+          return askAgain(mine.to!)
+        }
         if (step === 'waiting' && joining) {
           // Taken back by a device that starts its own instead, or declined. Nothing tells the two apart.
           mine.id = null

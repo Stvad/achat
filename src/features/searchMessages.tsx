@@ -29,7 +29,7 @@ const NOTHING: State = {for: '', found: [], more: null}
 const useSearch = (query: string, roomId?: string) => {
   const chat = useChat()
   const [state, setState] = useState<State>(NOTHING)
-  const indexed = useChatData(c => c.search.index()?.messages, [])
+  const indexed = useChatData(c => c.search.index()?.changes, [])
   // Starting over would take away the further pages someone is reading.
   const reading = state.paged && state.for === query
   useEffect(() => {

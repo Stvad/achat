@@ -24,6 +24,8 @@ const step = fc.oneof(
   {weight: 5, arbitrary: fc.record({act: fc.constant('go on' as const), by: fc.integer({min: 1, max: 4})})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('another asks' as const)})},
   {weight: 2, arbitrary: fc.record({act: fc.constant('match' as const)})},
+  // The engine calls off two requests that are open at once, or refuses the newer one for that. It can go on so.
+  {weight: 2, arbitrary: fc.record({act: fc.constant('cross' as const), refuses: fc.array(fc.boolean(), {minLength: 1, maxLength: 5})})},
   // As the screen offers it, also once more while the last one is on its way.
   {weight: 3, arbitrary: fc.record({act: fc.constant('ask' as const)})},
   // Of the request before the newest.
@@ -43,6 +45,8 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
   let hasGotKeys = false
   /** How many requests the engine was given, by this device and by others. */
   let [sent, theirs] = [0, 0]
+  /** Since somebody last pressed something for it. */
+  let asked = 0
   /** What each request compares, and what the person says matches. */
   const numberOf = (id: string) => (id.startsWith('mine') ? Number(id.slice(4)) + 10 : id.length > 1 ? Number(id.slice(6)) + 1000 : id.charCodeAt(0))
   let said: number | null = null
@@ -62,6 +66,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     requestVerification: ({device_id}: {device_id?: string}) => {
       must('only a device without the keys asks everyone', device_id !== undefined || hasNothing(status))
       must('only a device with the keys picks one', device_id === undefined || status === HOLDS)
+      must('nobody is asked more than three times', ++asked <= 3)
       const id = `mine${sent++}`
       going = {id, at: 0}
       return later(() => id).catch(() => {
@@ -100,7 +105,7 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     told.add(id)
     const byUs = id.startsWith('mine')
     if (phase === 'requested' && user === ME && self && !byUs) fromElsewhere.add(id)
-    emit({type: 'verification', user_id: user, flow_id: id, state: {phase, is_self: self, initiated_by_us: byUs, can_compare: self, emojis: [], decimals: [numberOf(id), 0, 0], reason: ''}})
+    emit({type: 'verification', user_id: user, flow_id: id, state: {phase, is_self: self, initiated_by_us: byUs, can_compare: self, emojis: [], decimals: [numberOf(id), 0, 0], reason: 'The user cancelled the verification.'}})
   }
   const holds = () => status === HOLDS
   for (const step of steps) {
@@ -108,11 +113,19 @@ fuzz('nobody can bring a device to hand over its keys', 3000, fc.asyncProperty(f
     const shown = verification.current()
     said = now.act === 'match' && shown?.step === 'compare' ? shown.numbers[0] : null
     if (now.act === 'join') open = true
+    if (now.act === 'start' || now.act === 'join') asked = 0
     if (now.act === 'stop' || (now.act === 'start' && holds())) open = false
     if (now.act === 'hear') {
       const id = now.id === 'newest' ? `mine${sent - 1}` : now.id
       if (id.startsWith('mine') && (sent === 0 || Number(id.slice(4)) >= sent)) continue
       tell(id, now.phase, {user: now.user, self: now.self})
+    } else if (now.act === 'cross') {
+      for (const refuses of now.refuses) {
+        answer(0, !refuses)
+        await settle()
+        if (sent > 0 && !refuses) tell(`mine${sent - 1}`, 'cancelled')
+        await settle()
+      }
     } else if (now.act === 'another asks') tell(`theirs${theirs++}`, 'requested')
     else if (now.act === 'late news') {
       if (sent > 1) ['requested', 'choose', 'compare'].slice(0, now.by).forEach(phase => tell(`mine${sent - 2}`, phase))
