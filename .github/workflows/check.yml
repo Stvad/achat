@@ -29,8 +29,7 @@ concurrency:
 
 # GitHub gives this account twenty machines at a time, and no way to say what goes first. So pull requests, drafts
 # included, get sixteen at most, mostly ten, and wait for each other in order: one at a time with the browser tests, and one
-# at a time with the others. Deploys and what's checked before it goes to main never wait
-# for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
+# with the others. Deploys and what's checked before it goes to main never wait for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
 jobs:
   fast:
     if: ${{ !github.event.pull_request.draft }}

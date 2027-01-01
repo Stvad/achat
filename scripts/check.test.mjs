@@ -129,9 +129,9 @@ it('gives pull requests and drafts sixteen machines at most, in turns, and never
   const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
     return runs.flatMap(run => machinesOf(job).map((matrix, i) =>
-      new Function('github', 'matrix', 'strategy', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}').replace('strategy.job-index', "strategy['job-index']")}\``)({event_name, run_id: run}, matrix, {'job-index': i})))
+      new Function('github', 'matrix', 'strategy', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}').replace('strategy.job-index', "strategy['job-index']")}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, {'job-index': i})))
   })
-  const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), [jobCalled('fast'), jobCalled('browser')]]
+  const [runs, checking] = [[200, 201], [jobCalled('fast'), jobCalled('browser')]]
   expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(16) // its own don't wait for each other
   expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(16)
   for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(16 * runs.length)

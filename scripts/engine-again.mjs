@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the engine tests that were added or changed since a commit many times, for about a minute, so that one that isn't steady fails before it's on main:
 //   pnpm test:engine:again [commit]
-// Without a commit it does nothing, as for a deploy. On GitHub each of the six machines of `check.yml` does this for a pull request, after its usual tests.
+// Without a commit it does nothing, as for a deploy. On GitHub each machine of the job `fast` does this for a pull request, after its usual tests.
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'

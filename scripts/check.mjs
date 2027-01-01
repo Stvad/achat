@@ -12,8 +12,8 @@ export const PARTS = {
   '2/6': [['test:engine', '--shard', '2/3']],
   '3/6': [['test:engine', '--shard', '3/3']],
   '4/6': [['test', '--shard', '1/3'], ['test:push'], ['test:claude'], ['test:merge']],
-  '5/6': [['test', '--shard', '2/3'], ['typecheck'], ['lint']],
-  '6/6': [['test', '--shard', '3/3']],
+  '5/6': [['test', '--shard', '2/3'], ['typecheck']],
+  '6/6': [['test', '--shard', '3/3'], ['lint']],
 }
 
 if (import.meta.main) {
