@@ -1,8 +1,8 @@
 diff --git a/crates/sable-core/src/api/timeline.rs b/crates/sable-core/src/api/timeline.rs
-index f24c624c6e0a0cc04ad9571f7f64287ddc0861b1..f70fca257ed93626992e1e8bc81c23a95918ee2e 100644
+index 39ed621b8e504280c3676855b9f53e853963cd8e..ec13fec594a170bd0cb0d1bf2eda8510843044a3 100644
 --- a/crates/sable-core/src/api/timeline.rs
 +++ b/crates/sable-core/src/api/timeline.rs
-@@ -32,6 +32,7 @@
+@@ -47,6 +47,7 @@
      unsubscribe,
      warm_rooms,
      paginate,
@@ -10,8 +10,8 @@ index f24c624c6e0a0cc04ad9571f7f64287ddc0861b1..f70fca257ed93626992e1e8bc81c23a9
      fetch_event_details,
      event_items,
      events,
-@@ -244,6 +245,58 @@
-     }
+@@ -182,6 +183,58 @@
+     })
  }
  
 +/// Asks the server for the newest replies of a thread, and adds the ones that are missing. A sync
@@ -67,8 +67,8 @@ index f24c624c6e0a0cc04ad9571f7f64287ddc0861b1..f70fca257ed93626992e1e8bc81c23a9
 +}
 +
  /// The details arrive as a timeline diff.
- #[sable_macros::wire(params)]
- pub struct FetchEventDetailsParams {
+ #[rpc]
+ async fn fetch_event_details(
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
 index a0ae99089d22e6b5ea332172542f49c0b5b177e8..a10df033a20ffccd7b60a7b3c369d842ff502da7 100644
 --- a/crates/sable-core/src/errors.rs
@@ -97,10 +97,10 @@ index a0ae99089d22e6b5ea332172542f49c0b5b177e8..a10df033a20ffccd7b60a7b3c369d842
          error.downcast_ref::<RoomSendQueueError>()
      {
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 0dbfa4b9d10c9174f8dbad320acac198207ca1b9..f966ca5b1131104816017edaa285186b00ed2813 100644
+index f73eafa98ac61742d57bdbc6abfd66fe7c84ee16..9b6d56eb5feaa3a6c8d18aa8ff88b6249fcf69bb 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -4099,6 +4099,22 @@
+@@ -4210,6 +4210,22 @@
  	 *  this reply.
  	 */
  	added: boolean,
@@ -123,7 +123,7 @@ index 0dbfa4b9d10c9174f8dbad320acac198207ca1b9..f966ca5b1131104816017edaa285186b
  }>;
      fetchEventDetails: (params: {
  	room_id: string,
-@@ -4605,6 +4621,7 @@
+@@ -4730,6 +4746,7 @@
    'timeline.unsubscribe': Rpc['timeline']['unsubscribe'];
    'timeline.warm_rooms': Rpc['timeline']['warmRooms'];
    'timeline.paginate': Rpc['timeline']['paginate'];
@@ -131,7 +131,7 @@ index 0dbfa4b9d10c9174f8dbad320acac198207ca1b9..f966ca5b1131104816017edaa285186b
    'timeline.fetch_event_details': Rpc['timeline']['fetchEventDetails'];
    'timeline.event_items': Rpc['timeline']['eventItems'];
    'timeline.events': Rpc['timeline']['events'];
-@@ -5020,6 +5037,7 @@
+@@ -5149,6 +5166,7 @@
        unsubscribe: (params) => call('timeline.unsubscribe', params) as ReturnType<Rpc['timeline']['unsubscribe']>,
        warmRooms: (params) => call('timeline.warm_rooms', params) as ReturnType<Rpc['timeline']['warmRooms']>,
        paginate: (params) => call('timeline.paginate', params) as ReturnType<Rpc['timeline']['paginate']>,

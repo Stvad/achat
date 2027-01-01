@@ -19,6 +19,8 @@ export class EngineError extends Error {
   /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
    *  the server may only be slow with this one. */
   readonly isUnreachable: boolean
+  /** Whether the engine says what went wrong. If not, the code is all there is to know. */
+  readonly isExplained: boolean
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -39,6 +41,7 @@ export class EngineError extends Error {
     this.errcode = http?.errcode ?? null
     this.status = http?.status ?? null
     this.isUnreachable = hasNoAnswer || isFromElsewhere
+    this.isExplained = !!detail.report
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }

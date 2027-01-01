@@ -1,62 +1,61 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index aa3d5f25699307b79f4fda69365ceba45e15b665..74220cdfa4452c8cf1fd320d68257699b77b9f01 100644
+index 479bac9f5e9a629581b31d7b9d5e0fff8cfdab14..199d521dbc516d63dea6fa0d0b58d7e60d8368db 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
-@@ -1,5 +1,7 @@
- 
+@@ -1,7 +1,9 @@
  use matrix_sdk::encryption::recovery::RecoveryError;
 +use matrix_sdk::encryption::secret_storage::SecretStorageError;
-+use matrix_sdk::ruma::events::secret::request::SecretName;
- use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
  use matrix_sdk::ruma::events::SyncStateEvent;
+ use matrix_sdk::ruma::events::room::history_visibility::HistoryVisibility;
  use matrix_sdk::ruma::events::room::member::MembershipState;
-@@ -129,6 +131,10 @@
- #[sable_macros::wire(params)]
- pub struct RecoverIdentityParams {
-     pub recovery_key: String,
++use matrix_sdk::ruma::events::secret::request::SecretName;
+ use matrix_sdk::ruma::{OwnedDeviceId, OwnedRoomId, OwnedUserId, UserId};
+ use matrix_sdk_base::crypto::olm::InboundGroupSession;
+ use matrix_sdk_base::deserialized_responses::MemberEvent;
+@@ -103,16 +105,49 @@
+ }
+ 
+ #[rpc]
+-async fn recover_identity(session: &SignedIn, recovery_key: String) -> Result<(), RpcError> {
++async fn recover_identity(
++    session: &SignedIn,
++    recovery_key: String,
 +    /// Turns a paused backup back on, and makes a new one if the key doesn't open the one there is.
 +    /// That stays on the server, but nothing uses it any more. Otherwise `key_backup_status` tells.
 +    #[serde(default)]
-+    pub turn_on_backup: bool,
- }
- 
- impl SessionHandler for RecoverIdentityParams {
-@@ -136,18 +142,44 @@
- 
-     async fn run(self, session: &SignedIn) -> Result<(), RpcError> {
-         let client = session.client();
--        client
-+        let failed = |error: RecoveryError| session.core().recovery_error(&error);
-+        let store = client
-             .encryption()
--            .recovery()
--            .recover_and_fix_backup(&self.recovery_key)
-+            .secret_storage()
-+            .open_secret_store(&self.recovery_key)
-             .await
--            .map_err(|error| session.core().recovery_error(&error))?;
-+            .map_err(|error| failed(error.into()))?;
-+        session.keep_disused_backup_key(&store).await?;
-+        if self.turn_on_backup {
-+            session.want_backup().await?;
++    turn_on_backup: bool,
++) -> Result<(), RpcError> {
+     let client = session.client();
+-    client
++    let failed = |error: RecoveryError| session.core().recovery_error(&error);
++    let store = client
+         .encryption()
+-        .recovery()
+-        .recover_and_fix_backup(&recovery_key)
++        .secret_storage()
++        .open_secret_store(&recovery_key)
+         .await
+-        .map_err(|error| session.core().recovery_error(&error))?;
++        .map_err(|error| failed(error.into()))?;
++    session.keep_disused_backup_key(&store).await?;
++    if turn_on_backup {
++        session.want_backup().await?;
++    }
++    // Not `recover_and_fix_backup`: it deletes all backups if this key doesn't open the current
++    // one, and also if a request for it failed. They may hold the only copy of some keys.
++    match client.encryption().recovery().recover(&recovery_key).await {
++        Ok(()) => {}
++        // The backup comes last, so all else is done.
++        Err(error) if concerns_backup(&error) => {
++            tracing::warn!("the recovery key did not open the key backup: {error}");
 +        }
-+        // Not `recover_and_fix_backup`: it deletes all backups if this key doesn't open the current
-+        // one, and also if a request for it failed. They may hold the only copy of some keys.
-+        match client.encryption().recovery().recover(&self.recovery_key).await {
-+            Ok(()) => {}
-+            // The backup comes last, so all else is done.
-+            Err(error) if concerns_backup(&error) => {
-+                tracing::warn!("the recovery key did not open the key backup: {error}");
-+            }
-+            Err(error) => return Err(failed(error)),
-+        }
-         session.adopt_account_data_key(&self.recovery_key)
-             .await;
--        Ok(())
-+        session.connect_backup(&store, self.turn_on_backup).await
-     }
- }
- 
++        Err(error) => return Err(failed(error)),
++    }
+     session.adopt_account_data_key(&recovery_key).await;
+-    Ok(())
++    session.connect_backup(&store, turn_on_backup).await
++}
++
 +fn concerns_backup(error: &RecoveryError) -> bool {
 +    matches!(
 +        error,
@@ -66,11 +65,9 @@ index aa3d5f25699307b79f4fda69365ceba45e15b665..74220cdfa4452c8cf1fd320d68257699
 +                | SecretStorageError::ImportError { name: SecretName::RecoveryKey, .. }
 +        )
 +    )
-+}
-+
+ }
+ 
  /// First-time cross-signing and key backup. Without it a lone session can
- /// never verify a second. The returned key is unrecoverable, so a UI must
- /// make the user store it.
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
 index 69fa3e53b20f0bd8f8455ea2b9fd84f23b259795..a0ae99089d22e6b5ea332172542f49c0b5b177e8 100644
 --- a/crates/sable-core/src/errors.rs
@@ -93,7 +90,7 @@ index 69fa3e53b20f0bd8f8455ea2b9fd84f23b259795..a0ae99089d22e6b5ea332172542f49c0
              tracing::warn!(
                  context = "recover_identity",
 diff --git a/crates/sable-core/src/key_backup.rs b/crates/sable-core/src/key_backup.rs
-index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df136c320b7 100644
+index ac5d65dd703936c61864b06cf3294dbdbae83db7..d9f23c1e2bd782d79a490d44b0a0a0cd6b9f7f43 100644
 --- a/crates/sable-core/src/key_backup.rs
 +++ b/crates/sable-core/src/key_backup.rs
 @@ -1,11 +1,15 @@
@@ -116,7 +113,7 @@ index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df1
      },
  };
  use matrix_sdk_base::crypto::{
-@@ -25,6 +29,7 @@
+@@ -32,6 +36,7 @@
      }
  
      pub(crate) async fn key_backup_status(&self) -> Result<KeyBackupStatusView, RpcError> {
@@ -124,7 +121,7 @@ index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df1
          let client = self.client();
          let base = self.base_client().await?;
          let status = self
-@@ -306,6 +311,129 @@
+@@ -315,6 +320,129 @@
          resumed.await.or_report(self.core(), "resume_backup")
      }
  
@@ -254,7 +251,7 @@ index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df1
      pub(crate) async fn honor_backup_preference(&self) {
          let client = self.client();
          match backups_marked_disabled(client).await {
-@@ -342,15 +470,27 @@
+@@ -351,15 +479,27 @@
          let mut states = client.encryption().backups().state_stream();
          self.track_session_task(async move {
              core.honor_backup_preference().await;
@@ -283,10 +280,10 @@ index eaffc68449174aef07c26d4008e5019062f16743..a33ff7e299fa4de5d2e28e6375092df1
  async fn mark_backups_enabled(client: &Client) -> Result<(), matrix_sdk::Error> {
      use matrix_sdk::ruma::events::GlobalAccountDataEventType;
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 9834cbf45fa8227fe0d334a7d10bc7220fe58c78..0dbfa4b9d10c9174f8dbad320acac198207ca1b9 100644
+index bd298b3d1887d5d07c0cca22fdb9b5f739d1ccac..f73eafa98ac61742d57bdbc6abfd66fe7c84ee16 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -2958,6 +2958,11 @@
+@@ -3065,6 +3065,11 @@
  }) => Promise<UserSecurityView>;
      recoverIdentity: (params: {
  	recovery_key: string,

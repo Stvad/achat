@@ -1,4 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
+import {EngineError} from '@/engine/engine'
 import type {Message} from './api'
 import {forgetIgnored} from './ignored'
 import type {ChatCore} from './core'
@@ -116,6 +117,20 @@ it('shows them once the recovery key is entered', async () => {
   Object.assign(server, {state: 'sealed', can_seal: true, content: saved(1, reminder())})
   emit({type: 'encryption_status', status: {}})
   expect(await read(reminders)).toEqual([reminder()])
+})
+
+it('asks again at once when the engine has news about its keys, after it couldn’t read its own', async () => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {emit, engine} = setUp({state: 'sealed', content: saved(1, reminder())})
+  await vi.advanceTimersByTimeAsync(0)
+  const asked = vi.spyOn(engine.rpc.account, 'sealedData').mockRejectedValue(new EngineError('account.sealed_data', '{"code":"unavailable"}'))
+  emit({type: 'account_data_changed', event_type: 'dev.achat.reminders'})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(asked).toHaveBeenCalledOnce()
+  emit({type: 'encryption_status', status: {}})
+  await vi.advanceTimersByTimeAsync(0)
+  expect(asked).toHaveBeenCalledTimes(2)
 })
 
 it('gives up a list that nobody can read any more, so that there can be new reminders', async () => {

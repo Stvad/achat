@@ -1,8 +1,17 @@
 diff --git a/crates/sable-core/src/api/auth.rs b/crates/sable-core/src/api/auth.rs
-index 4785466a1e3913532bfba05f9f51454ab124e612..b4866ccc33b697912d2c97eadd49f5b11d411b46 100644
+index a2823fc2971067449ed2c11451b1137d40552c53..512041192838f2588c140e7cd4d10142ef42c6d6 100644
 --- a/crates/sable-core/src/api/auth.rs
 +++ b/crates/sable-core/src/api/auth.rs
-@@ -21,6 +21,7 @@
+@@ -8,7 +8,7 @@
+ use crate::protocol::{LoginFlowsView, RegistrationFlowsView, RegistrationResultView, RpcError};
+ 
+ pub use crate::auth::{
+-    AuthIntent, CompleteOidcLoginParams, CompleteSsoLoginParams, LoginFlowsParams, LoginIdentifier,
++    AdoptOauthSessionParams, AuthIntent, CompleteOidcLoginParams, CompleteSsoLoginParams, LoginFlowsParams, LoginIdentifier,
+     StartOidcLoginParams, StartSsoLoginParams,
+ };
+ pub use crate::password_reset::{
+@@ -34,6 +34,7 @@
      reset_password,
      start_oidc_login,
      complete_oidc_login,
@@ -10,8 +19,45 @@ index 4785466a1e3913532bfba05f9f51454ab124e612..b4866ccc33b697912d2c97eadd49f5b1
      start_sso_login,
      complete_sso_login,
      start_qr_login,
-@@ -257,6 +258,28 @@
-     }
+@@ -161,6 +162,16 @@
+         .map(|user_id| user_id.to_string())
+ }
+ 
++#[rpc]
++async fn adopt_oauth_session(
++    core: &Arc<Core>,
++    params: AdoptOauthSessionParams,
++) -> Result<String, RpcError> {
++    core.adopt_oauth_session(params)
++        .await
++        .map(|user_id| user_id.to_string())
++}
++
+ #[rpc]
+ async fn start_sso_login(
+     core: &Arc<Core>,
+diff --git a/crates/sable-core/src/auth.rs b/crates/sable-core/src/auth.rs
+index 399ddd25517a319c7a3fa3c76219c453d5c93fdf..0e3918eda8c0403ac0a26fb47ad8f740f1125f27 100644
+--- a/crates/sable-core/src/auth.rs
++++ b/crates/sable-core/src/auth.rs
+@@ -2,12 +2,15 @@
+ use std::sync::atomic::Ordering;
+ 
+ use matrix_sdk::authentication::oauth::error::OAuthDiscoveryError;
++use matrix_sdk::authentication::oauth::{OAuthSession, UserSession};
+ use matrix_sdk::ruma::OwnedUserId;
+ use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
+ use matrix_sdk::ruma::api::client::uiaa::{
+     EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier,
+ };
++use matrix_sdk::store::RoomLoadSettings;
+ use matrix_sdk::utils::UrlOrQuery;
++use matrix_sdk::{SessionMeta, SessionTokens};
+ use serde::Deserialize;
+ use std::collections::HashMap;
+ 
+@@ -66,6 +69,18 @@
+     pub device_display_name: Option<String>,
  }
  
 +#[derive(Deserialize)]
@@ -26,45 +72,10 @@ index 4785466a1e3913532bfba05f9f51454ab124e612..b4866ccc33b697912d2c97eadd49f5b1
 +    pub refresh_token: Option<String>,
 +}
 +
-+impl Handler for AdoptOauthSessionParams {
-+    type Ok = String;
-+
-+    async fn run(self, core: &Arc<Core>) -> Result<String, RpcError> {
-+        core.adopt_oauth_session(self)
-+            .await
-+            .map(|user_id| user_id.to_string())
-+    }
-+}
-+
  #[sable_macros::wire(params)]
  pub struct StartSsoLoginParams {
      #[serde(default)]
-diff --git a/crates/sable-core/src/auth.rs b/crates/sable-core/src/auth.rs
-index 23f057457cdd46e857ab3b0964882ad29cc62c23..9bc74dbd8964f84463ed6f471e7c04909b49c148 100644
---- a/crates/sable-core/src/auth.rs
-+++ b/crates/sable-core/src/auth.rs
-@@ -1,3 +1,4 @@
-+use crate::api::auth::AdoptOauthSessionParams;
- use crate::api::auth::AuthIntent;
- use crate::api::auth::CompleteOidcLoginParams;
- use crate::api::auth::CompleteSsoLoginParams;
-@@ -9,12 +10,15 @@
- use std::sync::atomic::Ordering;
- 
- use matrix_sdk::authentication::oauth::error::OAuthDiscoveryError;
-+use matrix_sdk::authentication::oauth::{OAuthSession, UserSession};
- use matrix_sdk::ruma::OwnedUserId;
- use matrix_sdk::ruma::api::client::session::get_login_types::v3::LoginType;
- use matrix_sdk::ruma::api::client::uiaa::{
-     EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier,
- };
-+use matrix_sdk::store::RoomLoadSettings;
- use matrix_sdk::utils::UrlOrQuery;
-+use matrix_sdk::{SessionMeta, SessionTokens};
- use std::collections::HashMap;
- 
- use tokio::sync::Mutex;
-@@ -547,6 +551,64 @@
+@@ -596,6 +611,64 @@
          Ok(user_id)
      }
  
@@ -130,10 +141,10 @@ index 23f057457cdd46e857ab3b0964882ad29cc62c23..9bc74dbd8964f84463ed6f471e7c0490
          self: &Arc<Self>,
          StartSsoLoginParams {
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 5aff72b3a1cb7a41711a70d32c65f8bacbd9bfa9..7182d546e3c4bf8e1af700e60ac2c85fc0adb13f 100644
+index b70a55e19dc5724b066b0648f4afb852e7479fab..58c577143e9c2f5cd1851b290bd01d0d06aa882c 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -2827,6 +2827,15 @@
+@@ -2926,6 +2926,15 @@
  }) => Promise<string>;
      completeOidcLogin: (params: {
  	callback_url: string,
@@ -149,7 +160,7 @@ index 5aff72b3a1cb7a41711a70d32c65f8bacbd9bfa9..7182d546e3c4bf8e1af700e60ac2c85f
  }) => Promise<string>;
      startSsoLogin: (params: {
  	reauth_account_id?: string | null,
-@@ -4307,6 +4316,7 @@
+@@ -4431,6 +4440,7 @@
    'auth.reset_password': Rpc['auth']['resetPassword'];
    'auth.start_oidc_login': Rpc['auth']['startOidcLogin'];
    'auth.complete_oidc_login': Rpc['auth']['completeOidcLogin'];
@@ -157,7 +168,7 @@ index 5aff72b3a1cb7a41711a70d32c65f8bacbd9bfa9..7182d546e3c4bf8e1af700e60ac2c85f
    'auth.start_sso_login': Rpc['auth']['startSsoLogin'];
    'auth.complete_sso_login': Rpc['auth']['completeSsoLogin'];
    'auth.start_qr_login': Rpc['auth']['startQrLogin'];
-@@ -4685,6 +4695,7 @@
+@@ -4813,6 +4823,7 @@
        resetPassword: (params) => call('auth.reset_password', params) as ReturnType<Rpc['auth']['resetPassword']>,
        startOidcLogin: (params) => call('auth.start_oidc_login', params) as ReturnType<Rpc['auth']['startOidcLogin']>,
        completeOidcLogin: (params) => call('auth.complete_oidc_login', params) as ReturnType<Rpc['auth']['completeOidcLogin']>,

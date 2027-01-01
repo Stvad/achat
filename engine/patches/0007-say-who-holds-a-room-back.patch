@@ -1,33 +1,26 @@
 diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
-index 34c3b72fc234d80a09781582350f05978705ec70..74220cdfa4452c8cf1fd320d68257699b77b9f01 100644
+index 35bc262dc7c2c9dbdedc445fc191a92a671b4308..199d521dbc516d63dea6fa0d0b58d7e60d8368db 100644
 --- a/crates/sable-core/src/api/encryption.rs
 +++ b/crates/sable-core/src/api/encryption.rs
-@@ -603,10 +603,6 @@
-             .withdraw_verification()
-             .await
-             .or_failed(session.core(), "withdraw_verification")?;
--        // What was held back because of them needn't wait for its next try.
--        if !session.core().activity.account_locked() {
--            session.client().send_queue().set_enabled(true).await;
--        }
-         Ok(())
-     }
+@@ -478,10 +478,6 @@
+         .withdraw_verification()
+         .await
+         .or_failed(session.core(), "withdraw_verification")?;
+-    // What was held back because of them needn't wait for its next try.
+-    if !session.core().activity.account_locked() {
+-        session.client().send_queue().set_enabled(true).await;
+-    }
+     Ok(())
  }
+ 
 diff --git a/crates/sable-core/src/api/messages.rs b/crates/sable-core/src/api/messages.rs
-index 0a51e99a92fc58cfb8399da1876a303ed6c5cfd1..337f2140502f50387cc0fe9e32e2406763bfbaa7 100644
+index 555f77e356a83df082f26425f4bd7836e801d2bd..fbf465c12efb4f5dc1f9807dd4ab146e498601de 100644
 --- a/crates/sable-core/src/api/messages.rs
 +++ b/crates/sable-core/src/api/messages.rs
-@@ -541,6 +541,27 @@
-     pub thread_root: Option<OwnedEventId>,
-     #[serde(default)]
-     pub subscription: Option<SubscriptionId>,
-+    /// Fields of the app's own for the reaction's content. They can't replace any other. Like the
-+    /// reaction itself, they aren't encrypted: the server and everyone in the room can read them.
-+    #[serde(default)]
-+    #[cfg_attr(feature = "typegen", specta(type = Option<specta_typescript::Unknown>))]
-+    pub extra: Option<serde_json::Map<String, serde_json::Value>>,
-+}
-+
+@@ -388,6 +388,22 @@
+         .await
+ }
+ 
 +fn with_own_fields(
 +    extra: Option<serde_json::Map<String, serde_json::Value>>,
 +    own_fields: Option<serde_json::Map<String, serde_json::Value>>,
@@ -42,25 +35,33 @@ index 0a51e99a92fc58cfb8399da1876a303ed6c5cfd1..337f2140502f50387cc0fe9e32e24067
 +        }
 +    }
 +    Some(all)
- }
- 
- impl SessionHandler for ReactParams {
-@@ -555,6 +576,7 @@
-             shortcode,
-             thread_root,
-             subscription,
-+            extra: own_fields,
-         } = self;
-         session.ensure_reaction_target(&room_id, &event_id).await?;
-         let timeline = session
-@@ -580,6 +602,7 @@
-                 ("m.mentions", mentions),
-             ],
-         );
-+        let extra = with_own_fields(extra, own_fields);
-         let added = if timeline.item_by_event_id(&event_id).await.is_some() {
-             timeline
-                 .toggle_reaction_with_extra_content(
++}
++
+ #[rpc]
+ async fn react(
+     session: &SignedIn,
+@@ -398,7 +414,13 @@
+     #[serde(default)] shortcode: Option<String>,
+     #[serde(default)] thread_root: Option<OwnedEventId>,
+     #[serde(default)] subscription: Option<SubscriptionId>,
++    /// Fields of the app's own for the reaction's content. They can't replace any other. Like the
++    /// reaction itself, they aren't encrypted: the server and everyone in the room can read them.
++    #[serde(default)]
++    #[cfg_attr(feature = "typegen", specta(type = Option<specta_typescript::Unknown>))]
++    extra: Option<serde_json::Map<String, serde_json::Value>>,
+ ) -> Result<(), RpcError> {
++    let own_fields = extra;
+     session.ensure_reaction_target(&room_id, &event_id).await?;
+     let timeline = session
+         .subscribed_timeline(&room_id, thread_root.as_ref(), subscription)
+@@ -423,6 +445,7 @@
+             ("m.mentions", mentions),
+         ],
+     );
++    let extra = with_own_fields(extra, own_fields);
+     let added = if timeline.item_by_event_id(&event_id).await.is_some() {
+         timeline
+             .toggle_reaction_with_extra_content(
 diff --git a/crates/sable-core/src/errors.rs b/crates/sable-core/src/errors.rs
 index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a3555fb50d0f 100644
 --- a/crates/sable-core/src/errors.rs
@@ -101,10 +102,10 @@ index e84fa634cc8db72ee073ba352d5ae91d09c99401..ffa21d0b5f43a672677f225003d1a355
              RpcCode::IdentityChanged { user_ids },
              Level::WARN,
 diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
-index bfe8704bd7a20ec2ae401de974404de4d1b79ada..6c27382124fc9b3e3c8be6f754c6e85a89428205 100644
+index 54b877cf5a67f6f921bdc1b008b5d6f7a005be01..be549a596ac5b4cf0118a8e97c94b184c42f5afa 100644
 --- a/crates/sable-core/src/protocol.rs
 +++ b/crates/sable-core/src/protocol.rs
-@@ -397,6 +397,13 @@
+@@ -474,6 +474,13 @@
  
      PersonasChanged,
  
@@ -119,7 +120,7 @@ index bfe8704bd7a20ec2ae401de974404de4d1b79ada..6c27382124fc9b3e3c8be6f754c6e85a
          items: Vec<SidebarItemView>,
      },
 diff --git a/crates/sable-core/src/watchers.rs b/crates/sable-core/src/watchers.rs
-index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8bf9700f9a 100644
+index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3b89292b8 100644
 --- a/crates/sable-core/src/watchers.rs
 +++ b/crates/sable-core/src/watchers.rs
 @@ -5,6 +5,7 @@
@@ -130,7 +131,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
  use futures_util::{StreamExt, pin_mut, stream};
  use matrix_sdk::deserialized_responses::TimelineEvent;
  use matrix_sdk::event_cache::RedecryptorReport;
-@@ -76,6 +77,61 @@
+@@ -77,6 +78,61 @@
      })
  }
  
@@ -192,7 +193,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
  fn track_sending(
      core: &Arc<Core>,
      sending: &mut std::collections::HashMap<ruma::OwnedTransactionId, crate::ForegroundWork>,
-@@ -314,29 +370,40 @@
+@@ -321,29 +377,40 @@
          use tokio::sync::broadcast::error::RecvError;
  
          self.watch_upload_progress();
@@ -242,7 +243,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
                          Err(RecvError::Closed) => break,
                      },
                      error = errors.recv() => match error {
-@@ -346,33 +413,74 @@
+@@ -353,33 +420,74 @@
                              {
                                  core.set_sync_fresh(false);
                              }
@@ -335,7 +336,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
      pub(crate) async fn watch_notifications(&self) {
          let client = self.client();
          let (sender, mut pending) = tokio::sync::mpsc::unbounded_channel();
-@@ -928,20 +1036,20 @@
+@@ -936,20 +1044,20 @@
          if !notifications::notifies(&actions) || self.core.is_read_room(room.room_id()) {
              return;
          }
@@ -344,7 +345,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
 +        let notification = match event {
              RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
 -                let Some((event_id, sent)) = self.alertable_event(&raw, room).await else {
-+                let Some(event_id) = self.alertable_event(&raw) else {
++                let Some(event_id) = self.alertable_event(&raw, room) else {
                      return;
                  };
 -                let notification = notifications::foreground_notification(
@@ -361,7 +362,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
              }
              RawAnySyncOrStrippedTimelineEvent::Stripped(raw) => {
                  let Ok(AnyStrippedStateEvent::RoomMember(event)) = raw.deserialize() else {
-@@ -960,28 +1068,22 @@
+@@ -968,28 +1076,23 @@
                          .nicknames()
                          .apply_notification(notification);
                  }
@@ -388,21 +389,21 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
 +    fn alertable_event(
          &mut self,
          raw: &Raw<AnySyncTimelineEvent>,
--        room: &matrix_sdk::Room,
+         room: &matrix_sdk::Room,
 -    ) -> Option<(OwnedEventId, MilliSecondsSinceUnixEpoch)> {
 +    ) -> Option<OwnedEventId> {
-         if crate::calls::is_call_event_type(raw) || crate::calls::is_call_membership_event_type(raw)
+         if matrix_calls::notify::is_call_event_type(raw)
+             || matrix_calls::notify::is_call_membership_event_type(raw)
          {
-             return None;
-@@ -991,7 +1093,6 @@
-         if !notifications::is_alertable_kind(&event)
+@@ -1001,7 +1104,6 @@
              || Some(event.sender()) == self.client.user_id()
+             || notifications::is_accepted_invite(&event, room.own_user_id())
              || notifications::is_backfill(now, event.origin_server_ts())
 -            || notifications::is_read(room, event.origin_server_ts()).await
              || !first_alert(
                  &mut self.alerted_events,
                  now,
-@@ -1001,7 +1102,7 @@
+@@ -1011,7 +1113,7 @@
          {
              return None;
          }
@@ -411,7 +412,7 @@ index bd487baf12cb3bc608df8362d1ab6bd2610659fc..4924affd0eb77b22caa624f38b368c8b
      }
  }
  
-@@ -1056,6 +1157,41 @@
+@@ -1067,6 +1169,41 @@
  
      const ALICE: &str = "@alice:example.org";
  
