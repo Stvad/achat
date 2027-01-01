@@ -327,6 +327,17 @@ const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
   }
 }
 
+/** Presses a button in what has only just appeared, which takes no taps for a moment (src/app/settled.tsx). Playwright would find that out by trying, and wait
+ *  longer each time. It still does if that lasts longer than it ever should, and then says what's in the way. */
+export const press = async button => {
+  await button.evaluate(element => new Promise(done => {
+    const latest = performance.now() + 2000
+    const look = () => { if (element.closest('[data-settling]') && performance.now() < latest) setTimeout(look, 10); else done() }
+    look()
+  }))
+  await button.click()
+}
+
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
   await page.getByLabel('Server', {exact: true}).fill(server)
@@ -357,7 +368,7 @@ const waitForNewRooms = client => {
 }
 
 /** Element's library can send the end of a comparison of emoji before its confirmation, which the other side then waits for in vain. That's
- *  what `verify-lost-element` is about, and it does it by itself. Everywhere else they go out one after the other, as from achat. */
+ *  for engine-tests/comparing-devices.test.ts, which does it by itself. Everywhere else they go out one after the other, as from achat. */
 const inOrder = send => {
   let last = Promise.resolve()
   return (url, options) => {
@@ -564,8 +575,6 @@ const forgetEarlierFiles = async (browserName, context, app) => {
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
 export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
-  const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
-  const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const note = noteHere()
@@ -575,28 +584,44 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await watchContext(note, opened)
     return opened
   }
-  const context = await openPhone()
-  await forgetEarlierFiles(browserName, context, app)
-  await watchContext(note, context)
-  // Those that a scenario opens for somebody else.
-  let others = 0
-  context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
-  // Desktop WebKit plays through the speakers, even without a window.
-  await context.addInitScript(() => {
-    const hush = element => { element.volume = 0 }
-    const {play} = HTMLMediaElement.prototype
-    HTMLMediaElement.prototype.play = function () {
-      hush(this)
-      return play.call(this)
-    }
-    addEventListener('play', ({target}) => hush(target), true) // started by its own controls
-  })
-  if (browserName === 'webkit' && process.platform === 'linux') await context.addInitScript(leavePreviewsEmpty)
-  await prepare?.(context)
-  context.setDefaultTimeout(10_000 * PATIENCE)
-  const page = await context.newPage()
   const problems = []
-  notePageErrors(page, problems)
+  const openPage = async () => {
+    const context = await openPhone()
+    await forgetEarlierFiles(browserName, context, app)
+    await watchContext(note, context)
+    // Those that a scenario opens for somebody else.
+    let others = 0
+    context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
+    // Desktop WebKit plays through the speakers, even without a window.
+    await context.addInitScript(() => {
+      const hush = element => { element.volume = 0 }
+      const {play} = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () {
+        hush(this)
+        return play.call(this)
+      }
+      addEventListener('play', ({target}) => hush(target), true) // started by its own controls
+    })
+    if (browserName === 'webkit' && process.platform === 'linux') await context.addInitScript(leavePreviewsEmpty)
+    await prepare?.(context)
+    context.setDefaultTimeout(10_000 * PATIENCE)
+    const page = await context.newPage()
+    notePageErrors(page, problems)
+    return {context, page}
+  }
+  // At the same time, because neither needs the other, and each scenario waits for both.
+  const both = [setUpPeople(homeserver, `${browserName}-${scenario}`), openPage()]
+  const [people, {context, page}] = await Promise.all(both).catch(async error => {
+    // Nobody else knows of these yet, and the other scenarios go on.
+    const [made, opened] = await Promise.allSettled(both)
+    for (const client of [made.value?.alice, made.value?.bob]) client?.stopClient()
+    await opened.value?.context.close()
+    await opened.value?.context.browser()?.close()
+    stopApp()
+    gate.stop()
+    throw error
+  })
+  const {me, alice, bob, recoveryKey} = people
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   // And a picture that's drawn while the page is being left is no picture for WebKit any more, but a "ping", which counts as a connection.
@@ -618,7 +643,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
     await on.getByLabel('Recovery key or passphrase').fill(recoveryKey)
-    await on.getByRole('button', {name: 'Unlock'}).click()
+    await press(on.getByRole('button', {name: 'Unlock'}))
     await on.getByRole('button', {name: 'Enter recovery key'}).or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {

@@ -182,3 +182,17 @@ describe('groups', () => {
     expect(await rows({personId: null}, all, runtime, layers), 'one that fails changes nothing').toEqual(['starts', 'starts', 'starts', 'starts', '-'])
   })
 })
+
+it('says in place of the time that a message isn’t sent yet, as when it’s held back', async () => {
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  const chat = standIn({room: () => ({personId: null}), happenings: () => [], identities: {others}})
+  const said = async (status: Message['status']) => {
+    await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><MessageList roomId="!a:x" messages={[{...from('me', 1), status}]} rest={[]} /></AppProvider>))
+    return page.querySelector('.meta')!.textContent
+  }
+  expect(await said('waiting')).toContain('Not sent yet. Trying again…')
+  expect(await said('sending')).toContain('Sending…')
+  expect(await said('sent')).not.toMatch(/sen[dt]/i)
+  await act(async () => root.unmount())
+})
