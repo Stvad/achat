@@ -47,20 +47,18 @@ export const inStretches = (code: string): readonly Stretch[] => {
   if (start < code.length || !stretches.length) cut(code.length)
   return stretches
 }
+/** Keeps nothing of what it finds, because that can be a million. */
+const countIn = (text: string, what: RegExp): number => {
+  const finding = new RegExp(what)
+  let count = 0
+  while (finding.test(text)) count++
+  return count
+}
 /** So many that can't be seen are marked at once. Each mark is a box of its own, and with 100,000 of them WebKit hangs. */
 export const MOST_MARKS = 1000
 /** How many characters can't be seen. */
-export const countUnseen = (code: string): number => {
-  let count = 0
-  for (const found = code.matchAll(UNSEEN); !found.next().done;) count++
-  return count
-}
-/** Without keeping them: there can be a million. */
-export const countLines = (text: string): number => {
-  let count = 1
-  for (const found = text.matchAll(/\r\n|[\n\r\u2028\u2029]/g); !found.next().done;) count++
-  return count
-}
+export const countUnseen = (code: string): number => countIn(code, UNSEEN)
+export const countLines = (text: string): number => 1 + countIn(text, /\r\n|[\n\r\u2028\u2029]/g)
 
 /** How much two texts have in common at one end, by their nth character or line from there. */
 export const inCommon = (most: number, isSame: (nth: number) => boolean): number => {

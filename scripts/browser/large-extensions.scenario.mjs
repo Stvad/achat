@@ -51,7 +51,7 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
   await shot('message')
   const opened = await timed(async () => {
     await look.click()
-    await mine.getByText('Read it all, then decide.').waitFor()
+    await mine.getByRole('button', {name: 'To the end'}).waitFor()
   })
   assert.ok(await shownCode() === first, 'all of the code is shown')
   await shot('page')
@@ -66,15 +66,16 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
   step(`300 KB from a message: shown after ${opened}, and on`)
 
   /** A new version, from the button under its message on. */
-  const take = async (code, words, name) => {
+  const take = async (code, words, name, beforeTaking = async () => {}) => {
     await write(code)
     await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
     await page.locator('.message').nth(1).waitFor()
     const update = page.getByRole('button', {name: /^Update “Birthday cake”/}).last()
     await update.scrollIntoViewIfNeeded()
+    await beforeTaking(update)
     const took = await timed(async () => {
       await update.click()
-      await mine.getByText('Read it all, then decide.').waitFor()
+      await mine.getByRole('button', {name: 'To the end'}).waitFor()
     })
     assert.ok(await shownCode() === code, 'all of the new code is shown')
     await shot(name)
@@ -87,7 +88,23 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
     return took
   }
   const second = cake('🍰 a slice', LARGE)
-  step(`a new version of ${LARGE / 1e6} MB: shown after ${await take(second, '🍰 a slice', 'larger')}, and on`)
+  step(`a new version of ${LARGE / 1e6} MB: shown after ${await take(second, '🍰 a slice', 'larger', async update => {
+    const isDownload = url => /\/media\/download\//.test(url.pathname)
+    let isHeld = true
+    await context.route(isDownload, async route => {
+      await until('the button to be pressed again', () => !isHeld)
+      await route.continue().catch(() => {}) // it was called off
+    })
+    await update.click()
+    const cancel = page.getByRole('button', {name: 'Cancel'})
+    await cancel.waitFor()
+    await cancel.scrollIntoViewIfNeeded()
+    await shot('getting')
+    await cancel.click()
+    await page.getByText('You called that off.').waitFor()
+    isHeld = false
+    await context.unroute(isDownload)
+  })}, and on`)
   const third = second.replace('🍰 a slice', '🧁 a cupcake').replace('// Flavour 10:', '// Another flavour, 10:')
   const compared = take(third, '🧁 a cupcake', 'compared')
   await mine.locator('ins').first().waitFor()
