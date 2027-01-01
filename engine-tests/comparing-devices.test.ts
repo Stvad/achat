@@ -217,13 +217,14 @@ it('verifies the other device all the same if it’s called off once both said t
   const {alice, roomId, phone, old, fresh, rowOf, ask, compare} = await phoneAndNewDevice()
   await ask()
   await compare()
+  /** As an open list of devices does: it looks again only when it's told to. */
+  let listed = (await rowOf())?.verified
+  onTestFinished(old.achat.chat.devices.watch(() => void rowOf().then(row => { listed = row?.verified })))
+  expect(listed).toBe(false)
   const signing = hold(phone, ({url}) => url.includes('/keys/signatures/upload'))
   await Promise.all([old, fresh].map(({verification}) => verification.match()))
   await signing.asked
   expect(nowOf(old.verification)).toEqual({step: 'matched', isSlow: false})
-  /** As an open list of devices does: it looks again only when it's told to. */
-  let listed = (await rowOf())?.verified
-  onTestFinished(old.achat.chat.devices.watch(() => void rowOf().then(row => { listed = row?.verified })))
   old.verification.stop()
   expect(await isSigned(alice, alice.getUserId()!, fresh.id)).toBe(false)
   signing()
