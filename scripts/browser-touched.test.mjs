@@ -54,8 +54,7 @@ it('finds every scenario that says so', () => {
   expect(rare.map(([name]) => name)).toEqual(scenarios.filter(([, text]) => text.includes('everyFewHours')).map(([name]) => name))
 })
 
-const tests = new Set(['src', 'scripts', 'engine-tests'].flatMap(folder => readdirSync(folder, {recursive: true}).map(path => path.split('/').at(-1))))
-
+const tests = ['src', 'scripts', 'engine-tests'].flatMap(folder => readdirSync(folder, {recursive: true}).map(path => `/${folder}/${path}`))
 it.each(rare)('%s names only tests that there are for why it may wait for the next round', (_, reason) => {
-  for (const [, name] of reason.matchAll(/([\w-]+(?:\.fuzz)?\.test\.\w+)/g)) expect(tests).toContain(name)
+  for (const [name] of reason.matchAll(/[\w/-]+(?:\.fuzz)?\.test\.\w+/g)) expect(tests.some(path => path.endsWith(`/${name}`)), name).toBe(true)
 })
