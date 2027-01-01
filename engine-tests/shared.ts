@@ -28,11 +28,13 @@ export const {FOREIGN_BACKUP, keysOnServer, register, seesAsVerified, verificati
 
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
 export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
-export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
+export const {PASSWORD, decrypted, device, encryption, eventsIn, inTens, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string, options?: {register?: boolean; named?: string}): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
   eventsIn(client: MatrixClient, roomId: string): MatrixEvent[]
+  /** What has to be the newest comes after it, by itself. */
+  inTens(count: number, send: (i: number) => Promise<unknown>): Promise<void>
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
   plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
   post(url: string, token: string | null, body?: object): Promise<Response>
@@ -50,11 +52,6 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilKnowsDevice(client: MatrixClient, id: string, deviceId: string, ms?: number): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
-}
-
-/** Ten at a time: with more, the homeserver that all tests share stops taking connections for a while. */
-export const inTens = async (count: number, send: (i: number) => Promise<unknown>) => {
-  for (let sent = 0; sent < count; sent += 10) await Promise.all(Array.from({length: Math.min(10, count - sent)}, (_, i) => send(sent + i)))
 }
 
 /** What the server has right now, which the client's own store may not have heard of. Null if there's none. */

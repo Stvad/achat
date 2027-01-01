@@ -1,14 +1,13 @@
 // Signing in, reading, sending, history, notifications and signing out.
 import assert from 'node:assert/strict'
-import {PASSWORD, assertStill, chooseFiles, encryption, inConversation, indexFilesWith, isBesideRooms, keptPaths, openSettings, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
+import {PASSWORD, assertStill, chooseFiles, encryption, inConversation, inTens, indexFilesWith, isBesideRooms, keptPaths, openSettings, plainText, post, pretendPush, rowsInSight, signOut, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
 export const run = async ({homeserver, browserName, app, gate, context, page, me, alice, bob, recoveryKey, roomId, signIn, step, shot}) => {
   // Long enough for three pages of history: 20 from the first sync, then 40 at a time.
   const {room_id: longRoom} = await alice.createRoom({name: 'Long read'})
-  for (let sent = 0; sent < 90; sent += 10)
-    await Promise.all(Array.from({length: 10}, (_, i) => plainText(alice, longRoom, `line ${sent + i}`)))
+  await inTens(90, i => plainText(alice, longRoom, `line ${i}`))
 
   await page.goto(app)
   // What the matrix-js-sdk version of achat left behind on this device.
@@ -153,7 +152,11 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
 
   await shot('room')
 
+  const address = page.url()
+  await page.goto(`${app}/#state=stale&code=abc`) // an old link for signing in, which must not get in the way
   await page.reload()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  await page.goto(address)
   await inConversation(page, 'hello from achat').waitFor()
   await page.evaluate(() => navigator.serviceWorker.ready)
   assert.equal(await ask.count(), 0, '“Not now” must last')
@@ -233,11 +236,13 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   }
 
   // A page of history with nothing to show must not stop the loading: rename the room 60 times.
-  for (let i = 1; i <= 60; i++) await alice.setRoomName(roomId, i === 60 ? 'Secret plans' : `Name ${i}`)
+  await inTens(59, i => alice.setRoomName(roomId, `Name ${i + 1}`))
+  await alice.setRoomName(roomId, 'Secret plans')
   // Then miss more messages than one sync returns.
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await context.setOffline(true)
-  for (let i = 1; i <= 45; i++) await bob.sendTextMessage(roomId, `missed ${i}.`)
+  await inTens(44, i => bob.sendTextMessage(roomId, `missed ${i + 1}.`))
+  await bob.sendTextMessage(roomId, 'missed 45.')
   await context.setOffline(false)
   await page.getByRole('link', {name: /Secret plans.*missed 45\./s}).click()
   const timeline = page.locator('.timeline')
@@ -255,7 +260,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   }, 3000).catch(() => assert.deepEqual(missing, [], 'no message may vanish after a gap'))
   // The same again without leaving the room, which had already reached its start.
   await context.setOffline(true)
-  for (let i = 46; i <= 80; i++) await bob.sendTextMessage(roomId, `missed ${i}.`)
+  await inTens(34, i => bob.sendTextMessage(roomId, `missed ${i + 46}.`))
+  await bob.sendTextMessage(roomId, 'missed 80.')
   await context.setOffline(false)
   await timeline.getByText('missed 80.', {exact: true}).waitFor()
   await until('the second gap to fill', async () => {
@@ -312,8 +318,8 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.evaluate(async () => (await self.keptForNotifications.make()).put('/rooms', new Response('{}')))
   await page.evaluate(() => localStorage.setItem('achat.quick-reactions', '[]'))
   await page.evaluate(() => localStorage.setItem('achat.skin-tone', '3'))
-  // WebKit may keep none on disk in a test. For Chromium it has to be there first, or nothing is tried.
-  if (browserName === 'chromium') await until('the search index to be on disk', () => indexFilesWith(page, 'existed').catch(() => 0), 30_000)
+  // It has to be there first, or nothing is tried.
+  await until('the search index to be on disk', () => indexFilesWith(page, 'existed').catch(() => 0), 30_000)
   await signOut(page)
   assert.equal(await indexFilesWith(page, 'existed'), 0, 'no message may be left in the search index')
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(d => d.name).filter(name => name !== 'kept-for-notifications')) // that one is emptied
@@ -359,13 +365,14 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     page.getByRole('button', {name: 'Erase them instead'}).click(),
   ])
   assert.notDeepEqual(await accountStores(), [], 'nothing may be erased without asking')
-  // As an engine does that is slow to let go. Only a new page gets rid of it.
+  // As an engine does that is slow to let go. Only a new page gets rid of it. A search index that's held open: `search`.
   await page.evaluate(() => new Promise(resolve => { indexedDB.open('achat-session').onsuccess = ({target}) => { window.stillOpen = target.result; resolve() } }))
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
   await page.getByLabel('Server', {exact: true}).waitFor({timeout: 30_000}) // WebKit's storage can take its time
+  assert.equal(await page.evaluate(() => 'stillOpen' in window), false, 'this isn’t a new page, so going on in one isn’t tested')
   assert.deepEqual(await databases(), ['achat-session'])
-  step('erasing goes on in a new page when something keeps a database open')
+  step('erasing asks first, and goes on in a new page when something keeps a database open')
   await page.evaluate(() => new Promise(resolve => {
     localStorage.setItem('achat.erasing', 'true')
     indexedDB.open('achat-account-left').onsuccess = ({target}) => { target.result.close(); resolve() }
@@ -375,9 +382,4 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   assert.deepEqual(await databases(), ['achat-session'])
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.erasing')), null)
   step('and at the next start if achat was closed meanwhile')
-  await signIn()
-  await page.goto(`${app}/#state=stale&code=abc`)
-  await page.reload()
-  await page.getByRole('link', {name: /Secret plans/}).waitFor()
-  step('erasing asks first, and an old sign-in link doesn’t get in the way')
 }

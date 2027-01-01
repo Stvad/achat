@@ -33,4 +33,9 @@ it('says when a search may find something else, also when there are as many mess
 
   await bob.sendMessage(roomId, {msgtype: 'm.text', body: '* We take the boat', 'm.new_content': {msgtype: 'm.text', body: 'We take the boat'}, 'm.relates_to': {rel_type: 'm.replace', event_id: id}} as never)
   await soon(() => expect([kayak(), boat()], 'it was edited').toEqual([[], ['We take the boat']]))
+
+  await bob.sendTextMessage(roomId, 'We take the train home')
+  await soon(async () => expect(await found('the trai')).toEqual(['We take the train home']))
+  expect(await found('the boa'), 'the last word may be half written').toEqual(['We take the boat'])
+  expect(await found('train boa'), 'no message has both').toEqual([])
 })

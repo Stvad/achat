@@ -1,17 +1,19 @@
 // All photos, files and links of a chat, also those far back that the chat hasn't loaded.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
+import {inConversation, inTens, openRoom, plainText, sky, until, uploadEncrypted} from './fixture.mjs'
 
 export const everyFewHours = 'looking at old photos and files: nothing gets lost'
 
 export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, shot}) => {
   const send = (content, extra = {}) => bob.sendEvent(roomId, 'm.room.message', {...content, ...extra})
+  const sendPlain = ({body, ...more}) => plainText(bob, roomId, body, more)
   const urls = []
   for (let i = 0; i < 6; i++) urls.push((await bob.uploadContent(await sky(page, i * 60), {type: 'image/png'})).content_uri)
   const [url] = urls
   const photo = (body, i = 0) => ({msgtype: 'm.image', body, url: urls[i % 6], info: {w: 400, h: 300, mimetype: 'image/png'}})
-  // More than one page of them, and the first is the oldest.
-  for (let i = 1; i <= 210; i++) await send(photo(`lake ${i}.png`, i)) // the engine gives 200 at once
+  // More than are shown at first, and the first is the oldest. What becomes of hundreds: src/chat/shared.test.ts.
+  for (const i of [1, 2]) await sendPlain(photo(`lake ${i}.png`, i))
+  await inTens(68, i => sendPlain(photo(`lake ${i + 3}.png`, i + 3)))
   await send({msgtype: 'm.file', body: 'plan of the garden.pdf', url, info: {size: 12_000, mimetype: 'application/pdf'}})
   await send({msgtype: 'm.audio', body: 'Voice message.ogg', url, info: {mimetype: 'audio/ogg'}, 'org.matrix.msc3245.voice': {}})
   await bob.sendTextMessage(roomId, 'the pier: https://www.example.com/pier')
@@ -19,16 +21,14 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await send({...photo('in a thread.png'), url: undefined, file: await uploadEncrypted(bob, await sky(page, 200))}, {'m.relates_to': {rel_type: 'm.thread', event_id: root}})
   const {event_id: deleted} = await send(photo('deleted.png'))
   await bob.redactEvent(roomId, deleted)
-  await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/slipped-in`, {
-    method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify(photo('slipped in.png')),
-  })
-  for (let i = 1; i <= 38; i++) await bob.sendTextMessage(roomId, `line ${i}.`)
+  await sendPlain(photo('slipped in.png'))
+  await inTens(30, i => plainText(bob, roomId, `line ${i + 1}.`)) // so that none comes with the first sync
   await bob.sendTextMessage(roomId, 'the boat: https://www.example.com/boat')
   await send({
     msgtype: 'm.text', body: 'it ends like this: https://example.org/they-marry', format: 'org.matrix.custom.html',
     formatted_body: 'it ends like this: <span data-mx-spoiler><a href="https://example.org/they-marry">https://example.org/they-marry</a></span>',
   })
-  for (const i of [39, 40]) await bob.sendTextMessage(roomId, `line ${i}.`)
+  await bob.sendTextMessage(roomId, 'line 40.')
 
   await page.setViewportSize({width: 390, height: 844})
   await page.goto(app)
@@ -47,14 +47,14 @@ export const run = async ({page, app, gate, bob, roomId, signIn, unlock, step, s
   await shot('photos')
   await until('all of them after going to the end', async () => {
     await list.locator('.shared-files').evaluate(element => { element.scrollTop = element.scrollHeight })
-    return await tiles.count() === 212
+    return await tiles.count() === 72
   }, 90_000)
   await until('those far above to be let go', async () => await tiles.first().locator('img').count() === 0)
   await list.locator('.shared-files').evaluate(element => { element.scrollTop = 0 })
   const {event_id: passing} = await send(photo('passing.png'))
-  await until('a new one', async () => await tiles.count() === 213)
+  await until('a new one', async () => await tiles.count() === 73)
   await bob.redactEvent(roomId, passing)
-  await until('it to leave again', async () => await tiles.count() === 212)
+  await until('it to leave again', async () => await tiles.count() === 72)
   await list.locator('.shared-files').evaluate(element => { element.scrollTop = element.scrollHeight })
   step('all photos of a chat are in one place, also those that the chat hasn’t loaded, without the deleted one')
 
