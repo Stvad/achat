@@ -154,7 +154,8 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
   const byPeople = [event, ...messages].filter(({sender}) => sender !== settings.claude)
-  const bringsOthersWords = isElsewhere || byPeople.some(({sender, content}) => sender !== event.sender || mayHaveExtension(content, settings.claude))
+  const bringsOthersWords = isElsewhere || extensions.length > 0 || byPeople.some(({sender, content}) => sender !== event.sender || mayHaveExtension(content, settings.claude))
+    || (await runs.files(thread)).some(({hash}) => hash !== null) // that an earlier session left, too
     || before.some(({asker, look_because: because}) => asker !== event.sender || because === OTHERS_WORDS)
     || await runs.wereReviewed(before.map(({id}) => id).filter(id => id !== self?.id))
   const bringsLink = byPeople.some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
