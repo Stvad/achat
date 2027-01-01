@@ -368,7 +368,7 @@ const waitForNewRooms = client => {
 }
 
 /** Element's library can send the end of a comparison of emoji before its confirmation, which the other side then waits for in vain. That's
- *  for engine-tests/comparing-devices.test.ts, which does it by itself. Everywhere else they go out one after the other, as from achat. */
+ *  for engine-tests/comparing-again.test.ts, which does it by itself. Everywhere else they go out one after the other, as from achat. */
 const inOrder = send => {
   let last = Promise.resolve()
   return (url, options) => {

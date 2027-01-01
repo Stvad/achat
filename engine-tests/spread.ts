@@ -4,7 +4,7 @@ import {basename} from 'node:path'
 import {BaseSequencer, type TestSpecification} from 'vitest/node'
 
 /** Those that take long for how little is in them, because achat or the server waits in them. */
-const WAITING = ['crossing', 'lateKey', 'nobody', 'searching', 'startedTwice', 'unanswered']
+const WAITING = ['crossing', 'lateKey', 'nobody', 'reading', 'readingFarBack', 'searching', 'startedTwice', 'unanswered']
 const longestFirst = (files: readonly TestSpecification[]) => {
   const waits = ({moduleId}: TestSpecification) => WAITING.includes(basename(moduleId, '.test.ts'))
   const size = new Map(files.map(file => [file, statSync(file.moduleId).size]))

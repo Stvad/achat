@@ -1,5 +1,5 @@
 // Comparing emoji, through all the screens: to get the keys onto a new device, from Element's library and from another achat, and with another person, whose
-// identity then changes. Whatever can go wrong meanwhile is in engine-tests/comparing-devices.test.ts and comparing-people.test.ts.
+// identity then changes. Whatever can go wrong meanwhile is in engine-tests/comparing-devices.test.ts, comparing-again.test.ts and comparing-people.test.ts.
 import assert from 'node:assert/strict'
 import {ClientEvent} from 'matrix-js-sdk'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
@@ -37,7 +37,7 @@ const withSomebodyElse = async ({page, app, alice, bob, friend, roomId, step, sh
   await screen.getByText(/has to say so too/).waitFor()
   assert.ok(!await isTrusted(), 'one side alone verifies nobody')
   const hasHers = () => eventsIn(bob, invited.roomId).some(event => event.getType() === 'm.key.verification.mac' && event.getSender() === alice.getUserId())
-  await untilHeard(bob, 'Bob’s app to have that', hasHers) // or its last two messages can change places (engine-tests/comparing-devices.test.ts)
+  await untilHeard(bob, 'Bob’s app to have that', hasHers) // or its last two messages can change places (engine-tests/comparing-again.test.ts)
   await theirs.confirm()
   await screen.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await until('Alice’s other device to see it', isTrusted)
@@ -107,7 +107,7 @@ export const run = async world => {
   await page.getByRole('button', {name: 'They match', exact: true}).click()
   await page.getByText('The other device has to say so too').waitFor()
   assert.ok(!(await seesAsVerified(alice, id, first)), 'one side alone verifies nothing')
-  await untilHeard(alice, 'the other device to have that', () => steps.includes('m.key.verification.mac')) // or its last two messages can change places (engine-tests/comparing-devices.test.ts)
+  await untilHeard(alice, 'the other device to have that', () => steps.includes('m.key.verification.mac')) // or its last two messages can change places (engine-tests/comparing-again.test.ts)
   await sas.confirm()
   await page.getByRole('heading', {name: 'Verified', exact: true}).waitFor()
   await untilHeard(alice, 'the server to have the signature', () => seesAsVerified(alice, id, first))
