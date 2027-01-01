@@ -16,7 +16,7 @@ Otherwise it's as if achat were in the background. What comes is announced, stay
 
 **What that costs:** whoever only reads along, without touching anything for 30 seconds, gets a notification, and the chat stops scrolling until they do something. A chat beside one's work announces each message, also in the middle of a conversation.
 
-**What's left:** a message that comes within 30 seconds after somebody has left the computer, with achat in front, still counts as read. So does one that comes while something plays that nobody listens to.
+**What's left:** a message that comes within 30 seconds after somebody has left the computer, with achat in front, still counts as read. So does one that comes while something plays that nobody listens to, which can go on for ever with a video that repeats.
 
 **What browsers say about the focus:** no event tells that it went from a frame on the page to another window, so `document.hasFocus()` is asked each time. But only once the browser has said that achat has it: a page can start without (seen in Safari), and then nothing would ever count as read. A touch or a key proves it in any case.
 
@@ -26,7 +26,7 @@ Otherwise it's as if achat were in the background. What comes is announced, stay
 | Chrome on Android | The focus goes, because only one app is the one in use (read in `ViewEventSinkImpl.java`) |
 | Safari on an iPad | Nothing is told, and `hasFocus()` stays true (measured in the simulator, iPadOS 27.3, with two windows, also while the other app had the keyboard). So there only the 30 seconds count |
 
-Also measured there: an installed page has the focus from the start, loses it when it goes to the background, and has it again on return. Neither the address bar nor the share sheet takes it away.
+Also measured there: an installed page has the focus from the start, loses it when it goes to the background, and has it again on return. Neither the address bar nor the share sheet takes it away. On computers the address bar should, as another window does.
 
 **If achat doesn't answer** the service worker within a second, the notification comes. That can be a page from before this, one that's still starting, or one that's busy.
 

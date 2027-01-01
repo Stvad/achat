@@ -148,6 +148,28 @@ it('still has somebody there when the focus goes into a frame on the page, and n
   expect(there.isSomebodyThere()).toBe(false)
 })
 
+it.each([['', false, 0.5], [', also while something goes on', true, 1.5]])('tells that somebody is back who left from a frame on the page%s', (_, isFollowing, times) => {
+  drawn()
+  there.createStay()(isFollowing)
+  hasFocus = false
+  expect(there.isSomebodyThere(), 'asked because something came').toBe(false)
+  vi.advanceTimersByTime(there.THERE_MS * times)
+  hasFocus = true
+  const told = vi.fn(() => there.isSomebodyThere())
+  there.watchAttendance(told)
+  moveTo(1)
+  moveTo(2)
+  expect(told.mock.results).toEqual([{type: 'return', value: true}])
+})
+
+it('takes the focus for there when its event comes, also if the browser says so only later', () => {
+  drawn()
+  turnAway()
+  dispatchEvent(new Event('focus'))
+  drawn()
+  expect(there.isSomebodyThere()).toBe(true)
+})
+
 it('goes by what’s done there as long as the browser hasn’t said that achat has the focus', () => {
   hasFocus = false
   drawn()

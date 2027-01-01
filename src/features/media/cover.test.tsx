@@ -15,6 +15,9 @@ const file = (id: string, kind: string, spoiler: string | null) => ({
   id, eventId: `$${id}`, transactionId: null, roomId: '!r:x', kind, body: 'they-marry.jpg', caption: null, status: 'sent', content: {source: 'x'},
   attachment: {filename: 'they-marry.jpg', width: 300, height: 200, blurhash: null, durationMs: null, spoiler},
 }) as unknown as Message
+/** What would play a voice message meanwhile. */
+const player = vi.hoisted(() => ({pause: vi.fn()}))
+vi.mock('../voice/usePlayer', () => ({usePlayer: () => player}))
 let page: HTMLElement
 let root: Root
 const preview = vi.fn(async () => new Blob(['x']))
@@ -73,6 +76,7 @@ it('counts whoever watches a video as being there, until it’s paused, over or 
   media.mockResolvedValueOnce(new Blob(['x']))
   await show(file('1', 'm.video', null))
   await tap()
+  player.pause.mockClear()
   const says = (what: string) => act(async () => void page.querySelector('video')!.dispatchEvent(new Event(what)))
   const now = vi.spyOn(Date, 'now')
   const isThereLater = () => {
@@ -80,6 +84,7 @@ it('counts whoever watches a video as being there, until it’s paused, over or 
     return isSomebodyThere()
   }
   await says('play')
+  expect(player.pause, 'a voice message isn’t heard over it').toHaveBeenCalledOnce()
   expect(isThereLater()).toBe(true)
   await says('pause') // also what browsers say at the end
   expect(isThereLater()).toBe(false)

@@ -16,14 +16,15 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const listeners = new Set<() => void>()
 const tell = () => listeners.forEach(listener => listener())
 
-/** Whether the browser has said that achat has the focus, so that it also counts when it says the opposite. A page can start without that, and
- *  Safari says nothing when an app beside it on an iPad is touched. */
+/** Whether the browser has said that achat has the focus, so that it also counts when it says the opposite. A page can start without that. */
 let isFocusTold = false
 /** Asked each time, because no event says that the focus went to another window from a frame on the page. */
 const isElsewhere = () => {
   const hasFocus = document.hasFocus()
   isFocusTold ||= hasFocus
-  return isFocusTold && !hasFocus
+  const hasLeft = isFocusTold && !hasFocus
+  if (hasLeft) lastAt = -Infinity // or nobody would be told when they're back
+  return hasLeft
 }
 
 export const isSomebodyThere = (): boolean => {
@@ -68,12 +69,16 @@ const onMove = ({screenX, screenY}: PointerEvent) => {
 }
 
 const quietly = {capture: true, passive: true}
-// These prove the focus. If the browser doesn't say so, its word doesn't count until it does.
-for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { isFocusTold = false }, quietly)
+/** For what proves the focus. If the browser doesn't say so, its word doesn't count until it does. */
+const noteFocus = () => { isFocusTold = false }
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteFocus, quietly)
 for (const type of [...TOUCHES, 'click']) addEventListener(type, noteThere, quietly) // a screen reader can have only the click
 addEventListener('pointermove', onMove, quietly)
 // Only the window's own, which doesn't come from what's in it.
-addEventListener('focus', noteOnceDrawn)
+addEventListener('focus', () => {
+  noteFocus()
+  noteOnceDrawn()
+})
 addEventListener('blur', () => {
   if (document.hasFocus()) return // it went into a frame on the page
   isFocusTold = true
@@ -98,9 +103,7 @@ export const createStay = () => {
     }
     const wasThere = isSomebodyThere()
     stays.delete(stay)
-    if (!wasThere) return
-    lastAt = Date.now()
-    lookWhenOver()
+    if (wasThere) lastAt = Date.now()
   }
 }
 /** The same for a component, as long as it's there. */
