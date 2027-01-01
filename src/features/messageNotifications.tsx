@@ -60,7 +60,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     clearTimeout(again)
     const mine = again = setTimeout(() => {
       // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
-      takeDownRead(readRooms(), chat.live() && isLookedAt() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
+      takeDownRead(readRooms(), chat.live() && isVisible() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
     }, wait)
     clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
       .catch(e => console.warn('Old notifications not cleared', e))
@@ -79,7 +79,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     const saying = said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
-    const isSure = isLive && isLookedAt()
+    const isSure = isLive && isVisible()
     const mine: typeof last = last = {}
     rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
@@ -102,13 +102,13 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
-  const isLookedAt = () => document.visibilityState === 'visible'
+  const isVisible = () => document.visibilityState === 'visible'
   const followAnew = () => {
     done = null
     follow()
   }
   const onReturn = () => {
-    if (!isLookedAt()) return
+    if (!isVisible()) return
     pictures.retry()
     followAnew()
   }

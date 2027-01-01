@@ -2,22 +2,15 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 
 let state: DocumentVisibilityState
 let there: typeof import('./attendance')
-let stop: AbortController
 beforeEach(async () => {
   vi.useFakeTimers()
   state = 'visible'
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
-  // Each test has one that has just started, and none hears of the others' events.
-  stop = new AbortController()
-  for (const target of [window, document]) {
-    const add = target.addEventListener.bind(target)
-    vi.spyOn(target, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, how?: boolean | AddEventListenerOptions) => add(type, listener, {...(typeof how === 'object' && how), signal: stop.signal}))
-  }
+  // Each test has one that has just started.
   vi.resetModules()
   there = await import('./attendance')
 })
 afterEach(() => {
-  stop.abort()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -38,7 +31,7 @@ it('has somebody there once achat has drawn something, until they’ve done noth
   expect(told.mock.results).toEqual([{type: 'return', value: false}])
 })
 
-it.each(['pointerdown', 'wheel', 'keydown', 'input'])('goes on from each %s', type => {
+it.each(['pointerdown', 'wheel', 'keydown', 'input', 'click'])('goes on from each %s', type => {
   drawn()
   const told = vi.fn(() => there.isSomebodyThere())
   there.watchAttendance(told)
@@ -71,6 +64,30 @@ it('has nobody there while it’s hidden, nor when the browser only calls it vis
   vi.advanceTimersByTime(1000)
   expect(there.isSomebodyThere()).toBe(false)
   vi.unstubAllGlobals()
+})
+
+it('tells at once that it’s hidden, and what’s drawn then counts for nothing later', () => {
+  drawn()
+  const told = vi.fn(() => there.isSomebodyThere())
+  there.watchAttendance(told)
+  become('hidden')
+  expect(told.mock.results).toEqual([{type: 'return', value: false}])
+  dispatchEvent(new Event('focus'))
+  drawn() // browsers do that now and then
+  vi.stubGlobal('requestAnimationFrame', () => 0)
+  become('visible')
+  expect(there.isSomebodyThere()).toBe(false)
+  vi.unstubAllGlobals()
+})
+
+it('hears also of what something on the page keeps for itself', () => {
+  drawn()
+  vi.advanceTimersByTime(there.THERE_MS)
+  const button = document.body.appendChild(document.createElement('button'))
+  button.addEventListener('pointerdown', event => event.stopPropagation())
+  button.dispatchEvent(new Event('pointerdown', {bubbles: true}))
+  expect(there.isSomebodyThere()).toBe(true)
+  button.remove()
 })
 
 it('has somebody there who comes back to it, or turns to its window', () => {

@@ -492,6 +492,12 @@ describe('while the browser says that achat is on the screen', () => {
     expect(phone.history).toHaveLength(1)
   })
 
+  it('doesn’t wait where nobody is', async () => {
+    const phone = phoneOn({windows: [{id: 'page', visibilityState: 'visible', isLeft: true}]})
+    await phone.push({eventId: '$one', ...text('one')}, 50)
+    expect(phone.history).toHaveLength(1)
+  })
+
   it('needs one page with somebody there, of several', async () => {
     const page = {visibilityState: 'visible'}
     const phone = phoneOn({windows: [{...page, id: 'left', isLeft: true}, {...page, id: 'used', busyFor: 100}]})
@@ -503,12 +509,6 @@ describe('while the browser says that achat is on the screen', () => {
     const mac = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', isLeft: true}]})
     await mac.push({eventId: '$one', ...text('one')}, 5000)
     expect([mac.history.map(({silent}) => silent), [...mac.shown.values()].map(({title}) => title)]).toEqual([[false], ['Dinner']])
-  })
-
-  it('doesn’t wait in Safari until it has drawn something, because that wants a notification for each push, and soon', async () => {
-    const phone = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', pretends: true}]})
-    await phone.push({eventId: '$one', ...text('one')}, 50)
-    expect(phone.history).toHaveLength(1)
   })
 })
 

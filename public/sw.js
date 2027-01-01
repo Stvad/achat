@@ -548,8 +548,8 @@ const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.notes.openWindows()
 /** Whether somebody is looking at achat. That a window is visible isn't enough: it can be on a computer that was left alone, and Chrome on Android calls
- *  one visible that never came up. Safari wants a notification for each push, and soon, so there the page needn't have drawn anything. */
-const isLookedAt = async () => (await openWindows()).some(self.notes.isVisible) && await self.isSeen(self.onScreen.needsNoneWhileVisible)
+ *  one visible that never came up. */
+const isLookedAt = async () => (await openWindows()).some(self.notes.isVisible) && await self.isSeen()
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */

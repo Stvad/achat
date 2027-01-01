@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject} from 'react'
 import type {Message} from '@/chat/api'
+import {TOUCHES} from './attendance'
 import {useChat, useChatData} from './context'
-import {afterTaps} from './still'
+import {afterTaps, useStill} from './still'
 import {TOP_GAP_PX, type useSteadyScroll} from './steadyScroll'
 
 /** How long someone may look at an empty screen. */
@@ -39,7 +40,6 @@ interface Opening {
 const SEARCHING: Opening = {showing: false, searching: true, unreadFrom: null, line: null, isCurrent: false, sure: false, marked: false, absence: null, view: 'there'}
 const DONE: Opening = {showing: true, searching: false, unreadFrom: null, line: null, isCurrent: true, sure: true, marked: false, absence: null, view: 'theirs'}
 
-const TOUCHES = ['pointerdown', 'wheel', 'keydown', 'input'] as const // dictating is only `input`
 /** Tells when the person does something, anywhere on the page: they may be writing, or following a quote from
  *  the thread beside it. */
 export const useTouched = (listens: boolean, tell: () => void) => useEffect(() => {
@@ -283,13 +283,15 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     else goOn()
   }, [isSettled, isCurrent, unreadFrom, view, isStopped, goToBottom, goOn])
 
+  /** The press that says that somebody is back mustn't have it come under the finger. */
+  const drawnLine = useStill(line)
   return {
     /** Opened for a jump that still looks. Nobody has seen yet what's unread there. */
     isForJump: forJump && jumping,
     /** Whether what's on the screen counts as seen. Also without a connection, when nothing can be told. While more is to come, only for
      *  somebody who has done something: otherwise the view may just be passing. */
     counts: sure && !marked && (absence !== null || (behind ? view === 'theirs' : !isBehind)),
-    showing, unreadFrom, line, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
+    showing, unreadFrom, line: drawnLine, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
     /** Who was at the end before they were away can still go to the first message they missed. Says whether that's so. */
     doubt: useCallback((): boolean => {
       const goesOn = latest.current.wasAway && isStopped()

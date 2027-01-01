@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {THERE_MS} from './attendance'
+import {isSomebodyThere, THERE_MS} from './attendance'
 import {readRoute, roomHref, threadHref} from './route'
 import {followNotificationTaps} from './taps'
 
@@ -164,4 +164,16 @@ it('stops looking after a while', () => {
   draw()
   draw()
   expect(said).toEqual(['heard', 'drawn', 'elsewhere'])
+})
+
+it.each([['the window that the tap was for', {isSeen: true, mayGo: true, to}, true], ['one that only hears where to go', to, true], ['one that’s only asked', {isSeen: true, to}, false]])('has somebody there in %s, once it has drawn', (_, data, isThere) => {
+  vi.useFakeTimers({toFake: ['Date']})
+  const {ask, draw} = start()
+  vi.setSystemTime(Date.now() + THERE_MS)
+  ask(data)
+  expect(isSomebodyThere()).toBe(false)
+  draw()
+  draw()
+  expect(isSomebodyThere()).toBe(isThere)
+  vi.useRealTimers()
 })

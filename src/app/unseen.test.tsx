@@ -1372,16 +1372,21 @@ describe('a conversation that’s open on a screen without anybody in front of i
     expect([told.at(-1), shown()]).toEqual([true, []])
   })
 
-  it('goes on counting what comes while somebody does something now and then', async () => {
-    await open(lines(20))
-    for (let i = 0; i < 3; i++) {
-      await wait(THERE_MS - 1000)
-      await comeBack()
-    }
-    told = []
-    await load(lines(21))
-    await wait(2000)
-    expect(told.at(-1)).toBe(true)
+  it('draws the line only once the press that says they’re back is over', async () => {
+    await open(lines(3))
+    await wait(THERE_MS)
+    await load(lines(5))
+    const press = (type: string) => act(async () => {
+      dispatchEvent(new Event(type))
+      await vi.advanceTimersByTimeAsync(20)
+    })
+    const isDrawn = () => page.querySelector('.unread-line') !== null
+    await press('pointerdown')
+    await press('pointerup')
+    expect(isDrawn(), 'or what they press would move away').toBe(false)
+    await press('click')
+    await pause()
+    expect(isDrawn()).toBe(true)
   })
 
   it('has nothing count that comes after the browser only said that it’s visible', async () => {

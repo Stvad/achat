@@ -5,7 +5,8 @@ import {useSyncExternalStore} from 'react'
 
 /** So long somebody counts as being there after they last did something. Who only reads along for longer finds what came as new. */
 export const THERE_MS = 2 * 60_000
-const DOINGS = ['pointerdown', 'wheel', 'keydown', 'input'] as const // dictating is only `input`
+/** What a person does. Dictating is only `input`. */
+export const TOUCHES = ['pointerdown', 'wheel', 'keydown', 'input'] as const
 
 let lastAt = -Infinity
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -18,7 +19,7 @@ export const isSomebodyThere = (): boolean => {
 }
 const lookWhenOver = () => {
   clearTimeout(timer)
-  timer = setTimeout(() => (isSomebodyThere() ? lookWhenOver() : tell()), Math.max(0, lastAt + THERE_MS - Date.now()))
+  timer = setTimeout(() => (isSomebodyThere() ? lookWhenOver() : tell()), lastAt + THERE_MS - Date.now())
 }
 const noteThere = () => {
   const wasThere = isSomebodyThere()
@@ -30,7 +31,8 @@ const noteThere = () => {
 
 /** `then` only once something was drawn: the second frame comes after the first is on the screen. */
 export const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then))
-const noteOnceDrawn = () => onceDrawn(() => { if (document.visibilityState === 'visible') noteThere() })
+/** For what brings somebody to achat, such as a tap on a notification. */
+export const noteOnceDrawn = () => onceDrawn(() => { if (document.visibilityState === 'visible') noteThere() })
 
 let mouse: {screenX: number; screenY: number} | null = null
 /** Browsers also tell of a mouse that lies still, when something moves under it, such as by a new message. */
@@ -41,7 +43,7 @@ const onMove = ({screenX, screenY}: PointerEvent) => {
 }
 
 const quietly = {capture: true, passive: true}
-DOINGS.forEach(type => addEventListener(type, noteThere, quietly))
+for (const type of [...TOUCHES, 'click']) addEventListener(type, noteThere, quietly) // a screen reader can have only the click
 addEventListener('pointermove', onMove, quietly)
 addEventListener('focus', noteOnceDrawn) // only the window's own, which doesn't come from what's in it
 document.addEventListener('visibilitychange', () => {

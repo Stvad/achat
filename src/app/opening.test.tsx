@@ -19,6 +19,11 @@ let stopped = false
 const isStopped = () => stopped
 const isSentTo = () => false
 let root: Root
+/** A whole tap. Until it's over, no line is drawn (`useStill`). */
+const touch = () => act(async () => {
+  for (const type of ['pointerdown', 'pointerup', 'click']) dispatchEvent(new Event(type))
+  await vi.advanceTimersByTimeAsync(0)
+})
 /** How far the line is above the top of what's on screen. */
 let above = 0
 let opening: ReturnType<typeof useOpening>
@@ -191,7 +196,6 @@ describe('when what was missed hasn’t arrived yet', () => {
     missed!.resolve(any)
     search.resolve(first)
   })
-  const touch = () => act(async () => void dispatchEvent(new Event('pointerdown')))
 
   it('shows at once what’s stored, takes nothing for read, and goes to the first new message once it’s there', async () => {
     await draw()
@@ -989,8 +993,7 @@ describe('while somebody was away', () => {
     await leave()
     say('$new')
     await comeBack()
-    await act(async () => void dispatchEvent(new Event('pointerdown')))
-    await act(async () => void dispatchEvent(new Event('pointerup')))
+    await touch()
     await find('$old')
     expect(opening.line).toBe('$new')
     await leave()
