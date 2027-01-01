@@ -16,10 +16,12 @@ export const run = async ({app, gate, context, page, alice, bob, roomId, signIn,
   // A page of history with nothing to show must not stop the loading: a page is 40, so rename the room 45 times.
   await inTens(44, i => alice.setRoomName(roomId, `Name ${i + 1}`))
   await alice.setRoomName(roomId, 'Secret plans')
+  /** Every fifth is encrypted. They cost GitHub's machines the most. */
+  const say = (body, i) => (i % 5 ? plainText(bob, roomId, body) : bob.sendTextMessage(roomId, body))
   // Then miss more messages than one sync returns, which is 20.
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await context.setOffline(true)
-  await inTens(29, i => bob.sendTextMessage(roomId, `missed ${i + 1}.`))
+  await inTens(29, i => say(`missed ${i + 1}.`, i))
   await bob.sendTextMessage(roomId, 'missed 30.')
   await context.setOffline(false)
   await page.getByRole('link', {name: /Secret plans.*missed 30\./s}).click()
@@ -38,7 +40,7 @@ export const run = async ({app, gate, context, page, alice, bob, roomId, signIn,
   }, 3000).catch(() => assert.deepEqual(missing, [], 'no message may vanish after a gap'))
   // The same again without leaving the room, which had already reached its start.
   await context.setOffline(true)
-  await inTens(24, i => bob.sendTextMessage(roomId, `missed ${i + 31}.`))
+  await inTens(24, i => say(`missed ${i + 31}.`, i))
   await bob.sendTextMessage(roomId, 'missed 55.')
   await context.setOffline(false)
   await timeline.getByText('missed 55.', {exact: true}).waitFor()
