@@ -850,7 +850,8 @@ export const untilPointing = page => page.locator('.change-this:not([data-settli
  *  a test. */
 export const pretendPush = async (context, {browserName}) => {
   if (browserName !== 'chromium') return
-  await context.addInitScript(() => {
+  // Each device has keys of its own. Of two people with the same one, the homeserver drops the first, and scenarios share it.
+  await context.addInitScript(device => {
     Object.defineProperty(Notification, 'permission', {get: () => 'granted'})
     Notification.requestPermission = async () => 'granted'
     const current = () => {
@@ -864,10 +865,10 @@ export const pretendPush = async (context, {browserName}) => {
     PushManager.prototype.subscribe = async () => {
       const count = Number(localStorage.getItem('test.push-count')) + 1
       localStorage.setItem('test.push-count', count)
-      localStorage.setItem('test.push-key', `key-${count}`)
+      localStorage.setItem('test.push-key', `key-${count}-${device}`)
       return current()
     }
-  })
+  }, crypto.randomUUID())
 }
 
 /** Adds one of the person's own, as they do, and leads to the list of rooms. */
