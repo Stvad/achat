@@ -109,14 +109,21 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   step('and opens the version before when a deploy’s new one isn’t all there')
 
   // The new page is here already, and its script asked for.
+  answers.delete('/')
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`)
+  await until('what helps when nothing starts to be kept', () => isKept('/start.js'))
+  const scripts = []
+  page.on('request', request => { if (/\/assets\/index-.*\.js$/.test(request.url())) scripts.push(new URL(request.url()).pathname) })
+  answers.set('/', readFileSync('dist/index.html', 'utf8').replace(own, '/assets/index-newer.js'))
   answers.set('/assets/index-newer.js', async response => {
     await context.setOffline(true)
     response.destroy()
   })
   await page.goto('about:blank')
   await page.goto(`${app}/#/`, {waitUntil: 'commit'})
-  await until('the new page to be given up', () => page.evaluate(own => document.querySelector('script[type=module][src]')?.getAttribute('src') === own, own).catch(() => false), 30_000)
-  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor({timeout: 40_000})
+  assert.deepEqual([scripts[0], scripts.at(-1)], ['/assets/index-newer.js', own])
   step('also by itself when the connection goes after the new page has come, and before its script has')
 
   await page.evaluate(async own => (await caches.open('achat-shell-v1')).delete(own), own)
