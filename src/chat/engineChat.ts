@@ -20,6 +20,7 @@ import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {guardSending} from './guardSending'
+import {createConfirmed} from './confirmed'
 import {createHappenings} from './happenings'
 import {createHistory} from './history'
 import {createIdentities} from './identities'
@@ -277,6 +278,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // Null means the engine doesn't know yet.
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
+  const confirms = createConfirmed(core, roomId => void changed(roomId))
   const loadedPictures = createLoadedPictures()
   const replies = createReplies(core, {
     isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
@@ -358,7 +360,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
       return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
     })))
-    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
+    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), ({event_id: id}) => encrypted && id !== null && confirms(roomId, id, 'm.room.encryption'))) : NOTHING}
     shown.set(place, now)
     return now
   }

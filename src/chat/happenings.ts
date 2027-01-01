@@ -16,7 +16,7 @@ export type Loaded = Pick<TimelineItemView, 'id' | 'row' | 'event_id' | 'sender'
 type What = Pick<Happening, 'kind' | 'name'> & {personId: string}
 
 /** Null for what isn't worth a line, such as an invitation, somebody's new picture, or the topic. */
-const whatHappened = ({sender, content}: Loaded, isEncrypted: boolean): What | null => {
+const whatHappened = ({sender, content}: Loaded): What | null => {
   if (!sender) return null
   if (content.kind === 'call_invite') return {kind: 'called', personId: sender, name: null}
   if (content.kind === 'membership') {
@@ -28,9 +28,9 @@ const whatHappened = ({sender, content}: Loaded, isEncrypted: boolean): What | n
   // With another key it's nothing that anybody goes by.
   if (content.kind !== 'state_event' || content.state_key !== '') return null
   if (content.change?.kind === 'room_name') return {kind: 'named', personId: sender, name: shortened(content.change.name, LONGEST_ROOM)}
-  // Whoever may change the settings can send this with anything in it. It mustn't say so where nothing gets encrypted.
+  // Whoever may change the settings can send this with anything in it.
   const turnsOn = content.event_type === 'm.room.encryption' && (content.content as {algorithm?: unknown} | null)?.algorithm === ENCRYPTS && !content.prev_content
-  return turnsOn && isEncrypted ? {kind: 'encrypted', personId: sender, name: null} : null
+  return turnsOn ? {kind: 'encrypted', personId: sender, name: null} : null
 }
 
 const [LONGEST_PERSON, LONGEST_ROOM] = [40, 60]
@@ -66,22 +66,35 @@ const namesIn = (items: readonly Loaded[]): (id: string) => string => {
   }
 }
 
+/** Whoever made the chat, if it begins with this. They always come into it next. */
+const founderIn = (items: readonly Loaded[], i: number): string | null => {
+  const {content, sender} = items[i]
+  if (content.kind !== 'state_event' || content.event_type !== 'm.room.create') return null
+  const next = items.slice(i + 1).find(item => item.sender)
+  return next?.content.kind === 'membership' && next.content.change === 'joined' ? sender : null
+}
+
 /** Reads from what a room has loaded what happened there besides messages. `shown` are the ids of those that are shown.
+ *  `confirms` says whether encryption was turned on with this one, as the engine's list doesn't. Only the first can be it.
  *  Gives the same list back where nothing changed, so that nothing is drawn again for it. */
 export const createHappenings = (me: string) => {
   let previous: readonly Happening[] = []
   let known = '[]'
-  return (items: readonly Loaded[], shown: ReadonlySet<string>, isEncrypted: boolean): readonly Happening[] => {
+  return (items: readonly Loaded[], shown: ReadonlySet<string>, confirms: (item: Loaded) => boolean): readonly Happening[] => {
     const found: {item: Loaded; what: What; after: string | null}[] = []
     let after: string | null = null
     /** Whoever made the chat, for as long as they're alone in setting it up: then nothing has changed for anybody. */
     let founder: string | null = null
-    for (const item of items) {
-      if (item.content.kind === 'state_event' && item.content.event_type === 'm.room.create') founder = item.sender
+    let hasTurnedOn = false
+    for (const [i, item] of items.entries()) {
+      founder = founderIn(items, i) ?? founder
       if (item.sender && (item.sender !== founder || item.row === 'message')) founder = null
       if (shown.has(item.id)) after = item.id
-      const what = whatHappened(item, isEncrypted)
-      if (what && (!founder || what.kind === 'called')) found.push({item, what, after})
+      const what = whatHappened(item)
+      const isRepeated = what?.kind === 'encrypted' && hasTurnedOn
+      hasTurnedOn ||= what?.kind === 'encrypted'
+      if (!what || isRepeated || (founder && what.kind !== 'called')) continue
+      if (what.kind !== 'encrypted' || confirms(item)) found.push({item, what, after})
     }
     if (!found.length && !previous.length) return previous
     const nameFor = namesIn(items)

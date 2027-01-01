@@ -3,6 +3,7 @@ import type {PaginationDirection, TimelineFocusView, TimelineItemView, VectorDif
 import {isRefused} from './core'
 import {applyDiffs, inDiffs, startsOver} from './diffs'
 import {follow} from './follow'
+import {asListed} from './listed'
 import {createLockedReplies} from './lockedReplies'
 
 const PAGE = 40
@@ -126,6 +127,7 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
 
   const replies = createLockedReplies(engine, roomId, threadId, items, () => void changed())
   const fillIn = () => {
+    items.forEach((item, i) => { items[i] = asListed(item) })
     replies.fillIn()
     putRight(items)
   }
