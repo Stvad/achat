@@ -1,5 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
-import {leaveSide, wayBack} from './leave'
+import {leaveSide, leaveThreadFor, wayBack} from './leave'
 import {aroundHref, panelHref, roomHref, threadHref} from './route'
 
 const ROOM = '!r:x'
@@ -74,4 +74,24 @@ it('stays at an older place when it leaves what’s beside that', () => {
   at(aroundHref(threadHref(ROOM, '$t'), '$old'), roomHref(ROOM))
   leaveSide()
   expect([location.hash, back.mock.calls.length]).toEqual([aroundHref(roomHref(ROOM), '$old'), 0])
+})
+
+it.each([
+  ['the list', panelHref(ROOM, 'list'), 1],
+  ['the conversation', roomHref(ROOM), 0],
+  ['the list of another conversation', panelHref('!other:x', 'list'), 0],
+  ['the list over an older place', aroundHref(panelHref(ROOM, 'list'), '$old'), 0],
+  ['nowhere', undefined, 0],
+])('leads from a thread to the list, opened from %s', (_, before, times) => {
+  at(threadHref(ROOM, '$t'), before)
+  const entries = history.length
+  leaveThreadFor('list')
+  expect(back).toHaveBeenCalledTimes(times)
+  if (!times) expect([location.hash, history.length], 'in place of the thread').toEqual([panelHref(ROOM, 'list'), entries])
+})
+
+it('stays at an older place when it leads from a thread to the list', () => {
+  at(aroundHref(threadHref(ROOM, '$t'), '$old'), roomHref(ROOM))
+  leaveThreadFor('list')
+  expect(location.hash).toBe(aroundHref(panelHref(ROOM, 'list'), '$old'))
 })

@@ -70,6 +70,7 @@ The last match wins. A renderer that throws is replaced by the message's plain t
 | `roomStatusFacet` | A line above the text box, such as who is typing |
 | `timelineButtonsFacet` | A button in the lower right corner of a conversation, such as ↓ to the newest message or @ to one that mentions you. It gets what's below that nobody has got to, and the mentions that haven't been on the screen, and can lead to any message of the room |
 | `roomActionsFacet` | A control in the room's header |
+| `threadActionsFacet` | A control in the header of an open thread |
 | `backSignsFacet` | Something short beside ‹ in a chat, where the list isn't in sight, such as how much is unread elsewhere |
 | `roomBannersFacet` | Something under the room's header, over the conversation, such as what's playing. A thread that covers its room shows it too |
 | `roomLinesFacet` | A line under the room's header that stays and takes room from the conversation, such as what's pinned |

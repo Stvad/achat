@@ -374,6 +374,8 @@ export interface HeaderControl {
   Component: ComponentType<{roomId: string}>
 }
 export const roomActionsFacet = listFacet<HeaderControl>('room-actions', 'room', {Component: component})
+/** The same in the header of an open thread, where `useChat` is the thread's. */
+export const threadActionsFacet = listFacet<HeaderControl>('thread-actions', 'room', {Component: component})
 
 /** Something short on the way back from a chat to the list, where the list isn't in sight, such as how much waits there. Of several
  *  that have something to say, the last one shows. It's for what's outside of the chat, so a chat's own extensions can't use it. */

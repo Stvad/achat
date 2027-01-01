@@ -52,7 +52,7 @@ it.each([
   ['what’s new before a draft', {unread: 1, draft: true}, 'Threads, 1 new', ['', '1']],
   ['that something wasn’t sent before all else', {unread: 1, failed: true, draft: true}, 'Threads, something wasn’t sent', ['not-sent-badge', '!']],
   ['that it closes the list', {at: panelHref(ROOM, 'threads')}, 'Close threads', null],
-  ['that it closes a thread', {unread: 1, at: threadHref(ROOM, '$a')}, 'Close threads, 1 new', ['', '1']],
+  ['that it leads from a thread to all of them', {unread: 1, at: threadHref(ROOM, '$a')}, 'All threads, 1 new', ['', '1']],
   ['that it opens them where another page is over a thread', {at: panelHref(ROOM, 'about', undefined, '$a')}, 'Threads', null],
 ])('the header has %s', async (_, state: State, label, sign) => {
   expect(await inHeader(state)).toEqual({label, sign})
@@ -65,7 +65,7 @@ it.each([
   ['opens all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, panelHref(ROOM, 'threads')],
   ['opens that thread from under another page', {news: ['$a'], at: panelHref(ROOM, 'about', undefined, '$a')}, threadHref(ROOM, '$a')],
   ['closes the list', {news: ['$a'], at: panelHref(ROOM, 'threads')}, roomHref(ROOM)],
-  ['closes a thread, also with something new in another', {news: ['$b'], at: threadHref(ROOM, '$a')}, roomHref(ROOM)],
+  ['leads from a thread to all of them, also with something new in only one', {news: ['$b'], at: threadHref(ROOM, '$a')}, panelHref(ROOM, 'threads')],
 ])('the icon %s', async (_, state: State, href) => {
   await inHeader(state, async icon => {
     await press(icon, 1000)

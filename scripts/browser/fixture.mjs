@@ -408,7 +408,7 @@ const threadsPressedAt = new WeakMap()
 /** The icon in a conversation's header. A test can press it again so soon that achat takes that for the second half of a double tap. */
 export const pressThreads = async (page, name) => {
   await until('the icon to take another press', () => Date.now() - (threadsPressedAt.get(page) ?? 0) > 500)
-  await page.getByRole('button', {name, exact: true}).click()
+  await page.locator('.conversation').getByRole('button', {name, exact: true}).click()
   threadsPressedAt.set(page, Date.now())
 }
 
