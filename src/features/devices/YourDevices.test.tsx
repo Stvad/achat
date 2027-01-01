@@ -48,6 +48,7 @@ it.each([
   for (const text of says) expect(page.textContent).toContain(text)
   expect(page.textContent!.includes('only copy')).toBe(found.hasKeys === false)
   expect(links()).toEqual(leadsTo)
+  expect([...page.querySelectorAll('button')].filter(({textContent}) => textContent === 'Sign out'), 'without a page to lead to').toEqual([])
 })
 
 it('offers nothing from an old list when the new one can’t be had', async () => {
