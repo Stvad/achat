@@ -41,6 +41,22 @@ it('says no more that loading failed once there’s nothing older', async () => 
   await act(async () => shown.unmount())
 })
 
+it.each([['a little later', () => vi.advanceTimersByTimeAsync(5000)], ['once there’s a connection', async () => void dispatchEvent(new Event('online'))]])('tries again each time that failed, %s', async (_, wait) => {
+  vi.useFakeTimers()
+  const {report} = observe()
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Room />))
+  for (let times = 1; times <= 3; times++) {
+    load.mockRejectedValueOnce(new Error('offline'))
+    await report(true)
+    await report(true)
+    expect(load).toHaveBeenCalledTimes(times)
+    await act(wait)
+  }
+  await act(async () => root.unmount())
+  vi.useRealTimers()
+})
+
 it('goes on loading when a slow device reports in one go that the beginning was out of view and came into it', async () => {
   const {watching, report} = observe()
   const root = createRoot(document.createElement('div'))

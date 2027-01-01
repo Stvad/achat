@@ -24,7 +24,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   {late, setLate, drawBackTo, doubt, jumping}: {late: Place | null; setLate: Dispatch<SetStateAction<Place | null>>; drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
   const chat = useChat()
   const [found, setFound] = useState<{place: Place; id: string | null} | null>(null)
-  const place = lost ?? late
+  const place = late ?? lost
   const id = found?.place === place ? found.id : undefined
   const isMissing = id === null
   const forget = useCallback(() => setLate(null), [setLate])
@@ -51,7 +51,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
 
   const isHeldUp = useChatData(c => c.history.isHeldUp(roomId), [roomId])
   useEffect(() => {
-    if (!lost) return
+    if (!lost || late) return
     const showNewest = () => {
       if (!isLost()) return
       setLate(touched.current || isStopped() ? null : lost) // who was at the end goes on to what they missed (`useOpening`)
@@ -64,7 +64,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
     if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
     const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
-  }, [lost, isLost, isStopped, id, isMissing, isHeldUp, doubt, goToBottom, setLate])
+  }, [lost, late, isLost, isStopped, id, isMissing, isHeldUp, doubt, goToBottom, setLate])
 
   useEffect(() => {
     if (!late) return
@@ -73,14 +73,22 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
   }, [late, forget])
   useTouched(place !== null, stay)
   // Also a jump that began before.
-  useEffect(() => { if (late && (lost || jumping)) setLate(now => (now === late ? null : now)) }, [late, lost, jumping, setLate])
+  useEffect(() => { if (late && jumping) setLate(now => (now === late ? null : now)) }, [late, jumping, setLate])
+  // The list has started over once more. What's lost then can be the newest messages, where nobody has gone by themselves.
+  useLayoutEffect(() => {
+    if (!late || !lost) return
+    if (isStopped()) goToBottom()
+    else forget()
+  }, [late, lost, isStopped, goToBottom, forget])
 
   useLayoutEffect(() => {
     const row = place && id && rowOf(scroller, id)
     if (!row) return
-    if (!lost && atBottom.current) goOn() // or they'd count as having been at the end, if the connection went meanwhile
-    if (lost ? isLost() : atBottom.current) goTo(row, place.top) // otherwise moved without a touch, as by a screen reader
+    if (lost ? isLost() : atBottom.current || isStopped()) { // otherwise moved without a touch, as by a screen reader
+      if (!lost) goOn() // or they'd count as having been at the end, if the connection went meanwhile
+      goTo(row, place.top)
+    }
     forget()
-  }, [scroller, lost, isLost, place, id, messages, atBottom, goTo, goOn, forget])
+  }, [scroller, lost, isLost, isStopped, place, id, messages, atBottom, goTo, goOn, forget])
   return stay
 }

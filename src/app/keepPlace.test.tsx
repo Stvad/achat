@@ -210,7 +210,7 @@ it('gives up when the message is gone', async () => {
   expect(goToBottom).toHaveBeenCalledOnce()
 })
 
-/** As when the connection goes. Nobody can tell that from a message that's gone. */
+/** As when the connection goes. */
 const fail = async () => {
   const failed = search
   search = Promise.withResolvers()
@@ -277,6 +277,17 @@ it('forgets a place when another one is lost', async () => {
   await draw()
   await find()
   expect(goTo).not.toHaveBeenCalled()
+})
+
+it('stays with the first one when only the newest messages are lost, which were shown instead', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  ;[lost, wasAtEnd] = [{eventId: '$9', top: 50}, true]
+  await draw()
+  expect(lost).toBeNull()
+  expect(loadBackTo).toHaveBeenCalledOnce()
+  await find()
+  isBack()
 })
 
 it('goes back to the second one also when the server refuses by then', async () => {

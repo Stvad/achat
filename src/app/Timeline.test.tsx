@@ -145,6 +145,7 @@ const breaksOff = {
     await load(messages)
   },
   startOver: () => load(lines(900, 960)),
+  startOverAgain: () => load(lines(1500, 1560)),
   fail: async () => {
     const failed = place
     place = Promise.withResolvers()
@@ -156,6 +157,12 @@ const breaksOff = {
     await act(async () => void dispatchEvent(new Event('online')))
   },
   hear: () => act(async () => missed!.resolve(true)),
+  /** With a connection, more came at once than one answer brings. */
+  fallBehind: async () => {
+    ;[isBehind, missed] = [true, Promise.withResolvers()]
+    await load(lines(1500, 1560))
+    isBehind = false
+  },
 }
 const ORDERS: (keyof typeof breaksOff)[][] = [
   ['cutOff', 'startOver', 'fail', 'connect', 'hear'],
@@ -163,6 +170,10 @@ const ORDERS: (keyof typeof breaksOff)[][] = [
   ['startOver', 'fail', 'cutOff', 'connect', 'hear'],
   ['cutOff', 'startOver', 'connect', 'fail', 'hear'],
   ['cutOff', 'startOver', 'connect', 'hear', 'fail'],
+  ['startOver', 'fail', 'cutOff', 'startOverAgain', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'fail', 'startOverAgain', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'fail', 'connect', 'startOverAgain', 'hear'],
+  ['startOver', 'fail', 'fallBehind', 'hear'],
 ]
 it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))('goes back to where they were reading although the connection went while that was loading: %j, and that’s found %s the first unread message', async (steps, found) => {
   vi.useFakeTimers()
@@ -174,7 +185,7 @@ it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))
   vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
   for (const step of steps) await breaksOff[step]()
   await act(() => vi.advanceTimersByTimeAsync(6000))
-  await load(lines(0, 960))
+  await load(lines(0, 1560))
   const finds = [() => unread.resolve('$500'), () => place.resolve(read.slice(1))]
   for (const find of found === 'after' ? finds : finds.toReversed()) await act(async () => find())
   expect(whereItIs()).toBe(before)
@@ -200,12 +211,11 @@ it.each([['all of it was read elsewhere', null], ['the first unread one is near 
   expect(onTop()).toBe(before)
 })
 
-it.each<[string, (keyof typeof breaksOff)[], number, string?]>([
+it.each<[string, (keyof typeof breaksOff)[], number]>([
   ['and the connection is gone for a moment', ['cutOff'], 3000],
   ['and the connection is gone for long', ['cutOff'], 60_000],
-  ['and where the second list was is found', ['cutOff'], 0, '1550'],
-  ['and it’s there all the time', [], 0],
-])('goes to the first message that was missed when the list starts over once more before the place is found, %s', async (_, steps, ms, second) => {
+  ['and the connection is there all the time', [], 0],
+])('goes to the first message that was missed when the list starts over once more and the place is never found, %s', async (_, steps, ms) => {
   vi.useFakeTimers()
   place = Promise.withResolvers()
   const laid = layOut()
@@ -215,14 +225,9 @@ it.each<[string, (keyof typeof breaksOff)[], number, string?]>([
   for (const step of ['startOver', 'fail', ...steps] as const) await breaksOff[step]()
   await act(() => vi.advanceTimersByTimeAsync(ms))
   firstUnreadId = '$960'
-  if (!steps.length) [isBehind, missed] = [true, Promise.withResolvers()]
-  await load(lines(1500, 1560))
-  isBehind = false
-  if (steps.length) await breaksOff.connect()
-  await breaksOff.hear()
+  for (const step of steps.length ? ['startOverAgain', 'connect', 'hear'] as const : ['fallBehind', 'hear'] as const) await breaksOff[step]()
   missed = null
   await load(lines(0, 1560))
-  if (second) await act(async () => place.resolve(second))
   await act(() => vi.advanceTimersByTimeAsync(20_000))
   isAtLine()
 })

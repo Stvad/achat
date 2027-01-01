@@ -275,7 +275,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
   // The only place where it ends. Before that, more can come: the line would go above that part, or above what they're reading.
   useEffect(() => { if (isOver && absence) change({absence: null}) }, [isOver, absence, change])
 
-  const isSettled = isAllDrawn && !isAway && !behind && !searching && !isOnItsWay
+  const isSettled = isAllDrawn && !goingBack && !isAway && !behind && !searching && !isOnItsWay
   useLayoutEffect(() => {
     if (!isSettled || !isStopped()) return
     if (isCurrent && unreadFrom === null && view !== 'theirs') goToBottom() // read on another device, or nothing came
