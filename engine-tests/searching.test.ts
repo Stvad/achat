@@ -1,4 +1,4 @@
-// What an open search goes by to look again, while its words stay the same (src/features/searchMessages.tsx). What it shows is in searchMessages.test.tsx there.
+// What an open search goes by to look again, while its words stay the same (src/features/searchMessages.tsx).
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 
@@ -10,12 +10,14 @@ it('says when a search may find something else, also when there are as many mess
   /** As an open search does: it looks once, and again only when it's told to. */
   const keepLooking = (words: string) => {
     let [seen, now]: [number | undefined, string[] | null] = [undefined, null]
-    chat.subscribe(() => {
+    const look = () => {
       const changes = chat.search.index()?.changes
       if (changes === seen) return
       seen = changes
       void found(words).then(bodies => { now = bodies })
-    })
+    }
+    look()
+    chat.subscribe(look)
     return () => now
   }
   chat.search.index()
@@ -24,6 +26,7 @@ it('says when a search may find something else, also when there are as many mess
   await soon(() => expect(chat.search.index()?.reach).toBe('everything'))
 
   const [kayak, boat] = [keepLooking('kayak'), keepLooking('boat')]
+  await soon(() => expect([kayak(), boat()], 'neither is there yet').toEqual([[], []]))
   await bob.redactEvent(roomId, canoe)
   const {event_id: id} = await bob.sendTextMessage(roomId, 'We take the kayak')
   await soon(() => expect(kayak(), 'one was deleted, one came').toEqual(['We take the kayak']))

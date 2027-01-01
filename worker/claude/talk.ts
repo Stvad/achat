@@ -44,12 +44,14 @@ export const isStop = (text: string, addressed: boolean): boolean => text.length
 
 /** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
 export const isPending = (run: Run): boolean => run.state === 'working'
+/** The same, and nobody has stopped it: a “stop” does something also when its session is gone. */
+export const isUnstopped = (run: Run): boolean => isPending(run) && run.stop_at === null
 
 /** Stops what `earlier` requests are still about to do, and so again when it's repeated. Returns what to
  *  say about it, or null if there's nothing to stop. */
 export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | null> => {
   const going = earlier.filter(run => run.state !== 'failed' && run.ended_at === null && now - startedAt(run) < KEY_LASTS)
-  const stopped = new Set([...going, ...earlier.filter(run => isPending(run) && run.stop_at === null)])
+  const stopped = new Set([...going, ...earlier.filter(isUnstopped)])
   if (!stopped.size) return null
   for (const run of stopped) await runs.askToStop(run, now)
   return [

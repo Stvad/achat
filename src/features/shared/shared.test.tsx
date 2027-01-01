@@ -42,7 +42,7 @@ beforeEach(async () => {
   isHeld = false
   messages = []
   chat = standIn({
-    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => messages, search: {index: () => ({messages: version})},
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, messages: () => messages, search: {index: () => ({changes: version})},
     shared: {list: async (_room: string, _kind: string, limit: number) => {
       const now = {items: known.slice(0, limit), more: known.length > limit}
       if (isHeld) await new Promise<void>(resolve => answers.push(resolve))
