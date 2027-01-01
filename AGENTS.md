@@ -12,7 +12,7 @@ working here:
 inner loop:
 - after merging `main` into your branch: `pnpm install --frozen-lockfile && pnpm engine:fetch`.
 - after each edit and before each commit: `pnpm quick`, a few seconds. Types, lint, and the unit tests of what the branch changes. Name browser scenarios to run those too: `pnpm quick reading core`. One test file: `pnpm vitest run <path>`.
-- everything else runs on GitHub: push, and it takes about five minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
+- everything else runs on GitHub: push, and it takes about five minutes. A draft gets everything but the browser tests, and no review by Codex; mark it ready for those. Only those that your change is about run then; name others yourself with `pnpm quick`. Don't run `pnpm check`, which does the same here, unless GitHub can't be used: many sessions share this computer, and a few full checks at once make it so slow that tests fail.
 - read the last line of `pnpm quick` and `pnpm check` (`quick: PASS`, or `FAIL` with what failed); a pipe hides the exit code.
 - browser test alone: `pnpm build && node scripts/browser-test.mjs [chromium|webkit] [--only <scenario>] [--shots <dir>]`. It starts its own Matrix server and serves `dist/` with the production headers. Look at the screenshots after changing the interface.
 - which kind of test: the fastest that would have caught the fault. Stand-ins (`pnpm test`), then the real engine without a browser (`pnpm test:engine`), and a browser only for what only a browser can show ([engine-tests.md](docs/engine-tests.md)).
@@ -32,7 +32,7 @@ code:
 - somebody can change what you build without your help ([decision 18](docs/decisions/0018-everything-can-be-changed.md)): each contribution has an `id` that stays and does one thing. What it does is a function outside of the component, so that a shortcut or another button can do it too. What people clearly will want differently is a contribution or a setting, not a constant. A point asks for data where data is enough, and for a component only where it isn't. For a point you can't add yourself, open an issue with the label "extension point".
 - a second tap, a held key or a double Enter must not hit what has just appeared under it: put `useSettled` (`src/app/settled.tsx`) on what holds the buttons. Notices, a room's banners and the lines above the text box have it already.
 - everything in `message.content`, and every name, title and file name, was chosen by somebody else. Validate types before use, and never render it as HTML.
-- what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `scripts/browser/drafts.scenario.mjs` and decision 12.
+- what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `src/features/halfFilled.test.tsx`, or to its own tests, and to decision 12.
 - `src/facets` is copied from Knowledge Medium. Don't edit it here (`docs/architecture.md`).
 
 comments:

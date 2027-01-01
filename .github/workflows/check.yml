@@ -28,9 +28,8 @@ concurrency:
   cancel-in-progress: true
 
 # GitHub gives this account twenty machines at a time, and no way to say what goes first. So pull requests, drafts
-# included, get sixteen at most, mostly ten, and wait for each other in order: one at a time with the browser tests, and with
-# the others one with an odd number and one with an even one. Deploys and what's checked before it goes to main never wait
-# for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
+# included, get sixteen at most, mostly ten, and wait for each other in order: one at a time with the browser tests, and one
+# with the others. Deploys and what's checked before it goes to main never wait for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
 jobs:
   fast:
     if: ${{ !github.event.pull_request.draft }}
@@ -38,11 +37,11 @@ jobs:
     strategy:
       fail-fast: false # so that one run shows everything that's wrong
       matrix:
-        part: [1/3, 2/3, 3/3]
+        part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: fast-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || endsWith(github.run_number, '1') || endsWith(github.run_number, '3') || endsWith(github.run_number, '5') || endsWith(github.run_number, '7') || endsWith(github.run_number, '9') }}
+      group: fast-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
       queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
