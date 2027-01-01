@@ -12,6 +12,7 @@ import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import {Sheet} from '@/app/Sheet'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
+import {createDevice} from '@/chat/drafts.testing'
 import type {Following, RoomSummary} from '@/chat/api'
 import type {Extensions} from '@/app/extensions/running'
 import {createGuard} from '@/app/extensions/guard'
@@ -265,6 +266,26 @@ it('sends it to the conversation where Claude is, without asking which that is, 
   await write('bigger')
   await tapOn(named('Send'))
   expect(sent.mock.calls.map(([to]) => to)).toEqual([CLAUDES])
+})
+
+it('still has what was written after achat was closed, until it’s sent', async () => {
+  const device = createDevice()
+  const forEveryone = () => [...page.querySelectorAll('.change-this-ask label')].find(({textContent}) => textContent!.startsWith('For everyone'))!.querySelector('input')!
+  const point = async () => {
+    await act(async () => root.render(null))
+    await draw(<button id="here" />, [], null, {drafts: device.reopen()})
+    await act(async () => pointing.set('pointing'))
+    await tapOn(page.querySelector('#here')!)
+    return [page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value, forEveryone().checked]
+  }
+  expect(await point()).toEqual(['', false])
+  await write('bigger')
+  passTime(SECOND_TAP_MS) // since the sheet opened
+  await act(async () => forEveryone().click())
+  expect(await point()).toEqual(['bigger', true])
+  await tapOn(named('Send'))
+  expect(sent.mock.calls.map(([, {body}]) => body)).toEqual([expect.stringMatching(/bigger$/)])
+  expect(await point()).toEqual(['', false])
 })
 
 it('can go to another conversation, only this time, and says that Claude may not be there', async () => {

@@ -411,6 +411,13 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   return client
 }
 
+/** For somebody who only joins and writes, by plain HTTP: a whole client with keys takes a second or two. */
+export const account = async (homeserver, user) => {
+  const answer = await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
+  const {user_id: id, access_token: token} = await answer.json()
+  return {baseUrl: homeserver, getUserId: () => id, getAccessToken: () => token}
+}
+
 /** Straight to the server, so it takes no longer with LATE. */
 export const plainText = (client, roomId, body, more = {}) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
   method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body, ...more}),
