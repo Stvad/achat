@@ -35,6 +35,8 @@ const useStanding = ({name, isSame}: Brought, message: Message) => {
   const all = own.whole().filter(({name: its, carried, removed}) => (carried ? inRooms.includes(carried) : !removed && its === name))
   const codes = useCodes(all.map(({hash}) => hash))
   const named = codes ? all.filter(({carried, hash}) => !carried || readClaims(codes.get(hash) ?? '').name === name) : []
+  const perhapsGone = JSON.stringify(named.flatMap(({carried}) => (carried && !opened.has(carried.roomId) ? [carried.roomId] : [])))
+  useEffect(() => void own.ofRooms.look(JSON.parse(perhapsGone) as string[]), [own, perhapsGone])
   const theirOwn = named.filter(({carried}) => !carried)
   const sameName = theirOwn.length ? theirOwn : named
   const isIt = ({hash}: {hash: string}) => isSame(hash, codes?.get(hash) ?? null)

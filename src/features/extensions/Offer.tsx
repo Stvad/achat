@@ -101,7 +101,7 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
   return (
     <>
       {offered && <WhatHappens offering={offering} offered={offered} writer={writer} />}
-      {offered && offering.there && <Code source={offered.source} />}
+      {offered && offering.there && <Code source={offered.source} isFolded />}
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={offering.transfer} />

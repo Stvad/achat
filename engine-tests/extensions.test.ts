@@ -125,6 +125,37 @@ it('has what the conversation carries now, also when the engine still has its st
   await soon(() => expect([achat.chat.roomExtensions.list(room), again.linksIn(room, 'bring cake')]).toEqual([[], []]))
 })
 
+// The state of a conversation that wasn't opened since the start can only come from the server.
+it('doesn’t call one on that was removed and offered again, also before the conversation is open, and has one on where she isn’t any more until she turns it off', async () => {
+  const {alice, bob, room, hers, his, open} = await workshop()
+  const on = ({own}: typeof hers) => own.ofRooms.on().map(({id}) => id)
+  const offer = async () => {
+    const {id} = await his.chat.roomExtensions.put(room, cake(FIRST))
+    await soon(() => expect(hers.only(room).id).toBe(id))
+    await hers.turnOn(room)
+    return id
+  }
+  const first = await offer()
+  await his.chat.roomExtensions.remove(room, first)
+  await hers.untilIn(room, null)
+  const second = await offer()
+  expect(on(hers), 'what she said yes to').toEqual([first, second])
+  await hers.own.ofRooms.look()
+  expect(on(hers)).toEqual([second])
+  await hers.close()
+
+  const again = extend(await open())
+  await again.own.ofRooms.look()
+  expect([on(again), again.ran]).toEqual([[second], []])
+  await bob.kick(room, alice.getUserId()!)
+  await soon(async () => {
+    await again.own.ofRooms.look()
+    expect(on(again)).toEqual([second])
+  })
+  again.own.ofRooms.turnOff(room, {id: second, eventId: again.own.ofRooms.on()[0].eventId})
+  expect(on(again)).toEqual([])
+})
+
 it('has none of a conversation that she isn’t in any more', async () => {
   const {alice, bob, room, hers, his, achat: {chat}} = await workshop()
   await his.chat.roomExtensions.put(room, cake(FIRST))

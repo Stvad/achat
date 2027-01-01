@@ -41,6 +41,7 @@
     "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
+    "acorn": "8.19.2",
     "blurhash": "^2.0.5",
     "highlight.js": "11.13.0",
     "mediabunny": "1.66.8",

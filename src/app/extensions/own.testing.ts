@@ -92,6 +92,11 @@ export const createAccount = () => {
     },
     roomExtensions: {
       list: roomId => server.carried.get(roomId) ?? opened().get(roomId) ?? [],
+      ask: async roomId => {
+        await Promise.resolve()
+        need()
+        return server.carried.get(roomId) ?? []
+      },
       load: inMessage, look: inMessage,
     },
     roomSettings: {isOpenToAll: roomId => server.openToAll.has(roomId)},

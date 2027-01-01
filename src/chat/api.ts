@@ -1057,6 +1057,8 @@ export interface ChatApi {
     setForEveryone(roomId: string, isOn: boolean): Promise<void>
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
+    /** The same, but `list` doesn't follow the room for that: so much state isn't fetched again and again for a room that nobody opens. */
+    ask(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
     /** What its message says of it, without the code, which can be a large file. */

@@ -559,6 +559,87 @@ it('ends what a conversation no longer has, or has another version of, also whil
   carried.clear()
 })
 
+describe('one that its conversation doesn’t have any more, because somebody removed it and it was offered again', () => {
+  const [old, again] = [one(), {...one('$2'), id: 'again'}]
+  const on = ({own}: {own: {ofRooms: {on(): readonly {id: string}[]}}}) => own.ofRooms.on().map(({id}) => id)
+  const offeredAgain = async () => {
+    const {page, ...rest} = await turnedOn()
+    account.server.inRoom.set('$2', 'second')
+    await enter(page)
+    account.server.carried.set(ROOM, [again])
+    await account.tell()
+    await page.extensions.turnOn(ROOM, again, 'second')
+    await settle()
+    return {page, ...rest}
+  }
+
+  it('isn’t among those that are on', async () => {
+    const {page} = await offeredAgain()
+    await page.own.ofRooms.look()
+    expect(on(page)).toEqual(['again'])
+  })
+
+  it('is found out also where the conversation wasn’t opened, and there nothing starts for that', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    expect(on(page), 'nobody knows yet').toEqual([old.id, 'again'])
+    await page.own.ofRooms.look()
+    expect([on(page), page.runs(ROOM)]).toEqual([['again'], ['code']])
+  })
+
+  it('stays as long as the server hasn’t said so, and is asked about again', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    account.server.online = false
+    await page.own.ofRooms.look()
+    expect(on(page)).toEqual([old.id, 'again'])
+    account.server.online = true
+    await page.own.ofRooms.look([ROOM])
+    expect(on(page)).toEqual(['again'])
+  })
+
+  it('is on again if the conversation has it again', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    await page.own.ofRooms.look()
+    account.server.carried.set(ROOM, [old, again])
+    await page.own.ofRooms.look([ROOM])
+    expect(on(page), 'for some conversations, it asks only once').toEqual(['again'])
+    await page.own.ofRooms.look()
+    expect(on(page)).toEqual([old.id, 'again'])
+  })
+
+  it('isn’t one that was turned on only since the server was asked', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    await page.own.ofRooms.look()
+    await page.extensions.turnOn(ROOM, {...one('$3'), id: 'newest'}, 'third')
+    expect(on(page)).toEqual(['again', 'newest'])
+    account.server.carried.set(ROOM, [])
+    await page.own.ofRooms.look([ROOM])
+    expect(on(page), 'and so it’s asked about').toEqual([])
+  })
+
+  it('says which version the conversation has by now, unless that can come by itself', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    account.server.carried.set(ROOM, [{...again, eventId: '$3'}])
+    await page.own.ofRooms.look()
+    const [carried] = page.own.ofRooms.on()
+    expect(page.own.ofRooms.state(ROOM, page.own.ofRooms.now(carried)).kind).toBe('changed')
+  })
+
+  it('doesn’t go on once the person’s own of the same code is off', async () => {
+    const {phone, page} = await offeredAgain()
+    await page.own.put(put('first', [ROOM]), 'mine')
+    await settle()
+    const other = await phone.open()
+    expect(other.own.ofRooms.alsoIn('mine')).toEqual([ROOM])
+    await other.own.ofRooms.look()
+    expect(other.own.ofRooms.alsoIn('mine')).toEqual([])
+  })
+})
+
 it('asks on every device about a new version, until one of them has the answer', async () => {
   const {phone, page} = await turnedOn()
   await enter(page, '$2')
@@ -1178,6 +1259,17 @@ describe('new versions in a conversation that needn’t ask', () => {
     await settle()
     expect(news(page)).toHaveLength(1)
     expect(await page.own.ofRooms.taking.codeOf(ROOM, version(3), (await came(2))[0])).toBe(code(2))
+  })
+
+  it('aren’t said to wait for the person where the conversation wasn’t opened yet', async () => {
+    const {tablet} = await both()
+    const page = await tablet.open()
+    account.server.carried.set(ROOM, [version(2)])
+    await page.own.ofRooms.look()
+    const [carried] = page.own.ofRooms.on()
+    expect(page.own.ofRooms.now(carried)).toMatchObject({eventId: '$1'})
+    page.own.ofRooms.taking.stop(ROOM, version(1))
+    expect(page.own.ofRooms.now(carried), 'now it does').toMatchObject({eventId: '$2'})
   })
 
   it('ask again once the person says so, and what came before that is still told', async () => {

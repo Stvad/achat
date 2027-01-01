@@ -1,25 +1,40 @@
 import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
 import type {ExtensionState} from '@/app/context'
+import type {CodePart} from '@/app/extensionPoints'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
 import {useNearView} from '../useNearView'
+import '../text/codeColours.css'
 import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_DRAWN, MOST_MARKS, seen, type Stretch} from './code'
+import {partsIn} from './partsIn'
+import {MOST_COLOURED, useColours} from './useColours'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i} data-is={part.is}>{part.name}{part.endsLine && '\n'}</mark>))
 const MOST_OF_ERROR = 300
+const NO_COLOURS: readonly CodePart[] = []
 /** In characters. With more, a text box takes too long for each letter. */
 const MOST_TO_TYPE = 1_000_000
 
 const Box = ({stretch: {text, rows, goesOn, blank}, box, children}: {stretch: Stretch; box?: Ref<HTMLSpanElement>; children: ReactNode}) => (
   <span ref={box} className="stretch" data-goes-on={goesOn || undefined} style={{containIntrinsicBlockSize: `auto ${rows}lh`}}>{blank ? <mark data-is={text}>{blank}</mark> : children}</span>
 )
-/** Its characters that can't be seen are marked once it comes near the screen. Until then they're on the page as they are, like everything else. It stays so
- *  afterwards, or what somebody has selected would be lost. */
-const MarkedLater = ({stretch}: {stretch: Stretch}) => {
+/** `hasUnseen` if it has to be looked through for characters that can't be seen. */
+const InColours = ({text, parts, hasUnseen}: {text: string; parts: readonly CodePart[]; hasUnseen: boolean}) => {
+  const show = (from: number, to?: number) => (hasUnseen ? <Theirs text={text.slice(from, to)} /> : text.slice(from, to))
+  if (!parts.length) return show(0)
+  // In one piece, as in `Coloured`, or React takes quadratic time.
+  return <Fragment key="coloured">{[
+    ...parts.map(({start, end, colour}, i) => <Fragment key={start}>{show(parts[i - 1]?.end ?? 0, start)}<span className={`code-${colour}`}>{show(start, end)}</span></Fragment>),
+    <Fragment key="rest">{show(parts.at(-1)!.end)}</Fragment>,
+  ]}</Fragment>
+}
+/** Gets its colours once it comes near the screen, and with `isMarkedLater` also the marks for its characters that can't be seen. Until then these are on the page as
+ *  they are, like everything else. It stays so afterwards, or what somebody has selected would be lost. */
+const Later = ({stretch, parts, hasUnseen, isMarkedLater}: {stretch: Stretch; parts: readonly CodePart[]; hasUnseen: boolean; isMarkedLater: boolean}) => {
   const [box, isNear] = useNearView<HTMLSpanElement>()
-  return <Box stretch={stretch} box={box}>{isNear ? <Theirs text={stretch.text} /> : stretch.text}</Box>
+  return <Box stretch={stretch} box={box}>{isNear ? <InColours text={stretch.text} parts={parts} hasUnseen={hasUnseen} /> : <InColours text={stretch.text} parts={NO_COLOURS} hasUnseen={hasUnseen && !isMarkedLater} />}</Box>
 }
 /** Each stretch is a box, and browsers put a line end between two boxes. In the middle of a line that would be other code. Marks are copied as what they stand for. */
 const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
@@ -35,27 +50,40 @@ const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
 /** For what the browser draws only once it's near the screen. */
 export const LaterOnly = () => <span className="unseen">. A screen reader reads only what’s in sight there, so scroll on for the rest</span>
 
+export const inLines = (n: number) => `${n.toLocaleString('en')} ${n === 1 ? 'line' : 'lines'}`
+const inSize = (bytes: number) => (bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : inMB(bytes))
+
 /** All of it is on the page, for searching and copying, too. Of very long code, the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
- *  buttons below it stay in reach. */
-export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
-  const {unseen, lines, size, isOnPage, rows, boxes} = useMemo(() => {
-    const unseen = countUnseen(source)
-    return {unseen, lines: countLines(source), size: sizeOf(source), ...inBoxes(unseen > MOST_MARKS ? inMarkedStretches(source) : inStretches(source))}
-  }, [source])
+ *  buttons below it stay in reach. With `isFolded` it's one press away, with how much it is, and what can't be seen in it is said before that. */
+export const Code = memo(({source, title = 'All of its code', isFolded = false}: {source: string; title?: string; isFolded?: boolean}) => {
+  const [isOpen, setOpen] = useState(!isFolded)
+  const {unseen, lines, size} = useMemo(() => ({unseen: countUnseen(source), lines: countLines(source), size: sizeOf(source)}), [source])
+  const isMarkedLater = unseen > MOST_MARKS
+  const shown = useMemo(() => (isOpen ? inBoxes(isMarkedLater ? inMarkedStretches(source) : inStretches(source)) : null), [source, isOpen, isMarkedLater])
+  const {isOnPage, rows, boxes} = shown ?? NOT_SHOWN
+  const isLater = isMarkedLater || source.length <= MOST_COLOURED
+  const found = useColours(isOpen ? source : null)
+  const colours = useMemo(() => partsIn(boxes.flat().map(({text}) => text.length), found), [boxes, found])
+  let nthOfAll = 0
   return (
     <figure>
-      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      <figcaption>{title}, {inLines(lines)}{isFolded && `, ${inSize(size)}`}{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      {isFolded && <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide its code' : 'Show its code'}</button></div>}
       {boxes.map((stretches, nth) => (
         <Fragment key={nth}>
           {boxes.length > 1 && <p className="quiet">Part {nth + 1} of {boxes.length}</p>}
-          <pre onCopy={copyAsItIs} className={[!isOnPage && 'in-box', rows > MOST_DRAWN && 'drawn-later'].filter(Boolean).join(' ') || undefined} tabIndex={isOnPage ? undefined : 0}>
-            {stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}
+          <pre onCopy={copyAsItIs} className={['coloured', !isOnPage && 'in-box', rows > MOST_DRAWN && 'drawn-later'].filter(Boolean).join(' ')} tabIndex={isOnPage ? undefined : 0}>
+            {stretches.map((stretch, i) => {
+              const parts = colours[nthOfAll++]
+              return isLater ? <Later key={i} stretch={stretch} parts={parts} hasUnseen={unseen > 0} isMarkedLater={isMarkedLater} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>
+            })}
           </pre>
         </Fragment>
       ))}
     </figure>
   )
 })
+const NOT_SHOWN: ReturnType<typeof inBoxes> = {isOnPage: true, rows: 0, boxes: []}
 
 export const WORDS = {
   new: 'Off, until you turn it on.',

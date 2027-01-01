@@ -102,6 +102,7 @@ it('shows what the message says besides, such as who asked for it, apart from ac
   const shown = (await show(`│ Here it is:\n${block(CODE).replace(/^/gm, '│ ')}\n@ann:x asked for this extension.`))!
   const claims = [...shown.querySelectorAll('figure.claim')].map(({textContent}) => textContent)
   expect(claims).toContain('What else that message says@ann:x asked for this extension.')
+  await press('Show its code')
   expect(shown.querySelector('pre')!.textContent!.trim()).toBe(CODE)
 })
 
@@ -432,6 +433,17 @@ describe('a new version', () => {
       expect(await draw(CODE)).toBe('Look at this extension')
     })
 
+    it('goes by the one that’s there if another with this name was removed, also before the conversation is opened', async () => {
+      const gone = {id: 'gone', eventId: '$0', addedBy: '@me:x'}
+      await extensions.own.ofRooms.turnOn('!unopened:x', gone, CODE, {from})
+      const leave = extensions.connect(standIn({
+        subscribe: () => () => {}, ownExtensions: {list: () => undefined, update: async () => { throw new Error('not now') }},
+        roomExtensions: {list: () => [there], ask: async () => []},
+      }))
+      expect(await draw(NEWER, {sentAt: 11})).toBe('Update “Quiet” in “Garden club”')
+      leave()
+    })
+
     it('turns that one off for whoever takes the new version only for themselves', async () => {
       await show(block(NEWER), {...ANN, sentAt: 11})
       const choose = async (label: string) => {
@@ -476,6 +488,7 @@ describe('code in a file', () => {
     trust = 'unverified'
     await brings(CODE)
     const shown = (await show('quiet.js', inFile))!
+    await press('Show its code')
     expect(shown.querySelector('pre')!.textContent).toBe(CODE)
     for (const said of ['@ann:x asked for this extension.', 'You haven’t verified Ann.', 'This code can do everything that you can do in achat']) expect(shown.textContent).toContain(said)
     await press('Turn on')

@@ -29,6 +29,7 @@ const isCostly = () => {
   return type === 'cellular' || saveData === true
 }
 const LOST = 'The server has lost the code of this extension. Anybody who has it on still has it, and can offer it here again from this page, if they may change which extensions this conversation has.'
+type Carried = NonNullable<OwnExtension['carried']>
 /** After so many versions that nobody looked at, the next one asks. */
 const MOST_UNTOLD = 10
 
@@ -59,6 +60,16 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
+  /** What the server said that rooms have, where somebody wanted to know. It says nothing of one that was turned on only after the question, so `about` has the
+   *  messages of those that were on by then. */
+  const heardOf = new Map<string, {has: readonly RoomExtension[]; about: ReadonlySet<string>}>()
+  const isHeard = ({roomId, eventId}: Carried) => heardOf.get(roomId)?.about.has(eventId) === true
+  const findIn = (those: readonly RoomExtension[] | undefined, {id}: Carried) => those?.find(each => each.id === id)
+  const inOpened = (carried: Carried) => findIn(carriedBy.get(carried.roomId), carried)
+  const inHeard = (carried: Carried) => findIn(heardOf.get(carried.roomId)?.has, carried)
+  /** Somebody removed it there. What the person decided stays, in case it comes back. Only the server's word counts for that: a room that was just opened, or
+   *  left, seems to have none. */
+  const isGone = (carried: Carried) => !inOpened(carried) && isHeard(carried) && !inHeard(carried)
   const decidedIn = (roomId: string) => carriedBy.get(roomId)?.flatMap(extension => decisionOnVersion(roomId, extension) ?? []) ?? []
   /** The person's own of exactly this code that's on there. Then the room's one waits, or they'd have everything twice. */
   const ownThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
@@ -459,6 +470,21 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       decide(now.id, () => ({...next, previous: previousFor(now, next)}), {[hash]: address}, {keepFirst: true})
     })
   }
+  const onInRooms = () => copy.extensions.flatMap(extension => (extension.carried && isOn(extension) && hasAgreedCode(extension) ? [extension.carried] : []))
+  /** One question at a time for each room. */
+  const lookingIn = new Map<string, Promise<void>>()
+  const ask = async (roomId: string) => {
+    const about = new Set(onInRooms().filter(carried => carried.roomId === roomId).map(({eventId}) => eventId))
+    const has = await chat!.roomExtensions.ask(roomId)
+    if (isOver()) return
+    heardOf.set(roomId, {has, about})
+    run()
+  }
+  const lookIn = (roomId: string): Promise<void> => {
+    const looking = lookingIn.get(roomId) ?? ask(roomId).catch(error => console.warn('What a conversation has couldn’t be found out', error)).finally(() => lookingIn.delete(roomId))
+    lookingIn.set(roomId, looking)
+    return looking
+  }
   const looks = createLooks(() => { if (!isOver()) run() })
   /** Looks at each new version that needn't ask, in the rooms that were opened. If it isn't certain, it asks. */
   const lookForTaken = () => {
@@ -676,8 +702,19 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       idOf,
-      /** Those that are on, in which room. */
-      on: (): readonly NonNullable<OwnExtension['carried']>[] => copy.extensions.flatMap(extension => (extension.carried && isOn(extension) && hasAgreedCode(extension) ? [extension.carried] : [])),
+      /** Those that are on, in which room, without what a room surely doesn't have any more. */
+      on: (): readonly Carried[] => onInRooms().filter(carried => !isGone(carried)),
+      /** What the room has in its place by now, if that's known: it can be a newer version. */
+      now: (carried: Carried): RoomExtension => {
+        const decision = lastDecision(carried.roomId, carried)
+        // Where new versions needn't ask, one that wasn't opened yet says nothing: it may come by itself.
+        return inOpened(carried) ?? (decision && isTaking(decision) ? undefined : inHeard(carried)) ?? {...carried, addedBy: ''}
+      },
+      /** Asks what the rooms still have where something is on, and nothing starts for that. With `rooms` only these, and only if nobody knows yet. */
+      look: async (rooms?: readonly string[]): Promise<void> => {
+        const wanted = new Set(onInRooms().filter(carried => rooms === undefined || (rooms.includes(carried.roomId) && !carriedBy.has(carried.roomId) && !isHeard(carried))).map(({roomId}) => roomId))
+        await Promise.all([...wanted].map(lookIn))
+      },
       state: (roomId: string, extension: RoomExtension): ExtensionState => {
         const decision = lastDecision(roomId, extension)
         if (!decision) return {kind: 'new'}
@@ -701,7 +738,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         if (!each.carried || !mayRunHere(each)) return false
         const {roomId, id: there, eventId} = each.carried
         const isStillThere = carriedBy.get(roomId)?.some(one => one.id === there && one.eventId === eventId) ?? true // not known before it was opened
-        return isStillThere && ownThere(roomId, each)?.id === id
+        return isStillThere && !isGone(each.carried) && ownThere(roomId, each)?.id === id
       }).map(({carried}) => carried!.roomId),
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       hasRunOther: (roomId: string, extension: RoomExtension) => runner.hasRunOther(keyOf(idOf(roomId, extension))),
