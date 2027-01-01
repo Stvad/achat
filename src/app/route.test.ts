@@ -3,7 +3,7 @@ import {leaveOlderPlace, wayBack} from './leave'
 import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goByItself, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, visitNow, writeHref} from './route'
 
 it('reads back every link it makes', () => {
-  const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
+  const nothing = {screen: null, roomId: null, around: null, at: null, threadId: null, isThreadInstead: false, panel: null, argument: null}
   expect(readRoute(roomHref('!a/b:x.org'))).toEqual({...nothing, roomId: '!a/b:x.org'})
   expect(readRoute(panelHref('!a/b:x.org', 'people'))).toEqual({...nothing, roomId: '!a/b:x.org', panel: 'people'})
   expect(readRoute(panelHref('!a:x.org', 'photo', '$e/1'))).toEqual({...nothing, roomId: '!a:x.org', panel: 'photo', argument: '$e/1'})

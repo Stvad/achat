@@ -136,7 +136,7 @@ const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account
 }
 
 const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionInfo; onSignOut: () => void}) => {
-  const {screen, roomId: selected, around, threadId, panel, argument} = useRoute()
+  const {screen, roomId: selected, ...place} = useRoute()
   const update = useStill(useUpdate())
   const chat = useMemo(() => createEngineChat(engine, {userId: session.user_id, deviceId: session.device_id}), [engine, session])
   const me = useMemo(() => ({engine, session}), [engine, session])
@@ -169,7 +169,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   })
   const {layers} = extensions
   const isWide = useSyncExternalStore(layers.subscribe, () => layers.read(screensFacet, null).find(({id}) => id === screen)?.wide === true)
-  const view = screen && <ScreenView key={screen} screen={screen} argument={argument} />
+  const view = screen && <ScreenView key={screen} screen={screen} argument={place.argument} />
   /** What has the place of a conversation. Other screens go over the room list. */
   const beside = screen === SETTINGS ? <Settings me={me} onSignOut={() => void askToSignOut().then(yes => yes && onSignOut())} /> : screen === RECOVERY ? <RecoveryScreen me={me} />
     : isWide ? view : null
@@ -198,7 +198,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
         <main>
           {/* For what breaks while the room below is being left. Its own boundary goes with it. */}
           <Boundary fallback={<Broken />}>
-          {beside ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} around={around} threadId={threadId} panel={panel} argument={argument} /></RoomProvider></Boundary>
+          {beside ?? (selected ? <Boundary key={selected} fallback={<p className="error pad">achat can’t show this room. <a href={roomListHref}>All rooms</a></p>}><RoomProvider value={selected}><RoomView roomId={selected} {...place} /></RoomProvider></Boundary>
             : !screen && <p className="quiet pad">Pick a room.</p>)}
           </Boundary>
         </main>

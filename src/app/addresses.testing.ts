@@ -42,5 +42,11 @@ export const createAddresses = () => {
   /** Whether what the entry before this one shows came back by itself. */
   const isBackUnder = () => (entries[at - 1]?.state as {cameBack?: boolean} | undefined)?.cameBack === true
   vi.spyOn(history, 'back').mockImplementation(back)
+  vi.spyOn(history, 'pushState').mockImplementation((state, _, href) => {
+    note()
+    entries = [...entries.slice(0, at + 1), {href: String(href), state}]
+    at++
+    show()
+  })
   return {start, open, back, all, isBackUnder}
 }

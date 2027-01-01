@@ -47,8 +47,9 @@ export const useKeyboardFocus = (isCovered = false) => {
 
 const CONVERSATION = '.conversation, .thread'
 export const ROW = '.message[data-id]'
-const PANEL = '.room > .panel:not(.thread)'
-const BESIDE = '.room > .panel.beside'
+// Not one that's behind a photo and the like.
+const PANEL = '.room > .panel:not(.thread, [inert])'
+const BESIDE = '.room > .panel.beside:not([inert])'
 
 /** Whether the page that's open leaves the conversation in sight. */
 export const isPageBeside = () => document.querySelector(BESIDE) !== null
@@ -59,7 +60,7 @@ export const isChatInSight = () => {
   return room === roomId && (thread ?? null) === threadId && (panel === null || document.querySelector<HTMLElement>(BESIDE)?.dataset.panel === panel)
 }
 /** The page that the open one belongs to. */
-export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]')?.dataset.under
+export const pageUnder = () => document.querySelector<HTMLElement>('.room > [data-under]:not([inert])')?.dataset.under
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
@@ -172,9 +173,13 @@ export const focusAt = (to: Route, from: Route) => {
   box.focus()
 }
 
+/** As `focusAt`, once something that was in front is closed, such as a photo: nothing opens then, so the cursor goes back to the conversation or the
+ *  thread where that was opened. */
+export const focusBehind = (to: Route, from: Route) => focusAt({...to, panel: null, threadId: to.panel === null || to.isThreadInstead ? from.threadId : null}, from)
+
 /** Whether a thread has the cursor as soon as it opens beside its room. Not if it came back with the room, nor where that would bring up a phone's
- *  keyboard. */
-export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched() && !hasComeBack()
+ *  keyboard, nor if a page beside it led there, such as a search: somebody may go on in that. */
+export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched() && !hasComeBack() && !routeNow().isThreadInstead
 /** Call it once a notification has led to a thread. It can have been open beside the room already, with the cursor in the room's text box, and what's
  *  written next would go to everybody. */
 export const leaveRoomBox = () => {

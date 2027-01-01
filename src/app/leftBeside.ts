@@ -3,7 +3,7 @@ import {createKeptIds, forgetKeptIds} from '@/chat/keptIds'
 import {hasRoomBeside, watchRoomBeside} from './beside'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
-import {aroundHref, comeAgain, goByItself, hasComeBack, hrefNow, panelHref, provideLeftBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
+import {aroundHref, besideHref, comeAgain, goByItself, hasComeBack, hrefShown, panelHref, provideLeftBeside, providePagesBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
 
 const KIND = 'achat.beside'
 /** For signing out. */
@@ -27,6 +27,8 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
     return messages.length > 0 && messages.every(({kind}) => kind === 'deleted')
   }
 
+  const isBeside = (roomId: string, panel: string | null) => hasRoomBeside() && (panel === null || pageOf(roomId, panel)?.beside === true)
+
   const find = (roomId: string): string | null => {
     const left = hasRoomBeside() && kept.all().find(isOf(roomId))
     const room = chat.room(roomId)
@@ -38,7 +40,7 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
   }
 
   const note = () => {
-    const {roomId, around, threadId, panel} = routeNow()
+    const {roomId, around, threadId, panel} = readRoute(hrefShown())
     if (roomId === null) return
     const isNothing = threadId === null && panel === null
     if (!hasRoomBeside()) {
@@ -55,7 +57,7 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
     if (isWaiting) return
     kept.remove(before)
     if (isNothing) return
-    kept.add(aroundHref(hrefNow(), null))
+    kept.add(besideHref(hrefShown()))
     kept.remove(kept.all().slice(0, -MOST))
   }
   /** After a start, a thread comes back before its messages. */
@@ -66,7 +68,7 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
   }
 
   const resized = () => (hasRoomBeside() ? comeAgain() : note())
-  const endings = [provideLeftBeside(find), watchRoomBeside(resized), chat.subscribe(closeIfGone)]
+  const endings = [provideLeftBeside(find), providePagesBeside(isBeside), watchRoomBeside(resized), chat.subscribe(closeIfGone)]
   addEventListener('hashchange', note)
   resized()
   return () => {

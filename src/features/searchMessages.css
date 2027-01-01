@@ -1,6 +1,8 @@
 .found h3 { padding: .9rem 1rem .2rem; font-size: .85rem; color: var(--quiet); }
 .reach { padding: 0 1rem .4rem; font-size: .85rem; }
 .found a { position: relative; display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; padding: .55rem 1rem; color: inherit; text-decoration: none; }
+.found a[aria-current] { background: var(--mine); }
+.found a[aria-current] mark { text-decoration: underline; }
 .found h4 { overflow: hidden; margin: 0; padding: .6rem 1rem 0; font-size: .85rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .found h4 + a { padding-top: .1rem; }
 /* One line at most: what was found has to stay in sight. All of that line, because an id behind the name tells people apart who call themselves the same. */

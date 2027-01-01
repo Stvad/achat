@@ -1,7 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {useChat, useChatData, useWholeChat} from '@/app/context'
 import {panelsFacet, searchSectionsFacet, actionsFacet} from '@/app/extensionPoints'
-import {messageHref, panelHref, readRoute} from '@/app/route'
+import {messageHref, panelHref, useRoute, routeNow} from '@/app/route'
 import {When} from '@/app/When'
 import type {ChatApi, FoundMessage, SearchPage, SearchReach} from '@/chat/api'
 import {markMatches} from './searchHighlight'
@@ -73,13 +73,13 @@ const useSearch = (query: string, roomId?: string) => {
 }
 
 /** The chat's name stands over the first of those from it, unless there's only one chat. */
-const Found = ({message, inRoom, before}: {message: FoundMessage; inRoom: boolean; before: FoundMessage | undefined}) => {
+const Found = ({message, inRoom, isShown, before}: {message: FoundMessage; inRoom: boolean; isShown: boolean; before: FoundMessage | undefined}) => {
   const parts = useMemo(() => markMatches(message.body, message.matched), [message])
   const chatName = message.roomName || 'A chat that isn’t in the list'
   return (
     <li>
       {!inRoom && before?.roomId !== message.roomId && <h4>{chatName}</h4>}
-      <a href={messageHref(message.roomId, message.id)}>
+      <a href={messageHref(message.roomId, message.id)} aria-current={isShown || undefined}>
         {!inRoom && <span className="unseen">{chatName}</span>}
         <span className="words">{message.from !== null && <><span className="from">{message.from}:</span> </>}{parts.map(({text, matches}, i) => (matches ? <mark key={i}>{text}</mark> : text))}</span>
         <When at={message.sentAt} />
@@ -100,17 +100,32 @@ const More = ({load}: {load: () => Promise<void>}) => {
 
 const Results = ({query, roomId}: {query: string; roomId?: string}) => {
   const {found, more, error, searching, loadMore} = useSearch(query, roomId)
+  const {at} = useRoute()
   if (!query) return null
   return (
     <section className="found" aria-label="Messages" aria-busy={searching}>
       <h3>Messages</h3>
       <Reach answered={!searching} />
       {error && <p className="error pad" role="alert">{error}</p>}
-      <ul>{found.map((message, i) => <Found key={message.id} message={message} inRoom={!!roomId} before={found[i - 1]} />)}</ul>
+      <ul>{found.map((message, i) => <Found key={message.id} message={message} inRoom={!!roomId} isShown={!!roomId && message.id === at} before={found[i - 1]} />)}</ul>
       {!found.length && !error && <p className="quiet pad">{searching ? 'Searching…' : 'No message with that.'}</p>}
       {more && <More key={query} load={loadMore} />}
     </section>
   )
+}
+
+/** The results of the search in a conversation, as far as the focus is in that search: in its text box or on a result. */
+const resultsHere = (): {at: number; results: readonly HTMLElement[]; box: HTMLElement | null} | null => {
+  const page = document.activeElement?.closest('[data-panel=search]')
+  const results = [...page?.querySelectorAll<HTMLElement>('.found li > a') ?? []]
+  const [box, at] = [page?.querySelector<HTMLElement>('input.search') ?? null, results.indexOf(document.activeElement as HTMLElement)]
+  return results.length > 0 && (at >= 0 || document.activeElement === box) ? {at, results, box} : null
+}
+const step = (by: 1 | -1) => () => {
+  const {at, results, box} = resultsHere()!
+  const next = at + by < 0 ? box : results[at + by]
+  next?.focus()
+  next?.scrollIntoView({block: 'nearest'})
 }
 
 /** What was last looked for in each room, so that going back from a message leads to the results. */
@@ -134,8 +149,10 @@ export const searchMessagesFeature = [
   searchSectionsFacet.of({id: 'messages', Component: Results}),
   actionsFacet.of({
     about: 'openRoom', id: 'search-room', label: 'Search in the conversation', listedAs: 'Search in the conversation. Again: the browser’s own search', group: 'Reading', keys: 'Mod+F',
-    applies: () => readRoute(location.hash).panel !== 'search',
+    applies: () => routeNow().panel !== 'search',
     run: ({roomId, threadId, open}) => open(panelHref(roomId, 'search', undefined, threadId)),
   }),
+  actionsFacet.of({about: 'openRoom', id: 'next-result', label: 'Next result of the search', group: 'Reading', keys: 'ArrowDown', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => resultsHere() !== null, run: step(1)}),
+  actionsFacet.of({about: 'openRoom', id: 'previous-result', label: 'Previous result of the search', group: 'Reading', keys: 'ArrowUp', repeats: true, notIn: ['jump', 'shortcuts'], applies: () => (resultsHere()?.at ?? -1) >= 0, run: step(-1)}),
   panelsFacet.of({id: 'search', title: 'Search', fromAbout: true, beside: true, Component: SearchRoom}),
 ]

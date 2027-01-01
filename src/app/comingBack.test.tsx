@@ -62,11 +62,11 @@ const layers = {read: () => PAGES} as unknown as Layers
 /** What was drawn, each time: the conversation, and what's beside it. */
 let drawn: string[]
 const App = ({chat}: {chat: ChatApi}) => {
-  const {roomId, around, threadId, panel, argument} = useRoute()
-  if (roomId !== null) drawn.push([roomId, threadId ?? panel ?? 'nothing'].join(' '))
+  const {roomId, ...place} = useRoute()
+  if (roomId !== null) drawn.push([roomId, place.threadId ?? place.panel ?? 'nothing'].join(' '))
   return <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
     <nav><a href={lake}>Lake house</a></nav>
-    {roomId !== null && <RoomView key={roomId} roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} />}
+    {roomId !== null && <RoomView key={roomId} roomId={roomId} {...place} />}
   </AppProvider>
 }
 
