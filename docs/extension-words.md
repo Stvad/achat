@@ -1,6 +1,6 @@
 # The words around extensions
 
-> **Status:** proposed with [decision 33](decisions/0033-one-extension.md), 2027-01-01. Nothing of it is built. This file goes once it is: then the code has the words.
+> **Status:** belongs to [decision 33](decisions/0033-one-extension.md), accepted 2027-01-01 and being built. This file goes once it is: then the code has the words.
 
 Asked for by the owner: "why does it look like extension when we are, like, I guess proposing to install it or something? Can you do, like, audit all of the copy around this and make it better?"
 

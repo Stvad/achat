@@ -1,6 +1,6 @@
 # 33. One extension is one thing, wherever it's on
 
-> **Status:** proposed, 2027-01-01. Nothing of this is built. The words are in [extension-words.md](../extension-words.md).
+> **Status:** accepted by the owner, 2027-01-01. Being built, in the order below. The words are in [extension-words.md](../extension-words.md).
 
 Asked for by the owner, 2027-01-01: "a more coherent ux around installing extensions/sharing them". Of its identity: "It relies on the name, and we're not entirely sure. Like we don't seem to be committed to that identity." Of one that was first only theirs: "updating it for myself didn't update it for the room". And later: "including those pictures into the extension description would be nice".
 
@@ -82,10 +82,12 @@ If two people add it at the same moment, the chat has it twice. Each says who sh
 | 18: "Make it yours" is a copy | It's one more place, and is updated with the others |
 | 18: "From anywhere else it's as much as something new" | What changed comes first there, too. The warnings of something new stay |
 
-## Left to the owner
+## What the owner decided
 
-1. **Does the old version go on until you take the new one?** Proposed: yes. For a while, people in one chat have different versions.
-2. **Does updating tick the chats in advance?** Proposed: yes. One press then sends code to all of them in your name.
+Both on 2027-01-01, each with "sure":
+
+1. **The old version goes on until you take the new one.** For a while, people in one chat have different versions.
+2. **Updating ticks the chats in advance** that have your version. One press then sends code to all of them in your name, and people who update without asking get it unseen.
 
 ## Not taken
 
