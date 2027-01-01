@@ -1,4 +1,5 @@
-import {aroundHref, goExactly, hrefBefore, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, threadHref, type Route} from './route'
+import {hasRoomBeside} from './beside'
+import {aroundHref, goExactly, hrefBefore, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, THREADS, threadHref, type Route} from './route'
 import {SECOND_TAP_MS} from './settled'
 import {focusAt} from './shortcuts/focus'
 
@@ -31,10 +32,11 @@ export const wayBack = (roomId: string, threadId: string | null, around: string 
     const to = under === null ? threadHref(roomId, threadId) : panelHref(roomId, under, undefined, threadId)
     return leaveTo(aroundHref(to, around), before.roomId === roomId && before.around === around && before.threadId === threadId && before.panel === under)
   },
-  /** To the room, or to a list of threads. Not to another thread that was open beside it. */
+  /** To the room, or to the page that led here, such as a search. Not to another thread that was open beside it, nor to the list of
+   *  threads where the thread has a button of its own for that, beside the one that closes it. */
   fromThread: () => {
     const before = routeBefore()
-    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null)
+    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && !(before.panel === THREADS && hasRoomBeside()))
   },
 })
 
@@ -68,13 +70,25 @@ export const leaveScreen = (byKeys: boolean) => {
   if (byKeys) focusAt(to, from)
 }
 
+/** Takes the focus along if it's in what goes away. */
+const withFocus = (leave: () => Route) => {
+  const from = routeNow()
+  const isInside = !!document.activeElement?.closest('.room > .panel')
+  const to = leave()
+  if (isInside) focusAt(to, from)
+}
+
 /** To the conversation, from all that's beside it or over it, also where one page led to another. If the focus was in there, the
  *  conversation's text box gets it. */
 export const leaveSide = () => {
-  const from = routeNow()
-  const {roomId, around} = from
+  const {roomId, around} = routeNow()
+  if (roomId !== null) withFocus(() => wayBack(roomId, null, around).fromPanel())
+}
+
+/** To a page of this conversation: back to it if it led to the thread that's open, or else in place of that. */
+export const leaveThreadFor = (panel: string) => {
+  const {roomId, around} = routeNow()
   if (roomId === null) return
-  const isInside = !!document.activeElement?.closest('.room > .panel')
-  const to = wayBack(roomId, null, around).fromPanel()
-  if (isInside) focusAt(to, from)
+  const to = aroundHref(panelHref(roomId, panel), around)
+  withFocus(() => leaveTo(to, hrefBefore() === to))
 }

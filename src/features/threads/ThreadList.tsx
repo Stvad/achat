@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from 'react'
 import {useChat, useChatData, useThreadDrafts, useWholeChat} from '@/app/context'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import {threadHref} from '@/app/route'
+import {useSettled} from '@/app/settled'
 import {When} from '@/app/When'
 import type {Message, ThreadPage, ThreadSummary} from '@/chat/api'
 import {inWords} from '@/chat/words'
@@ -56,6 +57,8 @@ const isStart = (message: Message): message is Start => message.eventId !== null
 /** A room's threads, the most recently answered first. */
 export const ThreadList = ({roomId}: {roomId: string}) => {
   const chat = useChat()
+  /** The focus can come here with the list, and a double Enter would open a thread. */
+  const settled = useSettled<HTMLUListElement>()
   const [listed, setListed] = useState<ThreadPage | null>(null)
   const [failed, setFailed] = useState(false)
   /** How many replies were new when the first page was last asked for and came. */
@@ -96,7 +99,7 @@ export const ThreadList = ({roomId}: {roomId: string}) => {
     <div className="thread-list">
       {(failed || error) && <p className="error pad" role="alert">Couldn’t load older threads. These are the ones already here.</p>}
       {!threads.length && !unlisted.length && !failed && <p className="quiet pad">{listed ? 'No threads yet. “Reply in a thread” in a message’s menu starts one.' : 'Loading threads…'}</p>}
-      <ul>
+      <ul {...settled}>
         {rows.map(({threadId, start}) => (start
           ? <ThreadRow key={threadId} start={start} />
           : <UnlistedRow key={threadId} href={threadHref(roomId, threadId)} name={looksFurther && isNews(threadId) ? 'Loading…' : 'Another thread'} isNew={isNews(threadId)} draft={drafts.get(threadId)} />))}

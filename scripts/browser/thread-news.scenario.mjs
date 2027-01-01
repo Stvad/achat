@@ -1,6 +1,6 @@
-// Finding what's new in threads, and getting to it from everywhere.
+// Finding what's new in threads, and getting to it from everywhere. What counts as new, for how long, and what the server hears of it is in engine-tests/threadNews.test.ts.
 import assert from 'node:assert/strict'
-import {eventsIn, menuOf, onScreen, openRoom, plainText, post, pressLong, pressThreads, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {eventsIn, menuOf, onScreen, openRoom, plainText, pressLong, pressThreads, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'what’s new has random tests (threadNews.fuzz.test.ts), and the warning at a reply has a fast one (Preview.test.tsx)'
 
@@ -22,7 +22,7 @@ export const prepare = async (context, about) => {
   })
 }
 
-export const run = async ({browserName, page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({browserName, page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: longRoom} = await alice.createRoom({name: 'Long read', invite: [bob.getUserId()]})
   await bob.joinRoom(longRoom)
   const {event_id: farId} = await (await plainText(bob, longRoom, 'asked long ago')).json()
@@ -116,73 +116,13 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await toList()
   step('with news in more than one thread it leads to their list, until only one is left')
 
-  const sayInPassing = body => bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body, 'm.relates_to': {rel_type: 'm.thread', event_id: rootId}})
-  const row = name => page.locator('.rooms > li', {has: page.getByRole('link', {name})})
-  await plainText(bob, longRoom, 'still reading.')
-  await row(/Long read/).getByText('still reading.').waitFor()
-  await sayInPassing('looking for a bowl')
-  await openRoom(page, /Secret plans/)
-  await start.getByText('looking for a bowl').waitFor()
-  await toList()
-  await row(/Secret plans/).getByText('at noon').waitFor()
-  await until('the other room to be above it still', async () => /Long read/.test(await page.locator('.rooms a').first().innerText()))
-  await openRoom(page, /Secret plans/)
-  await sendInThread(bob, roomId, rootId, 'I bring a bowl')
-  const {event_id: spoonsId} = await sayInPassing('looking for spoons')
-  await start.getByText('looking for spoons').waitFor()
-  await start.getByText('1 new').waitFor() // with the other two it would be 3
-  await shot('in-passing')
-  await start.click()
-  await rowIn(thread, 'looking for spoons').waitFor()
-  await readInThread(spoonsId, rootId)
-  await back(thread)
-  await until('nothing to be marked as new', async () => await news.count() + await start.locator('.badge').count() === 0)
-  await sayInPassing('looking for plates')
-  await start.getByText('looking for plates').waitFor()
-  await toList()
-  const {event_id: foundId} = await sendInThread(bob, roomId, rootId, 'found everything')
-  await badge(/Secret plans/).getByText('1', {exact: true}).waitFor()
-  await openRoom(page, /Secret plans/)
-  await start.getByText('1 new').click()
-  await rowIn(thread, 'found everything').waitFor()
-  await readInThread(foundId, rootId)
-  await back(thread)
-  await toList()
-  await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
-  step('what a program says in passing in a thread shows there, isn’t counted as new, and changes nothing in the room list')
-
-  // More than one answer of the server holds, after which the engine counts only the newest ones.
-  await page.context().setOffline(true)
-  await sendInThread(bob, roomId, rootId, 'said while you were away')
-  for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => sayInPassing(`step ${sent + i}`)))
-  const {event_id: lastStepId} = await sayInPassing('the last step')
-  // The request that was open already can bring the reply before the steps. So older messages wait until the steps are there.
-  const older = Promise.withResolvers()
-  gate.meddle = ({path}) => (/\/messages\?/.test(path) ? {before: () => older.promise} : undefined)
-  await page.context().setOffline(false)
-  await row(/Secret plans/).getByText(/^(1 new|New) in threads$/).waitFor() // rather than the last step, and never how many steps there are
-  gate.meddle = null
-  older.resolve()
-  await row(/Secret plans/).getByText('said while you were away').waitFor()
-  await openRoom(page, /Secret plans/)
-  await start.getByText('1 new').click()
-  await rowIn(thread, 'said while you were away').waitFor()
-  await until('all of it to count as read', async () => {
-    await rowIn(thread, 'the last step').scrollIntoViewIfNeeded() // it goes to the first new one, once it has them all
-    return (await receiptsIn(alice, roomId))[lastStepId]?.['m.read']?.[alice.getUserId()]?.thread_id === rootId
-  })
-  await back(thread)
-  await toList()
-  await until('the badge to go', async () => !(await badge(/Secret plans/).count()))
-  step('it doesn’t hide a reply that came before much of that while the device was offline')
-
   const {event_id: knivesId} = await sendInThread(bob, roomId, rootId, 'I bring the knives')
   const {event_id: besidesId} = await bob.sendTextMessage(roomId, 'who else is coming?')
   await badge(/Secret plans/).getByText('2', {exact: true}).waitFor()
   const [anywhere, inItself, inItsThread] = [roomId, `${roomId} room`, `${roomId} ${rootId}`] // `tagOf` in public/sw.js
   await showing([
     {tag: anywhere, ids: [knivesId, besidesId]}, {tag: inItself, threadId: null, ids: [besidesId]}, {tag: inItsThread, threadId: rootId, ids: [knivesId]},
-    {tag: `${roomId} $read`, threadId: rootId, ids: [foundId]}, // read long ago
+    {tag: `${roomId} $read`, threadId: rootId, ids: [dressingId]}, // read long ago
   ])
   await openRoom(page, /Secret plans/)
   await rowIn(room, 'who else is coming?').waitFor()
@@ -218,51 +158,6 @@ export const run = async ({browserName, page, app, gate, homeserver, alice, bob,
   await back(list)
   await page.evaluate(() => { location.hash = '#/' })
   step('so does a reply to something from long ago')
-
-  const markAsRead = async () => {
-    const menu = await pressLong(page, page.getByRole('link', {name: /Long read/}))
-    await menu.getByRole('button', {name: 'Mark as read'}).click()
-    await until('nothing to be new', async () => !(await badge(/Long read/).count()))
-  }
-  // The room itself has unread messages. Their badge would be taken for that of the reply, and what comes after a press stays new.
-  await markAsRead()
-  const {event_id: anotherId} = await sendInThread(bob, longRoom, farId, 'and another')
-  await badge(/Long read/).waitFor()
-  await markAsRead()
-  const {event_id: elsewhereId} = await sendInThread(bob, longRoom, farId, 'read on the other device')
-  await badge(/Long read/).waitFor()
-  await showing([{tag: `${longRoom} ${farId}`, threadId: farId, ids: [anotherId, elsewhereId]}])
-  const answer = await post(`${homeserver}/_matrix/client/v3/rooms/${longRoom}/receipt/m.read/${elsewhereId}`, alice.getAccessToken(), {thread_id: farId})
-  assert.equal(answer.status, 200)
-  await until('what was read elsewhere to be read here', async () => !(await badge(/Long read/).count()))
-  await shows('its notification to go as well')
-  const {event_id: slipId} = await (await plainText(bob, longRoom, 'a slip')).json()
-  await bob.sendEvent(longRoom, 'm.room.message', {msgtype: 'm.notice', body: 'looking around', 'm.relates_to': {rel_type: 'm.thread', event_id: farId}})
-  await row(/Long read/).getByText('a slip').waitFor()
-  await bob.redactEvent(longRoom, slipId)
-  await row(/Long read/).getByText('read on the other device').waitFor()
-  step('threads can be marked as read from outside, and those read on another device are read here')
-
-  const {event_id: untoldId} = await sendInThread(bob, longRoom, farId, 'read just before closing')
-  await badge(/Long read/).waitFor()
-  const closed = Promise.withResolvers()
-  let isAsked = false
-  // It never gets to the server, also not once the page is gone.
-  gate.meddle = ({method, path}) => {
-    if (method !== 'POST' || !/\/receipt\//.test(path)) return undefined
-    isAsked ||= decodeURIComponent(path).includes(untoldId)
-    return closed.promise.then(() => ({status: 503}))
-  }
-  await markAsRead()
-  await until('achat to tell the server', () => isAsked)
-  assert.equal((await receiptsIn(alice, longRoom))[untoldId]?.['m.read']?.[alice.getUserId()], undefined)
-  gate.meddle = null
-  await page.reload()
-  closed.resolve()
-  await row(/Long read/).waitFor()
-  await until('the server to hear of it after all', async () => (await receiptsIn(alice, longRoom))[untoldId]?.['m.read']?.[alice.getUserId()]?.thread_id === farId, 30_000)
-  assert.equal(await badge(/Long read/).count(), 0)
-  step('what was read is told also when achat was closed before the server had heard of it')
 
   const {event_id: secondId} = await sendInThread(bob, roomId, rootId, 'and some bread')
   await goTo(roomId, 'message', firstId)
