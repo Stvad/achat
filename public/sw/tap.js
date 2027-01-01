@@ -74,11 +74,16 @@
 
   /** A page that's on the screen answers in a moment, unless it's very busy. */
   const SEEN_MS = 1000
-  /** Whether achat is on the screen, and not only visible by the browser's word. */
-  self.isSeen = async () => {
-    const end = Date.now() + SEEN_MS
-    return !!await within(SEEN_MS, askPages({}, () => true, () => false).upBy(() => end)) // the clock can be set back
-  }
+  /** Whether somebody is looking at achat, by what its pages say: `nobody` comes first from one that hasn't been touched for a while
+   *  (src/app/attendance.ts). One that says nothing in time doesn't count, because a notification too many is better than none. */
+  self.isSeen = () => within(SEEN_MS, windowsOfAchat().then(windows => Promise.any(windows.map(client => new Promise((resolve, reject) => {
+    const {port1, port2} = new MessageChannel()
+    port1.onmessage = ({data}) => {
+      if (data === 'nobody') reject(new Error('Nobody is there'))
+      if (data === 'drawn') resolve(true)
+    }
+    client.postMessage({isSeen: true, at: Date.now()}, [port2])
+  })))).catch(() => false), false)
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))

@@ -1,4 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
+import {isSomebodyThere, THERE_MS} from './attendance'
 import {readRoute, roomHref, threadHref} from './route'
 import {followNotificationTaps} from './taps'
 
@@ -49,6 +50,16 @@ it('says so later if it draws in the background first', () => {
   draw()
   draw()
   expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
+})
+
+it('says that nobody is there before it says that it’s on the screen', () => {
+  vi.useFakeTimers()
+  const {ask, said, draw} = start()
+  vi.setSystemTime(Date.now() + THERE_MS)
+  ask()
+  for (let i = 0; i < 4; i++) draw()
+  vi.useRealTimers()
+  expect(said).toEqual(['heard', 'nobody', 'drawn', 'onWay', 'there'])
 })
 
 it('lets the service worker know that it can say so, and leaves other messages alone', () => {
@@ -153,4 +164,28 @@ it('stops looking after a while', () => {
   draw()
   draw()
   expect(said).toEqual(['heard', 'drawn', 'elsewhere'])
+})
+
+it.each([['the window that the tap was for', {isSeen: true, mayGo: true, to}, true], ['one that only hears where to go', to, true], ['one that’s only asked', {isSeen: true, to}, false]])('has somebody there in %s, once it has drawn', (_, data, isThere) => {
+  vi.useFakeTimers({toFake: ['Date']})
+  const {ask, draw} = start()
+  vi.setSystemTime(Date.now() + THERE_MS)
+  ask(data)
+  expect(isSomebodyThere()).toBe(false)
+  draw()
+  draw()
+  expect(isSomebodyThere()).toBe(isThere)
+  vi.useRealTimers()
+})
+
+it('doesn’t say that nobody is there while somebody who just came sees nothing yet', () => {
+  const {ask, said, draw, become} = start()
+  for (const state of ['hidden', 'visible']) {
+    become(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  ask()
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })

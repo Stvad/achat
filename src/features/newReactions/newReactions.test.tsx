@@ -1,6 +1,7 @@
 import {act, StrictMode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {THERE_MS} from '@/app/attendance'
 import {AppProvider} from '@/app/context'
 import {backgroundFacet, messageExtrasFacet, roomSignsFacet, roomWordsFacet, timelineButtonsFacet, type BackgroundWork, type Contributed, type TimelineNow, type TimelineWays} from '@/app/extensionPoints'
 import type {Message, NewReaction, RoomSummary} from '@/chat/api'
@@ -100,6 +101,13 @@ it('says which room is on the screen, and that none is while achat isn’t', () 
   visible.mockReturnValue('hidden')
   document.dispatchEvent(new Event('visibilitychange'))
   expect(lookingAt).toHaveBeenLastCalledWith(null)
+  visible.mockReturnValue('visible')
+  dispatchEvent(new Event('keydown'))
+  expect(lookingAt).toHaveBeenLastCalledWith(ROOM)
+  vi.useFakeTimers({now: Date.now() + THERE_MS})
+  dispatchEvent(new HashChangeEvent('hashchange'))
+  vi.useRealTimers()
+  expect(lookingAt, 'nobody is there any more').toHaveBeenLastCalledWith(null)
   end()
   const {calls: {length: before}} = lookingAt.mock
   dispatchEvent(new HashChangeEvent('hashchange'))
@@ -173,6 +181,16 @@ describe('under a message', () => {
     act(() => void vi.advanceTimersByTime(1000))
     expect(seen).not.toHaveBeenCalled()
     visible.mockReturnValue('visible')
+    act(() => void vi.advanceTimersByTime(500))
+    expect(seen).toHaveBeenCalledOnce()
+  })
+
+  it('nor while nobody is in front of the screen', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + THERE_MS)
+    scroll(true)
+    act(() => void vi.advanceTimersByTime(1000))
+    expect(seen).not.toHaveBeenCalled()
+    now.mockRestore()
     act(() => void vi.advanceTimersByTime(500))
     expect(seen).toHaveBeenCalledOnce()
   })

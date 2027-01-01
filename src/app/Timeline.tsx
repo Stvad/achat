@@ -1,5 +1,6 @@
 import {useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react'
 import type {ChatApi, Message} from '@/chat/api'
+import {isSomebodyThere, watchAttendance} from './attendance'
 import {useAway} from './away'
 import {forgetNewestJump, useChat, useChatData, useJump, useJumpTarget, useMove, useWholeChat} from './context'
 import {useDrawnPart} from './drawnPart'
@@ -87,7 +88,7 @@ const useMarkRead = (roomId: string, {atBottom, away, isLost}: Steady, messages:
 
   const [failures, setFailures] = useState(0)
   const read = useCallback(() => {
-    if (!ready || isLost() || document.visibilityState !== 'visible') return
+    if (!ready || isLost() || !isSomebodyThere()) return
     const all = latest.current
     // Or it would be told of what nobody has seen: what was missed can come into the middle, and one can turn into a mention.
     waits.current = chat.messages(roomId) !== all
@@ -125,8 +126,7 @@ const useMarkRead = (roomId: string, {atBottom, away, isLost}: Steady, messages:
   }, [failures, read])
   useEffect(() => {
     read()
-    document.addEventListener('visibilitychange', read)
-    return () => document.removeEventListener('visibilitychange', read)
+    return watchAttendance(read)
   }, [read, lastId, unread, heldAt]) // a mention that held it can have been deleted
   // Nothing else has to change with that.
   useEffect(() => { if (waits.current) read() }, [read, messages])
@@ -286,7 +286,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   useWidth(scroller)
   const [top, bottom] = [useRef<HTMLLIElement>(null), useRef<HTMLLIElement>(null)]
   const {part, rest, drawMore, drawBackTo} = useDrawnPart(messages)
-  const {isAway, isHidden} = useAway()
+  const {isAway, isUnattended} = useAway()
   /** Not during a tap. All of it can come at once afterwards, as after being away. */
   const isAllDrawn = messages === loaded
   const steady = useSteadyScroll(scroller, part, !isOld, isAway || !isAllDrawn)
@@ -303,7 +303,7 @@ export const Timeline = ({roomId, covered}: {roomId: string; covered: boolean}) 
   const newerPages = usePages(scroller, bottom, isPlaced && newer, () => chat.history.loadNewer(roomId))
   const [late, setLate] = useState<Place | null>(null)
   const isMarked = useChatData(c => c.room(roomId)?.markedUnread ?? false, [roomId]) && chat.threads.here === null
-  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, goingBack: late !== null, failed, isMarked, isAway: isAway && !isOld, isHidden, isAllDrawn})
+  const {isForJump, showing, unreadFrom, line, isCurrent, search, marks, ahead, sure, counts, vouch, doubt, clear: clearLine} = useOpening(roomId, scroller, part, steady, {jumping: jump !== null, goingBack: late !== null, failed, isMarked, isAway: isAway && !isOld, isUnattended, isAllDrawn})
   // Moving it from above what's on the screen to below leaves the list as high as it was, so nothing else tells of that.
   useLayoutEffect(settle, [settle, line])
   // Again whenever the view is to go there, because the list may have started anew since it was found first.

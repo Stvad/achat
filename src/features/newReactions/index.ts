@@ -1,3 +1,4 @@
+import {isSomebodyThere, watchAttendance} from '@/app/attendance'
 import {backgroundFacet, roomSignsFacet, timelineButtonsFacet, type BackgroundWork, type TimelineNow} from '@/app/extensionPoints'
 import {readRoute} from '@/app/route'
 import type {NewReaction} from '@/chat/api'
@@ -14,13 +15,13 @@ const unseenIn = ({chat, roomId}: Pick<TimelineNow, 'chat' | 'roomId'>): NewReac
 const presses = new Map<string, number>()
 
 const followRoom: BackgroundWork['start'] = chat => {
-  const tell = () => chat.newReactions.lookingAt(document.visibilityState === 'visible' ? readRoute(location.hash).roomId : null)
+  const tell = () => chat.newReactions.lookingAt(isSomebodyThere() ? readRoute(location.hash).roomId : null)
   tell()
   addEventListener('hashchange', tell)
-  document.addEventListener('visibilitychange', tell)
+  const stop = watchAttendance(tell)
   return () => {
     removeEventListener('hashchange', tell)
-    document.removeEventListener('visibilitychange', tell)
+    stop()
   }
 }
 
