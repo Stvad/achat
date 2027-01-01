@@ -147,6 +147,23 @@ Measured as above, without three scenarios that went at the same time (#1013), a
 | The same for the 92 of 160 that don't run all | 2910 s | 2220 s |
 
 That's less than it looks like. Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
+
+Recorded anew that evening, with the 88 scenarios there were then: 77 can wait and eleven always run, the eleventh being new (`large-extensions`). A change needs 3333 of 4881 seconds on average, which saves 8 of 25 machine-minutes. Of the last 160 merges 67 run all, 13 of them only for `fixture.mjs`.
+
+Linking less was measured too, against a list of 35 pairs of a file and the scenario that would notice harm done there. (The list had 36. `src/chat/until.ts` is linked to `recovery-replace` in no way of counting, because nearly all scenarios go through it, those that always run too.)
+
+| A piece of code counts for | A change needs | Pairs that are lost |
+|---|---|---|
+| **all that run it, if at most three of those that always run do** | 3333 s | none |
+| the same with two | 3181 s | 1 |
+| the same with one | 3035 s | 3 |
+| only the quickest that make it eight with those that always run | 2990 s | 3 |
+| the same with four | 2784 s | 5 |
+
+So it stays at three. The others would save three machine-minutes at most, and each loses `verify-person` for `Conversation.tsx`: that nobody can go on writing to somebody whose identity has changed.
+
+With this, in the same replay and with the lengths of that evening, a check takes 4.6 / 14.9 minutes with five parts for each browser, 5.0 / 16.3 with four and 4.5 / 16.0 with six. Before a merge it's 6.2 / 16.0, 6.7 / 13.6 and 6.2 / 17.1. So five it stays.
+
 ## What Codex finds
 
 Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".
