@@ -48,6 +48,33 @@ it('sends its confirmation before the end, however slow that is to go out', asyn
   await soon(async () => expect(await opensAccountData(fresh.achat)).toBe(true))
 })
 
+// The other device gives none to one that it hasn't verified yet.
+it.each(['the end of the comparison is to go out', 'the answer to its own confirmation is'])('gets all keys, however slow %s', async what => {
+  const {roomId, device, old, fresh, ask, compare} = await phoneAndNewDevice()
+  const sent: string[] = []
+  const heard = Promise.withResolvers<void>()
+  device.network.between = async (request, send) => {
+    const step = verificationStep(request.url) ?? /\/sendToDevice\/(m\.secret\.request)\//.exec(request.url)?.[1]
+    if (step === 'done' && what.startsWith('the end')) await pause(1000) // the engine asks for the keys meanwhile, and only once
+    if (step) sent.push(step)
+    const answer = await send(request)
+    if (step === 'mac' && what.startsWith('the answer')) await pause(1500)
+    if (/\/sync\b/.test(request.url) && (await answer.clone().text()).includes('m.key.verification.mac')) heard.resolve()
+    return answer
+  }
+  await ask()
+  await compare()
+  // The other one first. Then the engine sends its end by another way than the requests.
+  await old.verification.match()
+  await heard.promise
+  await pause(200)
+  await fresh.verification.match()
+  await soon(async () => expect(await status(fresh.achat)).toBe('ready'))
+  expect(sent.slice(sent.indexOf('mac'), sent.indexOf('mac') + 3)).toEqual(['mac', 'done', 'm.secret.request'])
+  await soon(async () => expect(await opensAccountData(fresh.achat)).toBe(true))
+  await readsHistory(fresh.achat, roomId)
+})
+
 it('can start again after another app sent its last two messages in the wrong order, and gets the keys that such an app has', async () => {
   const {alice, roomId, fresh} = await withNewDevice()
   const asked = requestsTo(alice)

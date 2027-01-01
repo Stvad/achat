@@ -12,6 +12,8 @@ const READERS = [
   [/^src\/.*\.tsx?$/, ['src/app/forgets.test.ts']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/browser-touched.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
+  [/^\.github\/(workflows\/(check|deploy)\.yml$|actions\/)/, ['scripts/already-checked.test.mjs']],
+  [/^scripts\/browser\//, ['scripts/browser-selection.test.mjs']],
   [/^\.github\/workflows\/fuzz-nightly\.yml$/, ['scripts/test-issues.test.mjs']],
   [/^\.github\/workflows\/browser-round\.yml$/, ['scripts/browser-round.test.mjs']],
   [/^\.github\/workflows\/deploy\.yml$/, ['scripts/rounds.test.mjs']],
