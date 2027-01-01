@@ -57,9 +57,15 @@ it('warns of somebody whose identity has changed, and offers to compare again', 
 })
 
 it('says what may have happened when a question is called off, and what to do when the emoji differ', async () => {
+  const clock = startTapping()
   await show({now: {step: 'ended', why: 'declined'}})
   expect(page.textContent).toContain('you both asked at the same moment')
   expect(buttons()).toEqual(['Try again', 'Close'])
+  await clock.pass(1000)
+  await clock.tap(page.querySelector('button')!)
+  expect(start.mock.calls).toEqual([[BEA]])
+  await show({asked: true, now: {step: 'ended', why: 'declined'}})
+  expect(buttons(), 'they asked again meanwhile').toEqual(['Compare emoji now'])
   await show({now: {step: 'ended', why: 'different'}})
   for (const words of ['You didn’t see the same', 'nothing was verified', 'Someone may be in between', 'don’t write anything private to Bea']) expect(page.textContent).toContain(words)
 })

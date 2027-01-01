@@ -410,6 +410,26 @@ it('counts nobody as signed out while the login from before can’t be read, and
   }
 })
 
+it('the worker leaves the login alone while achat is open, unless it’s asked to go on beside it', async () => {
+  const server = loginServer()
+  const tokens = server.issue()
+  const asked = []
+  const {openAchat, wakeWorker, byWorker} = await device({tokens, server: {...server, use: token => {
+    asked.push(token)
+    return server.use(token)
+  }}})
+  const achat = openAchat()
+  await pass(1000)
+  expect(achat.state).toBe('works')
+  asked.length = 0
+  const worker = wakeWorker({besideEngine: false})
+  await pass(20_000)
+  expect([worker.hasRead, worker.hasRenewed, byWorker.length, !!worker.why]).toEqual([false, false, 0, true])
+  const beside = wakeWorker()
+  await pass(20_000)
+  expect(beside.hasRead).toBe(true)
+})
+
 it('works after the renewal of an achat that was closed has ended the next one’s login', async () => {
   const server = loginServer()
   const tokens = server.issue()
