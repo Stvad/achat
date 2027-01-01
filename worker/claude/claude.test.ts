@@ -580,6 +580,12 @@ describe('approving', () => {
     expect(world.merges).toHaveLength(1)
   })
 
+  it.each([1, 2])('counts no checks when page %i of the events is no list', async oddEventsPage => {
+    Object.assign(world, {otherEvents: 100, oddEventsPage})
+    await expect(world.sign(page)).rejects.toThrow('didn’t list the events')
+    expect(world.merges).toEqual([])
+  })
+
   it('adds no event to a pull request by looking at what it would change', async () => {
     await world.sign(page)
     expect(world.merges).toHaveLength(1)

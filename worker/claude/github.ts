@@ -181,8 +181,9 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
   const eventsOf = async (number: number): Promise<Fields[] | null> => {
     const events: Fields[] = []
     for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
-      const found = list(await read(`issues/${number}/events?per_page=${PAGE}&page=${page}`))
-      events.push(...found)
+      const found = await read(`issues/${number}/events?per_page=${PAGE}&page=${page}`)
+      if (!Array.isArray(found)) throw new Error(`GitHub didn’t list the events of #${number}`)
+      events.push(...list(found))
       if (found.length < PAGE) return events
     }
     return null
