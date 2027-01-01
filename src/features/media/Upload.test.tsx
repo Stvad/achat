@@ -2,13 +2,16 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {messageExtrasFacet} from '@/app/extensionPoints'
 import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message, UploadOnItsWay} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {unsentFeature} from '../unsent'
-import {Upload} from './Picture'
+import {mediaFeature} from '.'
 
+/** As achat itself finds it. */
+const {Component: Upload} = resolveFacetRuntimeSync(mediaFeature).read(messageExtrasFacet).find(({id}) => id === 'upload')!
 let page: HTMLElement
 let root: Root
 const message = {id: 'film', roomId: '!r', mine: true, status: 'sending', attachment: {}} as unknown as Message

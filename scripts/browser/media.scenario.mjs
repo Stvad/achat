@@ -191,10 +191,18 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await page.keyboard.type('up on the hill')
   assert.equal(await staging.getByLabel('Caption').inputValue(), 'up on the hill', 'a space may not press “Send”')
   assert.ok(!received('m.image').some(({filename}) => filename === 'paste.jpg'))
-  await page.keyboard.press('Enter')
-  await until('Bob to get it', () => received('m.image').some(({body, filename}) => body === 'up on the hill' && filename === 'paste.jpg'))
+  await page.keyboard.type(' with @')
+  const bobsName = page.getByRole('option', {name: new RegExp(bob.getUserId().slice(1, 4))})
+  await bobsName.waitFor()
+  await shot('tagging')
+  await bobsName.click() // the sheet may not cut the list off
+  assert.match(await staging.getByLabel('Caption').inputValue(), /^up on the hill with [^@].* $/)
+  await staging.getByLabel('Caption').press('Enter')
+  const tagged = await until('Bob to get it', () => received('m.image').find(({filename}) => filename === 'paste.jpg'))
+  assert.match(tagged.body, /^up on the hill with /)
+  assert.deepEqual(tagged['m.mentions']?.user_ids, [bob.getUserId()])
   await staging.waitFor({state: 'hidden'})
-  step('on a computer, what’s typed after pasting a picture is its caption')
+  step('on a computer, what’s typed after pasting a picture is its caption, and somebody can be picked there to tag')
 
   // As in a browser that can show PDFs. Most of those in the tests can't, and download what they're given. WebKit on a Mac shows it.
   await page.evaluate(() => {

@@ -121,6 +121,12 @@ it('covers a video that plays when an edit hides it, and doesn’t go on by itse
   expect(page.querySelector('video')).not.toBeNull()
 })
 
+it('shows a picture of your own while it’s still being sent', async () => {
+  await show({...file('14', 'm.image', null), mine: true, eventId: null, transactionId: 'txn', status: 'sending'} as Message)
+  expect(preview).toHaveBeenCalledOnce()
+  expect(page.querySelector('img')).not.toBeNull()
+})
+
 it('goes on playing a video of your own that you uncovered while it was on its way', async () => {
   media.mockResolvedValue(new Blob(['x']))
   const mine = {...file('11', 'm.video', ''), transactionId: 'txn'}

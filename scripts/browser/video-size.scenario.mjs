@@ -11,10 +11,10 @@ export const everyFewHours = 'that a photo or video goes without its place, in a
 /** The usual one has no H.264. */
 export const channel = 'chromium'
 
-/** The work on videos can be held back. */
+/** The work on videos can be held back, and fail as in Safari when another app is in front. */
 export const prepare = context => context.addInitScript(() => {
   const held = []
-  window.videoWork = {isHeld: false, begun: 0, letGo: () => { window.videoWork.isHeld = false; held.splice(0).forEach(go => go()) }}
+  window.videoWork = {isHeld: false, fails: 0, begun: 0, letGo: () => { window.videoWork.isHeld = false; held.splice(0).forEach(go => go()) }}
   const Real = window.Worker
   window.Worker = class extends Real {
     #isForVideos
@@ -26,6 +26,10 @@ export const prepare = context => context.addInitScript(() => {
       if (!this.#isForVideos || !message.make) return super.postMessage(message, ...more)
       const work = window.videoWork
       work.begun++
+      if (work.fails > 0) {
+        work.fails--
+        return queueMicrotask(() => this.onmessage({data: {kind: 'failed', why: 'Decoder failure'}}))
+      }
       if (work.isHeld) held.push(() => super.postMessage(message, ...more))
       else super.postMessage(message, ...more)
     }
@@ -180,7 +184,7 @@ export const run = async ({browserName, page, app, gate, bob, roomId, signIn, un
 
   const line = page.locator('.unsent.behind')
   const work = act => page.evaluate(act)
-  await work(() => { window.videoWork.isHeld = true })
+  await work(() => Object.assign(window.videoWork, {isHeld: true, fails: 1}))
   await pickVideo()
   await place.waitFor()
   assert.ok(await place.isChecked(), 'the box is there only once it’s known, and right at once')
@@ -201,14 +205,15 @@ export const run = async ({browserName, page, app, gate, bob, roomId, signIn, un
   await page.keyboard.press('Escape')
   await staging.waitFor({state: 'hidden'})
   await line.waitFor()
+  assert.equal(await work(() => window.videoWork.begun), 3, 'the second try, without the device’s video chip')
   const late = await next(() => work(() => window.videoWork.letGo()))
   await line.waitFor({state: 'detached'})
   assert.deepEqual([late.filename, late.body, late.bytes.includes(VIDEO_PLACE)], ['walk.mp4', 'from our walk', true])
-  step('a long one goes on above the text box, holds nothing up, and keeps the place where the chat does')
+  step('a long one goes on above the text box, also when the browser broke it off once, holds nothing up, and keeps the place where the chat does')
 
   await work(() => { window.videoWork.isHeld = true })
   await pickVideo('lost.mov')
-  await until('it to begin', () => work(() => window.videoWork.begun === 3))
+  await until('it to begin', () => work(() => window.videoWork.begun === 4))
   await until('achat to hear of the choice', () => gate.heardOf(roomId, 'dev.achat.photo_location').at(-1)?.keep === true)
   await page.reload()
   await until('the conversation', () => page.getByLabel('Message', {exact: true}).count(), 30_000)
