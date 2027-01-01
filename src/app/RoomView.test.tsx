@@ -86,6 +86,18 @@ it('says “Verified” over a chat only if nobody else is in it', async () => {
   expect(await sign(false)).toBeNull()
 })
 
+it('looks who is there and whether they’re still the same for as long as a chat is open, but not at an invitation', async () => {
+  const stop = vi.fn()
+  const watch = vi.fn(() => stop)
+  await show({invited: true}, {identities: {watch}})
+  expect(watch).not.toHaveBeenCalled()
+  await show({invited: false}, {identities: {watch}})
+  expect(watch.mock.calls).toEqual([['!r']])
+  expect(stop).not.toHaveBeenCalled()
+  await act(async () => root.render(null))
+  expect(stop).toHaveBeenCalledOnce()
+})
+
 it('warns in a thread that covers the chat’s own header, too', async () => {
   await show({encrypted: false}, {threadId: '$t'})
   expect(linkWith('Not encrypted', page.querySelector('.thread')!)).toBe(panelHref('!r', 'about', undefined, '$t'))
