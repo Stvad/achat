@@ -83,9 +83,10 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
 
   await openRoom(page, /Secret plans/)
   const old = rowIn(room, 'filler 12.')
+  // All of them: when more come above, the first message that was there loses its sender's name, and the rows below it move up by that.
   await until('the older ones', async () => {
     await room.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
-    return old.count()
+    return rowIn(room, 'written before achat existed').count()
   })
   await old.evaluate(element => element.scrollIntoView({block: 'center'}))
   await page.getByRole('button', {name: 'Go to the newest message'}).waitFor()
