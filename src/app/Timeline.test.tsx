@@ -191,6 +191,23 @@ it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))
   expect(whereItIs()).toBe(before)
 })
 
+it('goes back to where they were reading although the list starts over just when that was found, with new ids for all', async () => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const laid = layOut()
+  await open()
+  const {read, whereItIs, before} = await readFurtherUp(laid)
+  firstUnreadId = '$500'
+  for (const step of ['cutOff', 'startOver', 'fail', 'connect', 'hear'] as const) await breaksOff[step]()
+  const [found, anew] = [place, (from: number, to: number) => lines(from, to).map(one => ({...one, id: `anew ${one.id}`}))]
+  place = Promise.withResolvers()
+  await act(async () => found.resolve(read.slice(1)))
+  await load(anew(1500, 1560))
+  await load(anew(0, 1560))
+  await act(async () => place.resolve(`anew ${read.slice(1)}`))
+  expect(whereItIs()).toBe(before)
+})
+
 const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
 
 it.each([['all of it was read elsewhere', null], ['the first unread one is near the end', '$955']])('doesn’t lead somebody back up who was at the end, when %s', async (_, first) => {

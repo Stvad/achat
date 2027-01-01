@@ -18,7 +18,8 @@ const loadBackTo = (_: string, eventId: string) => {
   searches.push({id: eventId.slice(1), answer})
   return answer.promise
 }
-const chat = {history: {loadBackTo, isHeldUp: () => isHeldUp}}
+const messages: never[] = []
+const chat = {messages: () => messages, history: {loadBackTo, isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const step = fc.oneof(
@@ -76,7 +77,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     atBottom.current = true
     setLost(null)
   }
-  const drawBackTo = (id: string) => void drawnBackTo.push(id)
+  const drawBackTo = (eventId: string) => void drawnBackTo.push(eventId.slice(1))
   const doubt = () => {
     gaveUp++
     return false
@@ -96,7 +97,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     }, [elsewhere])
     const [late, setLate] = useState<Place | null>(null)
     stay = useKeepPlace('!r', scroller, [], {lost: place, isLost: () => isLost, isStopped: () => false, atBottom, goTo, goToBottom, goOn: () => {}}, {late, setLate, drawBackTo, doubt, jumping})
-    return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} data-id={`${i + 1}`} />)}</div>
+    return <div ref={scroller}>{drawn && Array.from({length: places}, (_, i) => <p key={i} className="message" data-id={`${i + 1}`} data-event={`$${i + 1}`} />)}</div>
   }
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   const show = () => root.render(<Room places={places} drawn={drawn} jumping={jumping} elsewhere={elsewhere} />)

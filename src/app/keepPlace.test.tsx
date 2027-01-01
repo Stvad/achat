@@ -9,7 +9,8 @@ import {RETRY_MS} from './tryAgain'
 let search: PromiseWithResolvers<string>
 let isHeldUp: boolean
 const loadBackTo = vi.fn(() => search.promise)
-const chat = {history: {loadBackTo: () => loadBackTo(), isHeldUp: () => isHeldUp}}
+const messages: never[] = []
+const chat = {messages: () => messages, history: {loadBackTo: () => loadBackTo(), isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
 const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn(() => wasAtEnd)]
@@ -30,7 +31,7 @@ const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
   const [late, setLate] = useState<Place | null>(null)
   stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, isStopped: () => wasAtEnd, atBottom, goTo, goToBottom, goOn}, {late, setLate, drawBackTo, doubt, jumping})
-  return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
+  return <div ref={scroller}>{drawn && <p className="message" data-id="7" data-event="$7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -62,7 +63,7 @@ afterEach(async () => {
 it('goes back once the place is found, and drawn', async () => {
   await draw({drawn: false})
   await find()
-  expect(drawBackTo).toHaveBeenCalledWith('7')
+  expect(drawBackTo).toHaveBeenCalledWith('$7')
   expect(goTo).not.toHaveBeenCalled()
   await draw()
   isBack()
