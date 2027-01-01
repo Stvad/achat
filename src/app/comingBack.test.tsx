@@ -16,7 +16,7 @@ import type {Extensions} from './extensions/running'
 import {leaveScreen} from './leave'
 import {keepBeside} from './leftBeside'
 import {RoomView} from './RoomView'
-import {hasComeBack, panelHref, readRoute, roomHref, roomListHref, screenHref, threadHref, THREADS, useRoute, writeHref} from './route'
+import {changedHref, hasComeBack, panelHref, readRoute, roomHref, roomListHref, screenHref, threadHref, THREADS, useRoute, writeHref} from './route'
 import {conversationAt, focusAt, noteUse, takeFocus} from './shortcuts/focus'
 
 // Where the cursor is, and what's drawn, when a conversation opens with what was beside it. What comes back and when is in leftBeside.test.ts.
@@ -163,6 +163,15 @@ it('whoever opens a thread or a search has the cursor there, as before', async (
   await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe('thread'))
   ;(document.activeElement as HTMLElement).blur()
   expect(placeOf(conversationAt(null))).toBe('thread')
+})
+
+it('a thread that a result of the search opens doesn’t take the cursor from that', () => {
+  const search = panelHref(LAKE, 'search')
+  open(lake)
+  open(search)
+  expect(placeOf(document.activeElement)).toBe('page')
+  open(changedHref(search, {threadId: '$t', at: '$m', isThreadInstead: true}))
+  expect([page.querySelector('.thread.instead textarea') !== null, placeOf(document.activeElement)]).toEqual([true, 'page'])
 })
 
 it.each([['a click', 'thread'], ['nothing', 'conversation']])('after Settings the cursor is where somebody was: with %s in the thread that came back, in the %s', async (used, where) => {

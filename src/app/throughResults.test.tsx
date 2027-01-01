@@ -18,6 +18,7 @@ import {panelHref, readRoute, roomHref, roomListHref, routeNow, threadHref, useR
 import {RoomView} from './RoomView'
 import {passTime, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
+import {GO_TO_NEWEST} from './shortcuts/focus'
 import {shellShortcuts} from './shortcuts/shell'
 
 // Somebody goes through the results of a search beside the conversation: real parts of the page, with rows that are all of the same height.
@@ -208,6 +209,15 @@ it.each([['in the usual list', ['$440', '$420']], ['by an old one', ['$440', OLD
   await act(async () => one(BACK)!.click())
   await settle()
   expect([first(), one(BACK), routeNow().panel]).toEqual(['$470', null, 'search'])
+})
+
+it('whoever goes from an old result to the newest messages is there, not where the conversation was before', async () => {
+  await scrollTo('$470')
+  await openSearch()
+  await press(result(OLD))
+  await act(async () => void conversation().dispatchEvent(new Event(GO_TO_NEWEST))) // as Escape does, or what's sent
+  await settle()
+  expect([location.hash, isInSight('$499')]).toEqual([search, true])
 })
 
 it('the same result again goes there again, in no step of its own', async () => {
