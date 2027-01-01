@@ -90,8 +90,13 @@ describe('requests', () => {
       expect([answer.status, answer.headers.get('cache-control'), answer.headers.get('content-encoding')]).toEqual([404, 'no-store', null])
     })
 
+    it('isn’t what comes when Cloudflare has trouble, so the browser doesn’t try to unpack that', async () => {
+      const answer = await worker.fetch(new Request(`${APP}/assets/sable_wasm_bg-Ab_-1234.wasm`), {...env(), ASSETS: {fetch: async () => new Response('trouble', {status: 503, headers: {'content-type': 'text/plain'}})}})
+      expect([answer.status, answer.headers.get('content-type'), answer.headers.get('content-encoding'), await answer.text()]).toEqual([503, 'text/plain', null, 'trouble'])
+    })
+
     it('is the only file that’s looked for like that', async () => {
-      for (const path of ['/assets/sable_search_worker_bg-Ab_-1234.wasm', '/assets/index-Ab_-1234.js', '/sable_wasm_bg-Ab_-1234.wasm', '/assets/x/sable_wasm_bg-Ab_-1234.wasm']) await ask(path)
+      for (const path of ['/assets/sable_search_worker_bg-Ab_-1234.wasm', '/assets/index-Ab_-1234.js', '/sable_wasm_bg-Ab_-1234.wasm', '/assets/x/sable_wasm_bg-Ab_-1234.wasm', '/x/assets/sable_wasm_bg-Ab_-1234.wasm']) await ask(path)
       expect(asked.filter(({url}) => url.includes('.br'))).toEqual([])
     })
   })
