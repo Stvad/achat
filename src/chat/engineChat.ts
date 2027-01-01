@@ -7,6 +7,7 @@ import {createAround, createCentres, createFinding, idAround, NOT_AROUND, placeA
 import {createArrivals} from './arrivals'
 import {createAssembler} from './assemble'
 import {createAttachments, waitForFile} from './attachments'
+import {createNotified} from './bothEngines'
 import {createBridgedChats} from './bridgedChats'
 import {createCalls} from './calls'
 import {createChanges} from './changes'
@@ -291,14 +292,15 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const room = rooms.find(({room_id}) => room_id === roomId)
     return (room && lastSaid.messageOf(room)?.eventId) ?? null
   }
-  const news = createThreadNews(core, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, tellAgain: reading.tellAgain, wasHeard: reading.wasHeard, saidLast, changed: roomsChanged})
+  const notified = createNotified(core)
+  const news = createThreadNews(core, notified, {since, itemsIn: roomId => open.get(roomId)?.items ?? [], readHere: reading.readHere, tellAgain: reading.tellAgain, wasHeard: reading.wasHeard, saidLast, changed: roomsChanged})
   const lastSaid = createLastSaid(core, () => {
     shownRooms = null
     void changed(undefined, true) // a step may be showing until then
   })
   const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
-  const unreadReactions = createUnreadReactions(core, roomsChanged)
+  const unreadReactions = createUnreadReactions(core, notified, roomsChanged)
   const unsentRooms = createUnsentRooms(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)

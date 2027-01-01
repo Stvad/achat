@@ -3,6 +3,7 @@ import {expect, it, vi} from 'vitest'
 import {EngineError} from '@/engine/engine'
 import type {TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
 import {createAnswers, fuzz} from '@/fuzz.testing'
+import {fakeNextEngine} from './bothEngines.testing'
 import {applyDiffs} from './diffs'
 import {fakeEngine, item} from './engine.testing'
 import {createEngineChat} from './engineChat'
@@ -74,7 +75,7 @@ type Step = (typeof step extends fc.Arbitrary<infer T> ? T : never)
   | {act: 'receipts'; arrive: boolean}
 
 /** A homeserver, and the engine with what it has heard from it (matrix-rust-sdk, `event_cache/caches`, and Sable's `api/timeline.rs` and `inbox.rs`). */
-const createWorld = (mainRead: Record<Room, string | null>) => {
+const createWorld = (engineOf: typeof fakeEngine, mainRead: Record<Room, string | null>) => {
   const {later, answer, answerAll} = createAnswers()
   const all: Said[] = ROOMS.flatMap(room => THREADS[room].map((id, i) => ({id, room, threadId: null, mine: false, at: SINCE - (6 + i) * PACE, wrong: 0, kind: 'answer', locked: false, notifies: false})))
   const deleted = new Set<string>()
@@ -127,7 +128,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
     else act()
   }
 
-  const {engine, emit} = fakeEngine({
+  const made = engineOf({
     account: {setReadReceipts: async () => null},
     notifications: {
       inbox: ({include_read}: {include_read: boolean}) => {
@@ -212,6 +213,7 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
     },
   })
 
+  const {engine, emit} = made
   /** What the engine hears. After too much at once, only the newest, and the room's list starts over. */
   const sync = (keeps = Infinity) => {
     if (!isOnline) return
@@ -247,7 +249,10 @@ const createWorld = (mainRead: Record<Room, string | null>) => {
     sync()
   }
   return {
-    engine, emit, answer, answerAll, all, readUpTo, deleted, engineHas, engineReadUpTo, drawn, counted, marked, readInRoom, read, sync, inThread, indexOf,
+    engine, emit, answer, answerAll, all,
+    /** The next engine reads what notified again before it tells of it. */
+    hasTold: () => !('isReading' in made) || !(made as ReturnType<typeof fakeNextEngine>).isReading(),
+    readUpTo, deleted, engineHas, engineReadUpTo, drawn, counted, marked, readInRoom, read, sync, inThread, indexOf,
     draw: (room: Room) => feeds.get(room)?.items.forEach(({event_id: id, content}) => {
       drawn.ever.add(id!)
       if (content.kind === 'message') {
@@ -283,6 +288,8 @@ const summary = (id: Room) => ({
 })
 
 interface Story {
+  /** Whether it's the engine that achat follows instead of asking it (./bothEngines.ts). */
+  isNext: boolean
   before: Saying[]
   signedInNow: boolean
   /** Which of its messages was read last in the room itself. */
@@ -292,7 +299,7 @@ interface Story {
   looks: boolean
 }
 /** With `isQuick`, everything is answered at once. */
-const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuick: boolean) => {
+const play = async ({isNext, before, signedInNow, mainRead, steps, looks}: Story, isQuick: boolean) => {
   vi.useFakeTimers()
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
@@ -306,7 +313,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
     let clock = SINCE - 4 * PACE
     const replies = () => world.all.filter(({threadId}) => threadId !== null)
     const readIn = {a: null as string | null, b: null as string | null}
-    const world = createWorld(readIn)
+    const world = createWorld(isNext ? fakeNextEngine : fakeEngine, readIn)
     before.forEach(say)
     ROOMS.forEach(room => { readIn[room] = world.all.filter(one => one.room === room)[mainRead[room] ?? -1]?.id ?? null })
     world.sync(signedInNow ? 3 : Infinity)
@@ -458,7 +465,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
           const isRead = [world.readUpTo, readHere].some(by => world.indexOf(by.get(threadId)) >= world.indexOf(id)) || world.inThread(threadId).some(one => one.mine && world.indexOf(one.id) > world.indexOf(id))
           return !mine && notifies && !isRead && at > SINCE && world.engineHas.has(id) && !world.deleted.has(id)
         })
-        if (waits) expect(chat.threads.news(room).find(one => one.threadId === threadId)?.notifying, `it says that all in ${threadId} is counted`).toBeGreaterThan(0)
+        if (waits && world.hasTold()) expect(chat.threads.news(room).find(one => one.threadId === threadId)?.notifying, `it says that all in ${threadId} is counted`).toBeGreaterThan(0)
       }
     }
 
@@ -577,7 +584,7 @@ const play = async ({before, signedInNow, mainRead, steps, looks}: Story, isQuic
 
 const readUpTo = fc.option(fc.nat(6))
 fuzz('what’s new in a thread is what others said there after what was read last, here or elsewhere', 100, fc.asyncProperty(fc.record({
-  before: fc.array(saying, {maxLength: 7}), signedInNow: fc.boolean(), mainRead: fc.record({a: readUpTo, b: readUpTo}), steps: fc.array(step, {maxLength: 40}), looks: fc.boolean(),
+  before: fc.array(saying, {maxLength: 7}), signedInNow: fc.boolean(), mainRead: fc.record({a: readUpTo, b: readUpTo}), steps: fc.array(step, {maxLength: 40}), looks: fc.boolean(), isNext: fc.boolean(),
 }), story => play(story, false)))
 
 /** Nearly all in one thread, and more of what can come between an answer and what's counted. */
@@ -592,7 +599,7 @@ fuzz('no answer is hidden behind what a program says in passing', 200, fc.asyncP
     {weight: 1, arbitrary: lists}, {weight: 1, arbitrary: wait},
     {weight: 3, arbitrary: fc.record({act: fc.constant('away' as const), said: fc.array(passing, {minLength: 1, maxLength: 4}), keeps: fc.constantFrom(1, 2)})},
     {weight: 1, arbitrary: fc.record({act: fc.constant('receipts' as const), arrive: fc.boolean()})},
-  ), {maxLength: 10}), looks: fc.boolean(),
+  ), {maxLength: 10}), looks: fc.boolean(), isNext: fc.boolean(),
 }), story => play(story, true)))
 
 /** In the thread of a room that nobody opens. What's known of it notifies, or is the last that the server lists. */
@@ -607,7 +614,7 @@ fuzz('a room can be marked as read without opening it, whatever the clocks say',
     {weight: 5, arbitrary: unseen}, {weight: 1, arbitrary: fc.record({act: fc.constant('markAllRead' as const), room: inB})},
     {weight: 1, arbitrary: fc.record({act: fc.constant('readElsewhere' as const), room: inB, thread: fc.constant(1)})},
     {weight: 1, arbitrary: fc.record({act: fc.constant('answer' as const), pick: fc.nat(5), ok: fc.boolean()})}, {weight: 1, arbitrary: wait},
-  ), {maxLength: 8}), looks: fc.constant(false),
+  ), {maxLength: 8}), looks: fc.constant(false), isNext: fc.boolean(),
 }), story => play(story, false)))
 
 it('can be marked as read again when the server didn’t hear of it, though an older reply looks as if it hadn’t been read (issue #429)', () => play({"before":[{"act":"say","room":"a","thread":2,"mine":false,"kind":"answer","locked":false,"notifies":false,"alsoSteps":false,"wrong":0},{"act":"say","room":"a","thread":1,"mine":false,"kind":"answer","locked":false,"notifies":false,"alsoSteps":false,"wrong":0}],"signedInNow":false,"mainRead":{"a":0,"b":null},"steps":[{"act":"leave"},{"act":"say","room":"a","thread":2,"mine":true,"kind":"answer","locked":false,"notifies":false,"alsoSteps":false,"wrong":0},{"act":"say","room":"a","thread":2,"mine":false,"kind":"answer","locked":false,"notifies":false,"alsoSteps":false,"wrong":-25},{"act":"answerAll"},{"act":"markAllRead","room":"a"},{"act":"answer","pick":2,"ok":false}],"looks":false} as never, false))

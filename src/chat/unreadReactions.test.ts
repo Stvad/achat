@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
+import {createNotified} from './bothEngines'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createUnreadReactions} from './unreadReactions'
@@ -33,7 +34,7 @@ const start = (reactions: unknown[], {quiet = [], calls = [], notify = 'all'}: {
     },
   })
   const changed = vi.fn()
-  const unread = createUnreadReactions({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, changed)
+  const unread = createUnreadReactions({engine, userId: '@me:x', onDispose: () => {}} as unknown as ChatCore, createNotified({engine, onDispose: () => {}}), changed)
   /** The engine lists the room anew. */
   const list = (...counts: Counts) => {
     now = counts

@@ -1,5 +1,6 @@
 import type {TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Drafts, Message, ThreadEnd, ThreadPage, ThreadSummary} from './api'
+import {listThreads, type Roots} from './bothEngines'
 import type {ChatCore} from './core'
 import {didFail, isLocked, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {ANSWER_MS, askForThread} from './lockedReplies'
@@ -101,7 +102,6 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
   marking: () => MarkRead
   readHere: (roomId: string, threadId: string) => ReadUpTo | undefined
 }): Omit<ChatApi['threads'], keyof Limited> => {
-  const {timeline} = engine.rpc
   const toStart = (roomId: string, item: TimelineItemView): Message[] => {
     const own = toMessage(item, roomId, userId) ?? toDeleted(item, roomId, userId)
     const {num_replies: replies = 0, latest_timestamp: lastAt} = item.thread_summary ?? {}
@@ -110,10 +110,9 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     return [{...own, replyTo: null, linked: [], seenBy: [], read: null, isChanging: false, thread: {replies, lastAt: possibleTime(lastAt ?? item.timestamp), unread, mayBeFewer, failed: false, people: [], last: null}}]
   }
   const newsIn = (roomId: string, threadId?: string) => (threadId === undefined ? news.inRoom(roomId) : news.of(roomId, threadId))
-  const pageFrom = async (roomId: string, from: string | null): Promise<ThreadPage> => {
-    const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from})
-    news.learnListed(roomId, roots, from === null && next === null)
-    return {threads: roots.flatMap(item => toStart(roomId, item)), more: next === null || next === from ? null : () => pageFrom(roomId, next)}
+  const toPage = (roomId: string, {roots, more}: Roots, areAll: boolean): ThreadPage => {
+    news.learnListed(roomId, roots, areAll)
+    return {threads: roots.flatMap(item => toStart(roomId, item)), more: more && (async () => toPage(roomId, await more(), false))}
   }
   /** Until somebody asks which thread a message is in that can't be decrypted, it shows in the room. So whoever marks all of the
    *  room as read means those at its end too, though none of them has been counted. Not if another reply may come before it that
@@ -153,7 +152,10 @@ export const createThreadList = ({engine, userId}: ChatCore, news: ThreadNews, {
     settled: news.settled,
     news: roomId => news.newest(roomId),
     failed: roomId => itemsIn(roomId).some(item => repliesTo(item) !== null && didFail(item)),
-    list: roomId => pageFrom(roomId, null),
+    list: async roomId => {
+      const first = await listThreads(engine, roomId)
+      return toPage(roomId, first, first.more === null)
+    },
     markAllRead: async roomId => {
       const [counted, markRead] = [news.newest(roomId), marking()]
       await Promise.all([...counted.map(({threadId, eventId, at}) => markRead(roomId, threadId, {eventId, at})), markLocked(roomId, new Map(counted.map(({threadId, eventId}) => [threadId, eventId])), markRead)])

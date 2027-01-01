@@ -1,6 +1,7 @@
 import {EngineError} from '@/engine/engine'
 import type {InboxItemView, ThreadReadDiagnostics, TimelineItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
+import {listThreads, type Notified} from './bothEngines'
 import {sentAt, type ChatCore} from './core'
 import {fewAtOnce} from './fewAtOnce'
 import {isInPassing, isLocked, isMessage, repliesTo} from './message'
@@ -82,7 +83,6 @@ export const createThreadsSince = ({engine}: ChatCore, deviceId: string): Thread
   }
 }
 
-const MOST_NOTIFIED = 500
 const RECOUNT_MS = 10_000
 /** Five minutes, in recounts. */
 const LONGEST_WAIT = 30
@@ -116,7 +116,7 @@ const sameKeys = (one: Known, other: Known) => one.size === other.size && [...on
  * Counts what's new in threads, for the room list and for each thread. The engine's counts for a room leave
  * threads out, and it counts in a thread only once the server knows how far you've read there.
  */
-export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tellAgain, wasHeard, saidLast, changed}: {
+export const createThreadNews = (core: ChatCore, notifications: Notified, {since, itemsIn, readHere, tellAgain, wasHeard, saidLast, changed}: {
   since: ThreadsSince
   /** What a room has loaded at this moment, without gaps up to the newest message. Nothing if it isn't open. */
   itemsIn: (roomId: string) => readonly TimelineItemView[]
@@ -129,7 +129,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   saidLast: (roomId: string) => string | null
   changed: (roomId: string) => void
 }) => {
-  const {timeline, notifications} = core.engine.rpc
+  const {timeline} = core.engine.rpc
   /** By room: what the engine would notify about, what was loaded at some time, and by thread the last one the server listed. */
   const [notified, loaded, listed] = [new Map<string, Known>(), new Map<string, Known>(), new Map<string, Known>()]
   const deleted = new Set<string>()
@@ -308,8 +308,8 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   const unlisted = new Map<string, {failures: number; wait: number}>()
   const withinLimit = fewAtOnce(Infinity, LIST_MS)
   const lookFurther = (roomId: string, failures = 0): Promise<void> => withinLimit(async () => {
-    const {roots, next_batch: next} = await timeline.listThreads({room_id: roomId, from: null})
-    learnListed(roomId, roots, next === null) // also when it comes after it was given up
+    const {roots, more} = await listThreads(core.engine, roomId)
+    learnListed(roomId, roots, more === null) // also when it comes after it was given up
   }).catch(error => {
     if (error instanceof EngineError && error.retryAfterMs) quietUntil = Date.now() + error.retryAfterMs
     unlisted.set(roomId, {failures: failures + 1, wait: Math.min(2 ** failures, LONGEST_WAIT)})
@@ -359,9 +359,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
   }
 
   const readInbox = async () => {
-    // Those the engine takes for unread by themselves too, or many read ones could leave no place for them.
-    const found = await Promise.all([true, false].map(include_read => notifications.inbox({filter: 'threads', include_read, limit: MOST_NOTIFIED})))
-    const items = found.flatMap(page => page.items)
+    const items = await notifications.inThreads()
     const others = Map.groupBy(items.filter(({sender}) => sender !== core.userId), ({room_id}) => room_id)
     // Those that had some before too: the last one may have been deleted.
     for (const roomId of new Set([...notified.keys(), ...others.keys()])) {
@@ -402,7 +400,7 @@ export const createThreadNews = (core: ChatCore, {since, itemsIn, readHere, tell
     })
     if (!hasInbox && !inboxAsked) refreshInbox()
   }
-  const stopListening = core.engine.onEvent(event => event.type === 'inbox_changed' && refreshInbox())
+  const stopListening = notifications.onChange(refreshInbox)
   const recounting = setInterval(recount, RECOUNT_MS)
   document.addEventListener('visibilitychange', recount)
   refreshInbox()

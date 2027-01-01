@@ -1,6 +1,7 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import {REACTS_TO} from '../../shared/reactions'
 import type {RoomSummary} from './api'
+import type {Notified} from './bothEngines'
 import {NOTICES} from './calls'
 import {sentAt, type ChatCore} from './core'
 import {fieldsOf, isRedacted, type Raw} from './raw'
@@ -38,8 +39,8 @@ const besides = ({unread, notifying, highlight}: {unread: number; notifying: num
  *
  * A number too high is harmless, but one too low hides a message or a call. So only what's known to be a reaction that notified is taken off.
  */
-export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, changed: () => void) => {
-  const {timeline, notifications} = engine.rpc
+export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, notifications: Notified, changed: () => void) => {
+  const {timeline} = engine.rpc
   /** By room, as the engine listed it last. While that's being looked at, `found` is from before. */
   const rooms = new Map<string, {view: RoomListItemView; found: Found; isSettled: boolean}>()
   /** Somebody asked about these, and wasn't told for sure. */
@@ -52,9 +53,9 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     const everyReaction = await eventsIn(roomId, 'm.reaction')
     const reactions = everyReaction.filter(event => !isRedacted(event) && fieldsOf(event.content)[REACTS_TO] === userId)
     if (!reactions.length) return {...NOTHING, isSure: true}
-    const [{items}, {main}, ...callsByType] = await Promise.all([
+    const [items, {main}, ...callsByType] = await Promise.all([
       // Whoever reacts can't know whether that notifies here: it's turned off, or was then.
-      notifications.inbox({filter: 'all', include_read: true, limit: MOST, room_id: roomId}), timeline.unreadDiagnostics({room_id: roomId, thread_roots: []}),
+      notifications.inRoom(roomId), timeline.unreadDiagnostics({room_id: roomId, thread_roots: []}),
       ...CALLS.map(type => eventsIn(roomId, type)),
     ])
     const notified = new Set<unknown>(items.map(({event_id: id}) => id))
@@ -97,7 +98,7 @@ export const createUnreadReactions = ({engine, userId, onDispose}: ChatCore, cha
     return mine
   }
   // The engine can note what notified a moment after it has counted it.
-  onDispose(engine.onEvent(({type}) => { if (type === 'inbox_changed') for (const {view} of [...rooms.values()]) lookAt(view) }))
+  onDispose(notifications.onChange(() => { for (const {view} of [...rooms.values()]) lookAt(view) }))
 
   /** The same object each time, or everything would be drawn again. */
   const summaries = new WeakMap<RoomSummary, {found: Found; without: RoomSummary}>()
