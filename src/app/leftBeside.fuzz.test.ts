@@ -6,7 +6,7 @@ import {createAddresses} from './addresses.testing'
 import type {Layers} from './extensions/layers'
 import {leaveSide, wayBack} from './leave'
 import {keepBeside} from './leftBeside'
-import {aroundHref, panelHref, readRoute, roomHref, roomListHref, routeNow, screenHref, threadHref} from './route'
+import {aroundHref, arrivedHref, goInstead, hasComeBack, panelHref, readRoute, roomHref, roomListHref, routeNow, screenHref, threadHref} from './route'
 
 const window_ = vi.hoisted(() => ({isWide: true, listeners: new Set<() => void>()}))
 vi.mock('./beside', () => ({hasRoomBeside: () => window_.isWide, watchRoomBeside: (listener: () => void) => (window_.listeners.add(listener), () => window_.listeners.delete(listener))}))
@@ -15,6 +15,7 @@ const ROOMS = ['!a:x', '!b:x', '!c:x']
 const room = fc.constantFrom(...ROOMS)
 const step = fc.oneof(
   {weight: 4, arbitrary: fc.record({do: fc.constant('link' as const), room})},
+  {weight: 2, arbitrary: fc.record({do: fc.constant('notification' as const), room, isEarly: fc.boolean()})},
   {weight: 3, arbitrary: fc.record({do: fc.constant('thread' as const), id: fc.constantFrom('$1', '$2')})},
   {weight: 3, arbitrary: fc.record({do: fc.constant('page' as const), id: fc.constantFrom('about', 'photo')})},
   {weight: 2, arbitrary: fc.record({do: fc.constantFrom('close' as const, 'closeAll' as const)})},
@@ -50,6 +51,12 @@ fuzz('each conversation has beside it what it had when somebody left it, and eac
       const isComing = roomId !== one.room
       expect(now()).toBe(isComing && window_.isWide ? had.get(one.room) ?? roomHref(one.room) : roomHref(one.room))
       if (isComing) expect(addresses.all(), 'one entry for one link').toEqual([...before, location.hash])
+    } else if (one.do === 'notification') {
+      addresses.open(arrivedHref(one.room, '$m'), one.isEarly)
+      goInstead(roomHref(one.room))
+      const left = roomId !== one.room && window_.isWide ? had.get(one.room) : undefined
+      expect([now(), hasComeBack()]).toEqual([left ?? roomHref(one.room), left !== undefined && left !== roomHref(one.room)])
+      expect(addresses.all()).toEqual([...before, location.hash])
     } else if (one.do === 'thread' && isIn) addresses.open(threadHref(roomId, one.id))
     else if (one.do === 'page' && isIn) addresses.open(panelHref(roomId, one.id, undefined, threadId))
     else if (one.do === 'older' && isIn) addresses.open(aroundHref(location.hash, '$old'))
@@ -59,12 +66,16 @@ fuzz('each conversation has beside it what it had when somebody left it, and eac
       expect(addresses.all().length).toBeLessThanOrEqual(before.length)
     } else if (one.do === 'close' && isIn && (panel ?? threadId) !== null) {
       const way = wayBack(roomId, threadId, around)
+      /** Under the page is a thread that only came back. It would cover the conversation now. */
+      const wasUnused = !window_.isWide && (hasComeBack() || addresses.isBackUnder())
       void (panel === null ? way.fromThread() : way.fromPanel())
-      expect(readRoute(location.hash)).toMatchObject(panel === null ? {roomId, threadId: null} : {roomId, threadId, panel: null}) // a thread can lead back to the page it was opened from
+      expect(readRoute(location.hash)).toMatchObject(panel === null ? {roomId, threadId: null} : {roomId, threadId: wasUnused ? null : threadId, panel: null}) // a thread can lead back to the page it was opened from
       expect(addresses.all().length).toBeLessThanOrEqual(before.length)
     } else if (one.do === 'back' && before.length > 1) {
       addresses.back()
-      expect(addresses.all()).toEqual(before.slice(0, -1))
+      const [last, ...others] = addresses.all().toReversed()
+      expect(others.toReversed()).toEqual(before.slice(0, -2))
+      if (window_.isWide || (readRoute(last).panel ?? readRoute(last).threadId) !== null) expect(last).toBe(before.at(-2))
     } else if (one.do === 'resize') {
       window_.isWide = !window_.isWide
       window_.listeners.forEach(listener => listener())
@@ -75,6 +86,7 @@ fuzz('each conversation has beside it what it had when somebody left it, and eac
       end = start()
     }
     look()
+    expect(!window_.isWide && hasComeBack(), 'nothing that came back covers a conversation').toBe(false)
   }
   end()
 }))

@@ -160,7 +160,7 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
-  // Before anything is drawn, or a conversation would show first without what was beside it.
+  // Before any part of it listens for the width of the window, or what came back would cover a conversation for a moment once that gets narrow.
   useLayoutEffect(() => keepBeside({chat, layers: extensions.layers, userId: session.user_id}), [chat, extensions, session])
   useEffect(() => {
     const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat), passOnArrivals(extensions.contributed, chat, session.user_id)]

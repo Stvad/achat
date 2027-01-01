@@ -18,17 +18,15 @@ export const createAddresses = () => {
     at = 0
     show()
     tell()
-    note()
   }
-  /** As a click on a link. */
-  const open = (href: string) => {
+  /** As a click on a link. With `isEarly` the browser hasn't told of it yet. */
+  const open = (href: string, isEarly = false) => {
     note()
     if (href === location.hash) return
     entries = [...entries.slice(0, at + 1), {href, state: null}]
     at++
     show()
-    tell()
-    note()
+    if (!isEarly) tell()
   }
   const back = () => {
     note()
@@ -36,12 +34,13 @@ export const createAddresses = () => {
     at--
     show()
     tell()
-    note()
   }
   const all = () => {
     note()
     return entries.slice(0, at + 1).map(({href}) => href)
   }
+  /** Whether what the entry before this one shows came back by itself. */
+  const isBackUnder = () => (entries[at - 1]?.state as {cameBack?: boolean} | undefined)?.cameBack === true
   vi.spyOn(history, 'back').mockImplementation(back)
-  return {start, open, back, all}
+  return {start, open, back, all, isBackUnder}
 }

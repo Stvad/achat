@@ -10,14 +10,25 @@ import {AppProvider, composersOf} from './context'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
+import {leaveScreen} from './leave'
 import {keepBeside} from './leftBeside'
 import {RoomView} from './RoomView'
-import {panelHref, readRoute, roomHref, roomListHref, threadHref, THREADS, useRoute, writeHref} from './route'
-import {conversationAt, focusAt, takeFocus} from './shortcuts/focus'
+import {hasComeBack, panelHref, readRoute, roomHref, roomListHref, screenHref, threadHref, THREADS, useRoute, writeHref} from './route'
+import {conversationAt, focusAt, noteUse, takeFocus} from './shortcuts/focus'
 
 // Where the cursor is, and what's drawn, when a conversation opens with what was beside it. What comes back and when is in leftBeside.test.ts.
 
-vi.mock('./beside', () => ({hasRoomBeside: () => true, useRoomBeside: () => true, watchRoomBeside: () => () => {}, hasListBeside: () => true}))
+const window_ = vi.hoisted(() => ({isWide: true, listeners: new Set<() => void>()}))
+vi.mock('./beside', async () => {
+  const {useSyncExternalStore} = await import('react')
+  const [watchRoomBeside, hasRoomBeside] = [(listener: () => void) => (window_.listeners.add(listener), () => void window_.listeners.delete(listener)), () => window_.isWide]
+  return {hasRoomBeside, useRoomBeside: () => useSyncExternalStore(watchRoomBeside, hasRoomBeside), watchRoomBeside, hasListBeside: () => true}
+})
+const resize = (isWide: boolean) => {
+  window_.isWide = isWide
+  // The page can be drawn between two of them.
+  window_.listeners.forEach(listener => flushSync(listener))
+}
 vi.mock('./Conversation', () => ({Conversation: ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}))
 
 const [LAKE, WORK] = ['!lake:x', '!work:x']
@@ -55,6 +66,9 @@ beforeEach(() => {
   localStorage.clear()
   drawn = []
   mayWrite = true
+  window_.isWide = true
+  addEventListener('focusin', noteUse)
+  addEventListener('pointerdown', noteUse, true)
   addresses.start(roomListHref)
   chat = chatOf(null)
   end = keepBeside({chat, layers, userId: '@me:x'})
@@ -63,6 +77,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   takeFocus()
+  removeEventListener('focusin', noteUse)
+  removeEventListener('pointerdown', noteUse, true)
   root.unmount()
   page.remove()
   end()
@@ -132,4 +148,43 @@ it('whoever opens a thread or a search has the cursor there, as before', async (
   await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe('thread'))
   ;(document.activeElement as HTMLElement).blur()
   expect(placeOf(conversationAt(null))).toBe('thread')
+})
+
+it.each([['a click', 'thread'], ['nothing', 'conversation']])('after Settings the cursor is where somebody was: with %s in the thread that came back, in the %s', async (used, where) => {
+  leaveWith(thread)
+  open(lake)
+  if (used === 'a click') page.querySelector<HTMLElement>('.thread textarea')!.focus()
+  open(screenHref('settings'))
+  expect(page.querySelector('.room')).toBeNull()
+  flushSync(() => leaveScreen(true))
+  await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe(where))
+  ;(document.activeElement as HTMLElement).blur()
+  expect(placeOf(conversationAt(null)), 'and so for letters typed without it').toBe(where)
+})
+
+it('a page that came back counts as used once it’s pressed, not when it takes the focus by itself', () => {
+  leaveWith(panelHref(LAKE, 'search'))
+  open(lake)
+  expect(hasComeBack()).toBe(true)
+  page.querySelector('.panel input')!.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))
+  expect(hasComeBack()).toBe(false)
+})
+
+/** What waits for the message that “Reply” in a notification was about, in the conversation and in the thread. */
+const waiting = () => [composersOf(chat), composersOf(chat).in('$t')].map(composers => composers.read(LAKE).answers)
+it('an answer that was begun goes on when the window gets narrow, and what came back is out of its way', async () => {
+  leaveWith(thread)
+  open(writeHref(LAKE, null, '$m'))
+  await vi.waitFor(() => expect(waiting()).toEqual(['$m', null]))
+  resize(false)
+  expect([location.hash, waiting()[0], placeOf(document.activeElement)]).toEqual([lake, '$m', 'conversation'])
+  open(thread)
+  expect(waiting()[0], 'until something covers it').toBeNull()
+})
+
+it('an answer in a thread ends with that', async () => {
+  open(writeHref(LAKE, '$t', '$m'))
+  await vi.waitFor(() => expect(waiting()).toEqual([null, '$m']))
+  open(lake)
+  expect(waiting()).toEqual([null, null])
 })

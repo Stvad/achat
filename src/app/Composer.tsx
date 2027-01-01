@@ -42,7 +42,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   // Beside the room there are two, and someone who opened a thread wants this one. Not if it came back with the room.
   useEffect(() => {
     const isMeant = !startedCovered.current && (hasComeBack() ? null : routeNow().threadId) === here && takeFocus()
-    if (isMeant || (inThread && isThreadForWriting() && !hasComeBack())) box.current?.focus({preventScroll: true})
+    if (isMeant || (inThread && isThreadForWriting())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)

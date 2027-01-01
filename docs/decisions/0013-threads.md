@@ -27,14 +27,13 @@ What's said in a thread shows only in the thread, apart from the start of its la
 **What's open beside a conversation stays there** (1 January 2027, asked for by the owner). Where there's space for something beside the conversation, each one remembers what that was: a thread, the list of threads, or another page that shows there, such as "About". Whoever goes elsewhere and comes back in any way finds it again, also after achat was closed.
 
 - **Only closing it there ends that**, with its button, the icon, the back button, or a link that leads elsewhere in the same conversation, such as a search result ([#493](https://github.com/Stvad/achat/issues/493)). In a narrow window nothing is noted: there a thread is in the way, and closing it only says that somebody wants to see the conversation. So it's back once the window is wide.
-- **In a narrow window, and so on a phone, it doesn't come back,** because it would cover the conversation.
-- **The address still says what's open.** What was there is put into the address as somebody arrives (`withLeftBeside` in `src/app/route.ts`), before anything is drawn. So there's one step in the history for each thing somebody did. Going back shows what the address said then.
+- **Nothing that came back covers a conversation.** It doesn't come back in a narrow window, and so on a phone, and it goes when the window gets narrow. One that somebody has used since stays, as one they opened.
+- **The address still says what's open.** What was there is put into the address as somebody arrives (`withLeftBeside` in `src/app/route.ts`), before anything is drawn. So there's one step in the history for each thing somebody did, and going back shows what was there then.
 - **A link to a message, and a notification, go there,** with what was open beside it. If they lead into a thread, that one is open from then on.
-- **The cursor is for the conversation,** not for what came back. So are letters typed without a cursor.
+- **The cursor is for the conversation,** until somebody uses what came back. So are letters typed without a cursor. Otherwise words for everybody could go into a thread, or the other way round.
 - **It counts as open:** what's new in the thread is read once it's in sight and somebody is there.
 - **Without it** the conversation opens if nothing but a deleted message is left of the thread, if the page's extension is off, or if it's an invitation by now. After a start, a thread's messages come a moment later, so one that's gone closes then. A page of a room's own extension isn't back after a start, because that extension starts only when the room opens.
 - **Kept on this device only** (`src/app/leftBeside.ts`), for the last 200 conversations, and forgotten on signing out.
-- **Not slower:** achat keeps the last five conversations and threads up to date, and a thread beside each would have left room for two. Measured with four conversations in turn on a computer: 199 ms instead of 15 to go back to one. So one thread of each doesn't count, and it's 16 ms.
 
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 

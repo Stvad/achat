@@ -1,4 +1,5 @@
 import {useMemo, useSyncExternalStore} from 'react'
+import {SECOND_TAP_MS} from './settled'
 
 // The room lives in the hash, so the phone's back button returns to the room list and no
 // room id is ever sent to the host serving the app.
@@ -109,9 +110,9 @@ const keepAround = (from: string, to: string): string => {
 type LeftBeside = (roomId: string) => string | null
 let leftBeside: LeftBeside = () => null
 /** Returns what ends it. */
-export const findLeftBeside = (find: LeftBeside) => {
+export const provideLeftBeside = (find: LeftBeside) => {
   leftBeside = find
-  return () => { if (leftBeside === find) leftBeside = () => null }
+  return () => { leftBeside = () => null }
 }
 /** Whoever comes to a conversation from elsewhere finds beside it what was there when they left, though no link says so. In the conversation
  *  itself, the same link closes that. */
@@ -125,38 +126,52 @@ const withLeftBeside = (from: string, to: string): string => {
 interface Place {
   /** The address that going back leads to, if this one was opened from another. */
   before?: string
-  /** What's beside the conversation came back with it. Nobody has just asked for it, so the focus isn't for that. */
+  /** What's beside the conversation came back with it, and nobody has used it since. So the focus isn't for that. */
   cameBack?: boolean
 }
-let current = location.hash
 if (history.state === null) history.replaceState({} satisfies Place, '')
+/** As it was when the browser told of it last. */
+let current = {href: location.hash, cameBack: (history.state as Place).cameBack === true, since: -Infinity}
+const isSameBeside = (one: string, other: string) => aroundHref(one, null) === aroundHref(other, null)
+/** What becomes of an address that the browser hasn't told of yet. */
+const arriving = (): {href: string; cameBack: boolean} => {
+  const asked = keepAround(current.href, location.hash)
+  const href = withLeftBeside(current.href, asked)
+  return {href, cameBack: href !== asked || (current.cameBack && isSameBeside(current.href, href))}
+}
 /** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
+const placeNow = (): Place => (history.state as Place | null) ?? {before: current.href, cameBack: arriving().cameBack}
 const noteWhereFrom = () => {
-  if (history.state === null) history.replaceState({before: current, cameBack: hasComeBack()} satisfies Place, '', hrefNow())
-  current = location.hash
+  if (history.state === null) history.replaceState(placeNow(), '', hrefNow())
+  const href = location.hash
+  current = {href, cameBack: hasComeBack(), since: href === current.href ? current.since : performance.now()}
 }
 addEventListener('hashchange', noteWhereFrom)
 /** Where someone is. A new address counts at once, before the browser tells of it. */
-export const hrefNow = (): string => (history.state === null ? withLeftBeside(current, keepAround(current, location.hash)) : location.hash)
-export const hasComeBack = (): boolean => (history.state === null ? hrefNow() !== keepAround(current, location.hash) : (history.state as Place).cameBack === true)
+export const hrefNow = (): string => (history.state === null ? arriving().href : location.hash)
 export const routeNow = (): Route => readRoute(hrefNow())
+export const hasComeBack = (): boolean => placeNow().cameBack === true
+/** Then a click or Enter can be the second half of the one that led here, and the same link would close what came back. */
+export const hasJustComeBack = (timeStamp: number) => hasComeBack() && timeStamp - current.since < SECOND_TAP_MS
+/** Somebody does something in what came back. From then on it's as if they had opened it. */
+export const takeLeftBeside = () => {
+  if (!hasComeBack()) return
+  history.replaceState({...placeNow(), cameBack: false} satisfies Place, '', hrefNow())
+  current.cameBack = false
+}
 /** Where the browser's back button leads from here. */
-export const hrefBefore = (): string => (history.state as Place | null)?.before ?? ''
+export const hrefBefore = (): string => placeNow().before ?? ''
 export const routeBefore = (): Route => readRoute(hrefBefore())
-const isSameBeside = (one: Route, other: Route) => one.roomId === other.roomId && one.threadId === other.threadId && one.panel === other.panel && one.argument === other.argument
 const replaceFrom = (from: string, href: string) => {
   const to = withLeftBeside(from, href)
-  const cameBack = to !== href || (hasComeBack() && isSameBeside(routeNow(), readRoute(to)))
-  history.replaceState(history.state && {...history.state as Place, cameBack} satisfies Place, '', to)
+  const cameBack = to !== href || (hasComeBack() && isSameBeside(hrefNow(), to))
+  history.replaceState({...placeNow(), cameBack} satisfies Place, '', to)
   dispatchEvent(new HashChangeEvent('hashchange'))
 }
 /** As `goInstead`, but to the newest messages also where that opens over an older place. */
 export const goExactly = (href: string) => replaceFrom(leadsOn(routeNow()) ? hrefBefore() : hrefNow(), href) // one that leads on is no place to come from
 /** As if somebody had just come to the conversation that they're in. */
-export const comeAgain = () => {
-  const href = hrefNow()
-  if (withLeftBeside(roomListHref, href) !== href) replaceFrom(roomListHref, href)
-}
+export const comeAgain = () => replaceFrom(roomListHref, hrefNow())
 /** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
 export const goInstead = (href: string) => goExactly(keepAround(hrefNow(), href))
 

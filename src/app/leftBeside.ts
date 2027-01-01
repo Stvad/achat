@@ -3,7 +3,7 @@ import {createKeptIds, forgetKeptIds} from '@/chat/keptIds'
 import {hasRoomBeside, watchRoomBeside} from './beside'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
-import {aroundHref, comeAgain, findLeftBeside, goExactly, hasComeBack, panelHref, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
+import {aroundHref, comeAgain, goExactly, hasComeBack, hrefNow, panelHref, provideLeftBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
 
 const KIND = 'achat.beside'
 /** For signing out. */
@@ -33,38 +33,42 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
     if (!left || room?.invited || (!room && chat.ready())) return null
     const {threadId, panel, argument} = readRoute(left)
     const thread = threadId !== null && !isGone(roomId, threadId) ? threadId : null
-    const page = panel !== null && pageOf(roomId, panel)?.beside ? {panel, argument} : {panel: null, argument: null}
-    return thread === null && page.panel === null ? null : hrefOf(roomId, {threadId: thread, ...page})
+    const page = panel !== null && pageOf(roomId, panel)?.beside ? panel : null
+    return thread === null && page === null ? null : hrefOf(roomId, {threadId: thread, panel: page, argument})
   }
 
   const note = () => {
-    const route = routeNow()
-    const {roomId, threadId, panel} = route
-    if (roomId === null || !hasRoomBeside()) return
-    const before = kept.all().filter(isOf(roomId))
+    const {roomId, around, threadId, panel} = routeNow()
+    if (roomId === null) return
     const isNothing = threadId === null && panel === null
-    /** Nothing says that it was closed if it couldn't come back, such as before its extension has started. An address that leads on has no page either. */
-    const isMissing = (page: string | null) => page !== null && !pageOf(roomId, page)
-    if (isNothing ? before.some(href => isMissing(readRoute(href).panel)) : panel !== null && !pageOf(roomId, panel)?.beside) return
+    if (!hasRoomBeside()) {
+      // Nobody has used it, and now it would cover the conversation.
+      if (!isNothing && hasComeBack()) goExactly(aroundHref(roomHref(roomId), around))
+      return
+    }
+    // It covers everything, or leads on.
+    if (panel !== null && !pageOf(roomId, panel)?.beside) return
+    const before = kept.all().filter(isOf(roomId))
+    /** It couldn't come back yet, such as before its extension has started. Then nothing says that it was closed. */
+    const isWaiting = (isNothing && !chat.room(roomId)) || before.map(readRoute).some(left =>
+      left.panel !== null && !pageOf(roomId, left.panel) && (isNothing || (hasComeBack() && panel === null && left.threadId === threadId)))
+    if (isWaiting) return
     kept.remove(before)
     if (isNothing) return
-    kept.add(hrefOf(roomId, route))
+    kept.add(aroundHref(hrefNow(), null))
     kept.remove(kept.all().slice(0, -MOST))
   }
   /** After a start, a thread comes back before its messages. */
   const closeIfGone = () => {
     const {roomId, around, threadId, panel, argument} = routeNow()
     if (roomId === null || threadId === null || !hasComeBack() || !isGone(roomId, threadId)) return
-    goExactly(aroundHref(panel === null ? roomHref(roomId) : hrefOf(roomId, {threadId: null, panel, argument}), around))
-  }
-  const comeBack = () => {
-    comeAgain()
-    note()
+    goExactly(aroundHref(hrefOf(roomId, {threadId: null, panel, argument}), around))
   }
 
-  const endings = [findLeftBeside(find), watchRoomBeside(comeBack), chat.subscribe(closeIfGone)]
+  const resized = () => (hasRoomBeside() ? comeAgain() : note())
+  const endings = [provideLeftBeside(find), watchRoomBeside(resized), chat.subscribe(closeIfGone)]
   addEventListener('hashchange', note)
-  comeBack()
+  resized()
   return () => {
     removeEventListener('hashchange', note)
     endings.forEach(end => end())

@@ -33,6 +33,6 @@ Now the room shows the messages around that one, and loads more in both directio
 - “↓ Back” goes by the one message that was at the top. If that was deleted meanwhile, it leads to the first unread message or the end, like ↓. Quotes followed before that, within the usual list, have no way back any more. If the usual list has started over after a long time without a connection, it shows the same messages as an older place.
 - Reactions that came long after a message can be missing on messages that scrolling adds.
 - A message only a little farther back than what's loaded opens this way too. Telling the two apart would need a request.
-- Older places count among the five rooms and threads that stay up to date (one thread of each room doesn't), so after several jumps, opening another room asks the server again.
+- Older places count among the five rooms and threads that stay up to date, so after several jumps, opening another room asks the server again.
 - If the server has a fault, the message isn't found, though it may be there. achat doesn't load everything in between instead.
 - Without a connection, only what the device has saved can be found, by going back through it.

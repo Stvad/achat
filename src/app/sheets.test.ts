@@ -1,5 +1,5 @@
 import {expect, it, onTestFinished, vi} from 'vitest'
-import {findLeftBeside, roomHref, threadHref} from './route'
+import {provideLeftBeside, roomHref, threadHref} from './route'
 import {createSheets} from './sheets'
 
 it('closes only the sheet that says it has closed, not the one that has taken its place', () => {
@@ -19,7 +19,7 @@ it('closes only the sheet that says it has closed, not the one that has taken it
 })
 
 it('keeps what an action shows at once in the conversation it goes to, also if something comes back beside that', () => {
-  onTestFinished(findLeftBeside(() => threadHref('!r:x', '$t')))
+  onTestFinished(provideLeftBeside(() => threadHref('!r:x', '$t')))
   const sheets = createSheets()
   history.pushState(null, '', roomHref('!r:x'))
   sheets.openerFor(null)({label: 'First', Component: () => null})

@@ -1,6 +1,6 @@
-import {useEffect, useRef} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {hasRoomBeside} from '../beside'
-import {hasComeBack, leadsOn, readRoute, routeNow, type Route} from '../route'
+import {hasComeBack, leadsOn, readRoute, routeNow, takeLeftBeside, type Route} from '../route'
 import {isOnlyTouched} from './keyboards'
 
 /** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
@@ -19,10 +19,18 @@ const isInSightOf = (section: HTMLElement) => (choice: HTMLElement) => {
   return top >= (section.querySelector(':scope > .bar')?.getBoundingClientRect().bottom ?? around.top) && bottom <= around.bottom
 }
 /** For a panel or screen: the focus goes to the first thing in sight to write in or choose, if keys opened it. For a thread: to its
- *  text box, if keys closed what covered it. */
+ *  text box, if keys closed what covered it. A page that came back with its conversation doesn't get it, and gives back what it takes itself
+ *  as it's drawn, such as a search. */
 export const useKeyboardFocus = (isCovered = false) => {
   const section = useRef<HTMLElement>(null)
   const wasCovered = useRef(isCovered)
+  const [before] = useState(() => document.activeElement)
+  useLayoutEffect(() => {
+    const now = document.activeElement
+    if (!hasComeBack() || !(now instanceof HTMLElement) || !section.current!.contains(now)) return
+    now.blur()
+    if (before instanceof HTMLElement) before.focus({preventScroll: true})
+  }, [before])
   useEffect(() => {
     if (wasCovered.current && !isCovered && takeFocus()) textBoxIn(section.current)?.focus()
     wasCovered.current = isCovered
@@ -55,7 +63,12 @@ export const pageUnder = () => document.querySelector<HTMLElement>('.room > [dat
 
 let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
-export const noteUse = ({target}: Event) => { lastUsed = (target instanceof Element && target.closest<HTMLElement>(CONVERSATION)) || lastUsed }
+export const noteUse = ({target, type}: Event) => {
+  if (!(target instanceof Element)) return
+  lastUsed = target.closest<HTMLElement>(CONVERSATION) ?? lastUsed
+  // Not by the focus alone: a page can take that itself.
+  if (target.closest(type === 'pointerdown' ? '.room > .panel' : '.thread')) takeLeftBeside()
+}
 
 /** The conversation with the focus, or else the one that was used last. A thread can be open beside its room. Before either was used, it's
  *  the thread, unless that only came back with the room. */
@@ -159,8 +172,9 @@ export const focusAt = (to: Route, from: Route) => {
   box.focus()
 }
 
-/** Whether a thread has the cursor as soon as it opens beside its room. Not where that would bring up a phone's keyboard. */
-export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched()
+/** Whether a thread has the cursor as soon as it opens beside its room. Not if it came back with the room, nor where that would bring up a phone's
+ *  keyboard. */
+export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched() && !hasComeBack()
 /** Call it once a notification has led to a thread. It can have been open beside the room already, with the cursor in the room's text box, and what's
  *  written next would go to everybody. */
 export const leaveRoomBox = () => {

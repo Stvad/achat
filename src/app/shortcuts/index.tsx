@@ -2,7 +2,7 @@ import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useS
 import {GONE} from '../actions'
 import {useApart, useRoomFacet, useSheets, useShownRooms, useViewIn, useWholeChat} from '../context'
 import {actionsFacet, keyOf, shortcutKeysFacet, type About} from '../extensionPoints'
-import {RECOVERY, routeNow, useRoute} from '../route'
+import {hrefNow, RECOVERY, routeNow, useRoute} from '../route'
 import {isDropped} from '../settled'
 import {Sheet} from '../Sheet'
 import {mayInterrupt} from '../stayOpen'
@@ -64,7 +64,7 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.movedTo(location.hash), [sheets, route])
+  useEffect(() => sheets.movedTo(hrefNow()), [sheets, route])
 
   useEffect(() => sheets.onFailed(error => setSaid(reasonOf(error))), [sheets])
 

@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useState, type ReactNode, type RefObject} from 'react'
+import {useEffect, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
 import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
@@ -10,27 +10,15 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, hasComeBack, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
+import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
 import {useSettled} from './settled'
 import {closeSheets} from './Sheet'
 import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
-/** A page can take the focus as it's drawn, such as a search. One that came back with the conversation gives it back. */
-const useNoFocusIfBack = (section: RefObject<HTMLElement | null>) => {
-  const [before] = useState(() => document.activeElement)
-  useLayoutEffect(() => {
-    const now = document.activeElement
-    if (!hasComeBack() || !(now instanceof HTMLElement) || !section.current?.contains(now)) return
-    now.blur()
-    if (before instanceof HTMLElement) before.focus({preventScroll: true})
-  }, [section, before])
-}
-
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
 const Over = ({title, of, warning, actions, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; actions?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus(isCovered)
-  useNoFocusIfBack(section)
   return (
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">

@@ -6,7 +6,7 @@ import type {Panel} from './extensionPoints'
 import type {Layers} from './extensions/layers'
 import {leaveSide, wayBack} from './leave'
 import {forgetLeftBeside, keepBeside} from './leftBeside'
-import {aroundHref, arrivedHref, goExactly, goInstead, goWhereTapped, hasComeBack, messageHref, panelHref, readRoute, roomHref, roomListHref, routeNow, screenHref, threadHref, THREADS, writeHref} from './route'
+import {aroundHref, arrivedHref, goExactly, goInstead, goWhereTapped, hasComeBack, hasJustComeBack, messageHref, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, screenHref, takeLeftBeside, threadHref, THREADS, writeHref} from './route'
 
 const window_ = vi.hoisted(() => ({isWide: true, listeners: new Set<() => void>()}))
 vi.mock('./beside', () => ({hasRoomBeside: () => window_.isWide, watchRoomBeside: (listener: () => void) => (window_.listeners.add(listener), () => window_.listeners.delete(listener))}))
@@ -59,7 +59,6 @@ afterEach(() => end())
 it.each([
   ['a thread', thread],
   ['the list of threads', panelHref(LAKE, THREADS)],
-  ['another page', panelHref(LAKE, 'about')],
   ['a page over a thread, about something', panelHref(LAKE, 'about', 'some/thing', '$t')],
 ])('%s is there again for whoever comes back, and going back is one step for each thing they did', (_, href) => {
   addresses.open(lake)
@@ -319,4 +318,102 @@ it('keeps only the last 200, and works when nothing can be kept', () => {
   localStorage.setItem('achat.beside @me:x', '{"what":1}')
   addresses.open(lake)
   expect(now()).toBe(lake)
+})
+
+it('what nobody has used goes when the window gets narrow, or it would cover the conversation, and is back once it’s wide', () => {
+  addresses.open(aroundHref(thread, '$old'))
+  addresses.open(work)
+  addresses.open(aroundHref(lake, '$old'))
+  expect([now(), hasComeBack()]).toEqual([aroundHref(thread, '$old'), true])
+  const entries = addresses.all().length
+  resize(false)
+  expect(now()).toBe(aroundHref(lake, '$old'))
+  resize(true)
+  expect(now()).toBe(aroundHref(thread, '$old'))
+  expect(addresses.all()).toHaveLength(entries)
+  addresses.open(work)
+  resize(false)
+  addresses.back()
+  expect(now(), 'nor does going back cover it').toBe(aroundHref(lake, '$old'))
+})
+
+it('what somebody has used since is as if they had opened it', () => {
+  addresses.open(thread)
+  addresses.open(work)
+  addresses.open(lake)
+  takeLeftBeside()
+  expect([now(), hasComeBack(), routeBefore().roomId]).toEqual([thread, false, WORK])
+  resize(false)
+  expect(now()).toBe(thread)
+})
+
+it('an older place in the same conversation leaves what came back as it was', () => {
+  addresses.open(thread)
+  addresses.open(work)
+  addresses.open(lake)
+  addresses.open(aroundHref(thread, '$old'))
+  expect(hasComeBack()).toBe(true)
+  takeLeftBeside()
+  addresses.open(aroundHref(thread, '$older'))
+  expect(hasComeBack()).toBe(false)
+})
+
+it('knows where somebody came from also before the browser tells of the address', () => {
+  addresses.open(panelHref(LAKE, 'search'))
+  addresses.open(messageHref(LAKE, '$m'), true)
+  goInstead(lake)
+  expect(now(), 'from the conversation itself').toBe(lake)
+  addresses.open(thread)
+  addresses.open(work)
+  addresses.open(writeHref(LAKE, null, '$m'), true)
+  goInstead(lake)
+  expect([now(), hasComeBack(), routeBefore().roomId], 'from elsewhere').toEqual([thread, true, WORK])
+})
+
+it('the second half of a double click is known for a moment', () => {
+  addresses.open(thread)
+  expect(hasJustComeBack(1e6)).toBe(false)
+  addresses.open(work)
+  addresses.open(lake)
+  expect([1e6 + 399, 1e6 + 400].map(hasJustComeBack)).toEqual([true, false])
+})
+
+it('a page whose extension starts late isn’t forgotten, also if the thread under it came back', () => {
+  const all = pages
+  const both = panelHref(LAKE, 'about', undefined, '$t')
+  addresses.open(both)
+  pages = []
+  openAgain()
+  addresses.open(lake)
+  expect(now()).toBe(thread)
+  pages = all
+  addresses.open(work)
+  addresses.open(lake)
+  expect(now()).toBe(both)
+  addresses.open(threadHref(LAKE, '$u'))
+  addresses.open(work)
+  addresses.open(lake)
+  expect(now()).toBe(threadHref(LAKE, '$u'))
+})
+
+it('isn’t forgotten in a conversation that achat doesn’t know yet, though it knows others', () => {
+  addresses.open(thread)
+  const all = rooms
+  rooms = {[WORK]: {invited: false}}
+  openAgain(lake)
+  expect(now()).toBe(lake)
+  rooms = all
+  addresses.open(work)
+  addresses.open(lake)
+  expect(now()).toBe(thread)
+})
+
+it('nothing comes back once somebody has signed out', () => {
+  addresses.open(thread)
+  addresses.open(work)
+  end()
+  addresses.open(lake)
+  expect(now()).toBe(lake)
+  addresses.open(threadHref(LAKE, '$u'))
+  expect(JSON.parse(localStorage.getItem('achat.beside @me:x')!), 'nor is anything noted').toEqual([thread])
 })

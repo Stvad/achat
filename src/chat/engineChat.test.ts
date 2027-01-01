@@ -475,4 +475,6 @@ it('keeps the last five rooms ready, each with the thread that was open beside i
   for (let i = 0; i < 20; i++) visit('f', `$${i}`)
   await vi.waitFor(() => expect(open.size, 'of one room').toBe(6))
   expect([...open.values()]).toContain('!f:x')
+  for (let i = 0; i < 20; i++) chat.around.in('!f:x', `$${i}`).messages('!f:x')
+  await vi.waitFor(() => expect([...open.values()], 'older places do count').toHaveLength(5))
 })
