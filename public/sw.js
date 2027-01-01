@@ -498,9 +498,7 @@ const lookIn = async roomId => {
 const addressFor = ({roomId, eventId, threadId, arrived}, {opensAddress}) => {
   if (!roomId || !opensAddress) return {}
   try {
-    // Not the thread's own address: to one that's open already, Safari would load achat anew.
-    const place = !eventId && threadId ? [roomId, 'thread', threadId, 'arrived', arrived] : undefined
-    return {navigate: self.location.origin + (place ? addressOf(place) : leadTo({roomId, eventId, arrived}).address)}
+    return {navigate: self.location.origin + leadTo({roomId, eventId, threadId, arrived}).address}
   } catch {
     return {}
   }
@@ -1129,14 +1127,15 @@ self.addEventListener('message', event => {
   if (typeof event.data?.started === 'string') event.waitUntil(whileItComes(settle(event.data.started, event.data.engine).catch(error => console.warn('This version isn’t kept', error))))
 })
 
-const addressOf = place => `/#/room/${place.map(encodeURIComponent).join('/')}`
 /** Where a tap leads: as an address, and as a message for a window that's there. */
 const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   if (!roomId) return {address: '/'}
-  // As `messageHref`, `threadHref`, `arrivedHref` and `writeHref` in src/app/route.ts make it. The app looks whether what arrived is in a thread.
-  const place = [roomId, ...(toWrite ? [...(threadId ? ['thread', threadId] : []), 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : threadId ? ['thread', threadId] : arrived ? ['arrived', arrived] : [])]
+  // As `tappedHref` in src/app/route.ts makes it: a page that began with this address knows by it that it was opened by the tap. The app looks whether what
+  // arrived is in a thread. Never that thread's own address, with nothing after it: to one that's open already, Safari would load achat anew.
+  const inThread = threadId ? ['thread', threadId] : []
+  const place = [roomId, ...(toWrite && arrived ? [...inThread, 'write', ...(threadId === undefined ? [arrived] : [])] : eventId ? ['message', eventId] : [...inThread, ...(arrived ? ['arrived', arrived] : [])])]
   return {
-    address: addressOf(place),
+    address: `/#/room/${place.map(encodeURIComponent).join('/')}`,
     message: {openRoom: roomId, atMessage: eventId, inThread: threadId ?? undefined, arrived, ...(toWrite && {toWrite, inThread: threadId})},
   }
 }

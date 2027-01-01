@@ -12,7 +12,7 @@ import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, threadHref} from './route'
 import {useSettled} from './settled'
 import {closeSheets} from './Sheet'
-import {focusAt, useKeyboardFocus} from './shortcuts/focus'
+import {focusAt, leaveOtherBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
@@ -64,7 +64,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
       if (left) return
       const [from, to] = [location.hash, threadHref(roomId, thread ?? null)]
       goInstead(to)
-      if (!toWrite || thread === undefined) return // or what's meant for a thread could be written to the whole room
+      if (!toWrite || thread === undefined) return leaveOtherBox(thread ?? null) // or what's meant for a thread could be written to the whole room
       closeSheets()
       focusAt(readRoute(to), readRoute(from))
     }

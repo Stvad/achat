@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
 import {isSomebodyThere, THERE_MS} from './attendance'
-import {readRoute, roomHref, threadHref} from './route'
+import {readRoute, roomHref, tappedHref, threadHref, type Tapped} from './route'
 import {followNotificationTaps} from './taps'
 
 afterEach(() => {
@@ -95,6 +95,76 @@ it('goes there if it’s somewhere else, but only the window that the tap was fo
     draw()
     expect([roomNow(), said]).toEqual([mayGo ? '!a:x' : '!b:x', ['heard', 'drawn', 'elsewhere', ...(mayGo ? ['onWay'] : [])]])
   }
+})
+
+const ROOM = roomHref('!a:x')
+const THREAD = threadHref('!a:x', '$t')
+/** As RoomView does, a moment after it's there. */
+const leadOn = (href: string) => {
+  location.hash = href
+  show('!a:x')
+}
+it.each<[string, string, Tapped]>([
+  ['the room, and “Reply” in it', ROOM, {arrived: '$e', toWrite: true, inThread: null}],
+  ['the room, and a message that can be in a thread', ROOM, {arrived: '$e'}],
+  ['the room, and a reminder', ROOM, {atMessage: '$m'}],
+  ['a thread of that room, and a message in the room', THREAD, {arrived: '$e'}],
+  ['a thread of that room, and “Reply” in the room', THREAD, {arrived: '$e', toWrite: true, inThread: null}],
+])('follows a tap that it only hears of in the question, when it already shows %s', (_, from, where) => {
+  const {ask, said, draw} = start()
+  const tapped = {openRoom: '!a:x', ...where, at: Date.now()}
+  leadOn(from)
+  ask({isSeen: true, mayGo: false, to: tapped})
+  draw()
+  draw()
+  expect([location.hash, said], 'another window has it').toEqual([from, ['heard', 'drawn', 'onWay', 'there']])
+  ask({isSeen: true, mayGo: true, to: tapped})
+  said.length = 0
+  draw()
+  draw()
+  expect([location.hash, said]).toEqual([tappedHref(tapped), ['drawn', 'elsewhere', 'onWay', 'there']])
+})
+
+it('follows a tap once, in whatever order it hears of it, and the next one of the same message again', () => {
+  const {tell, ask, said, draw} = start()
+  const at = Date.now()
+  const reply = {openRoom: '!a:x', arrived: '$e', toWrite: true, inThread: null, at}
+  const question = {isSeen: true, mayGo: true, to: reply}
+  for (const isFirst of [true, false]) {
+    reply.at++
+    leadOn(roomHref('!b:x'))
+    if (isFirst) tell(reply)
+    ask(question)
+    draw()
+    draw()
+    expect(location.hash).toBe(tappedHref(reply))
+    leadOn(ROOM) // by now somebody may be writing there
+    said.length = 0
+    if (isFirst) ask(question)
+    else tell(reply)
+    draw()
+    draw()
+    expect(location.hash).toBe(ROOM)
+    expect(said).not.toContain('elsewhere')
+  }
+})
+
+it('doesn’t go a second time in a window that the tap opened, but does in one that only loaded anew in the same room', () => {
+  const at = Date.now() - 5
+  const reply = {openRoom: '!a:x', arrived: '$e', toWrite: true, at}
+  const goesAgain = (beganWith: string, to = reply) => {
+    location.hash = beganWith
+    const {ask, draw} = start()
+    leadOn(ROOM)
+    ask({isSeen: true, mayGo: true, to})
+    draw()
+    draw()
+    return location.hash === tappedHref(to)
+  }
+  const opened = tappedHref(reply)!
+  expect(goesAgain(opened)).toBe(false)
+  expect(goesAgain(ROOM)).toBe(true)
+  expect(goesAgain(opened, {...reply, at: Date.now() + 5}), 'tapped again, once it was there').toBe(true)
 })
 
 it('goes only where the last of several taps leads', () => {

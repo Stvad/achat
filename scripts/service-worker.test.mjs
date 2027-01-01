@@ -166,7 +166,7 @@ it('opens the thread whose notification was tapped, without having to look for i
   const notification = {close: vi.fn(), data: {roomId: '!a:x', threadId: '$t/1', arrived: '$e'}}
   const closed = start()
   await closed.fire('notificationclick', {notification})
-  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1')
+  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1/arrived/%24e')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
   expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e', at: expect.any(Number)})
@@ -185,7 +185,9 @@ it('leads to the text box with “Reply”, in the thread if it knows that', asy
     expect(click.notification.close).toHaveBeenCalledOnce()
     const open = {focus: vi.fn(), postMessage: vi.fn()}
     await start({windows: [open]}).fire('notificationclick', click)
-    expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true, at: expect.any(Number)})
+    const [[told], [asked]] = open.postMessage.mock.calls
+    expect(told).toEqual({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true, at: expect.any(Number)})
+    expect(asked, 'by the time of the tap, the page knows that it’s the same one').toMatchObject({isSeen: true, mayGo: true, to: told})
     expect(open.focus).toHaveBeenCalledOnce()
   }
 })

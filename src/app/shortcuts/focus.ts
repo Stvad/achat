@@ -1,5 +1,7 @@
 import {useEffect, useRef} from 'react'
+import {hasRoomBeside} from '../beside'
 import {leadsOn, readRoute, routeNow, type Route} from '../route'
+import {isOnlyTouched} from './keyboards'
 
 /** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
 let isMeant: ((now: Route) => boolean) | null = null
@@ -154,6 +156,16 @@ export const focusAt = (to: Route, from: Route) => {
   if (!box || box.closest('[inert]')) return // `useKeyboardFocus` has it once that's lifted
   takeFocus()
   box.focus()
+}
+
+/** Call it once a notification has led to the room or to its thread. A cursor that's still in the other one beside it would take what's written next. On a
+ *  computer the thread gets it, as when it opens. */
+export const leaveOtherBox = (threadId: string | null) => {
+  lastUsed = null // or letters that are typed without a cursor would go there
+  const box = textBoxIn(document.querySelector(threadId === null ? '.conversation' : '.thread'))
+  if (box && threadId !== null && hasRoomBeside() && !isOnlyTouched()) return box.focus({preventScroll: true})
+  const at = document.activeElement
+  if (at instanceof HTMLTextAreaElement && at !== box && at.closest(CONVERSATION)) at.blur()
 }
 
 /** Goes to an address (`src/app/route.ts`), with the focus where someone would write or choose there. Not from inside an open sheet, which keeps the focus. */

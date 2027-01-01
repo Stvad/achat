@@ -7,7 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from '../context'
 import {actionsFacet} from '../extensionPoints'
 import {panelHref, roomHref, threadHref} from '../route'
-import {goTo, wakeTextBox} from './focus'
+import {goTo, leaveOtherBox, wakeTextBox} from './focus'
 import {Shortcuts} from '.'
 
 const chat = standIn({
@@ -267,4 +267,14 @@ it('not behind a page that covers the chat, but with a keyboard at a tablet as a
   hasFinger = true
   await press('h')
   expect(at()).toBe('room')
+})
+
+it('types where a notification led, not in the conversation beside it that was used before', async () => {
+  await show({thread: true})
+  await click('.conversation .bubble')
+  hasFinger = true // or the thread has the cursor
+  leaveOtherBox('$t')
+  expect(at()).toBe('BODY')
+  await press('x')
+  expect(at()).toBe('thread')
 })

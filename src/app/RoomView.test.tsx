@@ -9,12 +9,12 @@ import {AppProvider} from './context'
 import {panelsFacet, roomLinesFacet} from './extensionPoints'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
-import {arrivedHref, panelHref, readRoute, roomHref, threadHref, writeHref} from './route'
+import {arrivedHref, goExactly, panelHref, readRoute, roomHref, threadHref, writeHref} from './route'
 import {takeFocus} from './shortcuts/focus'
 
-vi.mock('./Conversation', () => ({Conversation: ({covered}: {covered: boolean}) => <i data-covered={covered} />}))
+vi.mock('./Conversation', () => ({Conversation: ({covered, textBox = true}: {covered: boolean; textBox?: boolean}) => <i data-covered={covered}>{textBox && <span className="composer"><textarea /></span>}</i>}))
 let isBeside: boolean
-vi.mock('./beside', () => ({useRoomBeside: () => isBeside}))
+vi.mock('./beside', () => ({useRoomBeside: () => isBeside, hasRoomBeside: () => isBeside}))
 
 let page: HTMLElement
 let root: Root
@@ -177,5 +177,25 @@ it.each([
   location.hash = href
   await show({}, {...readRoute(href), of: async () => isIn})
   await vi.waitFor(() => expect(location.hash).toBe(to))
-  expect(takeFocus()).toBe(hasCursor)
+  expect(takeFocus() || !!document.activeElement?.matches('textarea')).toBe(hasCursor)
+})
+
+it.each([
+  ['the thread gets the cursor on a computer', '(any)', '$t', 'thread'],
+  ['nobody has it where only fingers are, or the keyboard would stay', '(pointer: coarse)', '$t', null],
+  ['the thread goes, and the cursor in it, for a message in the room', '(any)', null, null],
+])('what’s written after a tap doesn’t get into the other text box beside it: %s', async (_, has, threadId, cursor) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === has, addEventListener: () => {}, removeEventListener: () => {}}))
+  isBeside = true
+  const at = threadHref('!r', '$t')
+  goExactly(at)
+  await show({}, readRoute(at))
+  const boxIn = (conversation: string) => page.querySelector<HTMLElement>(`${conversation} textarea`)!
+  boxIn(threadId === null ? '.thread' : '.conversation').focus()
+  const to = arrivedHref('!r', '$e', threadId)
+  goExactly(to)
+  await show({}, readRoute(to))
+  await vi.waitFor(() => expect(location.hash).toBe(threadHref('!r', threadId)))
+  await show({}, readRoute(location.hash))
+  expect(document.activeElement?.closest('.thread, .conversation')?.className.split(' ').at(-1) ?? null).toBe(cursor)
 })
