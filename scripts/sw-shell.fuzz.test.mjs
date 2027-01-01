@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {readFileSync} from 'node:fs'
 import fc from 'fast-check'
-import {afterEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {fuzz, mostly} from '../src/fuzz.testing'
 
 // Opening achat again and again, while deploys go out, the connection drops, hangs or crawls at any request,
@@ -51,7 +51,7 @@ const setUp = () => {
     world.loss = null
   }
   const isEngine = path => path.endsWith('.wasm')
-  /** Files that were written while they were here. Only those with a hash in their names: the pages change, and are too small to matter. */
+  /** Files that were written while they were here. Not the pages: they change, and are too small to matter. */
   const writtenOver = []
   /** Files of which a whole download has ended since they were last deleted. */
   const cameWhole = new Set()
@@ -74,7 +74,7 @@ const setUp = () => {
       if (hasNoRoom) await turns(world.noticesAfter) // so long the browser takes to find out
       if (hasNoRoom || (world.isFullFor && pathOf(request).includes(world.isFullFor))) throw world.trouble ?? new DOMException('the device is full', 'QuotaExceededError')
       // Somebody may be reading it, and that ends WebKit's process for the storage.
-      if (pathOf(request).startsWith('/assets/') && await stored.get(pathOf(request))?.clone().text().catch(() => '')) writtenOver.push(pathOf(request))
+      if (/^\/(assets\/|start\.js)/.test(pathOf(request)) && await stored.get(pathOf(request))?.clone().text().catch(() => '')) writtenOver.push(pathOf(request))
       if (body.byteLength > SHORT) cameWhole.add(pathOf(request))
       stored.set(pathOf(request), new Response(body, {headers}))
       if (world.isWritingSlow) await turns(2) // it's there before anybody hears of it
@@ -96,6 +96,14 @@ const setUp = () => {
   const network = async request => {
     // Where it had got to when it was asked: a deploy doesn't change an answer that's on its way.
     const {version: servedVersion, engine: servedEngine, urgent} = world
+    if (pathOf(request) === '/start.js') {
+      if (!world.isOnline) throw new TypeError('offline')
+      if (world.helpFate === 'hangs') return never()
+      if (world.helpFate === 'takes long') await turns(20)
+      if (world.helpFate === 'is an error') return new Response('sorry', {status: 503})
+      if (world.helpFate?.startsWith('is a page')) return new Response('<html>Welcome', {headers: {'content-type': 'text/html'}})
+      return new Response(`help ${servedVersion}`, {headers: {'content-type': 'text/javascript'}})
+    }
     engineOf.set(servedVersion, servedEngine)
     const fate = world.fate.shift() ?? 'works'
     world.asked?.(pathOf(request))
@@ -156,11 +164,23 @@ const setUp = () => {
     world.stopsAfter = undefined
     worker = start()
   }
-  const answerTo = (path, mode = 'cors') => {
+  const answerTo = (path, mode = 'cors', patience = 40) => {
     let answer
-    worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise), waitUntil: () => {}})
+    /** As in a browser: once nothing holds the event any more, it's over. */
+    let holds = 1
+    const hold = promise => {
+      if (!holds) {
+        world.heldTooLate = true
+        throw new DOMException('The event is over', 'InvalidStateError')
+      }
+      holds++
+      const letGo = () => { holds-- }
+      promise.then(letGo, letGo)
+    }
+    worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => hold(answer = promise), waitUntil: hold})
+    holds--
     // Somebody gives up on what never comes.
-    return Promise.race([answer, turns(40).then(() => { throw new Error('it hangs') })])
+    return Promise.race([answer, turns(patience).then(() => { throw new Error('it hangs') })])
   }
   const ask = async (path, mode) => (await answerTo(path, mode)).text()
   /** What the page says once the engine runs. */
@@ -726,6 +746,66 @@ it.each(['fails', 'hangs', 'breaks off'])('opens the version before when the con
     if (version) expect(offline, 'not an older one than has run').toBeGreaterThanOrEqual(version)
   }
   vi.restoreAllMocks()
+})
+
+describe('has what says that achat didn’t start, public/start.js,', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { vi.restoreAllMocks() })
+  /** As a page does that doesn't start. */
+  const help = ({ask}) => ask('/start.js').catch(() => null)
+
+  /** One that has it from the server, where there's another by now. */
+  const phoneWithHelp = async () => {
+    const phone = setUp()
+    expect(await help(phone)).toBe('help 1')
+    await turns(10)
+    phone.world.version = 2
+    return phone
+  }
+
+  it('always from the server while there’s a connection, and without one as it was last', async () => {
+    const phone = await phoneWithHelp()
+    expect(await help(phone)).toBe('help 2')
+    await turns(10)
+    const kept = phone.stored.get('/start.js')
+    await help(phone)
+    await turns(10)
+    expect(phone.stored.get('/start.js'), 'or there’d be a moment without it at each start').toBe(kept)
+    phone.world.isOnline = false
+    expect(await help(phone)).toBe('help 2')
+  })
+  it.each(['hangs', 'is a page for signing in to a wifi', 'is an error'])('as it was last when what the server says %s', async helpFate => {
+    const phone = await phoneWithHelp()
+    phone.world.helpFate = helpFate
+    expect(await help(phone)).toBe('help 1')
+    await turns(10)
+    Object.assign(phone.world, {helpFate: null, isOnline: false})
+    expect(await help(phone)).toBe('help 1')
+  })
+  it('and keeps a new one that takes long, although the page has the last one by then', async () => {
+    const phone = await phoneWithHelp()
+    phone.world.helpFate = 'takes long'
+    expect(await help(phone)).toBe('help 1')
+    await turns(40)
+    expect(phone.world.heldTooLate, 'or the browser can stop it while it’s being kept').toBeUndefined()
+    phone.world.isOnline = false
+    expect(await help(phone)).toBe('help 2')
+  })
+  it('and waits for none that never comes, or no newer service worker could take over', async () => {
+    const phone = setUp()
+    phone.world.helpFate = 'hangs'
+    await expect(phone.answerTo('/start.js', 'cors', QUIET_TURNS)).rejects.toThrow('Nothing has come')
+  })
+  it('never written over while somebody may be reading it, when two pages ask for a new one', async () => {
+    for (let later = 0; later < 60; later++) {
+      const phone = await phoneWithHelp()
+      const first = help(phone)
+      for (let i = 0; i < later; i++) await null
+      expect(await Promise.all([first, help(phone)])).toEqual(['help 2', 'help 2'])
+      await turns(10)
+      expect(phone.writtenOver).toEqual([])
+    }
+  })
 })
 
 it('waits for a slow server when there is nothing to show meanwhile, with broken storage too', async () => {

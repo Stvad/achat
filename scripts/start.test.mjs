@@ -1,15 +1,84 @@
-// public/start.js where the browser tests can't take it: an answer that breaks off. The rest is in half-deployed.scenario.mjs.
+// public/start.js where the browser tests can't take it: an answer that breaks off, and how often it loads the page again. The rest is in
+// half-deployed.scenario.mjs and offline.scenario.mjs.
 import {readFileSync} from 'node:fs'
-import {expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 
 const brokenOff = () => new Response(new ReadableStream({start: body => body.error(new TypeError('cut'))}))
+const button = () => document.querySelector('button')
+/** A page whose own script didn't run. `kept` is the page that the service worker has. */
+const load = (fetch, {kept, hasCaches = true} = {}) => {
+  document.body.innerHTML = '<div id="root"></div>'
+  const location = {reload: vi.fn()}
+  const caches = {match: vi.fn(async (path, {cacheName}) => path === '/' && readFileSync('public/sw.js', 'utf8').includes(`CACHE = '${cacheName}'`) ? kept : undefined)}
+  new Function('fetch', 'location', 'caches', readFileSync('public/start.js', 'utf8'))(fetch, location, hasCaches ? caches : undefined)
+  if (document.readyState !== 'complete') dispatchEvent(new Event('load'))
+  return location
+}
+beforeEach(() => {
+  sessionStorage.clear()
+  vi.useFakeTimers()
+})
+afterEach(() => { vi.useRealTimers() })
+/** Longer than all that it tries. */
+const pass = () => vi.advanceTimersByTimeAsync(5 * 60_000)
 
 it('still offers to try again when the newest page keeps breaking off while it’s read', async () => {
-  document.body.innerHTML = '<div id="root"></div>'
-  sessionStorage.clear()
   const fetch = vi.fn(async () => brokenOff())
-  new Function('fetch', 'setTimeout', readFileSync('public/start.js', 'utf8'))(fetch, act => queueMicrotask(act))
-  if (document.readyState !== 'complete') dispatchEvent(new Event('load'))
-  await vi.waitFor(() => expect(document.querySelector('button')?.textContent).toBe('Try again'))
+  load(fetch)
+  await pass()
+  expect(button()?.textContent).toBe('Try again')
   expect(fetch).toHaveBeenCalledTimes(10)
+})
+
+const offline = async () => { throw new TypeError('offline') }
+const saysSo = async () => {
+  await pass()
+  expect(button()?.textContent).toBe('Try again')
+}
+
+it('loads the page again without a connection if there’s a version on this device, but only once, and says so if that didn’t help', async () => {
+  const first = load(offline, {kept: new Response('a page')})
+  await pass()
+  expect(first.reload).toHaveBeenCalledOnce()
+  expect(button()).toBeNull()
+  const second = load(offline, {kept: new Response('a page')})
+  await saysSo()
+  expect(second.reload).not.toHaveBeenCalled()
+  button().click()
+  expect(second.reload).toHaveBeenCalledOnce()
+})
+
+it('takes a server that never answers for no connection, and storage that never does for none kept', async () => {
+  const never = () => new Promise(() => {})
+  const {reload} = load(never, {kept: new Response('a page')})
+  await pass()
+  expect(reload).toHaveBeenCalledOnce()
+  sessionStorage.clear()
+  load(never, {kept: never()})
+  await saysSo()
+})
+
+it('waits for the newest version if only a single request is lost', async () => {
+  const answers = [offline, async () => new Response('<script src="/assets/index-2.js">')]
+  const fetch = vi.fn((path, options) => path === '/' ? (answers.shift() ?? offline)() : options.cache === 'reload' ? Promise.resolve(new Response('script')) : offline())
+  const {reload} = load(fetch, {kept: new Response('a page')})
+  await pass()
+  expect(reload).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenLastCalledWith('/assets/index-2.js', {cache: 'reload'})
+})
+
+const unreadable = () => new Response(new ReadableStream({start: body => body.error(new TypeError('the browser has lost it'))}))
+it.each([['there’s none', {}], ['that can’t be read', {kept: unreadable()}], ['it’s empty', {kept: new Response('')}], ['nobody can tell', {hasCaches: false}]])(
+  'doesn’t load it again without a connection if %s, because the browser would show a page of its own', async (_, having) => {
+    const {reload} = load(offline, having)
+    await saysSo()
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+it('says so also where nothing can be noted', async () => {
+  vi.stubGlobal('sessionStorage', {getItem: () => null, setItem: () => { throw new DOMException('full', 'QuotaExceededError') }})
+  const {reload} = load(offline, {kept: new Response('a page')})
+  await saysSo()
+  expect(reload).not.toHaveBeenCalled()
+  vi.unstubAllGlobals()
 })

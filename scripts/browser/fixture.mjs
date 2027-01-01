@@ -177,6 +177,8 @@ export const startGate = async homeserver => {
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** How many have begun to wait for that, on their way to the server or back. */
+    syncsStopped: 0,
     /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
     lookupsHeld: null,
     /** The requests that have no answer yet. */
@@ -213,6 +215,11 @@ export const startGate = async homeserver => {
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
     const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
     const say = noteRequest(note, who, incoming, response)
+    const holdSync = async () => {
+      if (!gate.syncsHeld || !/\/sync\?/.test(incoming.url)) return
+      gate.syncsStopped++
+      await gate.syncsHeld
+    }
     if (incoming.method !== 'OPTIONS') {
       gate.unanswered.add(incoming)
       response.once('close', () => gate.unanswered.delete(incoming))
@@ -236,7 +243,7 @@ export const startGate = async homeserver => {
       heard.get(token).push(brought.get(after))
       brought.delete(after)
     }
-    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    await holdSync()
     if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
@@ -262,7 +269,7 @@ export const startGate = async homeserver => {
     if (gate.hasShortSyncs && to.pathname.endsWith('/sync') && to.searchParams.get('timeout') > 1000) to.searchParams.set('timeout', '1000')
     const outgoing = forward(to, {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       await late(who, 'answer', incoming.method, incoming.url)
-      if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      await holdSync()
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
@@ -393,13 +400,14 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   return client
 }
 
-export const plainText = (client, roomId, body) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
-  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body}),
+/** Straight to the server, so it takes no longer with LATE. */
+export const plainText = (client, roomId, body, more = {}) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body, ...more}),
 })
 
 /** `before` is the message before it in the thread, which apps that know no threads show it as an answer to. */
-export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body,
-  'm.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+export const inThread = (threadId, before = threadId) => ({'m.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body, ...inThread(threadId, before)})
 
 /** What a client has of a room, threads included. */
 export const eventsIn = (client, roomId) => [...client.getRoom(roomId).getLiveTimeline().getEvents(), ...client.getRoom(roomId).getThreads().flatMap(({events}) => events)]
@@ -408,7 +416,7 @@ const threadsPressedAt = new WeakMap()
 /** The icon in a conversation's header. A test can press it again so soon that achat takes that for the second half of a double tap. */
 export const pressThreads = async (page, name) => {
   await until('the icon to take another press', () => Date.now() - (threadsPressedAt.get(page) ?? 0) > 500)
-  await page.getByRole('button', {name, exact: true}).click()
+  await page.locator('.conversation').getByRole('button', {name, exact: true}).click()
   threadsPressedAt.set(page, Date.now())
 }
 

@@ -95,7 +95,7 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   expect(await thread.reading.firstUnread(room), 'of those that are here').toBe(ids[missed.indexOf(before[3]!)])
   const missing = thread.reading.missed(room)
   letGo()
-  expect(await missing).toBe(true)
+  expect(await soon(() => missing)).toBe(true)
   await soon(() => expect([thread.history.isBehind(room), wordsIn(thread, room)]).toEqual([false, ['where to?', 'the lake', 'or the hills', ...missed]]))
   expect(await thread.reading.firstUnread(room)).toBe(ids[0])
 })

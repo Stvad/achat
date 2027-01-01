@@ -7,7 +7,7 @@ import {fields, Refusal, type MatrixEvent} from './matrix'
 import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, linkedMessages, markSpoken, mayHaveExtension, ownTextOf, readRequest, seenText, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
-import {ANSWER_IT, createKey, isListening, isPending, isStop, mayCallAgain, picturesBy, stop} from './talk'
+import {ANSWER_IT, createKey, isListening, isPending, isStop, isUnstopped, mayCallAgain, picturesBy, stop} from './talk'
 import {quote} from './words'
 
 const MINUTE = 60 * 1000
@@ -284,9 +284,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
   let question = (addressed && spoken === null) || !isBy(latest) ? null : await runs.openQuestion(thread, event.sentAt)
   const isOpen = question !== null || earlier.some(run => run.ended_at === null || isPending(run))
   const saysToStop = text !== null && (isVoice(event) ? saysStop(spoken ?? text) || isStop(text, true) : isStop(text, addressed))
+  const answered = addressed || answers === null ? null : await matrix.event(answers)
+  const isToAnother = answered !== null && ![event.sender, settings.claude].includes(answered.sender)
   // Several people may have asked in one thread. What counts is whose session would get this, and if it's an answer or a “stop”, whose it's for.
   const isTheirs = !latest || question !== null || isBy(there ?? latest)
-    || (saysToStop && isInvited && earlier.some(run => isBy(run) && (run === latest || mayCallAgain(run, now))))
+    || (saysToStop && isInvited && !isToAnother && earlier.some(run => isBy(run) && (run === latest || isUnstopped(run) || mayCallAgain(run, now))))
   if (!isTheirs && !mayStart) {
     if (await runs.byEvent(event.id) || await runs.hasFollowUp(event.id)) return
     const notYours = `Nobody is at work in this thread. The next session here gets what you wrote${isInvited ? '. To start it, write “@Claude …” here.' : ', but only the owner and members invited by the owner can start one.'}`
@@ -298,8 +300,7 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
     return void await overhear(desk, latest, there, event, request, others, isInvited)
   }
   if (!addressed && latest) {
-    const answered = answers === null ? null : await matrix.event(answers)
-    if (answered && ![event.sender, settings.claude].includes(answered.sender)) return void await overhear(desk, latest, there, event, request, others, isInvited)
+    if (isToAnother) return void await overhear(desk, latest, there, event, request, others, isInvited)
     // Then it's for a session that's there, or about its change or its question.
     if (!isOpen) {
       // It may be a “thanks”, so nobody is notified. But a wish mustn't be lost without a word.

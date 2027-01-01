@@ -6,8 +6,10 @@ import {possibleTime} from './time'
 import {hiddenName} from './words'
 
 const PAGE = 30
-/** By then the index has what came in. In a busy chat, an open search looks again no more often than that. */
+/** By then the index usually has what came in. In a busy chat, an open search looks again no more often than that. */
 const INDEXED_MS = 3000
+/** Reading a page of history, or what somebody does, can hold the index up for so long. */
+const HELD_UP_MS = 30_000
 const REACH: Record<SearchCoverageState, SearchReach> = {complete: 'everything', indexing: 'still-reading', partial: 'some-unreadable', stopped: 'full'}
 
 const EVERYWHERE: SearchFilter = {
@@ -45,26 +47,38 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Something came while it was waiting, and may not be in the index by the end of that. */
   let cameMore = false
-  /** The engine tells only of another number of messages, and seldom. One that was edited, or came for a deleted one, doesn't change it. */
-  const hearOfNews = () => {
-    if (!asked) return
+  const lookAgain = () => {
+    if (!index) return
+    index = {...index, changes: index.changes + 1}
+    changed()
+  }
+  const lookSoon = () => {
     if (timer !== undefined) return void (cameMore = true)
     timer = setTimeout(() => {
       timer = undefined
       if (cameMore) {
         cameMore = false
-        hearOfNews()
+        lookSoon()
       }
-      if (!index) return
-      index = {...index, changes: index.changes + 1}
-      changed()
+      lookAgain()
     }, INDEXED_MS)
+  }
+  let heldUp: ReturnType<typeof setTimeout> | undefined
+  /** The engine tells only of another number of messages, and seldom. One that was edited, or came for a deleted one, doesn't change it. */
+  const hearOfNews = () => {
+    if (!asked) return
+    lookSoon()
+    clearTimeout(heldUp)
+    heldUp = setTimeout(lookAgain, HELD_UP_MS)
   }
   onDispose(engine.onEvent(event => {
     if (event.type === 'search_coverage') learn(event.coverage)
     else if (event.type === 'room_list_diff') hearOfNews()
   }))
-  onDispose(() => clearTimeout(timer))
+  onDispose(() => {
+    clearTimeout(timer)
+    clearTimeout(heldUp)
+  })
   return {
     messages: async (text, {roomId} = {}) => {
       const words = wordsOf(text)

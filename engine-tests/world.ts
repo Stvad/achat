@@ -155,14 +155,18 @@ export const createDevice = (bundles: Bundles) => {
   /** The engine's, or the one with its search index, which is only in memory here. */
   const createWorker = (url: URL) => {
     let isOver = false
+    /** Its ends of channels to other workers. Left open, answers would still come from there. */
+    const ports = new Set<MessagePort>()
     const outside = {
       onmessage: null as ((event: {data: unknown}) => void) | null, onerror: null as ((event: {message: string}) => void) | null,
       postMessage: (data: unknown, transfer: Transferable[] = []) => {
-        const copy = structuredClone(data, {transfer})
+        const copy: unknown = structuredClone(data, {transfer})
+        if (copy instanceof MessagePort) ports.add(copy)
         setImmediate(() => { if (!isOver) (inside.world.onmessage as (event: {data: unknown}) => void)({data: copy}) })
       },
       terminate: () => {
         isOver = true
+        ports.forEach(port => port.close())
         inside.end()
       },
     }

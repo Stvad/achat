@@ -1,6 +1,7 @@
 {
  "chromium": {
-  "asleep": 108,
+  "asleep": 54,
+  "asleep-thread": 62,
   "beside": 15,
   "calls-sticky": 21,
   "change-this": 36,
@@ -89,7 +90,8 @@
   "writing": 19
  },
  "webkit": {
-  "asleep": 152,
+  "asleep": 76,
+  "asleep-thread": 84,
   "beside": 13,
   "calls-sticky": 29,
   "change-this": 35,
