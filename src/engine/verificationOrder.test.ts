@@ -73,6 +73,28 @@ it('asks for the keys only once the server has the end of the comparison', async
   expect(sent.at(-1), 'nothing is on its way that they’d have to wait for').toBe('m.secret.request 5')
 })
 
+it('waits with that also while the end of the comparison is still due, because the engine begins it only after the answer to the confirmation', async () => {
+  send(MAC, '1')
+  send(ASK, '2')
+  await say('mac 1')
+  expect(sent).toEqual(['mac 1'])
+  send(DONE, '3')
+  await settle()
+  expect(sent).toEqual(['mac 1', 'done 3'])
+  await say('done 3')
+  expect(sent).toEqual(['mac 1', 'done 3', 'm.secret.request 2'])
+})
+
+it('asks also if the end never begins, as when the comparison was called off', async () => {
+  send(MAC, '1')
+  await say('mac 1')
+  send(ASK, '2')
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(sent).toEqual(['mac 1'])
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(sent).toEqual(['mac 1', 'm.secret.request 2'])
+})
+
 it('asks for them also if the end of the comparison doesn’t arrive, or takes too long', async () => {
   send(DONE, '1')
   send(ASK, '2')
