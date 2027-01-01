@@ -1,6 +1,6 @@
 # Tests with the real engine, without a browser
 
-> **Status:** current, 2026-12-31. Why: [#808](https://github.com/Stvad/achat/issues/808).
+> **Status:** current, 2027-01-01. Why: [#808](https://github.com/Stvad/achat/issues/808).
 
 **Which kind of test?** Take the first that would have caught the fault:
 1. **Stand-ins** (`pnpm test`): a function, or a screen with a made-up chat.
@@ -12,6 +12,10 @@
 `pnpm test:engine [name]` runs `engine-tests/`: achat's chat layer (`src/chat`), what runs extensions, and its worker with the engine, both unchanged, against a real homeserver, with Bob's app on the other side. Most take one to three seconds.
 
 - Requests reach the homeserver through a file, not over the network (`homeserver.ts`), and any other server is refused at once.
+- Eight files run at once, and a process goes on with the next one. What a file leaves running or changes for all (a clock, `console`, a global) would reach others, so each test puts back what it changed.
+- There are two homeservers, and each process keeps to one (`homeserver.ts`). They don't wait for the disk.
+- The engine is compiled once in each process, and each device makes its own from that (`world.ts`).
+- A file takes as long as its tests one after the other, so one over about 20 seconds holds up its machine: put them in two. One that's short but waits long goes into the list in `spread.ts`, so that it begins early.
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
@@ -29,6 +33,8 @@
 - A test that fails lists what happened in it, by seconds: each request, also one that's held back, what each sync brought, and what achat asked the engine about messages and was told.
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.
+
+**Where the time goes** (measured on GitHub on 2027-01-01, where a machine has four processors): nearly all of it is computing, about two thirds in the tests and one third in the homeservers. Before that day, all had one homeserver and mostly waited for it, a quarter of its time for the disk. What brought nothing: other settings for V8's compilers and memory, a newer Python for Synapse, a larger cache for its database, its presence or statistics off, and Alice's and Bob's other apps asking for news less often.
 
 **What it can't show**
 - How Safari's or Chromium's storage behaves. This one (`fake-indexeddb`) is in memory, and never fails or hangs by itself.
