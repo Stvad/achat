@@ -11,7 +11,7 @@ import {roomFiltersFacet, roomListButtonsFacet, roomSignsFacet, roomWordsFacet, 
 import {useHoldLink} from './holdLink'
 import {RoomPicture} from './Picture'
 import './roomList.css'
-import {readRoute, roomHref} from './route'
+import {hasJustComeBack, readRoute, roomHref} from './route'
 import {useOpened} from './Sheet'
 import {focusAt} from './shortcuts/focus'
 import {PlaceKeys} from './shortcuts/PlaceKeys'
@@ -155,6 +155,10 @@ export const RoomList = ({selected}: {selected: string | null}) => {
     // By keyboard. The link that has the focus can go away with the results.
     if (detail === 0) focusAt(readRoute(link.getAttribute('href')!), readRoute(location.hash))
   }
+  const dropSecondHalf = (event: MouseEvent) => {
+    const link = (event.target as Element).closest('a[href^="#"]')
+    if (selected !== null && link?.getAttribute('href') === roomHref(selected) && hasJustComeBack(event.timeStamp)) event.preventDefault()
+  }
   return (
     <>
       <input className="search" type="search" placeholder="Search" aria-label="Search" value={query} onFocus={e => e.target.select()} onChange={e => setQuery(e.target.value)} />
@@ -167,7 +171,7 @@ export const RoomList = ({selected}: {selected: string | null}) => {
       )}
       {filter?.about && !query.trim() && <a className="about-filter" href={filter.about.href}>{filter.about.label} ›</a>}
       <div className="rooms-area">
-        <div className="rooms-scroller" onClick={endSearch}>
+        <div className="rooms-scroller" onClick={endSearch} onClickCapture={dropSecondHalf}>
           <ul className="rooms">
             {main.map((room, i) => <RoomRow key={room.id} place={placeWithKeys(i)} room={room} selected={room.id === selected} onMenu={menu.open} />)}
             {low.length > 0 && <LowPriority rooms={low} open={lowOpen} onToggle={() => setLowOpen(!lowOpen)} before={main.length} selected={selected} onMenu={menu.open} />}

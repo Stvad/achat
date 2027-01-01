@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goByItself, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, visitNow, writeHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
@@ -159,4 +159,30 @@ it('opens a matrix.to link here, except where somebody asks for a new tab, and n
   for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) expect(click('b', {[key]: true}), key).toBe(true)
   expect(click('a:last-child')).toBe(true)
   document.body.innerHTML = ''
+})
+
+it('counts where somebody went, not where an address leads on or changes by itself', () => {
+  const isElsewhere = (go: () => void) => {
+    const before = visitNow()
+    go()
+    return visitNow() !== before
+  }
+  const [room, thread] = [roomHref('!a:x'), threadHref('!a:x', '$t')]
+  /** Without the browser telling of it. */
+  const openEarly = (href: string) => history.pushState(null, '', href)
+  const tell = () => dispatchEvent(new HashChangeEvent('hashchange'))
+  open('#/')
+  expect(isElsewhere(() => open(thread)), 'a link').toBe(true)
+  expect(isElsewhere(() => goByItself(room)), 'by itself').toBe(false)
+  open(thread)
+  expect(isElsewhere(() => goInstead(room)), 'the same done by somebody').toBe(true)
+  openEarly(messageHref('!a:x', '$m'))
+  expect(isElsewhere(tell), 'only told').toBe(false)
+  expect(isElsewhere(() => goInstead(room)), 'led on').toBe(false)
+  expect(isElsewhere(() => { openEarly('#/'); openEarly(thread); tell() }), 'two at once').toBe(true)
+  openEarly(room)
+  expect(isElsewhere(() => { openEarly('#/'); tell() }), 'another before the first was told').toBe(true)
+  openEarly(thread)
+  expect(isElsewhere(() => goByItself(room)), 'by itself right after somebody went').toBe(false)
+  expect(isElsewhere(() => { openEarly(thread); goByItself(aroundHref(thread, '$o')) }), 'and that still counts').toBe(true)
 })
