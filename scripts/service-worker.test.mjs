@@ -143,10 +143,10 @@ it('goes to the open app when a notification is tapped, or opens it', async () =
 
 const message = {data: {json: () => ({type: 'message', roomId: '!a:x', unread: 3})}}
 
-it('still shows one while the app is on screen, as iPhones require, but takes it down again', async () => {
+it('still shows one for the open chat, as iPhones require, but takes it down again', async () => {
   const shown = [{close: vi.fn()}]
-  const {fire, showNotification} = start({windows: [{visibilityState: 'visible', postMessage: (_, [port]) => port.postMessage('drawn')}], shown})
-  await fire('push', message)
+  const {fire, showNotification} = start({windows: [{visibilityState: 'visible', postMessage: (_, [port]) => port.postMessage({open: [{roomId: '!a:x', threadId: null}]})}], shown})
+  await fire('push', {data: {json: () => ({...message.data.json(), threadId: null})}})
   expect(showNotification).toHaveBeenCalledWith('achat', expect.objectContaining({silent: true}))
   expect(shown[0].close).toHaveBeenCalledOnce()
 })
@@ -175,8 +175,8 @@ it('opens the thread whose notification was tapped, without having to look for i
 it('leads to the text box with “Reply”, in the thread if it knows that', async () => {
   for (const [data, address] of [
     [{roomId: '!a:x', arrived: '$e/1'}, '/#/room/!a%3Ax/write/%24e%2F1'],
-    [{roomId: '!a:x', threadId: null, arrived: '$e/1'}, '/#/room/!a%3Ax/write'],
-    [{roomId: '!a:x', threadId: '$t/1', arrived: '$e/1'}, '/#/room/!a%3Ax/thread/%24t%2F1/write'],
+    [{roomId: '!a:x', threadId: null, arrived: '$e/1'}, '/#/room/!a%3Ax/answer/%24e%2F1'],
+    [{roomId: '!a:x', threadId: '$t/1', arrived: '$e/1'}, '/#/room/!a%3Ax/thread/%24t%2F1/write/%24e%2F1'],
   ]) {
     const click = {action: 'reply', notification: {close: vi.fn(), data}}
     const closed = start()

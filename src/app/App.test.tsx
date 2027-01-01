@@ -100,6 +100,7 @@ const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   serviceWorker: {
     ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
     getRegistration: async () => ({getNotifications: async () => shown}),
+    addEventListener: () => {}, removeEventListener: () => {},
   }, ...over,
 })
 const pushManager = {
@@ -565,10 +566,10 @@ describe('without Settings open', () => {
     expect([counts(), told]).toEqual([undefined, []])
     chat.live = true
     await now(5)
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: []}]))
     expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
     await look('visible')
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}, {isSure: true, reading: null}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: []}, {isSure: true, heardUntil: expect.any(Number), reading: []}]))
     // Elsewhere that would show each of them on the screen again.
     vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
     await now(1)

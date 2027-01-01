@@ -14,6 +14,7 @@
   /** Only achat itself: other pages have this address too, and pages inside of achat's. */
   const windowsOfAchat = async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
     .filter(({url, frameType}) => frameType !== 'nested' && new URL(url).pathname === '/')
+  const tellPages = async message => (await within(LOOK_MS, windowsOfAchat(), [])).forEach(page => page.postMessage(message))
   const isVisible = ({visibilityState}) => visibilityState === 'visible'
   const seenAs = one => ({visible: isVisible(one), focused: one.focused, frozen: one.lifecycleState === 'frozen'})
 
@@ -54,5 +55,5 @@
     port.postMessage({...await mine, since: await since})
   }
 
-  self.notes = {pause, within, openWindows, windowsOfAchat, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
+  self.notes = {pause, within, openWindows, windowsOfAchat, tellPages, isVisible, seenAs, read, change, withNote, sayHowNotesGo}
 }
