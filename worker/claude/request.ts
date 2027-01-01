@@ -28,6 +28,8 @@ export const markSpoken = (event: MatrixEvent, text: string) => (text && isVoice
 
 /** The new words of a message, without the copy of an answered message that older clients put before them. */
 export const textOf = (content: Fields): string => wholeTextOf(content).trim().slice(0, MOST_READ)
+/** Of a message of Claude's own: all of it, because its marks and our words around it make it longer than what a session may say. */
+export const ownTextOf = (content: Fields): string => wholeTextOf(content).trim()
 const wholeTextOf = (content: Fields): string => {
   const text = withoutInvisible(shownBody(content))
   return isAnswer(content) ? text.replace(/^(> .*\n)+\n?/, '') : text
