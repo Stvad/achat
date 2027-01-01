@@ -93,6 +93,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     let drawnMark = false
     let drawnBehind = false
     const draw = () => act(async () => {
+      hears()
       version++
       ;[drawnMark, drawnBehind] = [marked !== null, isBehind && !isFirstGap]
       count = said.filter((_, n) => isNew(n)).length
@@ -114,6 +115,19 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
     /** Those that came while nobody could look, or while nothing arrived, and that nobody has scrolled past since. */
     let owed: number[] = []
+    /** The view may have gone past these. They stay new all the same. */
+    const mayBeAbove = new Set<number>()
+    /** What came while only a page lay over the chat, and the chat hasn't heard of yet. If it hears of it only when that page is gone, somebody
+     *  sees it scroll in. */
+    let underPage: number[] = []
+    const hears = () => {
+      if (underPage.length && (isCovered || visible !== 'visible' || !isLive)) {
+        owed.push(...underPage)
+        // Whoever was at the end is still taken along (#968), past all there is.
+        if (atEnd() - timeline().scrollTop < 80) said.forEach((_, n) => mayBeAbove.add(n))
+      }
+      underPage = []
+    }
     let isLive = isLiveAtFirst
     /** Somebody has only looked on since it opened. */
     let isUntouched = true
@@ -124,16 +138,21 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const say = (kinds: Kind[]) => {
       const from = said.length
       said.push(...kinds.slice(0, MOST - from))
-      if (visible !== 'visible' || !isLive || isCovered) owed.push(...said.slice(from).flatMap(({mine}, i) => (mine ? [] : [from + i])))
+      const theirs = said.slice(from).flatMap(({mine}, i) => (mine ? [] : [from + i]))
+      if (visible !== 'visible' || !isLive) owed.push(...theirs)
+      else if (isCovered) underPage.push(...theirs)
     }
     /** What a jump has led past, and that nobody has scrolled through since. */
     const jumpedOver = new Set<number>()
+    /** Counts as read, however fast (#510). */
+    const scrolledPast = new Set<number>()
     const unseen = () => owed.filter(n => isNew(n) && !seen.has(n))
     const missed = (upTo: number) => said.flatMap(({highlighted}, n) => (highlighted && n <= upTo && isNew(n) && !seen.has(n) ? [n] : []))
     /** What's loaded is drawn at once. */
     const load = (from: number) => {
       loadedFrom = Math.max(0, from)
       change()
+      hears()
       version++
       listeners.forEach(listener => listener())
     }
@@ -206,16 +225,20 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const between = (top: number, bottom: number) => rows().filter(row => topOf(row) + HEIGHT > top && topOf(row) < bottom).map(numberOf)
     const scrollBy = async (top: number) => {
       const [before, after] = [timeline().scrollTop, Math.max(0, Math.min(top, atEnd()))]
-      between(Math.min(before, after), Math.max(before, after) + VIEW).forEach(n => jumpedOver.delete(n))
+      between(Math.min(before, after), Math.max(before, after) + VIEW).forEach(n => {
+        jumpedOver.delete(n)
+        scrolledPast.add(n)
+      })
       await scrollTo(top)
     }
     /** While a finger is down, and for no longer than a tap can take. */
     let still: {shown: string; until: number} | null = null
     let pressedAt = 0
     let goal = ''
+    const buttonFor = (label: RegExp) => [...page.querySelectorAll('.timeline-buttons button')].find(one => label.test(one.getAttribute('aria-label')!))
     const press = async (label: RegExp) => {
       still = null // a click ends it
-      const button = [...page.querySelectorAll('.timeline-buttons button')].find(one => label.test(one.getAttribute('aria-label')!))
+      const button = buttonFor(label)
       const click = new MouseEvent('click', {bubbles: true})
       Object.defineProperty(click, 'timeStamp', {value: pressedAt += 10_000})
       await act(async () => void button?.dispatchEvent(click))
@@ -277,11 +300,15 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         for (let i = 0; i < now.answers; i++) await answerNext()
         // The page hears only whether there's a mark. So it can't notice that one is moved.
         const from = Math.floor(now.from * said.length)
-        if (marked === null && !drawnMark && !hidden.has(from)) marked = from
+        if (marked === null && !drawnMark && !hidden.has(from)) {
+          marked = from
+          scrolledPast.clear() // what they did before says nothing any more
+        }
         await draw()
       } else if (now.act === 'fill') await fill(now.isDrawn)
       else if (now.act === 'arrived') await arrive()
       else if (now.act === 'touch') {
+        owed.forEach(n => mayBeAbove.add(n)) // it keeps the view where it is
         still = {shown: shown(), until: Date.now() + 1000}
         await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
       } else if (now.act === 'letGo') {
@@ -302,15 +329,17 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         look()
         const [first] = between(timeline().scrollTop, timeline().scrollTop + VIEW)
         for (let n = last + 1; n < first; n++) {
-          if (seen.has(n) || said[n].mine || n <= readBefore) continue
+          if (seen.has(n) || scrolledPast.has(n) || said[n].mine || n <= readBefore) continue
           expect(read, 'what they jump over isn’t read by getting there').toBeLessThan(n)
           jumpedOver.add(n)
         }
         owed = []
       } else if (now.act === 'newest') {
-        if (!await press(/newest|jumped over/)) continue
+        if (!buttonFor(/newest|jumped over/)) continue
+        // It says that they're done with all of it, and achat may tell the server at once.
         owed = []
         jumpedOver.clear()
+        await press(/newest|jumped over/)
       } else if (now.act === 'leaveUpThere') {
         if (visible !== 'visible' || isCovered || !isLive || isBehind || hidden.size) continue
         await draw()
@@ -360,6 +389,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         change()
         await draw()
       } else if (now.act === 'answer') {
+        if (!now.ok) owed.forEach(n => mayBeAbove.add(n)) // it can be the one that says where to go
         answer(now.pick, now.ok)
         await settle()
       } else if (now.act === 'cover') {
@@ -403,14 +433,15 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     await calm()
     look()
     const above = rows().filter(row => topOf(row) + HEIGHT <= timeline().scrollTop).map(numberOf)
-    expect(unseen().filter(n => above.includes(n)), 'the view hasn’t gone past what was missed').toEqual([])
-    const wasUnread = above.filter(n => n < before.length && isNew(n) && !seen.has(n))
+    expect(unseen().filter(n => above.includes(n) && !mayBeAbove.has(n)), 'the view hasn’t gone past what was missed').toEqual([])
+    const wasUnread = above.filter(n => n < before.length && isNew(n) && !seen.has(n) && !mayBeAbove.has(n))
     if (isUntouched) expect(wasUnread, 'nor past what was unread when it opened').toEqual([])
     await scrollTo(timeline().scrollTop) // if it couldn't find out where to open, it waits for somebody to do something
     await calm()
     const mentions = () => Number(/of (\d+) messages/.exec(page.querySelector('.timeline-buttons [aria-label*="mention"]')?.getAttribute('aria-label') ?? '')?.[1] ?? page.querySelectorAll('.timeline-buttons [aria-label*="mention"]').length)
     expect(mentions(), 'the way leads to each that nobody has seen').toBeGreaterThanOrEqual(missed(Infinity).length)
     // Somebody looks at all of it.
+    owed = []
     for (let top = 0; ; top += VIEW / 2) {
       await scrollBy(top)
       if (top >= atEnd()) break
@@ -468,6 +499,24 @@ it.each<[string, Story]>([
   ['a finger is down at the end while the list starts over, and more comes while the page is hidden', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'touch'}, {act: 'reconnect', kinds: [both], keeps: 1, isLiveFirst: false}, {act: 'look', isVisible: false}, {act: 'arriveBetween', answers: 1, kinds: [mention, both, both, both]}, {act: 'wait', ms: 5000}, {act: 'arrive', kinds: [both, both], isDrawn: true}],
+  }],
+  ['a page lies over a chat that’s at its end, and more comes than fits on the screen', {
+    before: [both], readAtFirst: 0, gap: [0, 0],
+    steps: [{act: 'answer', pick: 0, ok: true}, {act: 'wait', ms: 5000}, {act: 'cover', isCovered: true}, {act: 'arrive', kinds: [mention, other, other, other, other, other], isDrawn: true}, {act: 'wait', ms: 5000}, {act: 'cover', isCovered: false}, {act: 'wait', ms: 5000}],
+  }],
+  ['a finger is down after a thread has fallen behind, and what was missing comes in above', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'reconnect', kinds: [], keeps: null, isLiveFirst: false}, {act: 'answer', pick: 0, ok: false}, {act: 'answer', pick: 2, ok: false}, {act: 'missAgain', answers: 0, missing: [mention, both], kinds: [both], finds: 0, isFilled: false}, {act: 'arriveBetween', answers: 1, kinds: [both, mention]}, {act: 'touch'}],
+  }],
+  ['somebody touches a thread at its line, and the line goes up to what was missing', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'missAgain', answers: 0, missing: [both, mention, both, other, both, both], kinds: [both, mention], finds: 2, isFilled: true}, {act: 'touch'}],
+  }],
+  ['somebody jumps past what they had scrolled through before', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'arriveBetween', answers: 1, kinds: [both, both, both, both]}, {act: 'scroll', to: 1}, {act: 'arrive', kinds: [other, both, both, both, both], isDrawn: true}, {act: 'scroll', to: 1}, {act: 'arriveBetween', answers: 1, kinds: [both, both, other, both, other]},
+      {act: 'answer', pick: 2, ok: true}, {act: 'jump', to: .1788}, {act: 'answer', pick: 3, ok: true}, {act: 'jump', to: .5456}, {act: 'arriveBetween', answers: 2, kinds: [other, other, mention, other]}, {act: 'touch'}, {act: 'jump', to: .5808},
+      {act: 'arrive', kinds: [other, mention, other, mention, other, other, other, other], isDrawn: true}, {act: 'wait', ms: 5000}],
   }],
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,

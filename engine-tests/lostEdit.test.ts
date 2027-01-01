@@ -1,39 +1,62 @@
 // On a new device, search reads the history while the keys are still coming. What it can read then, the engine's own store may still have encrypted.
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished} from 'vitest'
 import {people, soon} from './achat.ts'
-import {keysInBackup} from './shared.ts'
 
-it('finds an edited message by its new words, although search read it right when its key came', async () => {
-  const {alice, open, newRoom, phone} = await people()
-  const rooms = await Promise.all([0, 1, 2].map(async i => {
-    const {id, say} = await newRoom(`Room ${i}`)
-    const edited = await say(`We meet at noon${i}`)
-    await say(`* We meet at the jetty${i}`, {'m.new_content': {msgtype: 'm.text', body: `We meet at the jetty${i}`}, 'm.relates_to': {rel_type: 'm.replace', event_id: edited}})
-    for (let n = 0; n < 28; n++) await say(`kayak ${n}`)
-    return {id, key: Promise.withResolvers<void>()}
-  }))
-  await keysInBackup(alice, 4)
-  let held: number | null = null
+/** A table of one of the engine's databases, for a look at it, or to keep the engine from it. */
+const openTable = async (databases: IDBFactory, database: RegExp, name: string) => {
+  const {name: found} = (await databases.databases()).find(({name}) => database.test(name!))!
+  const opened = await new Promise<IDBDatabase>((resolve, reject) => {
+    const opening = databases.open(found!)
+    opening.onsuccess = () => resolve(opening.result)
+    opening.onerror = () => reject(opening.error!)
+  })
+  const count = (store = opened.transaction(name).objectStore(name)) => new Promise<number>((resolve, reject) => {
+    const counting = store.count()
+    counting.onsuccess = () => resolve(counting.result)
+    counting.onerror = () => reject(counting.error!)
+  })
+  return {
+    count: () => count(),
+    /** Whoever wants something from it waits until the test is over. */
+    hold: async () => {
+      const store = opened.transaction(name, 'readwrite').objectStore(name)
+      let isHeld = true
+      const askOn = () => { if (isHeld) store.count().onsuccess = askOn } // a transaction ends once nothing more is asked of it
+      await count(store)
+      askOn()
+      onTestFinished(() => { isHeld = false })
+    },
+  }
+}
+
+it('finds an edited message by its new words, although search read it while the engine’s store still had it encrypted', async () => {
+  const {bob, roomId, open, phone} = await people()
+  const {event_id: edited} = await bob.sendTextMessage(roomId, 'We meet at noon')
+  await bob.sendMessage(roomId, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'}, 'm.relates_to': {rel_type: 'm.replace', event_id: edited}} as never)
+  for (let n = 0; n < 28; n++) await bob.sendTextMessage(roomId, `kayak ${n}`) // search reads only what didn't come with the sync
+  const [asked, hasKey] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
   phone.network.between = async (request, send) => {
     const url = decodeURIComponent(request.url)
-    const at = rooms.findIndex(({id}) => url.includes(id))
     const answer = await send(request)
-    if (at >= 0 && url.includes('/room_keys/keys')) rooms[at]!.key.resolve()
-    if (at >= 0 && url.includes('/messages') && url.includes('not_types')) { // only the search asks like that
-      held ??= at
-      await rooms[at]!.key.promise
-      await new Promise(resolve => setTimeout(resolve, 4)) // eslint-disable-line tests/no-waiting -- the engine has the key by then, and is still decrypting, which nothing outside shows
+    // To replace what it has stored by what the key opens, the engine needs the names of a room's members. To read for the search, it doesn't.
+    if (url.includes('/room_keys/keys/')) await names.hold()
+    if (url.includes('/messages') && url.includes('not_types')) { // only the search asks like that
+      asked.resolve()
+      await hasKey.promise
     }
     return answer
   }
-  const {chat, unlock, untilItHas} = await open()
-  for (const {id} of rooms) {
-    await untilItHas(id)
-    await chat.history.loadOlder(id)
-  }
-  await soon(() => expect(held).not.toBeNull())
+  const {chat, engine, unlock, untilItHas} = await open()
+  const names = await openTable(phone.databases, /^achat-account-[^:]+$/, 'profiles')
+  const keys = await openTable(phone.databases, /::matrix-sdk-crypto$/, 'inbound_group_sessions3')
+  await untilItHas(roomId)
+  await chat.history.loadOlder(roomId)
+  await asked.promise
+  expect(await keys.count()).toBe(0)
   await unlock()
-  const found = async (words: string) => (await chat.search.messages(words)).found.map(({body}) => body)
-  await soon(async () => expect(await found('meet')).toHaveLength(3))
-  await soon(async () => expect(await found(`jetty${held}`)).toEqual([`We meet at the jetty${held}`]))
+  await soon(async () => expect(await keys.count()).toBe(1))
+  hasKey.resolve()
+  // achat's own search would wait for the names, too.
+  await soon(async () => expect((await engine.rpc.search.messages({query: 'meet', limit: 10, offset: 0})).hits.map(({body}) => body)).toEqual(['We meet at the jetty']))
+  expect(new Set(chat.messages(roomId).map(({kind}) => kind)), 'the store had it all encrypted until then, or this tests nothing').toEqual(new Set(['undecryptable']))
 })

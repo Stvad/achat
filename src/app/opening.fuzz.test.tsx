@@ -31,7 +31,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   messages = []
   let timesBehind = isBehind ? 1 : 0
   const atBottom = {current: true}
-  const isStopped = () => false
+  const [isStopped, isSentTo] = [() => false, () => false]
   let [drawn, wasShown, busy, went, answered, ended, reason] = [drawnAtFirst, false, false, 0, false, false, false]
   let opening!: ReturnType<typeof useOpening>
   const goTo = () => {
@@ -41,7 +41,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
   }
   const Room = ({drawn}: {drawn: boolean}) => {
     const scroller = useRef<HTMLDivElement>(null)
-    opening = useOpening('!r', scroller, drawn, {goTo, goToBottom: () => {}, goOn: () => {}, atBottom, isStopped}, {jumping: false, failed: false})
+    opening = useOpening('!r', scroller, drawn, {goTo, goToBottom: () => {}, goOn: () => {}, atBottom, isStopped, isSentTo}, {jumping: false, failed: false})
     if (wasShown) expect(opening.showing, 'it was on screen').toBe(true)
     if (isMissing) expect(opening.sure, 'at once, or something is marked read in between').toBe(false)
     wasShown ||= opening.showing
@@ -105,6 +105,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         timesBehind++
         ;[storedIsRead, failed] = [false, false]
         missed = Promise.withResolvers()
+        if (atBottom.current) busy = false // as after being away: only what they do from now on keeps the view
         await show()
       } else if (now.act === 'draw' || now.act === 'startOver') {
         drawn = now.act === 'draw'

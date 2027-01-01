@@ -24,6 +24,12 @@ it('runs none for what isn’t part of the app that these tests open', () => {
   expect(whichRun(['docs/vision.md', 'AGENTS.md', 'worker/push.ts', 'scripts/merge.mjs', 'scripts/browser/core.scenario.mjs', 'engine-tests/pins.test.ts', 'src/app/keepPlace.test.tsx', 'src/app/x.fuzz.test.ts', 'eslint.config.js', '.github/workflows/fuzz-nightly.yml'])).toEqual([])
 })
 
+it('runs none for the times by which they’re spread over the machines, but what else changed with them', () => {
+  expect(whichRun(['scripts/browser/times.json'])).toEqual([])
+  expect(whichRun(['scripts/browser/times.json', 'src/app/keepPlace.ts'])).toEqual(['place'])
+  expect(whichRun(['scripts/browser/times.json', 'scripts/browser/fixture.mjs'])).toEqual(ALL)
+})
+
 it('runs all of them in any doubt', () => {
   for (const path of ['scripts/browser/fixture.mjs', 'vite.config.ts', 'shared/used.ts', 'src/engine/worker.ts', 'public/sw.js', 'index.html', 'package.json', 'engine/lock.json', '.github/workflows/check.yml', 'something/new.ts'])
     expect(whichRun([path]), path).toEqual(ALL)

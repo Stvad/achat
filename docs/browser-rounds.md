@@ -27,12 +27,12 @@ A scenario says itself that a look in each round is enough, so about every two h
 Such a scenario still runs for a change that may touch what it's about (`scripts/browser/selection.mjs`), and the log of each part says which ones and why:
 
 - **its own file, and what that uses,**
-- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). The index of a folder counts for all that the folder does. A file of which no scenario called anything needs none of them, unless it does something by itself or has a constant for others. That goes by the file as it was recorded: what a change adds to it at the top, and runs at once, isn't noticed.
-- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs`, for any stylesheet, the packages and the engine, for a file that's newer than the record or of which it isn't sure, and if nobody said since when, or the record is older than three weeks.
+- **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). Now and then the browser says only that a function ran, in `sw.js` nearly always. Then every scenario counts that ran it, and none of the usual ones is taken to have noticed. The index of a folder counts for all that the folder does. A file of which no scenario called anything needs none of them, unless it does something by itself or has a constant for others. That goes by the file as it was recorded: what a change adds to it at the top, and runs at once, isn't noticed.
+- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs` (but not `times.json`, which only spreads them over the machines), for any stylesheet, the packages and the engine, for a file that's newer than the record or of which it isn't sure, and if nobody said since when, or the record is older than three weeks.
 
 "Changed" means since the commit that a check compares with, which it names at the end of its title. A deploy counts on a check only if that commit is live by then (`scripts/already-checked.mjs`): what's only on `main` may have failed.
 
-**What slips through until the next round:** a change to code that many scenarios run, with an effect that only one of those left out would notice, such as a few pixels. What only WebKit does, because only Chromium can be recorded: a file that's only for Safari looks as if nothing ran it. Code that a scenario runs only since it was changed, until it's recorded again: treating each changed one as unknown would cost more than half of the time that this saves, because most are changed within days. And what runs in the last moment before achat itself loads the page again.
+**What slips through until the next round:** a change to code that many scenarios run, with an effect that only one of those left out would notice, such as a few pixels, or something that still shows although it shouldn't: what a scenario sees gone isn't in the record. What only WebKit does, because only Chromium can be recorded: a file that's only for Safari looks as if nothing ran it. Code that a scenario runs only since it was changed, until it's recorded again: treating each changed one as unknown would cost more than half of the time that this saves, because most are changed within days. And what runs in the last moment before achat itself loads the page again.
 
 **To record anew,** about once a week, or when many scenarios say that nobody recorded them: `gh workflow run browser-touched.yml`, about a quarter of an hour, then `node scripts/browser-touched.mjs <its number>`, and a pull request with what that wrote. If nobody does, nothing goes unchecked. All run again after three weeks, and checks take longer.
 
@@ -53,7 +53,7 @@ These stay, because the record of what a scenario is about can miss something, a
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
 | `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |
 
-`stored-login` is apart from all this: it's for a new engine.
+So does each new one until somebody has looked where it belongs, such as `large-extensions`. `stored-login` is apart from all this: it's for a new engine.
 
 ## When it found something
 

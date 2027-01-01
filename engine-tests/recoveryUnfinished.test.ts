@@ -87,7 +87,7 @@ it('gets out of a set-up that nobody has the keys of, because the server took th
 })
 
 // The server can accept both, and the last one counts. What the devices store after that gets into each other's way, so that sometimes neither key works.
-it('calls a key saved only if it opens the account, when two devices made one at the same moment, and then there’s still a way on', async () => {
+it('calls a key saved only if it opens the account, when two devices made one at the same moment', async () => {
   const hal = await newcomer()
   const [both, arrived] = [Promise.withResolvers<void>(), new Set<string>()]
   const pair = await Promise.all([hal.device(), hal.device()].map(async ({phone, open}, i) => {
@@ -112,12 +112,27 @@ it('calls a key saved only if it opens the account, when two devices made one at
   const saved = made.filter(({isSaved}) => isSaved)
   expect(saved.length).toBeLessThan(2)
   for (const {key} of saved) expect(await unlockWith(key!)).toBe('opened')
-  if (saved.length) return
-  const [last] = pair
-  const key = await last!.recovery.createRecoveryKey(last!.me).catch(async () => {
-    const outcome = await last!.recovery.startOver(last!.me)
-    return outcome.step === 'done' ? outcome.recovery_key : last!.recovery.finishStartingOver(last!.me, PASSWORD)
+})
+
+it('has a way on when no key opens the account any more, as when two devices got into each other’s way', async () => {
+  const {achat, device: another, id} = await newAccount()
+  const {recovery, me} = achat
+  const lost = await recovery.createRecoveryKey(me)
+  await recovery.confirmKeySaved(me, lost)
+  // The account goes by another key from now on, and nothing is stored for that one.
+  const headers = {Authorization: `Bearer ${await me.engine.rpc.session.accessToken()}`}
+  const entry = (type: string) => `${me.session.homeserver}/_matrix/client/v3/user/${encodeURIComponent(id)}/account_data/m.secret_storage.${type}`
+  const put = async (type: string, content: object) => expect((await fetch(entry(type), {method: 'PUT', headers, body: JSON.stringify(content)})).status).toBe(200)
+  const {key: before} = await (await fetch(entry('default_key'), {headers})).json() as {key: string}
+  await put('key.other', await (await fetch(entry(`key.${before}`), {headers})).json() as object)
+  await put('default_key', {key: 'other'})
+  const {unlockWith} = await another().open()
+  expect(await unlockWith(lost).catch(() => 'not at all'), 'or this tests nothing').not.toBe('opened')
+
+  const key = await recovery.createRecoveryKey(me).catch(async () => {
+    const outcome = await recovery.startOver(me)
+    return outcome.step === 'done' ? outcome.recovery_key : recovery.finishStartingOver(me, PASSWORD)
   })
-  await last!.recovery.confirmKeySaved(last!.me, key)
+  await recovery.confirmKeySaved(me, key)
   expect(await unlockWith(key)).toBe('opened')
 })
