@@ -46,32 +46,43 @@ export const asDetails = log => `<details><summary>What happened, by seconds</su
 
 /** A round is done every two hours, but one can be late. */
 const HOURS_BEFORE = 4
-/** What came onto `main` in the hours before `commit`, the newest first. None if Git can't say: what failed matters more. */
-export const mergesBefore = (commit, cwd = process.cwd()) => {
+const MOST_MERGES = 30
+/** What came onto `main` before `commit`, the newest first: since the last of `rounds` in which `name` didn't fail, or if none is known, in the
+ *  hours before. None if Git can't say: what failed matters more. */
+export const mergesBefore = (commit, rounds = [], name = '', cwd = process.cwd()) => {
   const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim()
+  const list = (...which) => git('log', '--first-parent', '--format=%h %s', ...which).split('\n').filter(Boolean)
+  const good = rounds.find(({isWhole, failed}) => isWhole && !failed.includes(name))
   try {
-    const from = Number(git('log', '-1', '--format=%ct', commit)) - HOURS_BEFORE * 3600
-    return git('log', '--first-parent', `--since=@${from}`, '--format=%h %s', commit).split('\n')
+    return {since: `since the last round in which it didn’t fail, on ${good.commit}`, merges: list(`${good.commit}..${commit}`)}
+  } catch {} // none is known, or this copy of the repository hasn't got it
+  try {
+    return {since: `in the ${HOURS_BEFORE} hours before`, merges: list(`--since=@${Number(git('log', '-1', '--format=%ct', commit)) - HOURS_BEFORE * 3600}`, commit)}
   } catch {
-    return []
+    return null
   }
 }
-const suspectsIn = merges => (merges.length ? [`What came onto \`main\` in the ${HOURS_BEFORE} hours before. If the round before was good, it’s most likely one of these:\n\n${merges.map(line => `- ${line.split(' ', 1)[0]} \`${inOneLine(line.slice(line.indexOf(' ') + 1))}\``).join('\n')}`] : [])
+const suspectsIn = ({since, merges}) => (!merges.length ? `Nothing came onto \`main\` ${since}. So no change broke it.`
+  : `What came onto \`main\` ${since}. If a change broke it, it’s most likely one of these:\n\n${merges.slice(0, MOST_MERGES).map(line => `- ${line.split(' ', 1)[0]} \`${inOneLine(line.slice(line.indexOf(' ') + 1))}\``).join('\n')}${merges.length > MOST_MERGES ? `\n- and ${merges.length - MOST_MERGES} before those` : ''}`)
 
-const textOf = (run, {commit, merges = []}, logOf) => [sectionOf(run), ...[logOf(run)].filter(Boolean).map(asDetails), `On ${commit}.`, ...suspectsIn(merges)].join('\n\n')
+const textOf = (run, before, commit, logOf) => [sectionOf(run), ...[logOf(run)].filter(Boolean).map(asDetails), `On ${commit}.`, ...(before ? [suspectsIn(before)] : [])].join('\n\n')
+
+/** What fails only with answers held back has an issue apart, or it could hide that the same begins to fail without. */
+const issueOf = ({failed}, run) => (failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : `${run.scenario} with answers held back`)
+/** For scripts/rounds.mjs. */
+export const entryOf = (round, commit, at) => ({commit, at, isWhole: !round.missing && round.runs > 0, failed: [...new Set(round.failed.map(run => issueOf(round, run)))]})
 
 /** One change hardly breaks more. Then something is wrong with the machine, or with all of achat, and an issue for each would only bury that. */
 const MANY = 15
 
-/** For scripts/test-issues.mjs: one for each scenario. What fails only with answers held back has an issue apart, or it could hide that the same begins to
- *  fail without. `at` is the `commit` and the `merges` before it. `logOf` is for where nobody else can see the log. */
-export const findsOf = (round, at, logOf = () => null) => {
+/** For scripts/test-issues.mjs: one for each scenario. `beforeOf` says what came before, by the name of the issue, and `logOf` is for where nobody
+ *  else can see the log. */
+export const findsOf = (round, commit, {beforeOf = () => null, logOf = () => null} = {}) => {
   const names = [...new Set(round.failed.map(({scenario}) => scenario))]
-  if (names.length > MANY) return [{name: 'Browser round', text: `${round.failed.length} of ${round.runs} runs failed, so this has no issue for each: ${names.map(name => `\`${name}\``).join(', ')}. The first of them:\n\n${textOf(round.failed[0], at, logOf)}`}]
+  const write = run => textOf(run, beforeOf(issueOf(round, run)), commit, logOf)
+  if (names.length > MANY) return [{name: 'Browser round', text: `${round.failed.length} of ${round.runs} runs failed, so this has no issue for each: ${names.map(name => `\`${name}\``).join(', ')}. The first of them:\n\n${write(round.failed[0])}`}]
   return [
-    ...round.failed.map(run => ({
-      name: round.failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : `${run.scenario} with answers held back`, text: textOf(run, at, logOf),
-    })),
+    ...round.failed.map(run => ({name: issueOf(round, run), text: write(run)})),
     ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
   ]
 }
@@ -90,6 +101,6 @@ if (import.meta.main) {
   const names = existsSync(folder) ? readdirSync(folder).filter(file => file.endsWith('.json') && !file.endsWith('-again.json')) : []
   const round = sumUp(names.map(file => ({first: readReport(join(folder, file)), again: readReport(join(folder, file.replace('.json', '-again.json')))})), Number(expected), ended)
   console.log(show(round))
-  if (!round.isGood) writeFileSync(forIssues, JSON.stringify(findsOf(round, {commit: process.env.GITHUB_SHA, merges: mergesBefore(process.env.GITHUB_SHA)})))
+  if (!round.isGood) writeFileSync(forIssues, JSON.stringify(findsOf(round, process.env.GITHUB_SHA, {beforeOf: () => mergesBefore(process.env.GITHUB_SHA)})))
   if (troubleOf(round)) process.exitCode = 1 // not for tests that failed: those have their issues
 }
