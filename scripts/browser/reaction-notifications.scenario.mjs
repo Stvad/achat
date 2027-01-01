@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {menuOf, openRoom, openSettings, plainText, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'a missing notification about a reaction for some hours'
+export const browsers = ['chromium']
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -13,8 +14,7 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:' && !localStorage.getItem('achat.notifications')) localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const run = async ({page, context, browserName, app, homeserver, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
-  if (browserName !== 'chromium') return step('only where pushes can be made')
+export const run = async ({page, context, app, homeserver, alice, bob, roomId: secret, signIn, unlock, step, shot}) => {
   await context.grantPermissions(['notifications'])
   const [me, BOB] = [alice.getUserId(), {id: bob.getUserId(), name: 'Bob'}]
   const matrix = async (client, method, path, body, version = 'v3') => {

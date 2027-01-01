@@ -16,6 +16,8 @@ const LATE = `
   });
 `
 
+export const browsers = ['webkit']
+
 export const prepare = context => context.addInitScript(() => delete Navigator.prototype.serviceWorker) // what passes through one can't be changed from here
 
 export const run = async ({page, app, context, signIn, unlock, step}) => {

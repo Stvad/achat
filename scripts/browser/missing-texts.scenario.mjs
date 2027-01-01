@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {keptPaths, openSettings, pretendPush, signOut, until} from './fixture.mjs'
 
 export const everyFewHours = 'only notes about why a text was missing'
+export const browsers = ['chromium']
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -12,8 +13,7 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:' && !localStorage.getItem('achat.notifications')) localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const run = async ({page, context, browserName, app, answers, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
-  if (browserName !== 'chromium') return step('only where pushes can be made')
+export const run = async ({page, context, app, answers, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await context.grantPermissions(['notifications'])
   answers.set('/sw/fetching.json', '{"on": false}') // or achat gets the key itself (key-fetching.scenario.mjs)
   await page.goto(app)
