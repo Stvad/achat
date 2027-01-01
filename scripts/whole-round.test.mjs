@@ -89,5 +89,6 @@ it('finds in a log what is about one run that failed, and nothing of the others'
   expect(logOf(log, {browserName: 'webkit', scenario: 'pins', seed: null})).toBe('[webkit] pins FAILED Error: no\n  at x\nWhat happened, by seconds:\n 1 s y')
   expect(logOf(log, {browserName: 'webkit', scenario: 'pins', seed: 7})).toBe('[webkit] pins with LATE=7 FAILED Error: late\n z')
   expect(logOf(log, {browserName: 'chromium', scenario: 'pins', seed: null})).toBeNull()
+  expect(logOf('[webkit] pins could not start Error: no\n at x\n', {browserName: 'webkit', scenario: 'pins', seed: null})).toBe('[webkit] pins could not start Error: no\n at x')
   expect(logOf(`[webkit] pins FAILED ${'x'.repeat(20_000)}the end`, {browserName: 'webkit', scenario: 'pins', seed: null})).toMatch(/^….{5000,8000}the end$/)
 })

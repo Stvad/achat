@@ -26,7 +26,8 @@ export const planFor = now => {
 const MOST_OF_LOG = 7000
 /** What a part's log says of a run that failed, or null. */
 export const logOf = (log, {browserName, scenario, seed}) => {
-  const from = `\n${log}`.indexOf(`\n[${browserName}] ${scenario}${seed === null ? '' : ` with LATE=${seed}`} FAILED`)
+  const begins = `\n[${browserName}] ${scenario}${seed === null ? '' : ` with LATE=${seed}`}`
+  const from = Math.max(...['FAILED', 'could not start'].map(how => `\n${log}`.indexOf(`${begins} ${how}`)))
   if (from < 0) return null
   const [text] = log.slice(from).split(/\n(?=\[(?:chromium|webkit)\] |browser-test: )/, 1)
   return text.length > MOST_OF_LOG ? `…${text.trimEnd().slice(-MOST_OF_LOG)}` : text.trimEnd()
