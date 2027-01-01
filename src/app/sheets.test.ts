@@ -1,4 +1,5 @@
-import {expect, it, vi} from 'vitest'
+import {expect, it, onTestFinished, vi} from 'vitest'
+import {findLeftBeside, roomHref, threadHref} from './route'
 import {createSheets} from './sheets'
 
 it('closes only the sheet that says it has closed, not the one that has taken its place', () => {
@@ -15,4 +16,15 @@ it('closes only the sheet that says it has closed, not the one that has taken it
   sheets.closed(sheets.shown()!.nth)
   expect(sheets.shown()).toBeNull()
   expect(listener).toHaveBeenCalledTimes(3)
+})
+
+it('keeps what an action shows at once in the conversation it goes to, also if something comes back beside that', () => {
+  onTestFinished(findLeftBeside(() => threadHref('!r:x', '$t')))
+  const sheets = createSheets()
+  history.pushState(null, '', roomHref('!r:x'))
+  sheets.openerFor(null)({label: 'First', Component: () => null})
+  dispatchEvent(new HashChangeEvent('hashchange'))
+  expect(location.hash).toBe(threadHref('!r:x', '$t'))
+  sheets.movedTo(location.hash)
+  expect(sheets.shown()?.label).toBe('First')
 })

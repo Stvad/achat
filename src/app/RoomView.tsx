@@ -1,4 +1,5 @@
-import {useEffect, type ReactNode} from 'react'
+import {useEffect, useLayoutEffect, useState, type ReactNode, type RefObject} from 'react'
+import type {ChatApi} from '@/chat/api'
 import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
@@ -9,15 +10,27 @@ import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
+import {arrivedIn, goInstead, hasComeBack, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
 import {useSettled} from './settled'
 import {closeSheets} from './Sheet'
 import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
+/** A page can take the focus as it's drawn, such as a search. One that came back with the conversation gives it back. */
+const useNoFocusIfBack = (section: RefObject<HTMLElement | null>) => {
+  const [before] = useState(() => document.activeElement)
+  useLayoutEffect(() => {
+    const now = document.activeElement
+    if (!hasComeBack() || !(now instanceof HTMLElement) || !section.current?.contains(now)) return
+    now.blur()
+    if (before instanceof HTMLElement) before.focus({preventScroll: true})
+  }, [section, before])
+}
+
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
 const Over = ({title, of, warning, actions, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; actions?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus(isCovered)
+  useNoFocusIfBack(section)
   return (
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
@@ -34,6 +47,14 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
 const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
   <Over key={`${id}/${argument}`} panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 )
+
+/** Whoever leaves a room or a thread doesn't wait for the message to answer any more, and finds what was there before. A thread that opens beside
+ *  its room leaves that where it is. Not in the text box, which isn't always drawn. */
+const useAnswerUntilLeft = (chat: ChatApi, roomId: string, threadId: string | null, isThere: boolean) => useEffect(() => {
+  if (!isThere) return
+  const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
+  return () => { if (composers.read(roomId).answers !== null) composers.finish(roomId) }
+}, [chat, roomId, threadId, isThere])
 
 export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
   const chat = useChat()
@@ -78,15 +99,12 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
     void (eventId && !saysWhere({panel, threadId}) ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
   }, [chat, jump, roomId, threadId, panel, argument, asked, arrived, toWrite])
-  // Whoever leaves doesn't wait for the message to answer any more, and finds what was there before. Here, because the text box isn't always drawn.
-  useEffect(() => () => {
-    const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
-    if (composers.read(roomId).answers !== null) composers.finish(roomId)
-  }, [chat, roomId, threadId])
-  const isPassing = leadsOn({panel, argument})
-  const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
   const isUnder = threadId !== null && !beside
+  useAnswerUntilLeft(chat, roomId, null, !isUnder)
+  useAnswerUntilLeft(chat, roomId, threadId, threadId !== null)
+  const isPassing = leadsOn({panel, argument})
+  const way = wayBack(roomId, threadId, around)
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
   const found = panels.find(({id}) => id === panel)

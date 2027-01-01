@@ -439,3 +439,40 @@ it.each(['the room', 'its thread'])('knows what the other one has read also when
   list({is_direct: true, direct_targets: ['@somebody-else:x']})
   await vi.waitFor(() => expect(marks()).toEqual([[false, false], [false]]))
 })
+
+it('keeps the last five rooms ready, each with the thread that was open beside it, and no more', async () => {
+  const open = new Map<number, string>()
+  const asked: string[] = []
+  let count = 1
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}),
+      subscribe: async ({room_id, focus}: {room_id: string; focus?: {root_event_id: string}}) => {
+        const place = [room_id, ...focus ? [focus.root_event_id] : []].join(' ')
+        asked.push(place)
+        open.set(++count, place)
+        return {subscription: count, items: []}
+      },
+      unsubscribe: async ({subscription}: {subscription: number}) => void open.delete(subscription),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  onTestFinished(() => chat.dispose())
+  const visit = (name: string, threadId = '$t') => {
+    chat.messages(`!${name}:x`)
+    chat.threads.in(`!${name}:x`, threadId).messages(`!${name}:x`)
+  }
+  const five = ['a', 'b', 'c', 'd', 'e']
+  const placesOf = (names: readonly string[]) => names.flatMap(name => [`!${name}:x`, `!${name}:x $t`])
+  five.forEach(name => visit(name))
+  await vi.waitFor(() => expect([...open.values()].toSorted()).toEqual(placesOf(five)))
+  asked.length = 0
+  five.forEach(name => visit(name))
+  expect(asked, 'so going back to any of them waits for nothing').toEqual([])
+  visit('f')
+  await vi.waitFor(() => expect([...open.values()].toSorted()).toEqual(placesOf([...five.slice(1), 'f'])))
+  for (let i = 0; i < 20; i++) visit('f', `$${i}`)
+  await vi.waitFor(() => expect(open.size, 'of one room').toBe(6))
+  expect([...open.values()]).toContain('!f:x')
+})

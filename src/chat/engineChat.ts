@@ -74,8 +74,13 @@ import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, roomOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
-/** Rooms and threads kept up to date after leaving them, so going back is instant. */
+/** Rooms, threads and older places kept up to date after leaving them, so going back is instant. */
 const KEPT_OPEN = 5
+/** One thread of each room doesn't count: on a wide screen it can be beside that room each time, and would take the place of another room. */
+const isMoreThanKept = (places: readonly string[]) => {
+  const isThread = (place: string) => place !== roomOf(place) && !place.startsWith(placeAround(roomOf(place), ''))
+  return places.length - new Set(places.filter(isThread).map(roomOf)).size > KEPT_OPEN
+}
 const NOTHING: readonly never[] = []
 
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
@@ -208,8 +213,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
-    const [oldest] = open.keys()
-    if (open.size > KEPT_OPEN) {
+    while (isMoreThanKept([...open.keys()])) {
+      const [oldest] = open.keys()
       open.get(oldest)!.close()
       open.delete(oldest)
       readers.delete(oldest)

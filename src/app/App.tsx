@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {forgetCalm} from '@/chat/calm'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
@@ -42,6 +42,7 @@ import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
 import {takeBadEnding} from './extensions/watch'
+import {forgetLeftBeside, keepBeside} from './leftBeside'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {isOpenedByTap} from './openedByTap'
@@ -159,6 +160,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
+  // Before anything is drawn, or a conversation would show first without what was beside it.
+  useLayoutEffect(() => keepBeside({chat, layers: extensions.layers, userId: session.user_id}), [chat, extensions, session])
   useEffect(() => {
     const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat), passOnArrivals(extensions.contributed, chat, session.user_id)]
     return () => {
@@ -224,7 +227,7 @@ const RESTART_AGAIN_MS = 10 * 60_000
 /** Forgets what features keep outside the engine's databases. At once: what shows also while achat is closed. */
 const outsideEngine: AlsoForget = {
   atOnce: [forgetNotifications, forgetReminderPushes],
-  atTheEnd: [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetIgnored, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetListCopies, forgetMarks, forgetQuickReactions, forgetReached, forgetReactions, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop],
+  atTheEnd: [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetIgnored, forgetInBackground, forgetJoinedLate, forgetLeftBeside, forgetLeftRooms, forgetListCopies, forgetMarks, forgetQuickReactions, forgetReached, forgetReactions, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop],
 }
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
 const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. Before anybody signs in again, close achat everywhere, here too, and open it again.'

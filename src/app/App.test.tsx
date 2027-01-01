@@ -29,7 +29,7 @@ vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
-    threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
+    room: () => null, threads: {in: () => ({messages: () => []}), settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
     drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}},
     reading: {sharing: () => ({reading: true, typing: true})}, people: {me: '@me:x'},
     notifications: {
@@ -1070,4 +1070,16 @@ describe('signing in again after the server ended the login', () => {
     await start()
     expect(page.textContent).toContain('Your messages and keys are still here')
   })
+})
+
+it('a conversation opens with what was beside it, if there’s space', async () => {
+  const thread = '#/room/!a%3Ax/thread/%24t'
+  chat.rooms = [] // not known yet
+  localStorage.setItem('achat.beside @me:x', JSON.stringify([thread]))
+  for (const [width, address] of [[1280, thread], [1000, '#/room/!a%3Ax']] as const) {
+    vi.stubGlobal('matchMedia', (query: string) => ({matches: width >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity), addEventListener: () => {}, removeEventListener: () => {}}))
+    await open('#/room/!a%3Ax')
+    expect(location.hash).toBe(address)
+    await act(async () => root.render(null))
+  }
 })

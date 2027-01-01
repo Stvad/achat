@@ -105,28 +105,57 @@ const keepAround = (from: string, to: string): string => {
   return before.around !== null && before.roomId === next.roomId && next.around === null && isOver ? aroundHref(to, before.around) : to
 }
 
+/** What was beside a conversation when somebody left it, as an address. Null for nothing, and where there's no space for it. */
+type LeftBeside = (roomId: string) => string | null
+let leftBeside: LeftBeside = () => null
+/** Returns what ends it. */
+export const findLeftBeside = (find: LeftBeside) => {
+  leftBeside = find
+  return () => { if (leftBeside === find) leftBeside = () => null }
+}
+/** Whoever comes to a conversation from elsewhere finds beside it what was there when they left, though no link says so. In the conversation
+ *  itself, the same link closes that. */
+const withLeftBeside = (from: string, to: string): string => {
+  const [before, next] = [readRoute(from), readRoute(to)]
+  const isComing = next.roomId !== null && next.roomId !== before.roomId && next.threadId === null && next.panel === null
+  const left = isComing ? leftBeside(next.roomId!) : null
+  return left === null ? to : aroundHref(left, next.around)
+}
+
 interface Place {
   /** The address that going back leads to, if this one was opened from another. */
   before?: string
+  /** What's beside the conversation came back with it. Nobody has just asked for it, so the focus isn't for that. */
+  cameBack?: boolean
 }
 let current = location.hash
 if (history.state === null) history.replaceState({} satisfies Place, '')
 /** Each entry in the browser's history remembers this, because nothing else says where going back leads. */
 const noteWhereFrom = () => {
-  if (history.state === null) history.replaceState({before: current} satisfies Place, '', keepAround(current, location.hash))
+  if (history.state === null) history.replaceState({before: current, cameBack: hasComeBack()} satisfies Place, '', hrefNow())
   current = location.hash
 }
 addEventListener('hashchange', noteWhereFrom)
 /** Where someone is. A new address counts at once, before the browser tells of it. */
-export const hrefNow = (): string => (history.state === null ? keepAround(current, location.hash) : location.hash)
+export const hrefNow = (): string => (history.state === null ? withLeftBeside(current, keepAround(current, location.hash)) : location.hash)
+export const hasComeBack = (): boolean => (history.state === null ? hrefNow() !== keepAround(current, location.hash) : (history.state as Place).cameBack === true)
 export const routeNow = (): Route => readRoute(hrefNow())
 /** Where the browser's back button leads from here. */
 export const hrefBefore = (): string => (history.state as Place | null)?.before ?? ''
 export const routeBefore = (): Route => readRoute(hrefBefore())
-/** As `goInstead`, but to the newest messages also where that opens over an older place. */
-export const goExactly = (href: string) => {
-  history.replaceState(history.state, '', href)
+const isSameBeside = (one: Route, other: Route) => one.roomId === other.roomId && one.threadId === other.threadId && one.panel === other.panel && one.argument === other.argument
+const replaceFrom = (from: string, href: string) => {
+  const to = withLeftBeside(from, href)
+  const cameBack = to !== href || (hasComeBack() && isSameBeside(routeNow(), readRoute(to)))
+  history.replaceState(history.state && {...history.state as Place, cameBack} satisfies Place, '', to)
   dispatchEvent(new HashChangeEvent('hashchange'))
+}
+/** As `goInstead`, but to the newest messages also where that opens over an older place. */
+export const goExactly = (href: string) => replaceFrom(leadsOn(routeNow()) ? hrefBefore() : hrefNow(), href) // one that leads on is no place to come from
+/** As if somebody had just come to the conversation that they're in. */
+export const comeAgain = () => {
+  const href = hrefNow()
+  if (withLeftBeside(roomListHref, href) !== href) replaceFrom(roomListHref, href)
 }
 /** Goes somewhere in place of where someone is now, so going back leads to what was before that. */
 export const goInstead = (href: string) => goExactly(keepAround(hrefNow(), href))

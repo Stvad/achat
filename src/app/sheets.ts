@@ -1,5 +1,5 @@
 import type {SheetToShow} from './extensionPoints'
-import {leadsOn, readRoute} from './route'
+import {hrefNow, leadsOn, readRoute} from './route'
 import type {Here} from './shortcuts/place'
 
 /** `by` is the action (its id is that of `keyOf`) whose keys opened it, which close it too, and where the person was then. `nth` tells it from the one
@@ -62,7 +62,7 @@ export const createSheets = () => {
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
     openerFor: (by: Shown['by']) => {
       const nth = ++count
-      const open = (sheet: SheetToShow) => set({...sheet, by, nth, address: location.hash})
+      const open = (sheet: SheetToShow) => set({...sheet, by, nth, address: hrefNow()})
       return Object.assign(open, {isShown: () => shown?.nth === nth})
     },
     /** The browser tells of a new address a moment later, when an action that went there can have shown something already. */

@@ -1,6 +1,6 @@
 import {useEffect, useRef} from 'react'
 import {hasRoomBeside} from '../beside'
-import {leadsOn, readRoute, routeNow, type Route} from '../route'
+import {hasComeBack, leadsOn, readRoute, routeNow, type Route} from '../route'
 import {isOnlyTouched} from './keyboards'
 
 /** Keys just led somewhere, or “Reply” in a notification, so what opens there takes the focus. After any other tap it doesn't: a phone would show its keyboard. */
@@ -29,7 +29,7 @@ export const useKeyboardFocus = (isCovered = false) => {
   }, [isCovered])
   useEffect(() => {
     const element = section.current!
-    if (element.matches(CONVERSATION) || !takeFocus() || element.contains(document.activeElement)) return
+    if (element.matches(CONVERSATION) || hasComeBack() || !takeFocus() || element.contains(document.activeElement)) return
     const choices = [...element.querySelectorAll<HTMLElement>(FIRST_CHOICE)]
     // A list that someone comes back to is where they left it, and its first button can be far above.
     ;(choices.find(isInSightOf(element)) ?? choices[0] ?? element.querySelector<HTMLElement>('.back'))?.focus()
@@ -57,10 +57,11 @@ let lastUsed: HTMLElement | null = null
 /** A click on a message leaves the focus nowhere, and still says which conversation someone is at. */
 export const noteUse = ({target}: Event) => { lastUsed = (target instanceof Element && target.closest<HTMLElement>(CONVERSATION)) || lastUsed }
 
-/** The conversation with the focus, or else the one that was used last. A thread can be open beside its room. */
+/** The conversation with the focus, or else the one that was used last. A thread can be open beside its room. Before either was used, it's
+ *  the thread, unless that only came back with the room. */
 export const conversationAt = (target: Element | null): HTMLElement | null => {
   const all = [...document.querySelectorAll<HTMLElement>(CONVERSATION)].filter(({inert}) => !inert)
-  return [target?.closest<HTMLElement>(CONVERSATION), lastUsed].find(one => one && all.includes(one)) ?? all.at(-1) ?? null
+  return [target?.closest<HTMLElement>(CONVERSATION), lastUsed].find(one => one && all.includes(one)) ?? all.at(hasComeBack() ? 0 : -1) ?? null
 }
 
 /** What to send to a `.timeline`, so that it shows its end. */
@@ -149,7 +150,7 @@ export const focusSection = (by: 1 | -1) => {
 
 /** Call it once `to` is the address: gives the focus to the text box there, or to what opens over it. */
 export const focusAt = (to: Route, from: Route) => {
-  expectFocus(now => leadsOn(to) || (now.roomId === to.roomId && now.threadId === to.threadId))
+  expectFocus(now => leadsOn(to) || (now.roomId === to.roomId && (now.threadId === to.threadId || (to.threadId === null && hasComeBack()))))
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
   const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null

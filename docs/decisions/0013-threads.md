@@ -24,6 +24,18 @@ What's said in a thread shows only in the thread, apart from the start of its la
 
 **The icon and ⌘⇧T close them, too** (31 December 2026, asked for by the owner). Both run one action, `threads`, so whoever changes that changes both. If the list or a thread shows beside the conversation, or over it, the action closes all of it, and otherwise it opens what the table says. The × at the top differs in one case: it leads from a thread back to the list, if that's where the thread was opened. After the icon has closed both, the browser's back button leads to the list. If another page covers the thread, such as "About", the action opens the threads. The icon is a button and no link, so it can't be opened in a new tab.
 
+**What's open beside a conversation stays there** (1 January 2027, asked for by the owner). Where there's space for something beside the conversation, each one remembers what that was: a thread, the list of threads, or another page that shows there, such as "About". Whoever goes elsewhere and comes back in any way finds it again, also after achat was closed.
+
+- **Only closing it there ends that**, with its button, the icon, the back button, or a link that leads elsewhere in the same conversation, such as a search result ([#493](https://github.com/Stvad/achat/issues/493)). In a narrow window nothing is noted: there a thread is in the way, and closing it only says that somebody wants to see the conversation. So it's back once the window is wide.
+- **In a narrow window, and so on a phone, it doesn't come back,** because it would cover the conversation.
+- **The address still says what's open.** What was there is put into the address as somebody arrives (`withLeftBeside` in `src/app/route.ts`), before anything is drawn. So there's one step in the history for each thing somebody did. Going back shows what the address said then.
+- **A link to a message, and a notification, go there,** with what was open beside it. If they lead into a thread, that one is open from then on.
+- **The cursor is for the conversation,** not for what came back. So are letters typed without a cursor.
+- **It counts as open:** what's new in the thread is read once it's in sight and somebody is there.
+- **Without it** the conversation opens if nothing but a deleted message is left of the thread, if the page's extension is off, or if it's an invitation by now. After a start, a thread's messages come a moment later, so one that's gone closes then. A page of a room's own extension isn't back after a start, because that extension starts only when the room opens.
+- **Kept on this device only** (`src/app/leftBeside.ts`), for the last 200 conversations, and forgotten on signing out.
+- **Not slower:** achat keeps the last five conversations and threads up to date, and a thread beside each would have left room for two. Measured with four conversations in turn on a computer: 199 ms instead of 15 to go back to one. So one thread of each doesn't count, and it's 16 ms.
+
 **Rejected:** showing replies in the room too, marked. That was the first version. Nobody could miss a reply, but every thread filled the room as if it weren't one.
 
 **Left out:** "also send to the room" (Matrix has no such thing, so it would be two messages), one list for the threads of all rooms, and following or muting a single thread.

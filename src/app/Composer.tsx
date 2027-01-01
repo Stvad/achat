@@ -5,7 +5,7 @@ import {useChat, useComposers, useDraft, useFacet} from './context'
 import {beforeSendingFacet, composerActionsFacet, composerModesFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
-import {routeNow} from './route'
+import {hasComeBack, routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
 import {isThreadForWriting, takeFocus} from './shortcuts/focus'
@@ -39,10 +39,10 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
   /** Then the focus is for what lies over it. */
   const startedCovered = useRef(covered)
-  // Beside the room there are two, and someone who opened a thread wants this one.
+  // Beside the room there are two, and someone who opened a thread wants this one. Not if it came back with the room.
   useEffect(() => {
-    const isMeant = !startedCovered.current && routeNow().threadId === here && takeFocus()
-    if (isMeant || (inThread && isThreadForWriting())) box.current?.focus({preventScroll: true})
+    const isMeant = !startedCovered.current && (hasComeBack() ? null : routeNow().threadId) === here && takeFocus()
+    if (isMeant || (inThread && isThreadForWriting() && !hasComeBack())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)
