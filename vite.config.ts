@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {defineConfig, type Plugin} from 'vite'
+import {isPacked} from './worker/packed'
 // @ts-expect-error A script without types.
 import {pack, packedName} from './scripts/packed.mjs'
 // @ts-expect-error A script without types.
@@ -74,7 +75,7 @@ const packEngine: Plugin = {
   name: 'pack-engine',
   enforce: 'post',
   generateBundle(_, bundle) {
-    const engine = Object.values(bundle).find(({fileName}) => /^assets\/sable_wasm_bg-[\w-]+\.wasm$/.test(fileName))
+    const engine = Object.values(bundle).find(({fileName}) => isPacked(`/${fileName}`))
     if (engine?.type !== 'asset') throw new Error('The build has no engine')
     delete bundle[engine.fileName]
     this.emitFile({type: 'asset', fileName: packedName(engine.fileName), source: pack(Buffer.from(engine.source))})

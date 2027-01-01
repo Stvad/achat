@@ -1,5 +1,5 @@
-// Cloudflare takes no file over 25 MiB, on no plan, and only says so once a release is being uploaded
-// (docs/decisions/0034-the-engine-compressed.md). Every build looks at that here (vite.config.ts).
+// Cloudflare takes no file over 25 MiB, whatever the plan (docs/decisions/0034-the-engine-compressed.md). Wrangler says so only
+// when a release is made, and never warns before. Every build looks at that here (vite.config.ts).
 import {readdirSync, statSync} from 'node:fs'
 import {join, relative} from 'node:path'
 
