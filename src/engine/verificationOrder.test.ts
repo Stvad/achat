@@ -2,7 +2,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {keepVerificationOrder} from './verificationOrder'
 
 const at = (what: string, id: string) => `https://x.org/_matrix/client/v3/sendToDevice/${what}/${id}`
-const [MAC, DONE] = ['m.key.verification.mac', 'm.key.verification.done']
+const [MAC, DONE, ASK] = ['m.key.verification.mac', 'm.key.verification.done', 'm.secret.request']
 let sent: string[]
 let answers: Map<string, {resolve: (response: Response) => void; reject: (error: Error) => void}>
 let ask: typeof fetch
@@ -56,6 +56,35 @@ it('waits only so long, or no other messages would come', async () => {
   expect(sent).toEqual(['mac 1'])
   await vi.advanceTimersByTimeAsync(2000)
   expect(sent).toEqual(['mac 1', 'done 2'])
+})
+
+// The other device drops for good what comes from one that it hasn't verified yet, and then a key never comes.
+it('asks for the keys only once the server has the end of the comparison', async () => {
+  send(MAC, '1')
+  send(DONE, '2')
+  send(ASK, '3')
+  send(ASK, '4')
+  await say('mac 1')
+  expect(sent).toEqual(['mac 1', 'done 2'])
+  await say('done 2')
+  expect(sent).toEqual(['mac 1', 'done 2', 'm.secret.request 3', 'm.secret.request 4'])
+  send(ASK, '5')
+  await settle()
+  expect(sent.at(-1), 'nothing is on its way that they’d have to wait for').toBe('m.secret.request 5')
+})
+
+it('asks for them also if the end of the comparison doesn’t arrive, or takes too long', async () => {
+  send(DONE, '1')
+  send(ASK, '2')
+  answers.get('done 1')!.reject(new TypeError('offline'))
+  await settle()
+  expect(sent).toEqual(['done 1', 'm.secret.request 2'])
+  send(DONE, '3')
+  send(ASK, '4')
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(sent.at(-1)).toBe('done 3')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(sent.at(-1)).toBe('m.secret.request 4')
 })
 
 it('lets everything else through at once', async () => {

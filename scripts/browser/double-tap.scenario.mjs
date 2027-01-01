@@ -34,9 +34,9 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
   const tapQuickly = async (where, times = 2, share = .5) => {
     await onScreen(where)
     await until(`${times} taps, one soon after the other`, async () => {
-      const {x, y, width, height} = await where.boundingBox()
       await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450))) // eslint-disable-line tests/no-waiting -- only time ends the row of taps before
       const before = await page.evaluate(() => window.taps.length)
+      const {x, y, width, height} = await where.boundingBox()
       for (let i = 0; i < times; i++) await tapAt(x + width * share, y + height / 2)
       const taps = await page.evaluate(before => window.taps.slice(before), before)
       assert.deepEqual(taps.map(({type, pointerType}) => `${pointerType} ${type}`), Array.from({length: times}, () => ['touch pointerdown', 'touch pointerup']).flat())
@@ -45,6 +45,9 @@ export const run = async ({page, app, alice, bob, roomId, browserName, signIn, u
     })
   }
   const text = row.getByText('I passed the exam')
+  // What's still to come moves the text, and then the taps would hit the picture below it.
+  await page.getByRole('button', {name: 'Open lake.png'}).waitFor()
+  await row.getByRole('link', {name: /1 reply/}).waitFor()
 
   await tapQuickly(text)
   await chip('❤️').waitFor()
