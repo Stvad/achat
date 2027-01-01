@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {settingsFacet} from '@/app/extensionPoints'
 import {typeInto} from '@/app/typing.testing'
@@ -69,16 +70,14 @@ it('keeps a name that couldn’t be saved, and why, also for who has left Settin
 })
 
 it('takes the picture away after a Yes', async () => {
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
   const button = () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Remove')
   await show()
   expect(button()).toBeUndefined()
   await set({picture: 'mxc://x/alice'})
   await act(async () => button()!.click())
-  expect(confirm).toHaveBeenCalledOnce()
+  expect(await answer('Cancel')).toMatch(/^Remove your picture\?/)
   expect(chat.ownProfile.setPicture).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
   await act(async () => button()!.click())
+  await answer('Remove picture')
   expect(chat.ownProfile.setPicture).toHaveBeenCalledExactlyOnceWith(null)
 })
