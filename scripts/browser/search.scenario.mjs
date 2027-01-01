@@ -108,10 +108,11 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   step('so does one for a message that was edited since, found by several words and the start of the last')
 
   await search.fill('regretted')
-  await found.getByRole('link', {name: /regretted/}).waitFor()
+  const address = await found.getByRole('link', {name: /regretted/}).getAttribute('href')
   await bob.redactEvent(busy, regretted)
   await until('the server to have deleted it', async () => !Object.keys((await alice.fetchRoomEvent(busy, regretted)).content).length)
-  await found.getByRole('link', {name: /regretted/}).click()
+  // As a tap on it does, right before the open search takes it out.
+  await page.evaluate(to => { location.hash = to }, address)
   await page.getByText('Couldn’t find that message.').waitFor()
   await page.locator('.unread-line').waitFor()
   await page.getByText('Couldn’t find that message.').waitFor({state: 'detached'})
