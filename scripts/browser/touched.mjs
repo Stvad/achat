@@ -6,6 +6,7 @@ const ASKED_EVERY_MS = 300
 const LEAVES = ['goto', 'reload', 'goBack', 'goForward', 'close']
 /** One that has ended may give no answer. */
 const PATIENCE_MS = 2000
+const BEGINS_MS = 20_000
 /** Until they're recorded, or what runs at their start would be missing. */
 const WORKERS_WAIT = {autoAttach: true, waitForDebuggerOnStart: true, flatten: false}
 
@@ -34,9 +35,11 @@ export const startRecording = () => {
   const beginning = new Set()
   /** What runs before this is through isn't recorded, so nothing is loaded until then. */
   const begin = work => {
-    const one = work.catch(() => {}).finally(() => beginning.delete(one))
+    const one = work.catch(error => { problem ??= error.message }).finally(() => beginning.delete(one))
     beginning.add(one)
   }
+  /** Why it isn't whole. Then it says nothing for sure about what the scenario is about. */
+  let problem = null
   const note = ({url, functions}) => {
     const path = /^http:\/\/(?:localhost|127\.0\.0\.1):\d+(\/(?:assets\/|sw)[^?#]*\.js)$/.exec(url)?.[1]
     if (!path) return
@@ -55,6 +58,9 @@ export const startRecording = () => {
   /** `send` is for a page or a worker. */
   const follow = async send => {
     await send('Profiler.enable')
+    // A service worker can't be made to wait, so some of it has run by now. Of that the browser knows only which functions.
+    const before = await send('Profiler.getBestEffortCoverage')
+    before.result.forEach(note)
     await send('Profiler.startPreciseCoverage', {callCount: true, detailed: true})
     const ask = async () => (await send('Profiler.takePreciseCoverage')).result.forEach(note)
     const stop = () => {
@@ -65,8 +71,11 @@ export const startRecording = () => {
     asking.set(ask, stop)
     return stop
   }
-  const inTime = work => Promise.race([work, new Promise(resolve => setTimeout(resolve, PATIENCE_MS))])
-  const askAll = () => inTime(Promise.all(beginning).then(() => Promise.allSettled([...asking.keys()].map(ask => ask()))))
+  const inTime = (work, ms, late) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms, late))])
+  const askAll = async () => {
+    if (await inTime(Promise.all(beginning), BEGINS_MS, 'late') === 'late') problem ??= 'It took too long to begin.'
+    await inTime(Promise.allSettled([...asking.keys()].map(ask => ask())), PATIENCE_MS)
+  }
   const askBefore = (one, names) => {
     for (const name of names) {
       const leave = one[name].bind(one)
@@ -99,13 +108,15 @@ export const startRecording = () => {
   const followPage = async (context, page) => {
     const devtools = await context.newCDPSession(page)
     followWorkers(devtools)
-    await devtools.send('Target.setAutoAttach', WORKERS_WAIT)
+    // A service worker outlives its page, and when one session with it ends, the browser stops counting for the others too. So it gets its own.
+    await devtools.send('Target.setAutoAttach', {...WORKERS_WAIT, filter: [{type: 'service_worker', exclude: true}, {}]})
     await follow((method, params) => devtools.send(method, params))
   }
   const followServiceWorkers = async browser => {
     const devtools = await browser.newBrowserCDPSession()
     followWorkers(devtools)
-    await devtools.send('Target.setAutoAttach', {...WORKERS_WAIT, filter: [{type: 'service_worker'}]})
+    devtools.on('Target.targetCreated', ({targetInfo: {type, targetId}}) => { if (type === 'service_worker') devtools.send('Target.attachToTarget', {targetId, flatten: false}).catch(() => {}) })
+    await devtools.send('Target.setDiscoverTargets', {discover: true})
   }
   return {
     watch: context => {
@@ -123,7 +134,7 @@ export const startRecording = () => {
     read: async () => {
       await askAll()
       for (const stop of asking.values()) stop()
-      return ran
+      return {ran, problem}
     },
   }
 }

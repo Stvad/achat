@@ -135,7 +135,11 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
-    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
+    if (recording) {
+      const {ran, problem} = await recording.read()
+      if (problem) console.log(`browser-test: ${scenario} isn’t recorded, so it will always run: ${problem}`)
+      else writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(ran))
+    }
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return null
   } catch (error) {
