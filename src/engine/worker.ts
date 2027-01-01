@@ -14,6 +14,7 @@ import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
 import {askAgainIfOvertaken} from './overtaken'
+import {answerFromNewest} from './recoveryKeyAsks'
 import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
@@ -63,7 +64,7 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
   return ownServer === server
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(answerFromNewest(renewing))))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
 const braked = brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))
 // `sayWhoMayHaveChanged` reads an answer to its end, so it's around the brake, which goes by what still comes in. What waits for a question has been through it.
