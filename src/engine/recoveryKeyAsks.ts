@@ -10,7 +10,7 @@ const isAsked = (input: RequestInfo | URL, init?: RequestInit) =>
  *  Nothing is asked again, because making a recovery key waits for some of these, and breaks off if one fails. */
 export const answerFromNewest = (send: typeof fetch): typeof fetch => {
   let asked = 0
-  let newest: {at: number; text: string; status: number; headers: Headers} | null = null
+  let newest: {at: number; text: string; status: number} | null = null
   return async (input, init) => {
     if (!isAsked(input, init)) return send(input, init)
     const at = ++asked
@@ -18,8 +18,11 @@ export const answerFromNewest = (send: typeof fetch): typeof fetch => {
     if (!answer.ok && answer.status !== 404) return answer // 404: there never was one
     const text = await answer.clone().text().catch(() => null)
     if (text === null) return answer // cut off, and the engine hears that itself
-    if (newest && newest.at > at) return new Response(newest.text, newest)
-    newest = {at, text, status: answer.status, headers: answer.headers}
+    if (newest && newest.at > at) {
+      const {text: body, status} = newest
+      return Object.defineProperty(new Response(body, {status, headers: {'Content-Type': 'application/json'}}), 'url', {value: urlOf(input).href}) // the engine crashes without an address
+    }
+    newest = {at, text, status: answer.status}
     return answer
   }
 }

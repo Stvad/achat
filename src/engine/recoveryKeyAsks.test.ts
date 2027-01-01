@@ -43,6 +43,15 @@ it('takes each answer as it is if they come in the order of asking', async () =>
   expect(await second).toEqual(NEW)
 })
 
+it('gives each answer an address, or the engine crashes', async () => {
+  const {ask, answer} = setUp()
+  const [first, second] = [ask(new Request(ADDRESS)), ask(ADDRESS)]
+  answer(1, NEW!)
+  await second
+  answer(0, NONE!)
+  expect((await first).url).toBe(ADDRESS)
+})
+
 it.each<[what: string, answer: () => Response]>([
   ['failed', () => Response.json({}, {status: 500})],
   ['was refused', () => Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401})],
