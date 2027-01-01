@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {assertStill, inConversation, openRoom, PATIENCE, plainText, rowsInSight, sendInThread, until} from './fixture.mjs'
 
-export const everyFewHours = 'that achat notices, starts the engine again or says so has fast tests (syncBrake.test.ts, App.test.tsx)'
+export const everyFewHours = 'that achat hears of it, starts the engine again or says so has fast tests (syncBrake.test.ts, stuckEngine.test.ts, App.test.tsx)'
 
 const isSync = path => /\/sync\?/.test(path)
 

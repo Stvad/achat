@@ -4,7 +4,7 @@ import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {device, eventsIn, openRoom, PASSWORD, until, untilHeard} from './fixture.mjs'
 import {emojiOn} from './newcomer.mjs'
 
-export const everyFewHours = 'that nothing goes to a changed identity (changedIdentity.test.ts), and that it warns (Conversation.test.tsx, RoomView.test.tsx), has fast tests'
+export const everyFewHours = 'that nothing goes to a changed identity (comparing-people.test.ts), and the warnings (Conversation.test.tsx, VerifyPerson.test.tsx), have fast tests'
 
 /** Keeps the engine at hand, to ask it what achat asks it. */
 export const prepare = context => context.addInitScript(() => {

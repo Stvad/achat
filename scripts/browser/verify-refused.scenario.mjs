@@ -4,7 +4,7 @@ import {CryptoEvent, VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index
 import {openSettings, until, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, ownDevice, seesAsVerified} from './newcomer.mjs'
 
-export const everyFewHours = 'that nobody gets a key or a signature who was refused has a test with the real engine (refusedComparison.test.ts)'
+export const everyFewHours = 'that nobody who was refused gets a key or a signature has tests with the real engine (comparing-devices.test.ts)'
 
 export const run = async world => {
   const {page, app, gate, alice, bob, homeserver, me, signIn, unlock, step, shot} = world

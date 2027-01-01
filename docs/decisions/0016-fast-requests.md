@@ -144,7 +144,7 @@ On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in
 
 ### Nearly all of them
 
-Later on 2026-12-31 the owner asked to shift more there if possible. So 36 more scenarios say that a round is enough, among them most of those about keys, and [ten always run](../browser-rounds.md#what-always-runs). The rule was the same: a step that could give something away, lose something, send something to the wrong person, leave out a warning or lock somebody out needs a fast test first. Most had one. Seven new ones with a stand-in for the engine or the browser, and four with the real engine, are for the steps that hadn't.
+Later on 2026-12-31 the owner asked to shift more there if possible. So 36 more scenarios say that a round is enough, among them most of those about keys, and [ten always run](../browser-rounds.md#what-always-runs). The rule was the same: a step that could give something away, lose something, send something to the wrong person, leave out a warning or lock somebody out needs a fast test first. Those about recovery keys, comparing and verifying came with #1034, with the real engine. A reviewer then went through the 36 step by step. What still had none got one: the warnings at a thread's last reply and in a quote, signing out while a notification reads the keys, the button for merging, and that achat hears of an engine that's stuck.
 
 Measured as above, without three scenarios that went at the same time (#1013), and from the same recording as before, worked out for ten usual scenarios instead of 46. In seconds of scenarios, of which a machine runs about three at once:
 

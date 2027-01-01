@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {inConversation, openRoom, post, until} from './fixture.mjs'
 import {FOREIGN_BACKUP, isUnlocked, newDevice, unlockWith} from './newcomer.mjs'
 
-export const everyFewHours = 'that no backup is deleted or made unasked has fast tests (recovery.test.ts, newRecoveryKey.test.ts)'
+export const everyFewHours = 'that no backup is deleted or made unasked has tests with the real engine (recoveryBackup.test.ts)'
 
 export const run = async world => {
   const {homeserver, gate, me, alice, bob, roomId, recoveryKey, step, shot} = world

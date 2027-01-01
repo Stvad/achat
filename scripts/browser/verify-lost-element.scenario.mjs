@@ -5,7 +5,7 @@ import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {until, untilHeard} from './fixture.mjs'
 import {askOtherDevices, emojiOn, readsHistory, verificationStep} from './newcomer.mjs'
 
-export const everyFewHours = 'that one can start again has fast tests (verification.test.ts), and the recovery key helps meanwhile'
+export const everyFewHours = 'that it can start again has a test with the real engine (comparing-devices.test.ts)'
 
 const MATCH = {name: 'They match', exact: true}
 
