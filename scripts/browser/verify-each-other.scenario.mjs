@@ -5,6 +5,7 @@ import {hold, until} from './fixture.mjs'
 import {emojiOn, newDevice, unlockWith} from './newcomer.mjs'
 
 export const failsLate = 'https://github.com/Stvad/achat/issues/921'
+export const everyFewHours = 'that they’re told and get to compare has a test with the real engine (comparing-people.test.ts)'
 
 export const run = async world => {
   const {page, app, gate, alice, bob, friend, friendsRecoveryKey, signIn, unlock, step, shot} = world

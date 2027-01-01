@@ -45,11 +45,18 @@ it('has something to say in an issue for each scenario, and for a round that wen
   expect(text).toContain('On abc.')
   expect(names(sumUp([failing], 2))).toEqual(['pins', 'pins', 'Browser round'])
   expect(names(sumUp([failing], 1, 'failure'))).toEqual(['pins', 'pins', 'Browser round'])
-  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name, mayWait}) => [name, !!mayWait]), 'apart, if it only fails with answers held back')
-    .toEqual([['pins with answers held back', true], ['core', false], ['core', false]])
+  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name}) => name), 'apart, if it only fails with answers held back')
+    .toEqual(['pins with answers held back', 'core', 'core'])
   // What failed before a part was cut off isn't lost with it.
   expect(names(sumUp([part({isOver: false, runs: [run('pins', 'no')]})], 1))).toEqual(['pins', 'Browser round'])
   expect(names(sumUp([good], 1))).toEqual([])
+})
+
+it('has one issue for all if so many failed that no single change can be at fault', () => {
+  const many = Array.from({length: 16}, (_, i) => run(`test-${i}`, 'no browser'))
+  const finds = findsOf(sumUp([part(report(...many))], 1), 'abc', () => 'its log ~~~~~~~~ @bob')
+  expect(finds).toEqual([{name: 'Browser round', text: expect.stringMatching(/^16 of 16 runs failed.*`test-15`[^]*no browser[^]*its log ~~~ @bob\n~~~~\n/)}])
+  expect(findsOf(sumUp([part(report(...many.slice(1)))], 1), 'abc')).toHaveLength(15)
 })
 
 it('names what was left out, and doesn’t count it as passed', () => {
@@ -87,20 +94,9 @@ it.each([
 
 const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
 
-it('starts with each push to main, one after another, and none is cancelled', () => {
-  expect(workflow).toMatch(/\non:\n {2}push:.*\n {4}branches: \[main\]\n {2}workflow_dispatch:\n\n/)
-  expect(workflow).toContain('\nconcurrency:\n  group: browser-round\n  queue: max\n\n')
-})
-
-it.each([
-  ['that’s still the newest', 'push', 'echo mine', 'yes'], ['that isn’t the newest any more', 'push', 'echo newer', 'no'],
-  ['of which nobody can tell', 'push', 'exit 1', 'yes'], ['that somebody started by hand', 'workflow_dispatch', 'echo newer', 'yes'],
-])('has a round for a commit %s: %s, %s → %s', (_, event, answer, is) => {
-  const [, script] = /^ {6}- id: look\n {8}run: \|\n((?: {10}.*\n)+)/m.exec(workflow)
-  const folder = inFolder({output: ''})
-  writeFileSync(join(folder, 'gh'), `#!/bin/sh\n${answer}\n`, {mode: 0o755})
-  const {status} = spawnSync('bash', ['-e', '-c', script], {env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: join(folder, 'output'), GITHUB_REPOSITORY: 'a/b', GITHUB_EVENT_NAME: event, GITHUB_SHA: 'mine'}})
-  expect([status, readFileSync(join(folder, 'output'), 'utf8')]).toEqual([0, `is=${is}\n`])
+it('on GitHub starts only by hand, and has no key', () => {
+  expect(workflow).toContain('\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n')
+  expect(workflow).not.toMatch(/\bsecrets\b|environment:/)
 })
 
 it('holds answers back in one browser each time, in turns', () => {
@@ -111,7 +107,7 @@ it('holds answers back in one browser each time, in turns', () => {
 
 it('has each job wait for those whose results it asks for, or it would be skipped without a word', () => {
   const jobs = workflow.split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(job => /^\w+:\n/.test(job))
-  expect(jobs).toHaveLength(5)
+  expect(jobs).toHaveLength(3)
   for (const job of jobs) {
     const waitsFor = /^ {4}needs: (.*)$/m.exec(job)?.[1].match(/\w+/g) ?? []
     for (const [, asked] of job.matchAll(/\bneeds\.(\w+)/g)) expect(waitsFor, job.split(':', 1)[0]).toContain(asked)
