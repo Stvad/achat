@@ -28,7 +28,7 @@ import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
 import touched from './browser/touched.json' with {type: 'json'}
-import {startRecording} from './browser/touched.mjs'
+import {RECORDED_WITH, startRecording} from './browser/touched.mjs'
 
 const {values: {only, part, times, since, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
   only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, since: {type: 'string'}, again: {type: 'string'}, shots: {type: 'string'},
@@ -102,7 +102,7 @@ const withHomeserver = async (what, settings, use) => {
 const contexts = new Set()
 const openBrowser = (browserName, profile, channel) => async options => {
   const context = browserName === 'webkit' ? await playwright.webkit.launchPersistentContext(profile, options)
-    : await (await playwright[browserName].launch({channel: process.env.REAL_SPEECH ? browserName : channel})).newContext(options) // the usual one has no graphics chip
+    : await (await playwright[browserName].launch({channel: process.env.REAL_SPEECH ? browserName : channel, ...(process.env.TOUCHED && {args: RECORDED_WITH})})).newContext(options) // the usual one has no graphics chip
   contexts.add(context)
   return context
 }
@@ -135,7 +135,11 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
-    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
+    if (recording) {
+      const {ran, problem} = await recording.read()
+      if (problem) console.log(`browser-test: ${scenario} isn’t recorded, so it will always run: ${problem}`)
+      else writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(ran))
+    }
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return null
   } catch (error) {

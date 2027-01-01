@@ -15,30 +15,32 @@ const FEW = 3
 
 /**
  * By file, the scenarios among `rare` that run a piece of it which hardly any other does.
- * `recorded` has by scenario, file of the build and function (`start-end`) what never ran in it (scripts/browser/touched.mjs).
+ * `recorded` has by scenario, file of the build and function (`start-end`) what never ran in it, if that's sure (scripts/browser/touched.mjs).
+ * Where it isn't, a usual scenario doesn't count, and one of `rare` may have run anything.
  * `originOf` says which file of ours a place in the build is from, or null.
  * `seen` are the files that ran at all.
  */
 export const linksOf = (recorded, rare, originOf) => {
   const seen = new Set()
   const runs = new Map()
-  for (const [scenario, files] of Object.entries(recorded)) for (const [file, functions] of Object.entries(files)) for (const [name, without] of Object.entries(functions)) {
+  for (const [scenario, files] of Object.entries(recorded)) for (const [file, functions] of Object.entries(files)) for (const [name, {idle, unsure}] of Object.entries(functions)) {
     const key = `${file} ${name}`
     if (!runs.has(key)) runs.set(key, [])
-    runs.get(key).push({scenario, without})
+    runs.get(key).push({scenario, idle, unsure})
   }
   const links = {}
   for (const [key, all] of runs) {
     const [file, span] = key.split(' ')
     const [start, end] = span.split('-').map(Number)
-    const cuts = [...new Set([start, ...all.flatMap(({without}) => without.flat())])].filter(at => at < end)
+    const cuts = [...new Set([start, ...all.flatMap(({idle}) => idle?.flat() ?? [])])].filter(at => at < end)
     for (const at of cuts) {
       // Of each piece, because the outermost function is a whole file of the build, of many of ours.
       const origin = originOf(file, at)
       if (!origin) continue
       seen.add(origin)
-      const who = all.filter(({without}) => !without.some(([from, to]) => at >= from && at < to)).map(({scenario}) => scenario)
-      if (who.filter(scenario => !rare.includes(scenario)).length <= FEW) who.filter(scenario => rare.includes(scenario)).forEach(scenario => (links[origin] ??= new Set()).add(scenario))
+      const ran = ({idle}) => !!idle && !idle.some(([from, to]) => at >= from && at < to)
+      if (all.filter(one => !rare.includes(one.scenario) && ran(one)).length > FEW) continue
+      for (const one of all) if (rare.includes(one.scenario) && (one.unsure || ran(one))) (links[origin] ??= new Set()).add(one.scenario)
     }
   }
   return {links, seen}
