@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `ask`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -129,9 +129,21 @@ What it does (`run`) gets more: `open` goes to an address and `show` opens a she
 
 Menus, swiping, tapping twice, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
 
-What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. The rest of what one can say, such as its place in a menu, other words for ⌘K, or where to leave it out, is explained at `ActionOn` in `src/app/extensionPoints.ts`. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. It asks with `ask` (below). `applies` is asked while messages are drawn, so it gets nothing that does something. The rest of what one can say, such as its place in a menu, other words for ⌘K, or where to leave it out, is explained at `ActionOn` in `src/app/extensionPoints.ts`. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+### Questions
+
+Everything that achat asks before it does something comes as a sheet: `if (await ask({title, about, yes})) …` (`src/app/ask.tsx`), and never with the browser's `confirm`, which stops the whole page. Lint says so. Only a page that can't draw any more still uses that (`App.tsx`).
+
+- **The button says what it does**, in the words of the title. With `isForGood` it has the colour for what can't be undone, and “Cancel” has the focus. Somebody's id is on a line of its own (`id`), because anyone can take any name (`src/features/whom.ts`).
+- **Anything can change while it's open.** Given a function, `ask` puts the question together anew after a yes, and the sheet stays open until that's done. If it says something else by then, it asks again, and if it gives null, the person hears that it isn't possible any more. So what's done is what the question said.
+- **It's a no** once the person is at another address, their login ends, or the same is being asked already. In a component, use `useAsk`: then it also goes with what asked, such as a warning that has settled by itself.
+- **“No” can lead somewhere, too** (`choose`), and then closing the sheet does nothing.
+- **In tests**, `answer` and `answering` (`src/app/ask.testing.ts`, and `answer` in `scripts/browser/fixture.mjs`) press the button by its words, so a test fails if the question is another one.
+
+An extension of one's own could press such a button, as it could replace `confirm` before: code that means harm can do all that the page can (decision 18, “Sandbox”).
 
 ## Extensions that a room carries
 
@@ -320,7 +332,7 @@ A phone shows a notification's text as it is, without bold names, so where a lin
 
 The homeserver gives pictures only to who is signed in, and the service worker uses the login only for keys ([decision 25](decisions/0025-fetching-keys-while-closed.md)) and for files that are still on their way ([decision 30](decisions/0030-the-message-first.md)). So the app leaves a small finished picture of each room on the device, of the 500 newest at most, and of 30 on iPhones and iPads (`src/features/notificationPictures.ts`), beside the rooms' names. Signing out deletes both.
 
-The title says how many messages are in the notification, from two on: those that the homeserver announced and that nobody has read. On Android, where all of the text can be seen once the notification is opened up, it says so only if there isn't room for all messages. Others show a few lines. The service worker counts them. While achat is open, the app notes beside each room's name how many are unread, and which messages that includes (`src/features/notificationCounts.ts`), because a push can come before or after achat hears of its message. So the service worker can leave out what was read on another device (`countAgain`). While achat is closed, nothing tells the phone what was read elsewhere, so the number can be too high until it's opened. Safari would show a changed notification as a new one, so there the number stays until all is read.
+The title says how many messages are in the notification, from two on: those that the homeserver announced and that nobody has read. Also if all of them fit, because somebody sees the notification folded first (the owner, 2027-01-01). Android has a counter of its own, but Chromium gives a web app no way to it: it builds each notification with `BigTextStyle` or `BigPictureStyle`, and never with `setNumber` or `MessagingStyle`. The service worker counts them. While achat is open, the app notes beside each room's name how many are unread, and which messages that includes (`src/features/notificationCounts.ts`), because a push can come before or after achat hears of its message. So the service worker can leave out what was read on another device (`countAgain`). While achat is closed, nothing tells the phone what was read elsewhere, so the number can be too high until it's opened. Safari would show a changed notification as a new one, so there the number stays until all is read.
 
 "You were mentioned" stands above the messages while one of them says so by id (`m.mentions`), which an answer to somebody does, too. Not in a chat with one person, where that says nothing, and not for a mention of everyone: only the server knows who may do that. The app keeps this person's own id on the device for it.
 
