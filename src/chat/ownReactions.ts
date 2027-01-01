@@ -8,7 +8,7 @@ import type {LateReactions} from './lateReactions'
 /** How long after a click another on the same reaction can meet what's still on its way. */
 const REMEMBERED_MS = 60_000
 /** How long it's looked after once it's right, if clicks came faster than that, or if the engine was told more than once of the last one. What's still
- *  on its way can change it again. */
+ *  on its way can change it again. What another device does meanwhile can't be told from that, and is undone. */
 const WATCHED_MS = 10_000
 /** What the server says is there can be out of date by a moment. */
 const LAG_MS = 1000

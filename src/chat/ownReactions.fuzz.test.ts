@@ -90,6 +90,8 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
 
     /** How often each was clicked here. */
     const clickedAs = new Map<Key, number>()
+    /** How often the engine was told of the last click on each, and when last. */
+    const toldOf = new Map<Key, {times: number; at: number}>()
     /** How many calls the engine is at. */
     let calls = 0
     const react = async (key: Key) => {
@@ -129,6 +131,7 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
     const {engine, emit} = fakeEngine({messages: {
       react: ({key}: {key: Key}) => {
         calls++
+        toldOf.set(key, {times: (toldOf.get(key)?.times ?? 0) + 1, at: Date.now()})
         const click = clickedAs.get(key)
         return react(key).then(answer => {
           if (failsLate && clickedAs.get(key) !== click) throw new Error('an earlier call failed')
@@ -197,12 +200,19 @@ const play = async (steps: readonly {act: typeof ACTS[number]; key: Key; ms: num
       else fast.delete(key)
       clickedAt.set(key, Date.now())
       clickedAs.set(key, (clickedAs.get(key) ?? 0) + 1)
+      toldOf.delete(key)
       flip(key)
       reactions.toggle({eventId: ID, roomId: ROOM, reactions: toReactions(reactions.shown(now), ME)} as unknown as Message, key).catch(() => {})
     }
+    /** Whether the engine was told of a click more than once, because the list was late. It's looked after then as after fast clicks: in the list, what
+     *  the second call still does looks the same as what another device does. */
+    const isToldAgain = (key: Key) => {
+      const {times, at} = toldOf.get(key) ?? {times: 0, at: 0}
+      return times > 1 && Date.now() - at < FAST_MS + answersAfter + showsAfter
+    }
     /** This person clicks it on another device, where it's shown as it is here. */
     const elsewhere = (key: Key) => {
-      const isQuiet = !queue.length && !removals.length && !news.length && !calls && isLoaded && !(fast.has(key) && isRecent(key))
+      const isQuiet = !queue.length && !removals.length && !news.length && !calls && isLoaded && !(fast.has(key) && isRecent(key)) && !isToldAgain(key)
       // Where only the server knows, what it says soon after a click counts as what was so before that: until it has said for a
       // second that the click is there, which can take a few.
       if (!isInRoom && Date.now() - (clickedAt.get(key) ?? -Infinity) < 5000) return

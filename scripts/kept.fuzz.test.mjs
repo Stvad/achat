@@ -12,8 +12,7 @@ const OLD = 'achat-room-names-v1'
 const SHOWS = ['nothing', 'name', 'message']
 /** As in kept.js: how often it tries before it says that the storage fails. */
 const TRIES = 10
-/** When a look fails, those tries were at most this long ago: after giving up each look gets one for so long (ONE_TRY_MS), and both what gave up and
- *  the look may take ANSWER_MS. */
+/** For how long failed tries can still make a look fail. As in kept.js: ONE_TRY_MS, and ANSWER_MS for what gave up and again for the look. */
 const GIVEN_UP_MS = 5000 + 2 * 1500
 
 /** `troubles` are for each transaction in turn: how many turns of the event loop it comes late, or that it fails. */
@@ -119,7 +118,7 @@ fuzz('page and service worker find what’s theirs, never the last login’s, an
       const look = async () => {
         const [from, asked] = [changes, worker]
         const found = await asked.known().catch(error => { if (!asked.mayFail()) throw error })
-        // It may say that it can't be read, after as many tries, or one if it has given up before, but nothing wrong. While somebody signs out or in, both can be found.
+        // It may say that it can't be read, but nothing wrong. While somebody signs out or in, both can be found.
         if (!found || from !== changes) return
         for (const {chosen: {whose}, rooms} of found) expect([whose, rooms.room?.whose ?? login], 'whose it is').toEqual([login, login])
         if (login === null) expect(found).toEqual([])

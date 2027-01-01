@@ -369,7 +369,7 @@ it('keeps newer clicks when the first call fails after it was given up', async (
   expect(changed, 'it knows of the one before, and looks after this').toHaveBeenCalled()
 })
 
-it('leaves it to another device soon after clicks that weren’t fast', async () => {
+it('leaves it to another device soon after clicks that weren’t fast, if the engine was told once', async () => {
   const {own, react, elsewhere, isThere} = start()
   await own.toggle(message, '👍')
   await vi.advanceTimersByTimeAsync(25_000)
