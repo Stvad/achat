@@ -1,7 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {expect, it, vi} from 'vitest'
-import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
+import {HALF_TO_HALF_MS, passTime, pressAt, stopClock} from './settled.testing'
 import {Sheet, useOpened} from './Sheet'
 
 it('gives no button the focus because the finger that opened the sheet is lifted over it', async () => {
@@ -26,13 +26,19 @@ it('closes for a tap outside of it, but not for the second half of the double ta
   stopClock()
   await act(async () => root.render(<Sheet label="Options" onClose={() => {}}>{() => <p>…</p>}</Sheet>))
   const sheet = page.querySelector('dialog')!
-  const tapOutside = () => act(async () => ['pointerdown', 'click'].forEach(type => void sheet.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, detail: 1}), 'timeStamp', {value: performance.now()}))))
+  const tapOutside = () => act(async () => ['pointerdown', 'click'].forEach(type => void sheet.dispatchEvent(Object.defineProperty(new MouseEvent(type, {bubbles: true, detail: 1, clientX: 50, clientY: 50}), 'timeStamp', {value: performance.now()}))))
   passTime(HALF_TO_HALF_MS)
   await tapOutside()
   expect(sheet.open).toBe(true)
   passTime(1)
   await tapOutside()
   expect(sheet.open).toBe(false)
+  passTime(HALF_TO_HALF_MS)
+  const under = page.appendChild(document.createElement('button'))
+  const pressed = vi.fn()
+  under.addEventListener('click', pressed)
+  under.dispatchEvent(pressAt('click', performance.now()))
+  expect(pressed, 'nor does the second half of the one that closed it hit what lies there').not.toHaveBeenCalled()
   await act(async () => root.unmount())
   vi.restoreAllMocks()
   vi.unstubAllGlobals()

@@ -58,8 +58,6 @@
     isForgotten: async tag => canBeForgotten && (await within(LISTS_MS, self.registration.getNotifications({tag})))?.length === 0,
     /** Chrome asks for no notification for a push while achat is visible (`push_messaging_notification_manager.cc`). Safari does. */
     needsNoneWhileVisible: !!userAgentData,
-    /** Whether all that a notification says can be seen. Others than Android show a few lines. */
-    opensUp: isAndroid,
     /** It was on the screen, and the browser can take down what was tapped. */
     wasTapped: ({tag}) => { if (!shown.has(tag)) shown.set(tag, {arrivedBy: 0}) },
     isLeaving,

@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {answer, asked} from './ask.testing'
 import {AppProvider} from './context'
 import {Conversation} from './Conversation'
 import {openPlacesNow} from './openPlaces'
@@ -51,18 +52,23 @@ it('has no place to write while somebody there isn’t who was verified, until t
   }
   await draw()
   expect([page.textContent!.includes('Is this still Bea?'), page.querySelector('textarea')]).toEqual([true, null])
-  const confirm = vi.fn<(question: string) => boolean>(() => false)
-  vi.stubGlobal('confirm', confirm)
   await press()
-  expect(confirm).toHaveBeenCalledOnce()
+  expect(await answer('Cancel')).toBe('Go on writing, although this may not be Bea?\n@bea:x\nSomeone else may have got into the account, or read along. Bea won’t count as verified until you verify them again.')
   expect(acceptChange).not.toHaveBeenCalled()
-  expect(confirm.mock.calls[0]).toEqual([expect.stringContaining('Write to Bea (@bea:x) without knowing who that is?')])
-  confirm.mockReturnValue(true)
   acceptChange.mockRejectedValueOnce(new Error('No connection'))
   await press()
+  await answer('Write anyway')
   expect([page.textContent!.includes('No connection'), page.querySelector('textarea')]).toEqual([true, null])
   await press()
-  expect(acceptChange).toHaveBeenCalledWith('@bea:x')
+  hasChanged = false
+  await draw()
+  expect(asked(), 'once it has settled by itself, a yes would take that back').toBeNull()
+  expect(acceptChange).toHaveBeenCalledOnce()
+  hasChanged = true
+  await draw()
+  await press()
+  await answer('Write anyway')
+  expect(acceptChange).toHaveBeenLastCalledWith('@bea:x')
   await draw()
   expect(page.querySelector('textarea')).not.toBeNull()
   await act(async () => root.unmount())

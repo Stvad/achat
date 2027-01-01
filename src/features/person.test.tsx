@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {panelsFacet} from '@/app/extensionPoints'
 import {personHref, roomHref} from '@/app/route'
@@ -68,9 +69,8 @@ it('leads to the chat with that person, not back to where it was opened', async 
 })
 
 it('removes nobody without asking, and stays', async () => {
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
   const here = location.hash = personHref('!r', '@kim:x', null)
   expect((await pageAbout('@kim:x', 'Remove from this room')).heading, 'the chat here can’t even remove anybody').toEqual(['kim'])
-  expect([confirm.mock.calls.length, location.hash]).toEqual([1, here])
+  expect(await answer('Cancel')).toMatch(/^Remove .* from “Dinner”\?\n@kim:x\n/)
+  expect(location.hash).toBe(here)
 })

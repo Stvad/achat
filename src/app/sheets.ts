@@ -1,5 +1,5 @@
 import type {SheetToShow} from './extensionPoints'
-import {leadsOn, readRoute} from './route'
+import {hasLedOn} from './route'
 import type {Here} from './shortcuts/place'
 
 /** `by` is the action (its id is that of `keyOf`) whose keys opened it, which close it too, and where the person was then. `nth` tells it from the one
@@ -68,8 +68,7 @@ export const createSheets = () => {
     /** The browser tells of a new address a moment later, when an action that went there can have shown something already. */
     movedTo: (address: string) => {
       if (!shown || shown.address === address) return
-      const [before, now] = [shown.address, address].map(readRoute)
-      set(leadsOn(before) && now.roomId === before.roomId ? {...shown, address} : null)
+      set(hasLedOn(shown.address, address) ? {...shown, address} : null)
     },
     /** Says why to whoever is there. */
     failed: (error: unknown) => failures.forEach(tell => tell(error)),
