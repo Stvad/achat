@@ -22,6 +22,7 @@ const lookWhenOver = () => {
   timer = setTimeout(() => (isSomebodyThere() ? lookWhenOver() : tell()), lastAt + THERE_MS - Date.now())
 }
 const noteThere = () => {
+  if (document.visibilityState !== 'visible') return // browsers draw in the background, too, now and then
   const wasThere = isSomebodyThere()
   lastAt = Date.now()
   if (wasThere) return // a mouse says this very often, and the timer looks again by itself
@@ -32,7 +33,7 @@ const noteThere = () => {
 /** `then` only once something was drawn: the second frame comes after the first is on the screen. */
 export const onceDrawn = (then: () => void) => requestAnimationFrame(() => requestAnimationFrame(then))
 /** For what brings somebody to achat, such as a tap on a notification. */
-export const noteOnceDrawn = () => onceDrawn(() => { if (document.visibilityState === 'visible') noteThere() })
+export const noteOnceDrawn = () => onceDrawn(noteThere)
 
 let mouse: {screenX: number; screenY: number} | null = null
 /** Browsers also tell of a mouse that lies still, when something moves under it, such as by a new message. */
