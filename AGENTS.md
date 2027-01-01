@@ -32,7 +32,7 @@ code:
 - somebody can change what you build without your help ([decision 18](docs/decisions/0018-everything-can-be-changed.md)): each contribution has an `id` that stays and does one thing. What it does is a function outside of the component, so that a shortcut or another button can do it too. What people clearly will want differently is a contribution or a setting, not a constant. A point asks for data where data is enough, and for a component only where it isn't. For a point you can't add yourself, open an issue with the label "extension point".
 - a second tap, a held key or a double Enter must not hit what has just appeared under it: put `useSettled` (`src/app/settled.tsx`) on what holds the buttons. Notices, a room's banners and the lines above the text box have it already.
 - everything in `message.content`, and every name, title and file name, was chosen by somebody else. Validate types before use, and never render it as HTML.
-- what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `src/features/halfFilled.test.tsx`, or to its own tests, and to decision 12.
+- what a person typed, picked or recorded is kept with `chat.drafts` until it's sent or thrown away. Add each new kind to `scripts/browser/drafts.scenario.mjs` and decision 12.
 - `src/facets` is copied from Knowledge Medium. Don't edit it here (`docs/architecture.md`).
 
 comments:
