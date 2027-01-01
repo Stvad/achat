@@ -1,6 +1,6 @@
 // What's around a conversation: its header, which says so when the chat isn't encrypted, and the pages about it, which are beside it where there's space.
 import assert from 'node:assert/strict'
-import {inConversation, inTens, openRoom, plainText, pressThreads, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {inConversation, inTens, onScreen, openRoom, plainText, pressThreads, receiptsIn, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'layout: a fault shows at once, and what the header says has fast tests'
 
@@ -131,7 +131,7 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await about.getByRole('button', {name: 'Add people'}).or(about.getByRole('link', {name: 'Add people'})).first().focus()
   await page.keyboard.press('Escape')
   await about.waitFor({state: 'detached'})
-  await until('the focus in the thread', () => page.evaluate(() => document.activeElement === document.querySelector('.thread .composer > textarea')))
+  await until('the focus in the conversation, where the file was taken away', () => box.evaluate(element => element === document.activeElement))
   step('the list of threads leads to one in the same place, and other pages cover only that')
 
   const typingIn = where => where.locator('.typing', {hasText: 'is typing'})
@@ -212,6 +212,45 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await isShown(null)
   await hasFocus('the text box of the conversation', box)
   step('so do its keys, from a thread’s text box, which keeps what was written')
+
+  const search = page.getByRole('region', {name: 'Search', exact: true})
+  const result = text => search.getByRole('link', {name: text})
+  const message = (where, text) => where.locator('.message', {hasText: text}).first()
+  const isAt = async (text, where = conversation) => {
+    await onScreen(message(where, text))
+    await until(`“${text}” to be marked`, async () => (await search.locator('a[aria-current]').allInnerTexts()).join().includes(text))
+  }
+  await box.focus()
+  await page.keyboard.press('ControlOrMeta+f')
+  await search.getByLabel('Search in this conversation').fill('line')
+  await result('line 3.').waitFor()
+  await areBeside(search)
+  const list = search.locator(':scope > div')
+  await result('line 3.').scrollIntoViewIfNeeded()
+  const scrolled = await list.evaluate(element => element.scrollTop)
+  await result('line 3.').click()
+  await isAt('line 3.')
+  await shot('result')
+  await result('line 1.').click()
+  await isAt('line 1.')
+  assert.ok(await list.evaluate(element => element.scrollTop) >= scrolled, 'the results stay where they were')
+  await page.goBack()
+  await isAt('line 3.')
+  await search.getByLabel('Search in this conversation').fill('rope')
+  await result('and a rope').click()
+  await isAt('and a rope', thread)
+  const [left, right] = await Promise.all([thread, search].map(place))
+  assert.deepEqual([left.x, left.width], [(await place(conversation)).x, (await place(conversation)).width], 'a thread has the place of the conversation then')
+  assert.equal(Math.round(left.x + left.width), Math.round(right.x))
+  await shot('result-in-thread')
+  await page.keyboard.press('Escape')
+  await isShown(thread)
+  await areBeside(thread)
+  await shot('result-in-thread-without-search')
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  await isShown(null)
+  assert.ok(!await search.isVisible(), 'the search was closed before')
+  step('results show in the conversation or in the place of it, and the search stays beside them')
 
   await openAbout()
   await about.waitFor()

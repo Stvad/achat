@@ -7,8 +7,8 @@ import {createComposers, type Composers} from './composers'
 import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jump, type Jumps} from './jumps'
-import {leaveOlderPlace} from './leave'
-import {aroundHref, goInstead, hrefNow, routeNow, threadHref} from './route'
+import {leaveOlderPlace, leaveTo} from './leave'
+import {aroundHref, besideHref, besideMessageHref, goExactly, goInstead, hasBeside, hrefBefore, hrefNow, hrefShown, isThreadInSight, openExactly, readRoute, routeNow, threadHref} from './route'
 import {createSheets, type Sheets} from './sheets'
 import {stayOpen} from './stayOpen'
 
@@ -55,16 +55,14 @@ const useApp = () => {
 }
 
 /** Inside, the room is only this thread: `useChat` gives `ChatApi.threads.in`, and the text box and jumps are its own. */
-export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) => {
-  const app = useApp()
-  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId)}), [app, roomId, threadId])
-  return <Context value={value}>{children}</Context>
-}
+export const ThreadProvider = ({roomId, threadId, children}: {roomId: string; threadId: string; children: ReactNode}) =>
+  <AroundProvider roomId={roomId} around={null} threadId={threadId}>{children}</AroundProvider>
 
-/** Inside, the room is only what's around this message (`ChatApi.around.in`). Null for the newest. It shows that message first. */
-export const AroundProvider = ({roomId, around, children}: {roomId: string; around: string | null; children: ReactNode}) => {
+/** Inside, the room is only what's around this message (`ChatApi.around.in`). Null for the newest. It shows that message first. With `threadId` it's
+ *  that thread instead. */
+export const AroundProvider = ({roomId, around, threadId = null, children}: {roomId: string; around: string | null; threadId?: string | null; children: ReactNode}) => {
   const app = useApp()
-  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, null, around)}), [app, roomId, around])
+  const value = useMemo(() => ({...app, ...viewIn(app.wholeChat, roomId, threadId, around)}), [app, roomId, threadId, around])
   return <Context value={value}>{children}</Context>
 }
 
@@ -116,29 +114,64 @@ export const useRoomsWithDrafts = (): ReadonlySet<string> => {
   const places = useSyncExternalStore(whole.drafts.files.subscribe, whole.drafts.files.places)
   return useMemo(() => new Set([...withWords, ...[...places].map(roomOf)]), [withWords, places])
 }
-/** Returns a function that shows a message, given the server's id, in its room or in the thread it's in.
- *  `messageHref` is the link for it. */
+/** Returns a function that shows a message, given the server's id, in its room or in the thread it's in. What's beside the conversation stays
+ *  there. `messageHref` is the link for it, which is to be replaced. */
 export const useJump = () => {
   const {wholeChat, chat} = useApp()
   const {here} = chat.threads
   const room = useContext(Room)
   return useCallback(async (roomId: string, eventId: string, {replace = false} = {}) => {
     const mine = ++newestJump
-    const from = hrefNow()
-    const route = routeNow()
-    // Someone may be at an old message already, and what's asked for is near it.
-    const around = route.roomId === roomId ? route.around : null
+    const [from, href] = [hrefNow(), hrefShown()]
+    const shown = readRoute(href)
+    const isHere = shown.roomId === roomId
+    const stays = isHere && hasBeside(shown)
     // The room shows what a thread is about too, but someone who's in the thread stays there.
     const threadId = eventId === here ? here : await wholeChat.threads.of(roomId, eventId) ?? null
     if (mine !== newestJump || hrefNow() !== from) return // gone elsewhere meanwhile
-    const to = aroundHref(threadHref(roomId, threadId), around)
+    const isOfMany = replace && stays && threadId === null
+    // Someone may be at an old message already, and what's asked for is near it. But nobody needs an older place for what the usual list has.
+    const around = !isHere || (isOfMany && wholeChat.messages(roomId).some(message => message.eventId === eventId)) ? null : shown.around
+    const to = stays ? besideMessageHref(href, {eventId, threadId, around, isLink: replace}) : aroundHref(threadHref(roomId, threadId), around)
     const isBeside = threadId === null && here !== null && hasRoomBeside()
-    const isThere = from === to || isBeside
-    viewIn(wholeChat, roomId, threadId, around).jumps.ask({roomId, eventId, hasMoved: !isThere, fromHere: !replace && roomId === room && (threadId === here || isBeside)})
+    const isThere = from === to
+    const isStepBack = replace && stays && hrefBefore() === to
+    const fromHere = replace ? stays && around === shown.around && (threadId === null || isThreadInSight(shown, threadId)) : roomId === room && (threadId === here || isBeside)
+    const view = viewIn(wholeChat, roomId, threadId, around)
+    if (replace && stays && shown.at === null) viewOf(wholeChat).jumps.origins.delete(roomId)
+    view.jumps.ask({roomId, eventId, hasMoved: !isThere && !isStepBack, fromHere, isOfMany})
     if (isThere) return
-    if (replace) goInstead(to)
+    if (replace && stays) leaveTo(to) // one that was there already needs no second step
+    else if (replace) goInstead(to)
+    else if (stays) openExactly(to)
     else location.hash = to
   }, [wholeChat, here, room])
+}
+/** Going back and forward through what links led to beside a page, such as the results of a search, goes to those messages again, and at last to where
+ *  the conversation was before the first. */
+export const useStepsBack = (roomId: string) => {
+  const {wholeChat} = useApp()
+  useEffect(() => {
+    let last = hrefShown()
+    const look = () => {
+      const [before, href] = [last, hrefShown()]
+      last = href
+      const [was, now] = [before, href].map(readRoute)
+      if (now.roomId !== roomId || !hasBeside(now) || was.at === now.at || besideHref(before) !== besideHref(href)) return
+      const {jumps} = viewIn(wholeChat, roomId, now.isThreadInstead ? now.threadId : null, now.around)
+      const {origins} = viewOf(wholeChat).jumps
+      if (now.at !== null) {
+        // Or it's what a link asked for just now.
+        if (jumps.read(roomId)?.eventId !== now.at) jumps.ask({roomId, eventId: now.at, hasMoved: true, isOfMany: !now.isThreadInstead, fromHere: was.around === now.around && !now.isThreadInstead})
+        return
+      }
+      const origin = origins.get(roomId)
+      origins.delete(roomId)
+      if (origin && now.around === null) jumps.ask({roomId, ...origin})
+    }
+    addEventListener('hashchange', look)
+    return () => removeEventListener('hashchange', look)
+  }, [wholeChat, roomId])
 }
 /** Calls off a jump that's still finding out in which room or thread its message is. */
 export const forgetNewestJump = () => { newestJump++ }
@@ -150,10 +183,13 @@ export const useMove = () => {
     const route = routeNow()
     if (route.roomId !== roomId || route.around === around) return
     if (jump) viewIn(wholeChat, roomId, null, around).jumps.ask({roomId, eventId: jump.eventId, top: jump.top, cameFrom: jump.cameFrom})
-    if (around === null) return void leaveOlderPlace()
+    if (around === null && !jump?.isOfMany) {
+      viewOf(wholeChat).jumps.origins.delete(roomId) // going back mustn't lead there now
+      return void leaveOlderPlace()
+    }
     const to = aroundHref(hrefNow(), around)
     // One old place at a time, so that going back leads to the conversation, or to where the search was.
-    if (jump?.hasMoved || route.around !== null || route.panel !== null) goInstead(to)
+    if (jump?.hasMoved || route.around !== null || (route.panel !== null && !hasBeside(route))) goExactly(to)
     else location.hash = to
   }, [wholeChat])
 }
@@ -163,7 +199,7 @@ export const useJumpTarget = (roomId: string) => {
   const {jumps, chat: {around: {here}}} = useApp()
   // An older place opens at its message, whether it's reached by a jump, by going back or by reloading.
   useState(() => { if (here !== null && !jumps.read(roomId)) jumps.ask({roomId, eventId: here}) })
-  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done, ask: jumps.ask}
+  return {jump: useSyncExternalStore(jumps.subscribe, () => jumps.read(roomId)), done: jumps.done, ask: jumps.ask, origins: jumps.origins}
 }
 /** For controls beside the text box that send something themselves: the message being answered, and
  *  what to call once the answer is on its way. What's typed stays. */

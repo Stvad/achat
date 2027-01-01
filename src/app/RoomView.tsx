@@ -1,19 +1,19 @@
 import {useEffect, type ReactNode} from 'react'
 import type {ChatApi} from '@/chat/api'
 import {BackToRooms} from './BackToRooms'
-import {useRoomBeside} from './beside'
+import {hasRoomBeside, useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {AroundProvider, composersOf, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
+import {AroundProvider, composersOf, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump, useStepsBack} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, threadActionsFacet, type Panel} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
-import {useSettled} from './settled'
+import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref, useBehind, type Route} from './route'
+import {dropSecondTap, useSettled} from './settled'
 import {closeSheets} from './Sheet'
-import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
+import {focusAt, forgetUse, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
@@ -22,7 +22,11 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
   return (
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
       <header className="bar">
-        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={onBack}>{leave}</button>
+        <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={tap => {
+          // There, what comes into its place can have the same button. Elsewhere two taps lead back two steps.
+          if (hasRoomBeside()) dropSecondTap(tap)
+          onBack()
+        }}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
         {warning}
         {actions}
@@ -32,8 +36,8 @@ const Over = ({title, of, warning, actions, className = '', panel, under, isCove
   )
 }
 
-const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; argument: string | null; onBack: () => void}) => (
-  <Over key={`${id}/${argument}`} panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
+const PanelView = ({roomId, id, found, under, beside, isCovered, argument, onBack}: {roomId: string; id: string; found: Panel | undefined; under: Panel | undefined; beside: boolean; isCovered: boolean; argument: string | null; onBack: () => void}) => (
+  <Over panel={id} under={under} title={found?.title} className={beside ? 'beside' : ''} isCovered={isCovered} leave={beside ? '×' : '‹'} onBack={onBack}>{found && <found.Component roomId={roomId} argument={argument} onClose={onBack} />}</Over>
 )
 
 /** Whoever leaves a room or a thread doesn't wait for the message to answer any more, and finds what was there before. A thread that opens beside
@@ -44,7 +48,7 @@ const useAnswerUntilLeft = (chat: ChatApi, roomId: string, threadId: string | nu
   return () => { if (composers.read(roomId).answers !== null) composers.finish(roomId) }
 }, [chat, roomId, threadId, isThere])
 
-export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
+export const RoomView = ({roomId, ...address}: {roomId: string} & Omit<Route, 'roomId' | 'screen' | 'at'>) => {
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
   const threadActions = useFacet(threadActionsFacet)
@@ -64,6 +68,8 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
   useEffect(() => (isIn ? chat.identities.watch(roomId) : undefined), [chat, roomId, isIn])
   useEffect(() => extensions.follow(roomId, carried), [extensions, roomId, carried])
   const jump = useJump()
+  useStepsBack(roomId)
+  const {panel, argument, threadId} = address
   const [asked, arrived, toWrite] = [messageIn({panel, argument}), arrivedIn({panel, argument}), isToWrite({panel})]
   useEffect(() => {
     if (asked) return void jump(roomId, asked, {replace: true})
@@ -88,22 +94,40 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
     return () => { left = true }
   }, [chat, jump, roomId, threadId, panel, argument, asked, arrived, toWrite])
   const beside = useRoomBeside()
-  const isUnder = threadId !== null && !beside
-  useAnswerUntilLeft(chat, roomId, null, !isUnder)
-  useAnswerUntilLeft(chat, roomId, threadId, threadId !== null)
-  const isPassing = leadsOn({panel, argument})
-  const way = wayBack(roomId, threadId, around)
+  const behind = useBehind()
+  /** What's in the conversation's place and beside it. A photo and the like is in front of that, and a link on its way to a message leaves it there. */
+  const shown = behind ?? address
+  /** The thread lies over the conversation. */
+  const isInstead = shown.threadId !== null && (!beside || shown.isThreadInstead)
+  useAnswerUntilLeft(chat, roomId, null, !isInstead)
+  useAnswerUntilLeft(chat, roomId, shown.threadId, shown.threadId !== null)
+  useEffect(() => { if (shown.isThreadInstead) forgetUse() }, [shown.isThreadInstead, shown.threadId])
+  const isPassing = leadsOn(address)
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)
-  const found = panels.find(({id}) => id === panel)
-  // Not one that's under another itself: two that name each other could never be closed.
-  const under = panels.find(one => one.id === found?.under && !one.under)
-  const isPanelBeside = beside && !!found?.beside
-  const panelView = panel && !isPassing && <PanelView roomId={roomId} id={panel} found={found} under={under} beside={isPanelBeside} argument={argument} onBack={() => void way.fromPanel(under?.id)} />
+  const pageOf = (id: string) => panels.find(one => one.id === id)
+  const sidePage = beside && shown.panel !== null && pageOf(shown.panel)?.beside ? shown.panel : null
+  const frontPage = isPassing || panel === sidePage ? null : panel
+  const pages = [
+    // The same view of the room whatever the conversation shows, or each result would begin the page anew.
+    ...(sidePage === null ? [] : [{...shown, panel: sidePage, threadId: shown.isThreadInstead ? null : shown.threadId, around: null, isSide: true}]),
+    ...(frontPage === null ? [] : [{...address, panel: frontPage, isSide: false}]),
+  ].map(({panel: id, isSide, ...at}) => {
+    const found = pageOf(id)
+    // Not one that's under another itself: two that name each other could never be closed.
+    const under = panels.find(one => one.id === found?.under && !one.under)
+    // With a key, so that a page stays as it is when the window gets wide or narrow, and when the thread under it goes.
+    return (
+      <AroundProvider key={`${id}/${at.argument}`} roomId={roomId} around={at.around} threadId={at.threadId}>
+        <PanelView roomId={roomId} id={id} found={found} under={under} beside={isSide} isCovered={isSide && frontPage !== null} argument={at.argument} onBack={() => void wayBack(roomId, address.threadId, address.around).fromPanel(under?.id)} />
+      </AroundProvider>
+    )
+  })
   const roomBanners = <div className="room-banners" {...settled}><Contributions items={banners} props={{roomId}} /></div>
+  const isCovered = frontPage !== null
   return (
-    <div className="room" data-room={roomId} data-thread={threadId ?? undefined} style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && threadId !== null) || isPanelBeside || undefined}>
-      <section className="conversation" inert={isUnder}>
+    <div className="room" data-room={roomId} data-thread={shown.threadId ?? undefined} style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && shown.threadId !== null) || sidePage !== null || undefined}>
+      <section className="conversation" inert={isInstead}>
         <header className="bar">
           <BackToRooms roomId={roomId} />
           <h2><a href={aboutFrom(null)}><span className="name">{plainName(room.name)}</span><NotEncrypted room={room} /></a></h2>
@@ -113,18 +137,18 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
         {isIn && <Contributions items={lines} props={{roomId}} />}
         {roomBanners}
         {/* The conversation has to know where to open before it does. */}
-        {room.invited ? <Invitation room={room} /> : isPassing && threadId === null ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
-          : <Conversation roomId={roomId} around={around} covered={(!!panel && !isPanelBeside) || isUnder} textBox={!isUnder} />}
+        {room.invited ? <Invitation room={room} /> : isPassing && shown === address && threadId === null ? <div className="timeline-frame"><p className="toast waiting" role="status">Loading messages…</p></div>
+          : <Conversation roomId={roomId} around={shown.around} covered={isCovered || isInstead} textBox={!isInstead} />}
       </section>
-      {threadId === null ? <AroundProvider roomId={roomId} around={around}>{panelView}</AroundProvider> : (
-        <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" of={isUnder && plainName(room.name)} warning={isUnder && <NotEncrypted room={room} href={aboutFrom(threadId)} />} actions={<Contributions items={threadActions} props={{roomId}} />} className="thread" isCovered={isPanelBeside} leave={beside ? '×' : '‹'} onBack={way.fromThread}>
-            {isUnder && roomBanners}
-            <Conversation roomId={roomId} covered={!!panel} />
+      {shown.threadId !== null && (
+        <ThreadProvider key={shown.threadId} roomId={roomId} threadId={shown.threadId}>
+          <Over title="Thread" of={isInstead && plainName(room.name)} warning={isInstead && <NotEncrypted room={room} href={aboutFrom(shown.threadId)} />} actions={<Contributions items={threadActions} props={{roomId}} />} className={shown.isThreadInstead ? 'thread instead' : 'thread'} isCovered={sidePage !== null && !isInstead} leave={isInstead ? '‹' : '×'} onBack={wayBack(roomId, shown.threadId, shown.around).fromThread}>
+            {isInstead && roomBanners}
+            <Conversation roomId={roomId} covered={isCovered || (sidePage !== null && !isInstead)} />
           </Over>
-          {panelView}
         </ThreadProvider>
       )}
+      {pages}
     </div>
   )
 }
