@@ -64,7 +64,7 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
       heard.add(id)
       if (mine !== flows.current || !mine.sending) return // left, or called off meanwhile
       flows.identify(mine, id, advance)
-      flows.whenStuck(mine, SLOW_MS, () => { if (mine.id && !mine.hasBegun) show(mine, {step: 'waiting', asked: true, isSlow: true}) }, 'waiting')
+      flows.whenStuck(mine, SLOW_MS, () => { if (mine.id && !mine.hasAnswered) show(mine, {step: 'waiting', asked: true, isSlow: true}) }, 'waiting')
     } catch (error) {
       if (mine !== flows.current) return
       if (CROSSED.test(String(error))) {
@@ -111,13 +111,16 @@ export const createVerification = (core: ChatCore): ChatApi['verification'] => {
     void changed()
   }
 
+  const hasAnswered = (mine: WithDevice) => {
+    mine.hasAnswered = true
+    if (mine.now.step === 'waiting' && mine.now.isSlow) show(mine, {step: 'waiting', asked: true})
+  }
   const advance = (mine: WithDevice, state: VerificationView) => {
     switch (state.phase) {
       case 'waiting': // all that an app says that can compare only emoji
-        mine.hasAnswered = true
-        return
+        return hasAnswered(mine)
       case 'choose':
-        mine.hasAnswered = true
+        hasAnswered(mine)
         if (!state.can_compare) return failed(mine)(new Error('The other device can’t compare emoji'))
         return flows.compare(mine)
       case 'compare':
