@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {hold, plainText, pretendPush, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'a wrong number for some hours'
+
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
 

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {hold, openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
 
+export const everyFewHours = 'that nobody is told once it’s turned off has fast tests (reading.test.ts)'
+
 export const run = async ({page, app, gate, homeserver, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const busy = async name => {
     const {room_id: id} = await alice.createRoom({name, invite: [bob.getUserId()]})

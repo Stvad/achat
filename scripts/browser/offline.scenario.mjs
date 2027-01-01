@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, eventsIn, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'what achat keeps for a start without a connection has random tests (sw-shell.fuzz.test.mjs)'
+
 const parts = readFileSync('dist/index.html', 'utf8').match(/\/assets\/[^"\s]+/g)
 
 export const run = async ({page, app, context, answers, problems, alice, bob, roomId, signIn, unlock, step, shot}) => {

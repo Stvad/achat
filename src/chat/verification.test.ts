@@ -389,8 +389,110 @@ it('asks once more when the engine refuses because the other was sooner', async 
   expect(calls).toEqual(['request PHONE'])
   expect(verification.current()).toEqual({step: 'waiting', asked: true})
 
-  encryption.requestVerification.mockRejectedValue(REFUSED)
+  encryption.requestVerification.mockClear().mockRejectedValue(REFUSED)
   await expect(verification.start('PHONE')).rejects.toThrow('can’t be asked right now')
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+})
+
+// Then the other device may hear that the first one is called off before the request itself, take that up, and meet the second one with it.
+const TIMED_OUT = {phase: 'cancelled', reason: 'The verification process timed out.'}
+const crossLate = async (how: string) => {
+  const it = await device(HOLDS)
+  const first = Promise.withResolvers<string>()
+  it.encryption.requestVerification.mockImplementationOnce(() => first.promise)
+  void it.verification.start('PHONE')
+  await settle()
+  if (how !== 'the engine refuses') await it.hear('theirs', CALLED_OFF)
+  first.reject(REFUSED)
+  await settle()
+  expect(it.encryption.requestVerification).toHaveBeenCalledTimes(2)
+  return it
+}
+const LATE = ['the engine refuses', 'news of the other one comes']
+it.each(LATE)('asks a third time if the first was still on its way when %s, and compares then', async how => {
+  const {verification, encryption, hear} = await crossLate(how)
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  await hear('mine2', {phase: 'choose', can_compare: true})
+  await hear('mine2', EMOJI)
+  expect(verification.current()).toMatchObject({step: 'compare'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+  expect(encryption.cancelVerification).not.toHaveBeenCalled()
+})
+
+it.each(LATE)('never asks a fourth time, after %s', async how => {
+  const {verification, encryption, hear} = await crossLate(how)
+  for (const id of ['mine1', 'mine2', 'theirs2', 'mine1', 'mine2']) await hear(id, CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+})
+
+it('still warns that someone may be in between when the engine finds that before any emoji are up', async () => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  await hear('mine1', {phase: 'choose', can_compare: true})
+  await hear('mine1', {phase: 'cancelled', reason: 'The hash commitment did not match.'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'different'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it('doesn’t ask again by itself once emoji are up', async () => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  await hear('mine1', EMOJI)
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'stopped'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it('asks only twice if its own request wasn’t out yet when others were called off', async () => {
+  const {verification, encryption, hear, hearRequest} = await device(HOLDS)
+  const calledOff = Promise.withResolvers<null>()
+  encryption.cancelVerification.mockImplementationOnce(() => calledOff.promise)
+  await hearRequest('theirs')
+  void verification.start('PHONE')
+  await settle()
+  await hear('unheard', CALLED_OFF)
+  calledOff.resolve(null)
+  await settle()
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(1)
+})
+
+it.each<[string, object | null, object]>([
+  ['it timed out', null, TIMED_OUT],
+  ['the other device had taken it up', {phase: 'choose', can_compare: true}, CALLED_OFF],
+  ['an app that can compare only emoji had taken it up', {phase: 'waiting'}, CALLED_OFF],
+])('doesn’t ask a third time when %s', async (_, answer, end) => {
+  const {verification, encryption, hear} = await crossLate('the engine refuses')
+  if (answer) await hear('mine1', answer)
+  await hear('mine1', end)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(2)
+})
+
+it.each([['a No', CALLED_OFF], ['a timeout', TIMED_OUT]])('doesn’t ask again after %s, if no request crossed it', async (_, end) => {
+  const {verification, encryption, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', end)
+  expect(verification.current()).toEqual({step: 'ended', why: 'declined'})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(1)
+})
+
+it('asks a third time when the engine refuses the second one, too', async () => {
+  const {verification, encryption} = await device(HOLDS)
+  encryption.requestVerification.mockRejectedValueOnce(REFUSED).mockRejectedValueOnce(REFUSED)
+  await verification.start('PHONE')
+  expect(verification.current()).toEqual({step: 'waiting', asked: true})
+  expect(encryption.requestVerification).toHaveBeenCalledTimes(3)
+})
+
+it('says that the other device couldn’t be asked when the third one can’t be sent', async () => {
+  const {verification, encryption, hear} = await device(HOLDS)
+  encryption.requestVerification.mockRejectedValueOnce(REFUSED)
+  await verification.start('PHONE')
+  encryption.requestVerification.mockRejectedValueOnce(new Error('offline'))
+  await hear('mine1', CALLED_OFF)
+  expect(verification.current()).toEqual({step: 'ended', why: 'unasked'})
 })
 
 it('leaves asking again to the device with the keys, and takes that up', async () => {
@@ -445,12 +547,12 @@ it.each(['emoji on the screen', 'done'])('lets a request that it never heard of 
   expect(calls).toEqual(when === 'done' ? ['request PHONE', 'confirm mine1'] : ['request PHONE'])
 })
 
-it('says that it failed when asking once more does', async () => {
+it('says that the other device couldn’t be asked when asking once more can’t be sent', async () => {
   const {verification, encryption, hear} = await device(HOLDS)
   await verification.start('PHONE')
   encryption.requestVerification.mockRejectedValue(new Error('offline'))
   await hear('theirs', CALLED_OFF)
-  expect(verification.current()).toEqual({step: 'ended', why: 'failed'})
+  expect(verification.current()).toEqual({step: 'ended', why: 'unasked'})
 })
 
 it('doesn’t ask once more if the keys went while the engine refused', async () => {

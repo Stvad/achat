@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {onScreen, openRoom, openSettings, sendInThread, sky, until} from './fixture.mjs'
 
+export const everyFewHours = 'a reaction too many can be taken back, and what a held finger opens shows at once'
+
 export const run = async ({page, app, alice, bob, roomId, browserName, signIn, unlock, step, shot}) => {
   // Playwright's WebKit doesn't say that it can be touched, as Safari does on a phone.
   if (browserName === 'webkit') await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', {value: 5}))

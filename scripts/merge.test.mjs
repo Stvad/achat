@@ -79,8 +79,8 @@ const run = async (options = {}, on = {}) => {
       if (commit === pull.headRefOid) return runs.pull ?? passed
       return on.together ?? passed
     },
-    startCheck: async branch => {
-      started.push({branch, commit: git(origin, 'rev-parse', branch)})
+    startCheck: async (branch, since) => {
+      started.push({branch, commit: git(origin, 'rev-parse', branch), since})
       on.duringCheck?.()
     },
     pushMain: on.pushMain ?? (commit => ours('push', '-q', origin, `${commit}:refs/heads/main`)),
@@ -118,6 +118,15 @@ describe('merging a pull request', () => {
     const before = look()
     expect(await run()).toBeNull()
     expect(look()).toEqual(before)
+  })
+
+  it('has them compared with what’s live, not with main, where something may have failed', async () => {
+    const commit = 'c'.repeat(40)
+    for (const [i, [version, since]] of [[commit, commit], ['dev', ''], ['no answer', '']].entries()) {
+      moveMain(`other for ${version}`)
+      await run({}, {readLive: () => { if (version === 'no answer') throw new Error(version); return version }, isStopped: () => started.length > i})
+      expect(started.map(one => one.since)[i]).toBe(since)
+    }
   })
 
   it('has both checked together when main has moved, on a branch that goes away again', async () => {

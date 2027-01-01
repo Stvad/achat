@@ -536,7 +536,11 @@ const handleReminder = async ({id}) => {
     ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
     : {title: where || 'achat', body: 'Reminder about a message'}
   const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
-  await self.onScreen.show(saying.title, {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)})
+  const options = {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)}
+  const showIt = how => self.onScreen.show(saying.title, {...options, ...how})
+  const before = lastWithTag.get(tag)
+  await showIt()
+  await ifForgotten(tag, before, showIt)
   if (said) await checkAgain(tag, data)
 }
 
@@ -681,6 +685,8 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChang
 
 /** Goes up whenever the browser is given a notification or one is taken down, so that whoever has looked at what's there knows to look again. */
 let given = 0
+/** The same for each tag alone. */
+const lastWithTag = new Map()
 /** By tag, what the last one says until it shows. */
 const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
@@ -862,6 +868,7 @@ const putRight = async (tag, race) => {
  *  one later. */
 const inOrder = async (tag, act) => {
   const number = ++given
+  lastWithTag.set(tag, number)
   const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
@@ -876,21 +883,30 @@ const inOrder = async (tag, act) => {
     if (!--race.running) races.delete(tag)
   }
 }
+/** Shows one anew if the browser has forgotten it, unless something came after `number`, was taken down since or is on its way. Once is enough: it takes
+ *  the place of what's on the screen by now, and that isn't forgotten. */
+const ifForgotten = async (tag, number, showAgain) => {
+  if (await self.onScreen.isForgotten(tag) && lastWithTag.get(tag) === number && !onItsWay.has(tag)) await showAgain({renotify: false, silent: true})
+}
 /** A newer one replaces the last with this tag. */
 const give = async (tag, data, options) => {
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
   const race = races.get(tag)
   if (race && race.over === data.arrived) race.over = null // it's wanted again, such as with less in it
+  let shownAt
+  const show = how => inOrder(tag, async () => {
+    await self.onScreen.show(title, {...options, ...how, body, tag, data})
+    shownAt = ++given // whoever looked while it was being shown may not have seen it
+    lastWithTag.set(tag, shownAt)
+    return {data, options}
+  })
   try {
-    await inOrder(tag, async () => {
-      await self.onScreen.show(title, {...options, body, tag, data})
-      given++ // whoever looked while it was being shown may not have seen it
-      return {data, options}
-    })
+    await show()
   } finally {
     if (onItsWay.get(tag) === data) onItsWay.delete(tag)
   }
+  await ifForgotten(tag, shownAt, show) // only now, or an older one that gets over this one meanwhile would stay
 }
 
 /** Whether somebody has the room or the thread of this one open. */
