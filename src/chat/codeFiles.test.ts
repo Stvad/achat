@@ -66,6 +66,14 @@ it('takes in no more than its message says, and nothing with a key that is none'
   for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('isn’t what its message says')
 })
 
+it('never encrypts two files alike, and leaves half of the beginning for counting', async () => {
+  const {keep, files} = setUp()
+  const all = [await keep(CODE, true), await keep(CODE, true)].map(({file}) => file!)
+  const ivs = all.map(({iv}) => Buffer.from(iv, 'base64'))
+  expect([new Set(all.map(({key}) => key.k)).size, new Set(ivs.map(iv => iv.toString('hex'))).size, new Set([...files.values()].map(bytes => Buffer.from(bytes).toString('hex'))).size]).toEqual([2, 2, 2])
+  for (const iv of ivs) expect([iv.length, [...iv.subarray(8)]]).toEqual([16, Array(8).fill(0)])
+})
+
 it('decrypts only the very file that the message names', async () => {
   const {keep, load, files} = setUp()
   const kept = await keep(CODE, true)

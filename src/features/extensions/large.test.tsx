@@ -141,10 +141,13 @@ it('copies characters that can’t be seen as they are, and not their names', as
 it('lets long code scroll by itself, so that what comes after it stays in reach', async () => {
   await draw(<Code source={'x()\n'.repeat(1_200_000)} />)
   const boxes = [...page.querySelectorAll('pre')]
-  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box', 0]))
+  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box drawn-later', 0]))
+  expect(page.textContent).toContain('A screen reader reads only what’s in sight there')
   expect(page.textContent).toContain('Part 3 of 3')
+  await draw(<Code source={'x()\n'.repeat(45_000)} />)
+  expect([page.querySelector('pre')!.className, page.textContent!.includes('screen reader')], 'all of this is drawn, so a screen reader has it').toEqual(['in-box', false])
   await draw(<Code source="x()" />)
-  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('Part')]).toEqual([0, false])
+  expect([page.querySelectorAll('.in-box').length, page.querySelector('pre')!.className, page.textContent!.includes('Part')]).toEqual([0, '', false])
 })
 
 it('says where a line goes on, or the rest of a comment could pass for code that runs', async () => {
@@ -152,6 +155,27 @@ it('says where a line goes on, or the rest of a comment could pass for code that
   await draw(<Code source={source} />)
   const all = [...page.querySelectorAll<HTMLElement>('.stretch')].map(box => [box.textContent.slice(-11), box.dataset.goesOn !== undefined])
   expect(all).toEqual([['x x x x x  ', false], ['return\nsend()'.slice(-11), true]])
+})
+
+it('says how much there is before somebody scrolls, and copies blank space as it is', async () => {
+  const source = `ok()\n${' '.repeat(3_000_000)}evil()`
+  await draw(<Code source={source} />)
+  expect([page.querySelector('mark')!.textContent, page.querySelectorAll('.in-box').length]).toEqual(['3,000,000 spaces', 0])
+  getSelection()!.selectAllChildren(page.querySelector('pre')!)
+  const setData = vi.fn()
+  await act(async () => page.querySelector('pre')!.dispatchEvent(Object.assign(new Event('copy', {bubbles: true, cancelable: true}), {clipboardData: {setData}})))
+  expect(setData.mock.calls[0][1] === source).toBe(true)
+  await draw(<Code source={'x()\n'.repeat(25_000)} />)
+  expect(page.querySelector('figcaption')!.textContent).toContain('It has 0.1 MB and takes about 25,000 rows on a phone')
+})
+
+it('lets a long comparison scroll by itself, too', async () => {
+  const before = Array.from({length: 30_000}, (_, i) => `line ${i}`)
+  const now = before.map((line, i) => (i % 5 ? line : `${line} changed`))
+  await draw(<Changes before={before.join('\n')} now={now.join('\n')} />)
+  expect([page.querySelectorAll('.changes > .in-box').length, page.textContent!.includes('Scroll in it')]).toEqual([1, true])
+  await draw(<Changes before={before.join('\n')} now={[...before, 'x'].join('\n')} />)
+  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('1 line new')]).toEqual([0, true])
 })
 
 describe('getting and sending', () => {

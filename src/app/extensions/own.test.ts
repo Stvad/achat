@@ -1868,9 +1868,10 @@ describe('long code, which the account has as a file', () => {
   const LARGE = `long ${'x'.repeat(5_000_000)}`
   const over = (type: 'cellular' | 'wifi') => vi.stubGlobal('navigator', {...navigator, connection: {type}})
   /** As the chat does: above `most`, only the size is known. */
-  const loadsLarge = () => vi.spyOn(account.chat.ownExtensions, 'load').mockImplementation(async ({at}, {most = Infinity} = {}) => {
+  const loadsLarge = () => vi.spyOn(account.chat.ownExtensions, 'load').mockImplementation(async ({at}, {most = Infinity, onProgress} = {}) => {
     const source = account.server.code.get(at)!
     if (source.length > most) throw new Larger(source.length)
+    onProgress?.(source.length, source.length)
     return source
   })
 
@@ -1935,6 +1936,52 @@ describe('long code, which the account has as a file', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000)
     }
     expect(whole()).toBe(1)
+    vi.useRealTimers()
+    await tablet.open()
+    expect(whole(), 'nor at the next start').toBe(1)
+    const {own: again} = await tablet.open()
+    await again.get(shownIn({own: again}))
+    expect([again.state('one').kind, [...tablet.stored.keys()].filter(key => key.includes('large'))]).toEqual(['on', []])
+  })
+
+  it('isn’t fetched by itself in a safe start, and comes at the next one if the connection broke before any of it was there', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LARGE), name: 'Large'}, 'one')
+    await settle()
+    const load = loadsLarge()
+    await tablet.open({safe: true})
+    expect(load.mock.calls.every(([, following]) => following!.most === 5_000_000)).toBe(true)
+    const usual = load.getMockImplementation()!
+    load.mockImplementation(async (from, following) => {
+      if (following!.most === undefined) throw new Error('The connection was lost.')
+      return usual(from, following)
+    })
+    expect((await tablet.open()).own.state('one').kind).toBe('missing')
+    load.mockImplementation(usual)
+    expect((await tablet.open()).own.state('one').kind).toBe('on')
+  })
+
+  it('of a conversation runs once somebody has got it with a press', async () => {
+    account.server.inRoom.set('$1', LARGE)
+    const {phone, tablet} = await sharing()
+    const {extensions} = await phone.open()
+    extensions.follow(ROOM, [poll])
+    await extensions.turnOn(ROOM, poll, LARGE)
+    await settle()
+    account.server.code.clear()
+    const {load} = account.chat.roomExtensions
+    vi.spyOn(account.chat.roomExtensions, 'load').mockImplementation(async (roomId, extension, following = {}) => {
+      if (following.most !== undefined) throw new Larger(LARGE.length)
+      return load(roomId, extension)
+    })
+    over('cellular')
+    const other = await tablet.open()
+    other.extensions.follow(ROOM, [poll])
+    await settle()
+    expect(other.extensions.state(ROOM, poll).kind).toBe('missing')
+    await other.own.ofRooms.load(account.chat, ROOM, poll)
+    await settle()
+    expect(other.extensions.state(ROOM, poll).kind).toBe('on')
   })
 
   it.each([['it’s large and goes over a phone’s own connection', LARGE, new Error('The connection was lost.')], ['the server will never take it', LONG, new Refused('Too large.')]])('isn’t uploaded again and again if %s', async (_, source, why) => {

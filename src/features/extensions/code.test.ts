@@ -29,7 +29,8 @@ it('leaves out nothing, cuts no character in two, and draws never much at once, 
     const all = inStretches(code)
     expect(all.map(({text}) => text).join('') === code).toBe(true)
     expect(all.some(({text}, i) => text.endsWith('\r') && all[i + 1]?.text.startsWith('\n')), 'or an end of a line would look like two').toBe(false)
-    for (const {text, rows} of all) {
+    for (const {text, rows, blank} of all) {
+      if (blank) continue // one mark
       expect(text.length).toBeLessThanOrEqual(10_000)
       expect(text.split('\n').length).toBeLessThanOrEqual(501)
       expect(/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(text)).toBe(false)
@@ -156,11 +157,31 @@ describe('a message with an extension in it', () => {
 
 it('puts long code into boxes of their own, each far below what a browser can lay out, and leaves out nothing', () => {
   const boxesOf = (code: string) => inBoxes(inStretches(code))
+  expect(boxesOf('x()\r'.repeat(20_000)), 'each of these ends a line, too').toMatchObject({isOnPage: false, rows: 20_000})
   expect(boxesOf('x()\n'.repeat(9000))).toMatchObject({isOnPage: true, boxes: {length: 1}})
   expect(boxesOf('x()\n'.repeat(20_000))).toMatchObject({isOnPage: false, boxes: {length: 1}})
-  const code = '\n'.repeat(1_200_000)
+  const code = 'x\n'.repeat(1_200_000)
   const {boxes} = boxesOf(code)
   expect([boxes.length, boxes.flat().map(({text}) => text).join('') === code]).toEqual([3, true])
   for (const box of boxes) expect(box.reduce((sum, {rows}) => sum + rows, 0)).toBeLessThanOrEqual(500_000)
   expect(boxesOf('').boxes).toHaveLength(1)
+})
+
+it('names very much blank space, which would hide what comes after it, and leaves out none of it', () => {
+  const named = (code: string) => {
+    const all = inStretches(code)
+    expect(all.map(({text}) => text).join('') === code).toBe(true)
+    return all.map(({text, blank, goesOn}) => [blank ?? text, goesOn])
+  }
+  expect(named(`ok()\n${' '.repeat(3_000_000)}evil()`)).toEqual([['ok()\n', false], ['3,000,000 spaces', false], ['evil()', true]])
+  expect(named(`ok()${'\n'.repeat(5000)}evil()`)).toEqual([['ok()', false], ['5,000 empty lines', true], ['evil()', false]])
+  expect(named(` ${'\t '.repeat(600)}`)).toEqual([['1,201 blank characters', false]])
+  // What follows runs, and isn't part of the comment.
+  const blank = ' '.repeat(1000)
+  expect(named(`// a\n\n${blank}evil()`)).toEqual([['// a', false], ['1,002 blank characters, with 2 line ends among them', true], ['evil()', false]])
+  expect(named(`// a\n${'\t'.repeat(1000)}evil()`)).toEqual([['// a', false], ['1,001 blank characters, with a line end among them', true], ['evil()', false]])
+  expect(named(`// a${blank}\r${blank}evil()`).at(-1)).toEqual(['evil()', false])
+  expect(named(`// a${blank}harmless()`)).toEqual([['// a', false], ['1,000 spaces', true], ['harmless()', true]])
+  expect(named(`// a${blank}\r${blank}${'x '.repeat(5100)}`).map(([, goesOn]) => goesOn)).toEqual([false, true, false, true])
+  expect(named(`a${' '.repeat(999)}b`)).toHaveLength(1)
 })
