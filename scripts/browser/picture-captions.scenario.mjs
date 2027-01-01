@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {openRoom, sky} from './fixture.mjs'
 
+export const everyFewHours = 'widths only'
+
 const LONG = 'We walked around the whole lake before breakfast, and nobody else was there until the first boat came over'
 
 export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {

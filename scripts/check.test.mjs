@@ -1,6 +1,10 @@
 // @vitest-environment node
-import {readdirSync, readFileSync} from 'node:fs'
-import {expect, it} from 'vitest'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {expect, it, onTestFinished} from 'vitest'
+import {ALL, PARTS} from './check.mjs'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
 const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=[\w-]+:$)/m)
@@ -13,12 +17,12 @@ const machinesOf = job => listIn(job, 'part').flatMap(part => listIn(job, 'brows
 
 it('leaves nothing out on GitHub', () => {
   // With these tests here: they'd be missing, too, if they were only in a part that's left out.
-  expect(commandsOf(jobCalled('rest'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --without test --without test:browser'])
-  expect(commandsOf(jobCalled('unit'))).toEqual(['pnpm test --shard ${{ matrix.part }}'])
+  expect(commandsOf(jobCalled('fast'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --part ${{ matrix.part }}'])
+  expect(listIn(jobCalled('fast'), 'part')).toEqual(Object.keys(PARTS))
   const browser = jobCalled('browser')
-  expect(commandsOf(browser)).toEqual(['pnpm build', 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }}'])
+  expect(commandsOf(browser)).toEqual(['pnpm build', `'[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'`, 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --since "$SINCE"'])
   expect(listIn(browser, 'browser')).toEqual(['chromium', 'webkit'])
-  for (const job of [jobCalled('unit'), browser]) {
+  for (const job of [jobCalled('fast'), browser]) {
     const parts = listIn(job, 'part')
     expect(parts.length).toBeGreaterThan(1)
     expect(parts).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`))
@@ -31,6 +35,34 @@ it('leaves nothing out on GitHub', () => {
   expect(workflow).toContain('\n  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]')
 })
 
+it('has all but the browser tests in one part or another, and of what’s split each piece once', () => {
+  const spread = Object.groupBy(Object.values(PARTS).flat(), ([name]) => name)
+  expect(Object.keys(spread).sort()).toEqual(ALL.map(([name]) => name).filter(name => name !== 'test:browser').sort())
+  for (const [name, tasks] of Object.entries(spread)) {
+    const pieces = tasks.map(([, ...args]) => args.join(' ')).sort()
+    expect(pieces, name).toEqual(tasks.length === 1 ? [''] : tasks.map((_, i) => `--shard ${i + 1}/${tasks.length}`))
+  }
+})
+
+it('runs each task of a part, builds first for those that need it, and fails if one does', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-check-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  writeFileSync(join(folder, 'pnpm'), `#!/bin/sh\necho "$*" >> '${folder}/calls'\n[ "$2" != "$FAILS" ]\n`, {mode: 0o755})
+  const check = (args, FAILS = '') => {
+    writeFileSync(join(folder, 'calls'), '')
+    const {status, stdout} = spawnSync(process.execPath, ['scripts/check.mjs', ...args], {encoding: 'utf8', env: {...process.env, PATH: `${folder}:${process.env.PATH}`, FAILS}})
+    return {status, says: stdout.trim().split('\n').at(-1), calls: readFileSync(join(folder, 'calls'), 'utf8').trim().split('\n').sort()}
+  }
+  const asked = tasks => tasks.map(task => ['run', ...task].join(' '))
+  for (const [part, tasks] of [...Object.entries(PARTS), [null, ALL]]) {
+    const needsBuild = tasks.some(([name]) => name === 'test:push')
+    expect(check(part ? ['--part', part] : [])).toEqual({status: 0, says: 'check: PASS', calls: [...asked(tasks), ...(needsBuild ? ['run build'] : [])].sort()})
+  }
+  expect(check(['--part', '3/3'], 'test')).toMatchObject({status: 1, says: 'check: FAIL (test)'})
+  expect(check(['--part', '1/3'], 'build')).toMatchObject({status: 1, says: 'check: FAIL (build)'})
+  expect(check(['--part', '4/3']).status).toBe(1)
+})
+
 it('gives the small machines only what they can finish: GitHub ends their jobs after 15 minutes, whatever limit stands there', () => {
   const folder = '.github/workflows/'
   const jobsIn = file => readFileSync(folder + file, 'utf8').split(/^ {2}(?=[\w-]+:$)/m).map(job => [`${file} ${job.split(':')[0]}`, job])
@@ -38,6 +70,27 @@ it('gives the small machines only what they can finish: GitHub ends their jobs a
     .map(([name, job]) => [name, Number(/^ {4}timeout-minutes: (\d+)/m.exec(job)?.[1] ?? Infinity)])
   expect(small.length).toBeGreaterThan(0)
   expect(small.filter(([, minutes]) => minutes > 15)).toEqual([])
+})
+
+it('leaves browser tests to the rounds on main only by what changed since a commit that it names, and says which one', () => {
+  const commit = 'a'.repeat(40)
+  const evaluate = (expression, github, inputs) => new Function('github', 'inputs', 'format', `return ${expression}`)(github, inputs, (text, value) => text.replace('{0}', value))
+  const [, title] = /^run-name: (.*)$/m.exec(workflow)
+  const [, since] = /^ {6}SINCE: \$\{\{ (.*) \}\}$/m.exec(jobCalled('browser'))
+  const says = (event, inputs) => {
+    const github = {ref_name: 'main', event}
+    return [title.replaceAll(/\$\{\{ (.*?) \}\}/g, (_, expression) => evaluate(expression, github, inputs)), evaluate(since, github, inputs) ?? '']
+  }
+  expect(says({pull_request: {title: 'Emoji', base: {sha: commit}}}, {})).toEqual([`Emoji · since ${commit}`, commit])
+  expect(says({pull_request: {}}, {since: commit})).toEqual([`main · since ${commit}`, commit])
+  expect(says({pull_request: {base: {}}}, {since: ''})).toEqual(['main · all', ''])
+  expect(readFileSync('.github/workflows/deploy.yml', 'utf8')).toMatch(/uses: \.\/\.github\/workflows\/check\.yml\n {4}with:\n {6}since: \$\{\{ needs\.same\.outputs\.live \}\}\n/)
+})
+
+it('has the rounds on main run all browser tests, those that a change left out as well', () => {
+  const round = readFileSync('.github/workflows/browser-round.yml', 'utf8')
+  expect(round).toContain('pnpm test:browser "$BROWSER" --part "$PART"\n')
+  expect(round).not.toContain('--since')
 })
 
 it('never has a run that leaves everything out cancel one that doesn’t', () => {
@@ -62,7 +115,7 @@ it('gives pull requests and drafts sixteen machines at most, in turns, and never
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {
   const withoutIf = job => job.replace(/^ {4}if: .*\n/m, '').trim()
-  expect(draftJobs.map(withoutIf)).toEqual([jobCalled('rest'), jobCalled('unit')].map(withoutIf))
+  expect(draftJobs.map(withoutIf)).toEqual([jobCalled('fast')].map(withoutIf))
   for (const job of draftJobs) expect(job).toContain('    if: github.event.pull_request.draft\n')
   expect(draftJobs.some(job => job.startsWith('check:'))).toBe(false)
 })

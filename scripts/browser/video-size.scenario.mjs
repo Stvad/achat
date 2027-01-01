@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, decrypted, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 
+export const everyFewHours = 'a video goes as it is if this breaks, or not at all, and says so'
+
 /** The usual one has no H.264. */
 export const channel = 'chromium'
 

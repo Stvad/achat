@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {menuOf, openRoom, openSettings, plainText, pretendPush, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'a missing notification about a reaction for some hours'
+
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
 const RULE = 'dev.achat.reactions'

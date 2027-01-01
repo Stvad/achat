@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {encryption, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'widths and signs: what the header says has fast tests'
+
 const LONG = 'Everybody who helps with the garden behind the old school on weekends'
 
 export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) => {

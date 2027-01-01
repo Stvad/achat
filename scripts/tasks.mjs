@@ -1,7 +1,11 @@
 // Running several of package.json's scripts at once, for `pnpm check` and `pnpm quick`.
 import {spawn} from 'node:child_process'
+import {stripVTControlCharacters} from 'node:util'
 
-/** Prints what a task said only if it failed. */
+/** How many tests ran, as Vitest says it at the end. */
+const countIn = output => stripVTControlCharacters(output).match(/^ *Tests {2}.*/gm) ?? []
+
+/** Prints what a task said only if it failed. Otherwise only how many tests that were. */
 export const run = (name, ...args) =>
   new Promise(resolve => {
     const started = performance.now()
@@ -10,14 +14,15 @@ export const run = (name, ...args) =>
     child.stdout.on('data', chunk => (output += chunk))
     child.stderr.on('data', chunk => (output += chunk))
     child.on('close', code => {
-      console.log(`${name} ${code === 0 ? 'passed' : 'FAILED'} (${((performance.now() - started) / 1000).toFixed(1)}s)`)
-      if (code !== 0) console.log(output)
+      console.log(`${[name, ...args].join(' ')} ${code === 0 ? 'passed' : 'FAILED'} (${((performance.now() - started) / 1000).toFixed(1)}s)`)
+      for (const text of code === 0 ? countIn(output) : [output]) console.log(text)
       resolve({name, ok: code === 0})
     })
   })
 
 /** `tasks` need the built app, so without it they don't run. */
 export const buildThen = async tasks => {
+  if (!tasks.length) return []
   const build = await run('build')
   return build.ok ? [build, ...await Promise.all(tasks.map(task => run(...task)))] : [build]
 }

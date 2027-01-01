@@ -27,7 +27,7 @@ const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 60_00
  *  that had to follow each other. */
 export const timeOf = ({createdAt, jobs}) => {
   const ran = jobs.filter(({conclusion}) => conclusion === 'SUCCESS')
-    .map(({name, startedAt, completedAt}) => ({name: name.split(' / ').at(-1), completedAt, took: minutesBetween(startedAt, completedAt)})) // a deploy calls its checks “check / rest”
+    .map(({name, startedAt, completedAt}) => ({name: name.split(' / ').at(-1), completedAt, took: minutesBetween(startedAt, completedAt)})) // a deploy calls its checks “check / fast 1/3”
   const took = name => ran.find(job => job.name === name)?.took ?? 0
   const sideBySide = ran.filter(({name}) => !['same', 'check', 'build', 'upload'].includes(name)).map(job => job.took)
   const needed = Math.max(took('same') + Math.max(0, ...sideBySide) + took('check'), took('build')) + took('upload')
