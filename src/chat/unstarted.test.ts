@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {refusal} from './engine.testing'
 import {forgetUnstarted} from './unstarted'
-import {BEA, CLEO, close, createServer, ME, MINUTE, open, UNREADABLE, wait} from './unstarted.testing'
+import {BEA, CALL_SLOTS, CLEO, close, createServer, ME, MINUTE, open, UNREADABLE, wait} from './unstarted.testing'
 
 beforeEach(() => {
   localStorage.clear()
@@ -264,6 +264,7 @@ describe.each(starting)('%s that couldn’t be started', (_, start) => {
       server.add(server.rooms[0], 'm.room.history_visibility')
     }],
     ['it got a topic', ({server}) => server.add(server.rooms[0], 'm.room.topic')],
+    ...CALL_SLOTS.map(([type, slot]): typeof keeps[number] => [`calls were turned off there (${type})`, ({server}) => server.add(server.rooms[0], type, {status: 'closed'}, slot)]),
     ['its last event isn’t known', ({rpc}) => void rpc.timeline.timestampToEvent.mockResolvedValue(null)],
     ['something was written that this device hasn’t heard of', ({rpc}) => void rpc.timeline.timestampToEvent.mockResolvedValue('$other')],
     ['somebody has opened it here', ({chat, server}) => chat.opened(server.rooms[0].id)],
