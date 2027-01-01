@@ -6,9 +6,9 @@ import {until} from './fixture.mjs'
 import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
 export const everyFewHours = 'which version opens on a full device has random tests (sw-shell.fuzz.test.mjs)'
+export const browsers = ['chromium']
 
-export const run = async ({page, context, browserName, app, answers, signIn, unlock, step}) => {
-  if (browserName !== 'chromium') return step('nothing is tested here')
+export const run = async ({page, context, app, answers, signIn, unlock, step}) => {
   const rooms = () => page.getByRole('link', {name: /Secret plans/}).waitFor()
   const running = () => page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src').slice('/assets/'.length))
   const open = async () => {

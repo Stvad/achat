@@ -18,3 +18,16 @@ export const partOf = (jobs, part, times) => {
   }
   return all[nth - 1].jobs
 }
+
+const BROWSERS = ['chromium', 'webkit']
+/** In which browsers a scenario runs, by what it says itself: `export const browsers = ['webkit']`. In both if it says nothing. */
+export const browsersOf = text => {
+  const [, said] = /^export const browsers = \[(.*)\](?: \/\/ .*)?$/m.exec(text) ?? []
+  if (said === undefined) {
+    if (/\bexport\b.*\bbrowsers\b/.test(text)) throw new Error('`browsers` has to be on a line of its own, like this: export const browsers = [\'webkit\']')
+    return BROWSERS
+  }
+  const names = said.split(', ').map(name => /^'(\w+)'$/.exec(name)?.[1])
+  if (names.some(name => !BROWSERS.includes(name))) throw new Error(`There is no such browser here: ${said}`)
+  return names
+}

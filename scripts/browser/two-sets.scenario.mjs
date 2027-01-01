@@ -7,8 +7,9 @@ import {join} from 'node:path'
 import {webkit} from 'playwright'
 import {keptPaths, until} from './fixture.mjs'
 
-export const run = async ({app, browserName, step}) => {
-  if (browserName !== 'webkit') return // the others keep a second one from starting
+export const browsers = ['webkit'] // the others keep a second one from starting
+
+export const run = async ({app, step}) => {
   const folder = await mkdtemp(join(tmpdir(), 'two-sets-'))
   const sets = []
   const start = async () => {
