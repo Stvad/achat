@@ -465,6 +465,10 @@ it.each<[string, Story]>([
     before: [mention], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'missAgain', answers: 1, missing: [both], kinds: [both, both, mention], finds: 1, isFilled: false}, {act: 'readElsewhere', upTo: .2, isDrawn: false}, {act: 'touch'}, {act: 'arrive', kinds: [mention, both, both, both, both], isDrawn: false}],
   }],
+  ['a finger is down at the end while the list starts over, and more comes while the page is hidden', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'touch'}, {act: 'reconnect', kinds: [both], keeps: 1, isLiveFirst: false}, {act: 'look', isVisible: false}, {act: 'arriveBetween', answers: 1, kinds: [mention, both, both, both]}, {act: 'wait', ms: 5000}, {act: 'arrive', kinds: [both, both], isDrawn: true}],
+  }],
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'reconnect', kinds: [both, both, both, mention], keeps: null, isLiveFirst: false}, {act: 'cutOff', isDrawn: false}, {act: 'arriveBetween', answers: 1, kinds: [both, both]}, {act: 'arrive', kinds: [both, mention], isDrawn: false}],
