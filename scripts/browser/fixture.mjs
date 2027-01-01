@@ -44,7 +44,7 @@ export const until = async (what, check, ms = 10_000) => {
       return value
     }
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`, {cause: last})
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, Math.min(100, 10 * 2 ** looks))) // most of it is there in a moment
   }
 }
 

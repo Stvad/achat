@@ -1,5 +1,6 @@
 // What the tests here share: people on a homeserver, and achat on a device of Alice's.
 import {afterEach, beforeEach, expect, inject, onTestFinished, vi} from 'vitest'
+import {homeserver} from './homeserver.ts'
 import {encryption, PASSWORD, post, setUpPeople, untilHeard, untilKnowsDevice} from './shared.ts'
 import {createDevice} from './world.ts'
 
@@ -25,8 +26,7 @@ export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
-  const [homeserver, bundles] = [inject('homeserver'), inject('bundles')]
-  const phone = createDevice(bundles)
+  const phone = createDevice(inject('bundles'))
   /** achat, freshly started there. */
   const open = async () => {
     const {achat, run, close, skip} = phone.openPage()
@@ -90,7 +90,6 @@ let tests = 0
 export const newName = () => `${process.pid}-${++tests}`
 /** As in the browser scenarios: Alice with another device, Bob, and their encrypted room "Secret plans", where he has written "written before achat existed". */
 export const people = async () => {
-  const homeserver = inject('homeserver')
   const all = await setUpPeople(homeserver, newName())
   const {alice, bob} = all
   onTestFinished(() => {
