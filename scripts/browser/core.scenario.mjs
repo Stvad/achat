@@ -235,23 +235,23 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
     await page.getByRole('link', {name: /Secret plans/}).click()
   }
 
-  // A page of history with nothing to show must not stop the loading: rename the room 60 times.
-  await inTens(59, i => alice.setRoomName(roomId, `Name ${i + 1}`))
+  // A page of history with nothing to show must not stop the loading: a page is 40, so rename the room 45 times.
+  await inTens(44, i => alice.setRoomName(roomId, `Name ${i + 1}`))
   await alice.setRoomName(roomId, 'Secret plans')
-  // Then miss more messages than one sync returns.
+  // Then miss more messages than one sync returns, which is 20.
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await context.setOffline(true)
-  await inTens(44, i => bob.sendTextMessage(roomId, `missed ${i + 1}.`))
-  await bob.sendTextMessage(roomId, 'missed 45.')
+  await inTens(29, i => bob.sendTextMessage(roomId, `missed ${i + 1}.`))
+  await bob.sendTextMessage(roomId, 'missed 30.')
   await context.setOffline(false)
-  await page.getByRole('link', {name: /Secret plans.*missed 45\./s}).click()
+  await page.getByRole('link', {name: /Secret plans.*missed 30\./s}).click()
   const timeline = page.locator('.timeline')
-  await timeline.getByText('missed 45.', {exact: true}).waitFor()
+  await timeline.getByText('missed 30.', {exact: true}).waitFor()
   await until('the whole history', async () => {
     await timeline.evaluate(element => { element.scrollTop = 0 })
     return page.getByText('Start of the conversation').isVisible()
   })
-  const wanted = ['written before achat existed', ...Array.from({length: 45}, (_, i) => `missed ${i + 1}.`)]
+  const wanted = ['written before achat existed', ...Array.from({length: 30}, (_, i) => `missed ${i + 1}.`)]
   let missing
   await until('every message', async () => {
     const seen = await page.locator('.message .text').allInnerTexts()
@@ -260,14 +260,14 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   }, 3000).catch(() => assert.deepEqual(missing, [], 'no message may vanish after a gap'))
   // The same again without leaving the room, which had already reached its start.
   await context.setOffline(true)
-  await inTens(34, i => bob.sendTextMessage(roomId, `missed ${i + 46}.`))
-  await bob.sendTextMessage(roomId, 'missed 80.')
+  await inTens(24, i => bob.sendTextMessage(roomId, `missed ${i + 31}.`))
+  await bob.sendTextMessage(roomId, 'missed 55.')
   await context.setOffline(false)
-  await timeline.getByText('missed 80.', {exact: true}).waitFor()
+  await timeline.getByText('missed 55.', {exact: true}).waitFor()
   await until('the second gap to fill', async () => {
     await timeline.evaluate(element => { element.scrollTop = 0 })
     const seen = await timeline.locator('.text').allInnerTexts()
-    return Array.from({length: 80}, (_, i) => `missed ${i + 1}.`).every(text => seen.includes(text))
+    return Array.from({length: 55}, (_, i) => `missed ${i + 1}.`).every(text => seen.includes(text))
   })
   step('nothing is lost after being offline, and all history loads')
 
@@ -339,6 +339,7 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByRole('link', {name: /Secret plans/}).click()
   await bob.sendTextMessage(roomId, 'read before the forced sign-out')
   await inConversation(page, 'read before the forced sign-out').waitFor()
+  await until('a new search index, after the one that was deleted', () => indexFilesWith(page, 'read before').catch(() => 0), 30_000)
   const accountStores = async () => (await databases()).filter(name => name.startsWith('achat-account')).sort()
   const forceSignOut = async () => {
     await page.getByRole('link', {name: 'Back to rooms'}).click()
@@ -381,5 +382,6 @@ export const run = async ({homeserver, browserName, app, gate, context, page, me
   await page.getByLabel('Server', {exact: true}).waitFor()
   assert.deepEqual(await databases(), ['achat-session'])
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.erasing')), null)
-  step('and at the next start if achat was closed meanwhile')
+  await signIn()
+  step('and at the next start if achat was closed meanwhile, and then somebody can sign in')
 }

@@ -102,7 +102,11 @@ it('asks a server that refuses less and less often, and has what was missed once
   await soon(() => expect(asked.length).toBeGreaterThan(0))
   const SECONDS = 3
   await pause(SECONDS * 1000)
-  expect(asked.length, `in ${SECONDS} seconds: ${asked.map(at => at - asked[0]!).join(', ')}`).toBeLessThan(15)
+  const at = asked.map(time => time - asked[0]!)
+  expect(at.length, `in ${SECONDS} seconds: ${at.join(', ')}`).toBeLessThan(15)
+  const pauses = at.slice(1).map((time, i) => time - at[i]!)
+  expect(Math.max(...pauses.slice(-2)), `the last pauses are the longest: ${pauses.join(', ')}`).toBe(Math.max(...pauses))
+  expect(Math.max(...pauses), 'it goes on getting slower').toBeGreaterThan(600)
   expect(find('said while the server refuses')).toBeUndefined()
   phone.network.between = null
   await bob.sendTextMessage(roomId, 'said after that')

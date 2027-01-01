@@ -36,7 +36,7 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, inTens, keysInB
   /** What has to be the newest comes after it, by itself. */
   inTens(count: number, send: (i: number) => Promise<unknown>): Promise<void>
   keysInBackup(client: MatrixClient, wanted: number): Promise<unknown>
-  plainText(client: MatrixClient, roomId: string, body: string): Promise<Response>
+  plainText(client: MatrixClient, roomId: string, body: string, more?: object): Promise<Response>
   post(url: string, token: string | null, body?: object): Promise<Response>
   /** By message, kind and user id. */
   receiptsIn(client: MatrixClient, roomId: string): Promise<Record<string, Record<string, Record<string, {thread_id?: string}>>>>
