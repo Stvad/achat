@@ -103,6 +103,7 @@ export const run = async world => {
   await computer.untilShown(shownSoFar + 1)
   assert.equal(await computer.hadSound(shownSoFar), true)
   await until('a notification while achat is used', async () => (await computer.now()).some(({roomId}) => roomId === id))
+  console.log('SOUNDS', shownSoFar, await computer.worker.evaluate(() => JSON.stringify(self.withSound)), JSON.stringify((await computer.now()).map(({silent}) => silent)))
   assert.equal(await isRead(last), false)
   await openRoom(page, /Lake house/)
   await areRead()
