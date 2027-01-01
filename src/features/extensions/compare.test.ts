@@ -35,6 +35,11 @@ describe('large code', () => {
     const parts = compare(lines(ROWS, row).join('\n'), lines(ROWS, i => changed.get(i) ?? row(i)).join('\n'))!
     expect(parts.filter(({kind}) => kind !== 'same')).toEqual([...changed].flatMap(([i, line]) => [{kind: 'gone', lines: [row(i)]}, {kind: 'new', lines: [line]}]))
   })
+  it('gives up on code that’s made to take long', () => {
+    // Only the last line is there once. In what's before it, that's then so of the one before, and so on.
+    const nested = (between: string) => lines(6000).flatMap((line, i, all) => (i ? [line, between, all[i - 1], between] : [line, between])).join('\n')
+    expect(compare(nested('y'), nested('z'))).toBeNull()
+  })
   it('shows a stretch that moved in both places', () => {
     const [start, moved, end] = [lines(5000), lines(3000, i => `moved ${i}`), lines(5000, i => `after ${i}`)]
     const parts = compare([...moved, ...start, ...end].join('\n'), [...start, ...moved, ...end].join('\n'))!

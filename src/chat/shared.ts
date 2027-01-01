@@ -59,7 +59,7 @@ const fileIn = (content: unknown): string | null => {
 }
 /** Whether an event that the server found has this file, and is by this person. The server says which event it is, so it could
  *  be any, such as one that's encrypted as it should be. After an edit with another file it doesn't match either. */
-const isOf = (found: string, {sender, content: {source}}: SharedItem): boolean => {
+export const isOf = (found: string, {sender, content: {source}}: Pick<SharedItem, 'sender' | 'content'>): boolean => {
   const event = JSON.parse(found) as {sender?: unknown; content?: {itemtypes?: unknown}} | null
   const gallery = event?.content?.itemtypes
   const files = [event?.content, ...(Array.isArray(gallery) ? gallery as unknown[] : [])].map(fileIn)

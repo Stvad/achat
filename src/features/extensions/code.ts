@@ -15,6 +15,18 @@ export const seen = (text: string): (string | {unseen: string})[] => {
   }
   return end < text.length ? [...parts, text.slice(end)] : parts
 }
+const LINES_TOGETHER = 500
+/** Cut after some of its line ends. In one piece, 2 MB take WebKit a second, and each change on the page another third. */
+export const inStretches = (text: string): string[] => {
+  const stretches: string[] = []
+  let [start, lines] = [0, 0]
+  for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', end + 1)) {
+    if (++lines % LINES_TOGETHER) continue
+    stretches.push(text.slice(start, end + 1))
+    start = end + 1
+  }
+  return [...stretches, text.slice(start)]
+}
 export const countLines = (text: string) => text.split(/\r\n|[\n\r\u2028\u2029]/).length
 
 /** How much two texts have in common at one end, by their nth character or line from there. */

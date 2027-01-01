@@ -75,9 +75,9 @@ With `atOnce` in `composerSuggestersFacet`, a conversation's extension can chang
 
 What it gets and when it may send are rules for honest code, like the closed points. Until there's a sandbox, nothing enforces them against code that means harm: that can read all chats, send them somewhere and write as you, and switching it off doesn't undo what it did. achat says so in these words before anyone turns one on, and asks to turn on only code by someone you'd trust with all of your chats, and with your name.
 
-**A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. It also says who sent the message that the code is from, and whether you changed it, and the page shows that. Once you've put other code in its place, it says nothing. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
+**A personal one** is kept in the account's data, encrypted with the key that the recovery key unlocks, as reminders are. The list has the hash of each one's code, which is an entry of its own, because an entry can have 64 KB. [Long code](#long-extensions) is a file. It also says who sent the message that the code is from, and whether you changed it, and the page shows that. Once you've put other code in its place, it says nothing. The server can't read any of it, or add code. So agreeing once counts for all your devices, and so does switching it off.
 
-**Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together. The one exception is [below](#new-versions-without-asking).
+**Your yes or no to a room's extension** is in the same list, by the room, the message with the code, and the code's hash. The code itself stays in the room, [long code](#long-extensions) also in the account, and what comes from there runs only if it has that hash. So the server learns nothing of your decision and can't make one, and new code asks again on all devices until one of them has your answer. A no to code that you never agreed to has no hash, so it can't become a yes when two devices bring their lists together. The one exception is [below](#new-versions-without-asking).
 
 The server can hold back a change, such as switching one off, or bring back an older list. So each device keeps a copy, of the list and of the code, and merges it with what the account has. Each extension counts its changes, and nothing older counts. An off holds until someone who knew of it turns the extension on. A new device can't know, so it shows what it would run and asks once. If all you ever said was no, there's nothing to ask about.
 
@@ -106,6 +106,45 @@ From its copy, a device starts extensions at once and without a connection, and 
 - **After ten that nobody looked at, it asks.**
 
 It isn't there for one's own extensions, which come in ordinary messages. Those don't say what they come after, and Claude passes on what others in a thread asked for, in a chat that isn't encrypted today ([116](https://github.com/Stvad/achat/issues/116)).
+
+### Long extensions
+
+The owner, 2026-12-31: “we probably want to default to files for something over threshold, and we should be supporting extensions that are way larger than 45 kilobytes.” Until then, one had to fit into an event, which may have 64 KB and is a third longer once it's encrypted. Now what fits goes as before, and anything longer goes as a file. achat decides that by itself: nobody is asked, and the button and the page with all of the code are the same.
+
+**One way to keep long code** (`src/chat/codeFiles.ts`), wherever an event would have the code itself. The event has a reference instead: `hash` (SHA-256 of the code), `size` in bytes, and either `url`, or `file` as Matrix has it for every encrypted file, with its key.
+
+| | Short | Long |
+|---|---|---|
+| One's own, in the account's `dev.achat.extension.<place>` | `{source}` | `{file: reference}` |
+| A conversation's, in the message's `dev.achat.extension` | `{id, source, …}` | `{id, file: reference, …}` |
+| Sent to somebody | The code in the text | A file with some words (`m.file`), and `dev.achat.extension.file: {hash, name}` |
+
+- **The hash is the one that a person's yes is about,** so that means the same as before: exactly the code that they saw. What's fetched counts only if it has this hash and size, and the name that its message says. Otherwise achat shows none of it.
+- **Nothing is fetched until somebody presses the button.** Before that, achat goes by what the message says of itself. Who sent it, whether it was encrypted and the rest beside the button come from the same message as for short code. A file's message is asked for anew, because the engine leaves out what it doesn't know, and the server could answer with another. So it counts only if it's by the same person and has the same file as the one on the screen.
+- **Files follow the conversation:** encrypted, unless the conversation is known not to be. One's own always are. The server sees that there's a file, how large it is and when it's used.
+- **The version of a conversation's extension** goes by the hash, not by the code. So whether one comes after another can be told without fetching either, also once a file is lost.
+
+**Files get lost.** A server may delete them after a while, and a message with its key can be deleted. So whoever has one on has a copy in their own account, which their device uploaded itself: of each long one of their own, and of a conversation's when they turn it on. At each start, a device asks the server whether these are still there, without fetching them, and uploads what's gone. Synapse counts that as a use, and deletes first what nobody has used for long. A new device that can't get one says that the server has lost it, and that it comes back once achat is opened on another device that has it. Each version is a new file, and Matrix has no way to delete the one before. What's left of that can't be read, because its key is gone.
+
+**How long.** At most 3 MB, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
+
+| | 300 KB | 2 MB | 4 MB |
+|---|---|---|---|
+| Laying out all of the code in Chromium, six times slower than this Mac | 0.2 s | 1.2 s | 2.2 s |
+| From the press of the button to all of the code, Chromium and WebKit, on a busy Mac | 0.2 s | 0.9 and 1.5 s | |
+| One more letter typed in it, Chromium and WebKit | 0.02 and 0.03 s | 0.06 and 0.16 s | |
+
+- The code is shown in stretches of 500 lines. In one piece, 2 MB took WebKit 1.2 seconds, and each later change on the page 0.3.
+- Characters that can't be seen are shown by their names, each in a box of its own. 20,000 of those take WebKit four seconds, and with 100,000 it hangs.
+- Two versions are compared piece by piece, between lines that are there only once in both (`compare.ts`). Where that would take too long, all of the code is shown, as before.
+
+**An achat from before this,** which can stay open for a while, goes on with short ones as always. Of a long one it shows a file with some words, or that the code can't be read, and it turns nothing on.
+
+Not taken:
+
+- **Several entries of the account's data for one extension.** They can't be lost, but each device gets all of them with its first sync, for ever, since Matrix deletes none.
+- **Making it smaller first.** It would save traffic, and then achat had to guard against a small file that becomes an enormous one.
+- **Files for what extensions keep** (`chat.values`, [decision 28](0028-values-that-people-share.md)). A value has 1000 characters at most and changes with a tap. That would be an upload for each tap, and a value would be gone with its file.
 
 ## The owner's answers
 
@@ -144,7 +183,7 @@ You choose or tap something, and achat says what that is ("Reactions, under a me
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
-**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. The wish goes to Claude with the extension's code, and the answer is a new version, which changes nothing until somebody who may puts it there. One of more than 18,000 characters can't be changed this way, because Claude's answer has to fit into one message.
+**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. The wish goes to Claude with the extension's code, and the answer is a new version, which changes nothing until somebody who may puts it there. One of more than 18,000 characters can't be changed this way yet, because Claude neither reads nor sends files ([1016](https://github.com/Stvad/achat/issues/1016)).
 
 **Which conversation it goes to.** Until 2026-12-28 everybody had to say once where Claude is. Now achat finds it. The Worker, which knows the room, tells everyone a hash of its id (`/claude/workshop`, `shared/workshop.ts`), and each device looks for it among the conversations that the person has joined.
 

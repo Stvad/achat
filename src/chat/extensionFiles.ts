@@ -1,9 +1,11 @@
 import {CODE_TYPE, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
-import type {ChatApi, ExtensionInFile} from './api'
+import type {ChatApi, ExtensionInFile, Message} from './api'
 import {createCodeFiles, parseCodeFile, type CodeFile} from './codeFiles'
-import {contentOf, eventIdOf, type ChatCore} from './core'
+import {isEncryptedSource} from './attachments'
+import {eventIdOf, fields, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
+import {isOf} from './shared'
 
 /** As any other app has it, when somebody saves it there. */
 const fileNameFor = (name: string) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'extension'}.js`
@@ -19,20 +21,26 @@ const read = ({msgtype, url, file, info, [IN_FILE]: about}: Raw): {name: string;
 export const createExtensionFiles = ({engine, rooms}: Pick<ChatCore, 'engine' | 'rooms'>): ChatApi['extensionFiles'] => {
   const files = createCodeFiles(engine)
   const known = new Map<string, Promise<ExtensionInFile | null>>()
+  /** The engine doesn't give what it doesn't know of the message on the screen, so it's asked for anew. The server could answer with any other, and everything that's
+   *  said about who sent it is about the one on the screen. So it has to be by the same person, with the same file. */
+  const look = async (message: Message) => {
+    const found = await engine.rpc.timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
+    const {source} = message.content as {source?: unknown}
+    const isSame = isOf(found.source, {sender: message.senderId, content: message.content}) && (found.encrypted || !isEncryptedSource(source as string))
+    return isSame ? read(fields(fields(JSON.parse(found.source)).content)) : null
+  }
   return {
-    in: ({roomId, eventId, kind, attachment}) => {
+    in: message => {
+      const {eventId, kind, attachment} = message
       if (kind !== 'm.file' || eventId === null || (attachment?.mime !== CODE_TYPE && !attachment?.filename.endsWith('.js'))) return Promise.resolve(null)
-      const looking = known.get(eventId) ?? contentOf(engine, roomId, eventId).then(content => {
-        const found = read(content)
-        return found && {name: found.name, hash: found.file.hash}
-      })
+      const looking = known.get(eventId) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash})
       known.set(eventId, looking)
       looking.catch(() => known.delete(eventId))
       return looking
     },
     load: async message => {
-      const found = read(await contentOf(engine, message.roomId, eventIdOf(message)))
-      if (!found) throw new Error('There’s no extension in this message any more.')
+      const found = await look(message)
+      if (!found) throw new Error('achat can’t tell any more what this message brings, so it doesn’t show it.')
       const source = await files.load(found.file)
       // The button had this name on it.
       if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')

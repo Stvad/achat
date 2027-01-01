@@ -8,7 +8,7 @@ export interface Part {
 /** What's shown of a comparison: the changes with some lines around them, and how many lines were left out between two of these. */
 export type Piece = readonly Part[] | {leftOut: number}
 
-/** Pairs of lines that are compared at once, and in all. More takes too long, and memory: the first is two stretches of 2000 lines. */
+/** Pairs of lines that are compared at once, and lines or pairs that are looked at in all. More takes too long, and memory: the first is two stretches of 2000 lines. */
 const [MOST_AT_ONCE, MOST_IN_ALL] = [4_000_000, 16_000_000]
 /** In a longer line, nobody finds what changed. */
 const LONGEST_LINE = 400
@@ -93,7 +93,9 @@ const inPieces = (before: readonly string[], now: readonly string[], mostAtOnce:
       left -= pairs
       between(a, b).forEach(step => steps.push(step))
     } else {
-      const found = landmarks(a, b)
+      // Looking for them takes time as well, and code can be written so that each look finds only one.
+      left -= a.length + b.length
+      const found = left < 0 ? [] : landmarks(a, b)
       if (!found.length) return false
       let [i, j] = [0, 0]
       for (const [atOld, atNext] of found) {

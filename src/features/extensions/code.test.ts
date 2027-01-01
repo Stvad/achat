@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {describe, expect, it} from 'vitest'
 import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../shared/extension'
 import {toOutgoing} from '../../../shared/markdown'
-import {countLines, isMuchLeft, seen} from './code'
+import {countLines, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
 
 it.each([
@@ -16,6 +16,12 @@ it('leaves nothing out', () => {
     const back = seen(text).map(part => (typeof part === 'string' ? part : String.fromCodePoint(parseInt(part.unseen.slice(2), 16)))).join('')
     expect(back.replace(/([\r\u2028\u2029])\n/g, '$1')).toBe(text.replace(/\r\n/g, '\r'))
   }))
+})
+
+it.each([[0, 1], [499, 1], [500, 2], [1400, 3]])('cuts long code only after line ends, and %i of them make %i stretches', (ends, count) => {
+  const text = Array.from({length: ends + 1}, (_, i) => (i % 4 ? `line ${i}\r` : '')).join('\n')
+  const all = inStretches(text)
+  expect([all.length, all.join('') === text, all.slice(0, -1).every(one => one.endsWith('\n'))]).toEqual([count, true, true])
 })
 
 it('counts every line that the code has', () => expect(countLines('a\r\nb\nc\rd\u2028e\u2029f')).toBe(6))

@@ -1,18 +1,18 @@
-import {useEffect, useRef, type ReactNode} from 'react'
+import {useEffect, useMemo, useRef, type ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
-import {countLines, seen} from './code'
+import {countLines, inStretches, seen} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
 
-export const Code = ({source, title = 'All of its code'}: {source: string; title?: string}) => (
+export const Code = ({source, title = 'All of its code'}: {source: string; title?: string}) => useMemo(() => (
   <figure>
     <figcaption>{title}, {countLines(source)} lines</figcaption>
-    <pre><Theirs text={source} /></pre>
+    <pre>{inStretches(source).map((stretch, i) => <span key={i} className="stretch"><Theirs text={stretch} /></span>)}</pre>
   </figure>
-)
+), [source, title])
 
 export const WORDS = {
   new: 'Off, until you turn it on.',
