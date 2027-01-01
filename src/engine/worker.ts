@@ -5,6 +5,7 @@ import {addToDirectChats} from './directChats'
 import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
+import {sayWhoMayHaveChanged} from './firstNews'
 import {askForNewestMembers} from './memberList'
 import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
@@ -64,7 +65,9 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
 const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
-const news = holdNewsWhileAsking(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered})))
+const braked = brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))
+// `sayWhoMayHaveChanged` reads an answer to its end, so it's around the brake, which goes by what still comes in. What waits for a question has been through it.
+const news = holdNewsWhileAsking(sayWhoMayHaveChanged(braked))
 self.fetch = answerOnlineAsks(news.fetch) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
