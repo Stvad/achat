@@ -23,6 +23,8 @@ const LONGEST_WAIT_MS = 10 * 60_000
 /** One that hangs mustn't hold up the next for ever. On a slow connection, the longest code takes most of this. */
 const LONGEST_MS = 60 * 60_000
 const MOST_OF_NAME = 60
+/** All of a room's state can be megabytes. */
+const [ANSWERED_WITHIN_MS, ASK_AGAIN_MS] = [30_000, 30_000]
 /** As far as a browser says. Safari and Firefox don't. */
 const isCostly = () => {
   const {type, saveData} = (navigator as {connection?: {type?: string; saveData?: boolean}}).connection ?? {}
@@ -60,13 +62,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** What the rooms that were opened carry. */
   const carriedBy = new Map<string, readonly RoomExtension[]>()
-  /** What the server said that rooms have, where somebody wanted to know. It says nothing of one that was turned on only after the question, so `about` has the
-   *  messages of those that were on by then. */
+  /** What the server said that a room has, and which of the person's were on when it was asked (`about`, by their messages). It says nothing of any other. */
   const heardOf = new Map<string, {has: readonly RoomExtension[]; about: ReadonlySet<string>}>()
   const isHeard = ({roomId, eventId}: Carried) => heardOf.get(roomId)?.about.has(eventId) === true
   const findIn = (those: readonly RoomExtension[] | undefined, {id}: Carried) => those?.find(each => each.id === id)
   const inOpened = (carried: Carried) => findIn(carriedBy.get(carried.roomId), carried)
-  const inHeard = (carried: Carried) => findIn(heardOf.get(carried.roomId)?.has, carried)
+  const inHeard = (carried: Carried) => (isHeard(carried) ? findIn(heardOf.get(carried.roomId)!.has, carried) : undefined)
   /** Somebody removed it there. What the person decided stays, in case it comes back. Only the server's word counts for that: a room that was just opened, or
    *  left, seems to have none. */
   const isGone = (carried: Carried) => !inOpened(carried) && isHeard(carried) && !inHeard(carried)
@@ -471,20 +472,32 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     })
   }
   const onInRooms = () => copy.extensions.flatMap(extension => (extension.carried && isOn(extension) && hasAgreedCode(extension) ? [extension.carried] : []))
-  /** One question at a time for each room. */
+  /** One question at a time for each room: many messages can want to know the same. */
   const lookingIn = new Map<string, Promise<void>>()
-  const ask = async (roomId: string) => {
+  /** When a question failed, by room. */
+  const failedAt = new Map<string, number>()
+  /** Somebody wanted to know before there was a chat to ask: a page's effects run before those of what's around it. */
+  const toLookIn = new Set<string>()
+  const ask = async ({roomExtensions}: Asked, roomId: string) => {
     const about = new Set(onInRooms().filter(carried => carried.roomId === roomId).map(({eventId}) => eventId))
-    const has = await chat!.roomExtensions.ask(roomId)
+    const has = await roomExtensions.ask(roomId)
     if (isOver()) return
     heardOf.set(roomId, {has, about})
     run()
   }
-  const lookIn = (roomId: string): Promise<void> => {
-    const looking = lookingIn.get(roomId) ?? ask(roomId).catch(error => console.warn('What a conversation has couldn’t be found out', error)).finally(() => lookingIn.delete(roomId))
+  const lookIn = async (roomId: string): Promise<void> => {
+    if (!chat) return void toLookIn.add(roomId)
+    // An answer that comes too late for whoever waits counts all the same.
+    const looking = lookingIn.get(roomId) ?? within(ANSWERED_WITHIN_MS, ask(chat, roomId), 'The server doesn’t answer.').then(() => void failedAt.delete(roomId), error => {
+      console.warn('What a conversation has couldn’t be found out', error)
+      failedAt.set(roomId, performance.now())
+    }).finally(() => lookingIn.delete(roomId))
     lookingIn.set(roomId, looking)
     return looking
   }
+  /** An open room tells by itself what it has. What it seems to have lost, the server has to confirm. */
+  const isUnknown = (carried: Carried) => !inOpened(carried) && (!isHeard(carried) || (carriedBy.has(carried.roomId) && inHeard(carried) !== undefined))
+  const hasJustFailed = ({roomId}: Carried) => performance.now() - (failedAt.get(roomId) ?? -Infinity) < ASK_AGAIN_MS
   const looks = createLooks(() => { if (!isOver()) run() })
   /** Looks at each new version that needn't ask, in the rooms that were opened. If it isn't certain, it asks. */
   const lookForTaken = () => {
@@ -572,6 +585,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     connect: (connected: Pick<ChatApi, 'ownExtensions' | 'roomSettings' | 'subscribe'> & Asked) => {
       chat = connected
       run() // from the copy, before the account's list is there
+      toLookIn.forEach(roomId => void lookIn(roomId))
+      toLookIn.clear()
       let seen: string | undefined = ''
       const follow = () => {
         endWhereOpened()
@@ -710,9 +725,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         // Where new versions needn't ask, one that wasn't opened yet says nothing: it may come by itself.
         return inOpened(carried) ?? (decision && isTaking(decision) ? undefined : inHeard(carried)) ?? {...carried, addedBy: ''}
       },
-      /** Asks what the rooms still have where something is on, and nothing starts for that. With `rooms` only these, and only if nobody knows yet. */
+      /** Asks what the rooms still have where something is on, and nothing starts for that. With `rooms` only these, and only if nobody knows yet: that's for
+       *  what's drawn again and again. */
       look: async (rooms?: readonly string[]): Promise<void> => {
-        const wanted = new Set(onInRooms().filter(carried => rooms === undefined || (rooms.includes(carried.roomId) && !carriedBy.has(carried.roomId) && !isHeard(carried))).map(({roomId}) => roomId))
+        const wanted = new Set(onInRooms().filter(carried => (rooms === undefined ? isUnknown(carried) || !carriedBy.has(carried.roomId) : rooms.includes(carried.roomId) && isUnknown(carried) && !hasJustFailed(carried))).map(({roomId}) => roomId))
         await Promise.all([...wanted].map(lookIn))
       },
       state: (roomId: string, extension: RoomExtension): ExtensionState => {

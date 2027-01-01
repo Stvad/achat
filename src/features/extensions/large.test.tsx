@@ -191,7 +191,7 @@ describe('the colours of code', () => {
   it('aren’t looked for in what’s folded, or too long', async () => {
     await draw(<Code source="1" isFolded />)
     await draw(<Code key="long" source={'x()\n'.repeat(125_001)} />)
-    expect(asked).toEqual([])
+    expect([asked, near], 'and nothing watches so many pieces').toEqual([[], []])
   })
 
   it('stay away if they can’t be had', async () => {
@@ -204,7 +204,7 @@ describe('the colours of code', () => {
 
 it('says what can’t be seen in code also while that’s folded, and how much it is', async () => {
   await draw(<Code source={`a\u200b\n${'x'.repeat(5000)}`} isFolded />)
-  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'All of its code, 2 lines, 6 KB. One character in it can’t be seen, and is shown by its number'])
+  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'All of its code, 2 lines, 5 KB. One character in it can’t be seen, and is shown by its number'])
   await press('Show its code')
   expect([page.querySelector('pre')!.textContent.length, button('Hide its code')!.getAttribute('aria-expanded')]).toEqual([5008, 'true'])
   await press('Hide its code')

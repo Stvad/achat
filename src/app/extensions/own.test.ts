@@ -595,7 +595,52 @@ describe('one that its conversation doesn’t have any more, because somebody re
     expect(on(page)).toEqual([old.id, 'again'])
     account.server.online = true
     await page.own.ofRooms.look([ROOM])
+    expect(on(page), 'not again at once for everything that wants to know').toEqual([old.id, 'again'])
+    const now = performance.now()
+    vi.spyOn(performance, 'now').mockImplementation(() => now + 31_000)
+    await page.own.ofRooms.look([ROOM])
     expect(on(page)).toEqual(['again'])
+  })
+
+  it('is asked about once at a time, whoever wants to know, and an answer after signing out counts for nothing', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    const ask = vi.spyOn(account.chat.roomExtensions, 'ask')
+    await Promise.all([page.own.ofRooms.look([ROOM]), page.own.ofRooms.look(), page.own.ofRooms.look([ROOM])])
+    expect(ask).toHaveBeenCalledOnce()
+    const answer = Promise.withResolvers<[]>()
+    ask.mockReturnValueOnce(answer.promise)
+    const looking = page.own.ofRooms.look()
+    account.close()
+    answer.resolve([])
+    await looking
+    expect(on(page)).toEqual(['again'])
+  })
+
+  it('is asked about in a conversation that’s open, too, where it may only seem to be gone', async () => {
+    const {page} = await offeredAgain()
+    expect(on(page)).toEqual([old.id, 'again'])
+    await page.own.ofRooms.look([ROOM])
+    expect(on(page)).toEqual(['again'])
+    const ask = vi.spyOn(account.chat.roomExtensions, 'ask')
+    await page.own.ofRooms.look([ROOM])
+    await page.own.ofRooms.look()
+    expect(ask, 'the conversation tells by itself what it has').not.toHaveBeenCalled()
+    account.server.carried.set(ROOM, [])
+    page.extensions.follow(ROOM, [])
+    await page.own.ofRooms.look([ROOM])
+    expect(on(page)).toEqual([])
+  })
+
+  it('is never one that runs, whatever the server said before', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    await page.own.ofRooms.look()
+    expect(on(page)).toEqual(['again'])
+    account.server.carried.set(ROOM, [old, again])
+    page.extensions.follow(ROOM, [old, again])
+    await settle()
+    expect([on(page), page.runs(ROOM)]).toEqual([[old.id, 'again'], ['code', 'first', 'second']])
   })
 
   it('is on again if the conversation has it again', async () => {
@@ -620,13 +665,29 @@ describe('one that its conversation doesn’t have any more, because somebody re
     expect(on(page), 'and so it’s asked about').toEqual([])
   })
 
+  it('isn’t one that was turned on while the server was being asked', async () => {
+    const {phone} = await offeredAgain()
+    const page = await phone.open()
+    const answer = Promise.withResolvers<[]>()
+    vi.spyOn(account.chat.roomExtensions, 'ask').mockReturnValueOnce(answer.promise)
+    const looking = page.own.ofRooms.look()
+    await page.extensions.turnOn(ROOM, {...one('$3'), id: 'newest'}, 'third')
+    answer.resolve([])
+    await looking
+    expect(on(page)).toEqual(['newest'])
+  })
+
   it('says which version the conversation has by now, unless that can come by itself', async () => {
     const {phone} = await offeredAgain()
     const page = await phone.open()
     account.server.carried.set(ROOM, [{...again, eventId: '$3'}])
     await page.own.ofRooms.look()
-    const [carried] = page.own.ofRooms.on()
-    expect(page.own.ofRooms.state(ROOM, page.own.ofRooms.now(carried)).kind).toBe('changed')
+    const kind = () => page.own.ofRooms.state(ROOM, page.own.ofRooms.now(page.own.ofRooms.on()[0])).kind
+    expect(kind()).toBe('changed')
+    await page.extensions.turnOn(ROOM, {...again, eventId: '$4'}, 'fourth')
+    expect(page.own.ofRooms.now(page.own.ofRooms.on()[0]), 'an old answer says nothing of a newer yes').toMatchObject({eventId: '$4'})
+    page.extensions.follow(ROOM, [{...again, eventId: '$5'}])
+    expect(page.own.ofRooms.now(page.own.ofRooms.on()[0]), 'the open conversation knows best').toMatchObject({eventId: '$5'})
   })
 
   it('doesn’t go on once the person’s own of the same code is off', async () => {

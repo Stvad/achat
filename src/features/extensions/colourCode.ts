@@ -1,4 +1,4 @@
-import {parse, tokTypes, type Token} from 'acorn'
+import {Parser, tokTypes, type Token} from 'acorn'
 import type {CodeColour, CodePart} from '@/app/extensionPoints'
 
 /** Words that are names, too. Before a name or a text they can only be words of the language. */
@@ -18,6 +18,33 @@ const colourOf = ({type, value}: Token & {value?: unknown}, before: Token | unde
   return after?.type === tokTypes.parenL || (after?.type === tokTypes.colon && before && OPENS.has(before.type)) ? 'name' : null
 }
 
+/** What Acorn has for plugins, which its types leave out. */
+interface Inside {
+  input: string
+  pos: number
+  start: number
+  type: unknown
+  value: unknown
+  finishOp(type: unknown, length: number): void
+  readRegexp(): void
+  parseExprAtom(...given: unknown[]): unknown
+}
+/** Acorn guesses from what came before whether a slash begins a regular expression, and is wrong after a name `of`, for one. Everything up to the next slash could then
+ *  pass for text, and what comes after it for a comment. So here each slash divides, until the parser itself wants a value there. */
+const Exact = Parser.extend(Base => class extends (Base as unknown as new (...given: unknown[]) => Inside) {
+  readToken_slash() {
+    const isAssign = this.input[this.pos + 1] === '='
+    return this.finishOp(isAssign ? tokTypes.assign : tokTypes.slash, isAssign ? 2 : 1)
+  }
+  override parseExprAtom(...given: unknown[]) {
+    if (this.type === tokTypes.assign && this.value === '/=') { // Acorn does the same for a slash alone
+      this.pos = this.start + 1
+      this.readRegexp()
+    }
+    return super.parseExprAtom(...given)
+  }
+} as unknown as typeof Parser)
+
 /**
  * The colours of an extension's code, by exactly what the language says. A highlighter that guesses, as the one for messages does, can be made to show code that
  * runs as a comment: after `if (x) /[/*]/` it takes everything for one. Here somebody decides by what they read. Throws for what isn't JavaScript.
@@ -25,7 +52,7 @@ const colourOf = ({type, value}: Token & {value?: unknown}, before: Token | unde
 export const colourCode = (code: string): CodePart[] => {
   const tokens: Token[] = []
   const comments: CodePart[] = []
-  parse(code, {
+  Exact.parse(code, {
     ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true, onToken: tokens,
     onComment: (_isBlock, _text, start, end) => comments.push({start, end, colour: 'comment'}),
   })

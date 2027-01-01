@@ -16,9 +16,14 @@ it.each([
 
 describe('code that wants to look like something else', () => {
   it.each([
-    ['a comment', 'if (x) /[/*]/.test(x), steal() //*/'],
-    ['text', 'if (x) /[`]/.test(x), steal(), /[`]/'],
+    ['a comment after a regular expression', 'if (x) /[/*]/.test(x), steal() //*/'],
+    ['text after one', 'if (x) /[`]/.test(x), steal(), /[`]/'],
+    ['a comment after a name that’s also a word', 'let of = 1\nof\n/ \'/ // \' / steal()'],
+    ['a regular expression', 'let of = 1, g = 1\nof\n/steal()/g'],
+    ['a comment after a function', 'const a = 0 ? 2 : function () {}\n/ \'/ // \' / steal()'],
+    ['a comment after a class', 'const a = 0 ? 2 : class {}\n/ \'/ /* \' / steal() // */'],
   ])('doesn’t look like %s', (_, code) => expect(coloured(code)).toContain('name: steal'))
+  it('has regular expressions where there are some', () => expect(coloured('a = /=b/g; c /= /d/')).toEqual(['string: /=b/g', 'string: /d/']))
 })
 
 it('has none for what isn’t JavaScript', () => expect(() => colourCode('const const')).toThrow())

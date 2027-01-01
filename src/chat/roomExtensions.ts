@@ -330,7 +330,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       refresh(roomId)
     },
     current,
-    ask: async roomId => toExtensions(await within(ANSWERED_WITHIN_MS, room_state.fullState({room_id: roomId}) as Promise<readonly unknown[]>, LATE)),
+    ask: async roomId => toExtensions(await room_state.fullState({room_id: roomId}) as readonly unknown[]),
     look,
     isLost: async (roomId, extension) => {
       const {code} = await messageOf(roomId, extension)
