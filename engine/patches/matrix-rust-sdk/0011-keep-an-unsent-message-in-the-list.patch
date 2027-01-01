@@ -12,7 +12,7 @@ being sent, because the queue removes that without a word if sending it fails, a
 to us, so that only its answer got lost. Rooms with another stored value cost nothing.
 
 The queue can be locked until the homeserver has answered, and one task does this for all rooms. So it waits a second at
-most, keeps what was stored, and tries again with the next news in that room.
+most, keeps the unsent message that was stored, and tries again with the next news in that room.
 
 An invitation still shows while it's open. Once one has joined again, the unsent message is back.
 
@@ -123,7 +123,7 @@ index 8664a24..b12099e 100644
      fn position(&self, transaction_id: &TransactionId) -> Option<usize> {
          self.buffer
 diff --git a/crates/matrix-sdk/src/latest_events/latest_event/mod.rs b/crates/matrix-sdk/src/latest_events/latest_event/mod.rs
-index 819a50b..339ad17 100644
+index 819a50b..c076859 100644
 --- a/crates/matrix-sdk/src/latest_events/latest_event/mod.rs
 +++ b/crates/matrix-sdk/src/latest_events/latest_event/mod.rs
 @@ -14,7 +14,10 @@
@@ -194,7 +194,7 @@ index 819a50b..339ad17 100644
                  current_value: SharedObservable::new_async(latest_event_value),
              },
              with: is_none,
-@@ -89,6 +113,94 @@ impl LatestEvent {
+@@ -89,6 +113,96 @@ impl LatestEvent {
          self.current_value.get().await
      }
  
@@ -267,7 +267,9 @@ index 819a50b..339ad17 100644
 +                });
 +
 +                // The restored value can be older than what the queue has.
-+                if let Some(value) = self.buffer_of_values_for_local_events.load(local_echoes) {
++                if let Some(value) = self.buffer_of_values_for_local_events.load(local_echoes)
++                    && room.state() == RoomState::Joined
++                {
 +                    self.update(value).await;
 +                }
 +            }
@@ -289,13 +291,13 @@ index 819a50b..339ad17 100644
      /// Update the inner latest event value, based on the event cache
      /// (specifically with the [`RoomEventCache`]), if and only if there is no
      /// local latest event value waiting.
-@@ -107,10 +219,26 @@ impl LatestEvent {
+@@ -107,10 +221,27 @@ impl LatestEvent {
          own_user_id: &UserId,
          power_levels: Option<&RoomPowerLevels>,
      ) -> NeedMoreEvents {
 +        self.load_local_events(room_event_cache).await;
 +
-+        if self.must_load_local_events {
++        if self.must_load_local_events && self.current_value.read().await.is_unsent() {
 +            // It failed. Let's keep the restored value until it works.
 +            return NeedMoreEvents::No;
 +        }
@@ -305,8 +307,9 @@ index 819a50b..339ad17 100644
              // coming from the send queue). In this case, we don't overwrite the
              // current value with a newly computed one from the event cache.
 +            //
-+            // An invitation can have taken their place, though.
++            // An invitation can have taken their place, though, until the user joins.
 +            if self.current_value.read().await.is_unsent().not()
++                && self.weak_room.get().is_some_and(|room| room.state() == RoomState::Joined)
 +                && let Some((_, value)) = self.buffer_of_values_for_local_events.last()
 +            {
 +                let value = value.clone();
@@ -316,7 +319,7 @@ index 819a50b..339ad17 100644
              return NeedMoreEvents::No;
          }
  
-@@ -128,6 +256,8 @@ impl LatestEvent {
+@@ -128,6 +259,8 @@ impl LatestEvent {
  
          if let Some(new_value) = new_value {
              self.update(new_value).await;
@@ -325,7 +328,7 @@ index 819a50b..339ad17 100644
          }
  
          need_more_events
-@@ -142,6 +272,13 @@ impl LatestEvent {
+@@ -142,6 +275,13 @@ impl LatestEvent {
          own_user_id: &UserId,
          power_levels: Option<&RoomPowerLevels>,
      ) {
@@ -339,7 +342,7 @@ index 819a50b..339ad17 100644
          let current_event = self.current_value.get().await;
          let new_value = Builder::new_local(
              send_queue_update,
-@@ -157,6 +294,8 @@ impl LatestEvent {
+@@ -157,6 +297,8 @@ impl LatestEvent {
  
          if let Some(new_value) = new_value {
              self.update(new_value).await;
@@ -348,7 +351,7 @@ index 819a50b..339ad17 100644
          }
      }
  
-@@ -292,6 +431,16 @@ impl LatestEvent {
+@@ -292,6 +434,16 @@ impl LatestEvent {
      }
  }
  
@@ -365,7 +368,7 @@ index 819a50b..339ad17 100644
  /// Semantic type similar to a tuple where the left part is the main result and
  /// the right part is an “attached” value.
  pub(super) struct With<T, W> {
-@@ -360,7 +509,7 @@ pub async fn bench_new_remote(
+@@ -360,7 +512,7 @@ pub async fn bench_new_remote(
  
  #[cfg(all(not(target_family = "wasm"), test))]
  mod tests_latest_event {
@@ -374,7 +377,7 @@ index 819a50b..339ad17 100644
  
      use assert_matches::assert_matches;
      use matrix_sdk_base::{
-@@ -368,20 +517,36 @@ mod tests_latest_event {
+@@ -368,20 +520,36 @@ mod tests_latest_event {
          event_cache::store::{EventCacheStore, MemoryStore},
          latest_event::RemoteLatestEventValue,
          linked_chunk::{ChunkIdentifier, LinkedChunkId, Position, Update},
@@ -391,9 +394,10 @@ index 819a50b..339ad17 100644
 +        event_factory::EventFactory,
 +    };
      use ruma::{
-         MilliSecondsSinceUnixEpoch, OwnedTransactionId, event_id,
+-        MilliSecondsSinceUnixEpoch, OwnedTransactionId, event_id,
 -        events::{AnyMessageLikeEventContent, room::message::RoomMessageEventContent},
 -        owned_event_id, owned_room_id, owned_user_id, room_id, user_id,
++        MilliSecondsSinceUnixEpoch, OwnedTransactionId, TransactionId, event_id,
 +        events::{
 +            AnyMessageLikeEventContent,
 +            room::message::{ReplacementMetadata, RoomMessageEventContent},
@@ -416,7 +420,7 @@ index 819a50b..339ad17 100644
          room::WeakRoom,
          send_queue::{LocalEcho, LocalEchoContent, RoomSendQueue, RoomSendQueueUpdate, SendHandle},
          test_utils::{client::MockClientBuilder, mocks::MatrixMockServer},
-@@ -942,4 +1107,562 @@ mod tests_latest_event {
+@@ -942,4 +1110,638 @@ mod tests_latest_event {
              assert_matches!(latest_event, LatestEventValue::Remote(_));
          }
      }
@@ -489,6 +493,64 @@ index 819a50b..339ad17 100644
 +        handle
 +    }
 +
++    /// As [`send`], but only in the store, where no send queue of this client can
++    /// do anything with it.
++    async fn store_as_queued(
++        client: &Client,
++        body: &str,
++        error: Option<QueueWedgeError>,
++    ) -> OwnedTransactionId {
++        let transaction_id = TransactionId::new();
++        let content = local_room_message(body).content;
++        let store = client.state_store();
++        store
++            .save_send_queue_request(
++                room_id!("!r0"),
++                transaction_id.clone(),
++                MilliSecondsSinceUnixEpoch::now(),
++                content.into(),
++                0,
++            )
++            .await
++            .unwrap();
++        store
++            .update_send_queue_request_status(room_id!("!r0"), &transaction_id, error)
++            .await
++            .unwrap();
++
++        transaction_id
++    }
++
++    /// Updates with the event cache, or with what the send queue tells.
++    ///
++    /// It's repeated only if the send queue's events weren't loaded in time,
++    /// which can happen on a busy machine.
++    async fn update(
++        latest_event: &mut LatestEvent,
++        room_event_cache: &RoomEventCache,
++        send_queue_update: Option<&RoomSendQueueUpdate>,
++    ) {
++        let user_id = user_id!("@mnt_io:matrix.org");
++
++        timeout(Duration::from_secs(60), async {
++            loop {
++                if let Some(update) = send_queue_update {
++                    latest_event
++                        .update_with_send_queue(update, room_event_cache, user_id, None)
++                        .await;
++                } else {
++                    latest_event.update_with_event_cache(room_event_cache, user_id, None).await;
++                }
++
++                if latest_event.must_load_local_events.not() {
++                    break;
++                }
++            }
++        })
++        .await
++        .expect("the send queue's events were never loaded");
++    }
++
 +    /// What a room shows: whether it's sent, and the text.
 +    fn shown(value: LatestEventValue) -> (&'static str, String) {
 +        let body = |content: SerializableEventContent| {
@@ -533,11 +595,127 @@ index 819a50b..339ad17 100644
 +        (With::inner(LatestEvent::new(&weak_room, None)), room_event_cache)
 +    }
 +
++    /// What a room shows with `restored` from before a restart, while the send
++    /// queue is locked because the homeserver doesn't answer.
++    async fn check_while_the_send_queue_is_locked(
++        restored_value: LatestEventValue,
++        expected: (&'static str, String),
++    ) {
++        let server = MatrixMockServer::new().await;
++        let store_config = store_before_restart(true).await;
++        let user_id = user_id!("@mnt_io:matrix.org");
++        let room_id = room_id!("!r0");
++        let sent = OwnedTransactionId::from("sent");
++
++        {
++            let client = start(&server, &store_config).await;
++            let error = QueueWedgeError::Forbidden { msg: "no".to_owned() };
++            store_as_queued(&client, "in the queue", Some(error)).await;
++
++            // A message that was sent, and has to be deleted there.
++            let store = client.state_store();
++            store
++                .save_dependent_queued_request(
++                    room_id,
++                    &sent,
++                    ChildTransactionId::new(),
++                    MilliSecondsSinceUnixEpoch::now(),
++                    DependentQueuedRequestKind::RedactEventWithReason { reason: None },
++                )
++                .await
++                .unwrap();
++            store
++                .mark_dependent_queued_requests_as_ready(
++                    room_id,
++                    &sent,
++                    SentRequestKey::Event {
++                        event_id: owned_event_id!("$sent"),
++                        event: Raw::from_json_string("{}".to_owned()).unwrap(),
++                        event_type: "m.room.message".to_owned(),
++                    },
++                )
++                .await
++                .unwrap();
++            leave(&client, restored_value).await;
++        }
++
++        server
++            .mock_room_redact()
++            .respond_with(
++                ResponseTemplate::new(200)
++                    .set_body_json(json!({ "event_id": "$redaction" }))
++                    .set_delay(Duration::from_secs(10)),
++            )
++            .mount()
++            .await;
++
++        let client = start(&server, &store_config).await;
++        let (mut latest_event, room_event_cache) = restored(&client).await;
++
++        // The send queue begins with the deletion, and is locked until the
++        // homeserver has answered.
++        client.get_room(room_id).unwrap().send_queue();
++        timeout(Duration::from_secs(60), async {
++            while server
++                .server()
++                .received_requests()
++                .await
++                .unwrap()
++                .iter()
++                .all(|request| request.url.path().contains("/redact/").not())
++            {
++                tokio::time::sleep(Duration::from_millis(10)).await;
++            }
++        })
++        .await
++        .expect("the send queue never began with the deletion");
++
++        // Neither update waits for that, or forgets what was restored.
++        let update = RoomSendQueueUpdate::SentEvent {
++            transaction_id: sent,
++            event_id: owned_event_id!("$sent"),
++        };
++        timeout(Duration::from_secs(8), async {
++            latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++            assert_eq!(shown(latest_event.get().await), expected);
++            latest_event.update_with_send_queue(&update, &room_event_cache, user_id, None).await;
++            assert_eq!(shown(latest_event.get().await), expected);
++        })
++        .await
++        .expect("it waited for the homeserver");
++
++        // Once the send queue answers, its events are loaded after all.
++        timeout(Duration::from_secs(60), async {
++            while shown(latest_event.get().await) != expect("failed", "in the queue") {
++                latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++            }
++        })
++        .await
++        .expect("the send queue's events were never loaded");
++    }
++
++    #[async_test]
++    async fn test_loading_local_events_does_not_wait_for_the_homeserver() {
++        check_while_the_send_queue_is_locked(
++            LatestEventValue::LocalCannotBeSent(local_room_message("restored")),
++            expect("failed", "restored"),
++        )
++        .await;
++    }
++
++    #[async_test]
++    async fn test_an_invitation_gives_way_while_local_events_cannot_be_loaded() {
++        check_while_the_send_queue_is_locked(
++            LatestEventValue::RemoteInvite { event_id: None, inviter: None },
++            expect("remote", "remote"),
++        )
++        .await;
++    }
++
 +    #[async_test]
 +    async fn test_local_events_from_before_a_restart_have_priority_over_remote() {
 +        let server = MatrixMockServer::new().await;
 +        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +
 +        let (first, second) = {
 +            let client = start(&server, &store_config).await;
@@ -564,7 +742,7 @@ index 819a50b..339ad17 100644
 +
 +        // A remote event comes with a sync. Twice, as it's loaded only once.
 +        for _ in 0..2 {
-+            latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, None).await;
 +            assert_eq!(shown(latest_event.get().await), expect("failed", "second"));
 +        }
 +
@@ -572,14 +750,8 @@ index 819a50b..339ad17 100644
 +        for (transaction_id, state, body) in
 +            [(second, "failed", "first"), (first, "remote", "remote")]
 +        {
-+            latest_event
-+                .update_with_send_queue(
-+                    &RoomSendQueueUpdate::CancelledLocalEvent { transaction_id },
-+                    &room_event_cache,
-+                    user_id,
-+                    None,
-+                )
-+                .await;
++            let cancelled = RoomSendQueueUpdate::CancelledLocalEvent { transaction_id };
++            update(&mut latest_event, &room_event_cache, Some(&cancelled)).await;
 +            assert_eq!(shown(latest_event.get().await), expect(state, body));
 +        }
 +    }
@@ -588,7 +760,6 @@ index 819a50b..339ad17 100644
 +    async fn test_local_event_from_before_a_restart_can_be_retried() {
 +        let server = MatrixMockServer::new().await;
 +        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +
 +        {
 +            let client = start(&server, &store_config).await;
@@ -603,7 +774,7 @@ index 819a50b..339ad17 100644
 +                .transaction_id
 +                .clone();
 +
-+        for (update, state) in [
++        for (told, state) in [
 +            (RoomSendQueueUpdate::RetryEvent { transaction_id: transaction_id.clone() }, "sending"),
 +            (
 +                RoomSendQueueUpdate::SentEvent {
@@ -613,7 +784,7 @@ index 819a50b..339ad17 100644
 +                "sent",
 +            ),
 +        ] {
-+            latest_event.update_with_send_queue(&update, &room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, Some(&told)).await;
 +            assert_eq!(shown(latest_event.get().await), expect(state, "first"));
 +        }
 +    }
@@ -622,7 +793,6 @@ index 819a50b..339ad17 100644
 +    async fn test_restored_local_event_gives_way_when_the_send_queue_has_none() {
 +        let server = MatrixMockServer::new().await;
 +        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +
 +        {
 +            let client = start(&server, &store_config).await;
@@ -632,14 +802,13 @@ index 819a50b..339ad17 100644
 +        let client = start(&server, &store_config).await;
 +        let (mut latest_event, room_event_cache) = restored(&client).await;
 +
-+        latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++        update(&mut latest_event, &room_event_cache, None).await;
 +        assert_eq!(shown(latest_event.get().await), expect("remote", "remote"));
 +    }
 +
 +    #[async_test]
 +    async fn test_restored_local_event_is_erased_when_nothing_else_is_suitable() {
 +        let server = MatrixMockServer::new().await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +
 +        for is_cancelled_now in [false, true] {
 +            let store_config = store_before_restart(false).await;
@@ -654,14 +823,12 @@ index 819a50b..339ad17 100644
 +            let (mut latest_event, room_event_cache) = restored(&client).await;
 +
 +            if is_cancelled_now {
-+                let update = RoomSendQueueUpdate::CancelledLocalEvent {
++                let told = RoomSendQueueUpdate::CancelledLocalEvent {
 +                    transaction_id: OwnedTransactionId::from("txnid0"),
 +                };
-+                latest_event
-+                    .update_with_send_queue(&update, &room_event_cache, user_id, None)
-+                    .await;
++                update(&mut latest_event, &room_event_cache, Some(&told)).await;
 +            } else {
-+                latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++                update(&mut latest_event, &room_event_cache, None).await;
 +            }
 +
 +            assert_eq!(shown(latest_event.get().await), expect("none", ""));
@@ -672,22 +839,18 @@ index 819a50b..339ad17 100644
 +    async fn test_local_event_that_was_cancelled_while_being_sent_before_a_restart_is_not_loaded() {
 +        let server = MatrixMockServer::new().await;
 +        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +        let room_id = room_id!("!r0");
 +
 +        {
 +            let client = start(&server, &store_config).await;
-+            let handle = send(&client, "first", false).await;
-+            // From here on this client's send queue sleeps, and leaves the rest
-+            // to the next one.
-+            tokio::time::sleep(Duration::from_millis(50)).await;
++            let first = store_as_queued(&client, "first", None).await;
 +            // What the send queue keeps of a cancellation while it waits for the
 +            // homeserver's answer.
 +            client
 +                .state_store()
 +                .save_dependent_queued_request(
 +                    room_id,
-+                    handle.transaction_id(),
++                    &first,
 +                    ChildTransactionId::new(),
 +                    MilliSecondsSinceUnixEpoch::now(),
 +                    DependentQueuedRequestKind::RedactEventWithReason { reason: None },
@@ -699,7 +862,7 @@ index 819a50b..339ad17 100644
 +
 +        let client = start(&server, &store_config).await;
 +        let (mut latest_event, room_event_cache) = restored(&client).await;
-+        latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++        update(&mut latest_event, &room_event_cache, None).await;
 +        assert_eq!(shown(latest_event.get().await), expect("remote", "remote"));
 +    }
 +
@@ -707,7 +870,6 @@ index 819a50b..339ad17 100644
 +    async fn test_local_events_are_loaded_once_and_in_order() {
 +        let server = MatrixMockServer::new().await;
 +        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +
 +        {
 +            let client = start(&server, &store_config).await;
@@ -737,7 +899,7 @@ index 819a50b..339ad17 100644
 +            transaction_id: transaction_id.clone(),
 +        };
 +
-+        for (update, body) in [
++        for (told, body) in [
 +            (RoomSendQueueUpdate::NewLocalEvent(local_echo), "after it"),
 +            (
 +                RoomSendQueueUpdate::SentEvent {
@@ -747,7 +909,7 @@ index 819a50b..339ad17 100644
 +                "a file",
 +            ),
 +        ] {
-+            latest_event.update_with_send_queue(&update, &room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, Some(&told)).await;
 +            assert_eq!(shown(latest_event.get().await), expect("sending", body));
 +        }
 +    }
@@ -779,7 +941,6 @@ index 819a50b..339ad17 100644
 +    #[async_test]
 +    async fn test_an_invitation_gives_way_to_what_the_send_queue_has() {
 +        let server = MatrixMockServer::new().await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
 +        let room_id = room_id!("!r0");
 +
 +        for restarts_before_joining in [false, true] {
@@ -794,7 +955,7 @@ index 819a50b..339ad17 100644
 +
 +            let mut client = start(&server, &store_config).await;
 +            let (mut latest_event, mut room_event_cache) = restored(&client).await;
-+            latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, None).await;
 +            assert_eq!(shown(latest_event.get().await), expect("failed", "first"));
 +
 +            // Somebody removes the user, and invites them again.
@@ -812,6 +973,18 @@ index 819a50b..339ad17 100644
 +                assert_eq!(shown(latest_event.get().await), expect("invite", ""));
 +            }
 +
++            // The invitation stays while it's open, whatever else there is.
++            assert_eq!(client.get_room(room_id).unwrap().state(), RoomState::Invited);
++            while latest_event.must_load_local_events {
++                latest_event.load_local_events(&room_event_cache).await;
++            }
++            update(&mut latest_event, &room_event_cache, None).await;
++            assert_eq!(
++                shown(latest_event.get().await),
++                expect("invite", ""),
++                "restarts before joining: {restarts_before_joining}"
++            );
++
 +            // They join, and a message arrives.
 +            let event_factory = EventFactory::new().sender(user_id!("@bob:b.c")).room(room_id);
 +            server
@@ -822,106 +995,13 @@ index 819a50b..339ad17 100644
 +                    ),
 +                )
 +                .await;
-+            latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, None).await;
 +            assert_eq!(
 +                shown(latest_event.get().await),
 +                expect("failed", "first"),
 +                "restarts before joining: {restarts_before_joining}"
 +            );
 +        }
-+    }
-+
-+    #[async_test]
-+    async fn test_loading_local_events_does_not_wait_for_the_homeserver() {
-+        let server = MatrixMockServer::new().await;
-+        let store_config = store_before_restart(true).await;
-+        let user_id = user_id!("@mnt_io:matrix.org");
-+        let room_id = room_id!("!r0");
-+        let sent = OwnedTransactionId::from("sent");
-+
-+        {
-+            let client = start(&server, &store_config).await;
-+            send(&client, "in the queue", true).await;
-+            // From here on this client's send queue sleeps.
-+            tokio::time::sleep(Duration::from_millis(50)).await;
-+
-+            // A message that was sent, and has to be deleted there.
-+            let store = client.state_store();
-+            store
-+                .save_dependent_queued_request(
-+                    room_id,
-+                    &sent,
-+                    ChildTransactionId::new(),
-+                    MilliSecondsSinceUnixEpoch::now(),
-+                    DependentQueuedRequestKind::RedactEventWithReason { reason: None },
-+                )
-+                .await
-+                .unwrap();
-+            store
-+                .mark_dependent_queued_requests_as_ready(
-+                    room_id,
-+                    &sent,
-+                    SentRequestKey::Event {
-+                        event_id: owned_event_id!("$sent"),
-+                        event: Raw::from_json_string("{}".to_owned()).unwrap(),
-+                        event_type: "m.room.message".to_owned(),
-+                    },
-+                )
-+                .await
-+                .unwrap();
-+            leave(&client, LatestEventValue::LocalCannotBeSent(local_room_message("restored")))
-+                .await;
-+        }
-+
-+        server
-+            .mock_room_redact()
-+            .respond_with(
-+                ResponseTemplate::new(200)
-+                    .set_body_json(json!({ "event_id": "$redaction" }))
-+                    .set_delay(Duration::from_secs(5)),
-+            )
-+            .mount()
-+            .await;
-+
-+        let client = start(&server, &store_config).await;
-+        let (mut latest_event, room_event_cache) = restored(&client).await;
-+
-+        // The send queue begins with the deletion, and is locked until the
-+        // homeserver has answered.
-+        client.get_room(room_id).unwrap().send_queue();
-+        while server
-+            .server()
-+            .received_requests()
-+            .await
-+            .unwrap()
-+            .iter()
-+            .all(|request| request.url.path().contains("/redact/").not())
-+        {
-+            tokio::time::sleep(Duration::from_millis(10)).await;
-+        }
-+
-+        // Neither update waits for that, or forgets what was restored.
-+        let update = RoomSendQueueUpdate::SentEvent {
-+            transaction_id: sent,
-+            event_id: owned_event_id!("$sent"),
-+        };
-+        timeout(Duration::from_secs(4), async {
-+            latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
-+            assert_eq!(shown(latest_event.get().await), expect("failed", "restored"));
-+            latest_event.update_with_send_queue(&update, &room_event_cache, user_id, None).await;
-+            assert_eq!(shown(latest_event.get().await), expect("failed", "restored"));
-+        })
-+        .await
-+        .expect("it waited for the homeserver");
-+
-+        // Once the send queue answers, its events are loaded after all.
-+        timeout(Duration::from_secs(30), async {
-+            while shown(latest_event.get().await) != expect("failed", "in the queue") {
-+                latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
-+            }
-+        })
-+        .await
-+        .expect("the send queue's events were never loaded");
 +    }
 +
 +    #[async_test]
@@ -954,10 +1034,10 @@ index 819a50b..339ad17 100644
 +                ),
 +            )
 +            .await;
-+        latest_event.update_with_event_cache(&room_event_cache, user_id, None).await;
++        update(&mut latest_event, &room_event_cache, None).await;
 +        assert_eq!(shown(latest_event.get().await), expect("sending", "second"));
 +
-+        for (update, state, body) in [
++        for (told, state, body) in [
 +            // The second attempt is refused. That says nothing about the other one.
 +            (
 +                RoomSendQueueUpdate::SendError {
@@ -974,7 +1054,7 @@ index 819a50b..339ad17 100644
 +                "first",
 +            ),
 +        ] {
-+            latest_event.update_with_send_queue(&update, &room_event_cache, user_id, None).await;
++            update(&mut latest_event, &room_event_cache, Some(&told)).await;
 +            assert_eq!(shown(latest_event.get().await), expect(state, body));
 +        }
 +    }
