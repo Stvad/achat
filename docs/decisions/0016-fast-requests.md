@@ -218,18 +218,23 @@ Tried on GitHub on 2027-01-01: with only those that always run, the four machine
 
 In those 15 checks the slowest job without a browser took 212 to 310 seconds, so mostly that's what a check waits for now. A pull request takes seven machines instead of 13, and all of them together ten, or sixteen when one runs everything.
 
-**Where that led,** once many browser tests had become fast ones and the rest had been rebuilt (from #1080 to #1137). Both columns go through the 160 merges before them, with the rule of their time:
+**Where it stands since #1137.** Most of it came from the narrower rule. After that, many browser tests became fast ones and most of the others were rebuilt (from #1080 to #1137), which shortened what always runs, and above all a run of everything. Each column goes through the 160 merges before it:
 
-| | Evening of 2026-12-31 | 2027-01-01, after #1137 |
+| | Evening of 2026-12-31 | With the narrower rule | 2027-01-01, after #1137 |
+|---|---|---|---|
+| All scenarios | 88, 4881 s | 89, 4914 s | 50, 1960 s |
+| What a change needs, on average | 3488 s | 783 s | 590 s |
+| Machines for a check | 13 | 7, or up to 13 | 7 |
+
+What GitHub measured in checks before a merge, those that passed at the first try: 5 from that evening, and 19 from the narrower rule until #1137, so while the tests were being rebuilt.
+
+| | Evening of 2026-12-31 | From the narrower rule to #1137 |
 |---|---|---|
-| Scenarios | 88 | 50 |
-| All of them | 4881 s | 1960 s |
-| What a change needs, on average | 3488 s | 590 s |
-| Machines for a check | 13 | 7 |
-| Machine-minutes for a check before a merge, as GitHub measured it | 42 | 18 |
-| From its start to its end, median, waiting included | 300 s | 273 s |
+| Machine-minutes, on average | 42 | 18 |
+| The browsers are done after, median | 260 s | 138 s |
+| The check is done after, median | 300 s | 273 s |
 
-So the machines are free much sooner, but a check is hardly done sooner: the browsers take 138 seconds now, and it waits for the tests without one. The measured ones are 5 checks from that evening and 19 since the narrower rule, all that passed at the first try. The seconds of each scenario are from one run, and the next one may say a few percent more or less.
+So the machines are free much sooner, but a check is hardly done sooner: it waits for the tests without a browser now. The seconds of the scenarios are from one run. A single one may take half as long again in the next. All that stayed the same took 2 % longer together than in the run before.
 
 ## What Codex finds
 
