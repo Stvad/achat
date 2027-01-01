@@ -31,6 +31,7 @@ it('says what to do after a No, and then asks about no device for a day', async 
   await act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'No')!.click())
   expect(decline).toHaveBeenCalledOnce()
   expect(page.textContent).toContain('someone else may know your password')
+  expect(page.querySelector('a')?.getAttribute('href'), 'where that device can be signed out').toBe(settingsHref)
   await show('second')
   expect(page.textContent).toBe('')
   vi.setSystemTime(Date.now() + 25 * 3_600_000)

@@ -1,17 +1,25 @@
 // A backup that the recovery key doesn't open: because another app made a new one and kept its key, or only because a request failed. It may hold the only copy of
 // some keys, so nothing may delete it, and nothing but the person may decide on a new one.
-import {expect, it} from 'vitest'
+import {expect, it, onTestFinished} from 'vitest'
 import {stateOf} from './accounts.ts'
 import {people, reads, soon} from './achat.ts'
 import {FOREIGN_BACKUP, keysInBackup} from './shared.ts'
 
 const backups = async () => {
   const all = await people()
-  const {alice, homeserver} = all
+  const {alice, homeserver, phone} = all
+  /** Also of one that was made in between, which nobody looks for at the end. */
+  const deleted: string[] = []
+  const note = ({method, url}: Request) => { if (method === 'DELETE' && url.includes('/room_keys/')) deleted.push(url) }
+  phone.network.between = (request, send) => {
+    note(request)
+    return send(request)
+  }
+  onTestFinished(() => expect(deleted, 'achat deletes no backup').toEqual([]))
   const ask = (path: string, method = 'GET', body?: object) => fetch(`${homeserver}/_matrix/client/v3/${path}`, {method, headers: {Authorization: `Bearer ${alice.getAccessToken()}`}, body: body && JSON.stringify(body)})
   const current = async () => (await (await ask('room_keys/version')).json() as {version?: string}).version
   return {
-    ...all, current,
+    ...all, current, note,
     /** It's there, with the keys that are in it. Another app could still need them. */
     isIntact: async (version: string) => (await (await ask(`room_keys/version/${version}`)).json() as {count?: number}).count! > 0,
     remove: async (version: string) => { await ask(`room_keys/version/${version}`, 'DELETE') },
@@ -29,12 +37,16 @@ const backups = async () => {
 }
 
 it('loses nothing by a request that fails while unlocking, and opens the backup at the next try', async () => {
-  const {roomId, phone, open, current, isIntact, first} = await backups()
+  const {roomId, phone, open, current, isIntact, first, note} = await backups()
   const achat = await open()
-  phone.network.between = async (request, send) => request.method === 'GET' && /account_data\/m\.megolm_backup\.v1/.test(request.url) ? Response.json({}, {status: 502}) : send(request)
+  const asUsual = phone.network.between
+  phone.network.between = async (request, send) => {
+    note(request)
+    return request.method === 'GET' && /account_data\/m\.megolm_backup\.v1/.test(request.url) ? Response.json({}, {status: 502}) : send(request)
+  }
   await expect(achat.unlock()).rejects.toThrow()
   expect([await current(), await isIntact(first)]).toEqual([first, true])
-  phone.network.between = null
+  phone.network.between = asUsual
   expect(await achat.unlock()).toBe('opened')
   expect([await current(), await isIntact(first)]).toEqual([first, true])
   await reads(achat, roomId, 'written before achat existed')
