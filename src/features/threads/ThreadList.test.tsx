@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
+import {threadHref} from '@/app/route'
 import type {Message, ThreadPage} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
@@ -61,6 +62,12 @@ it('gets older threads until each with something new is there, and no further', 
 it('asks for no older ones by itself if nothing is missing', async () => {
   const {names, further} = await open([[start('$new', 9)], [start('$old', 5)]], {$new: 9})
   expect([names(), further.mock.calls.length]).toEqual([['By $new'], 0])
+})
+
+it('says what’s half written in a thread that the server doesn’t list', async () => {
+  const {page} = await open([[start('$new', 9)]], {}, ['$half'])
+  await vi.waitFor(() => expect(page.textContent).toContain('Draft: half'))
+  expect([...page.querySelectorAll('a')].find(({textContent}) => textContent.includes('Draft'))!.getAttribute('href')).toBe(threadHref(ROOM, '$half'))
 })
 
 it('has a thread that the server doesn’t list where its time says', async () => {

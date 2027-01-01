@@ -45,16 +45,25 @@ These stay, because the record of what a scenario is about can miss something, a
 
 | Scenario | What only this one would notice |
 |---|---|
-| `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again, one tab at a time. That signing out leaves nothing in the browser's own storage, and that being signed out by the server loses nothing |
+| `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again |
+| `away` | That no message is missing after being away for longer than one answer of the server tells of, with a browser's own storage, and that one tab at a time has the login |
+| `erasing` | That signing out, or having it erased, leaves nothing in the browser's own storage |
 | `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens. In Chromium also that two people can verify each other, and that there's no place to write once the identity of one of them has changed |
 | `recovery-new` | That somebody new can make a recovery key, which then opens everything on another device, and that it's in no request, log or storage |
 | `key-fetching` | That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it |
 | `oauth` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there |
-| `signed-out` | That the microphone goes off when the server ends the login, and that what's only in the page can be saved |
+| `signed-out` | That being signed out by the server loses neither messages nor keys, that the microphone goes off then, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
 | `half-deployed` | That achat opens although its script was missing at first. It runs hardly any of achat's code, so the record can't say when it's needed |
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
 | `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |
+
+**About keys,** these stay in a browser, because they're about what the fast tests don't have: the real screens together with the real engine, a browser's own storage, and the service worker.
+- `core`, `verify` and `recovery-new` are the three ways to get one's keys: the recovery key, comparing emoji, and making a recovery key in the first place.
+- `keys-kept` sees that no key is lost when achat is closed before it's stored, with a browser's own storage.
+- `key-fetching` and those named like it are about the service worker, which reads keys and renews the login while achat is closed.
+
+All else about keys is tried with the real engine and without a browser (`recovery*.test.ts`, `comparing-*.test.ts`, `changedIdentity.test.ts` and `keysKept.test.ts` in `engine-tests/`), and for every change. Fourteen browser scenarios went for that ([#1080](https://github.com/Stvad/achat/pull/1080)). Where one had been written for a fault, that was put back, and a fast test noticed. Two of those had been the engine's own, so there the tests ran with the engine from before the repair. Three had been written for a whole feature, and got other faults.
 
 So does each new one until somebody has looked where it belongs, such as `large-extensions`. `stored-login` is apart from all this: it's for a new engine.
 

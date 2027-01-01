@@ -16,15 +16,16 @@ const {Component: Threads} = runtime.read(roomActionsFacet).find(({id}) => id ==
 
 afterEach(() => vi.unstubAllGlobals())
 
-interface State {unread?: number; news?: string[]; failed?: boolean; mayBeFewer?: boolean; draft?: boolean; invited?: boolean; at?: string}
+interface State {unread?: number; news?: string[]; failed?: boolean; mayBeFewer?: boolean; draft?: boolean; file?: boolean; invited?: boolean; at?: string}
 
-const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, then?: (icon: HTMLButtonElement) => Promise<void>, Control = Threads) => {
+const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, file = false, invited = false, at = roomHref(ROOM)}: State, then?: (icon: HTMLButtonElement) => Promise<void>, Control = Threads) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   history.replaceState({}, '', at)
   dispatchEvent(new HashChangeEvent('hashchange'))
   const threads = {unread: () => unread, mayBeFewer: () => mayBeFewer, failed: () => failed, news: () => news.map(threadId => ({threadId}))}
   const drafts = createDevice().reopen()
   if (draft) drafts.save('text', `${ROOM} $a`, {text: 'half'})
+  if (file) await drafts.files.keep('staging', `${ROOM} $a`, drafts.files.newId(), new File(['x'], 'x'))
   const chat = standIn({threads, drafts, room: () => ({invited})})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
@@ -49,6 +50,7 @@ it.each([
   ['a sign for more than that', {unread: 100}, 'Threads, 100 new', ['', '99+']],
   ['a dot if some may be steps', {unread: 1, mayBeFewer: true}, 'Threads, new', ['dot', '']],
   ['a pencil for a draft', {draft: true}, 'Threads, with a draft', ['draft-badge', '']],
+  ['a pencil for a file that waits', {file: true}, 'Threads, with a draft', ['draft-badge', '']],
   ['what’s new before a draft', {unread: 1, draft: true}, 'Threads, 1 new', ['', '1']],
   ['that something wasn’t sent before all else', {unread: 1, failed: true, draft: true}, 'Threads, something wasn’t sent', ['not-sent-badge', '!']],
   ['that it closes the list', {at: panelHref(ROOM, 'threads')}, 'Close threads', null],
@@ -112,5 +114,19 @@ it.each([
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))
   expect(page.querySelector('.badge')?.textContent).toBe(badge)
+  await act(async () => root.unmount())
+})
+
+it('the message that a thread is about says that something waits there, also before its first reply', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const drafts = createDevice().reopen()
+  const {Component} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={standIn({threads: {here: null}, drafts})} runtime={runtime}><Component message={{roomId: ROOM, eventId: '$a', thread: null} as Message} /></AppProvider>))
+  expect(page.textContent).toBe('')
+  await act(async () => void await drafts.files.keep('staging', `${ROOM} $a`, drafts.files.newId(), new File(['x'], 'x')))
+  const link = page.querySelector('a')!
+  expect([link.textContent, link.getAttribute('href')]).toEqual(['Draft', threadHref(ROOM, '$a')])
   await act(async () => root.unmount())
 })

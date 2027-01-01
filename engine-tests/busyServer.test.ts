@@ -1,7 +1,7 @@
 // A server that says it was asked too much: what's here shows meanwhile, and achat asks again by itself. Where the view stands then is in
 // src/app/opening.test.tsx and src/app/keepPlace.test.tsx.
 import {expect, it} from 'vitest'
-import {type Achat, soon} from './achat.ts'
+import {type Achat, pause, soon} from './achat.ts'
 import {refusal} from './network.ts'
 import {plainText, sendInThread} from './shared.ts'
 import {together} from './together.ts'
@@ -80,4 +80,37 @@ it('goes on showing a conversation that starts over after being away, and says t
   const id = await goingBack
   expect(chat.messages(room).find(message => message.id === id)?.body).toBe('before 39.')
   expect(chat.history.isHeldUp(room)).toBe(false)
+})
+
+it('asks a server that refuses less and less often, and has what was missed once it answers again', async () => {
+  const {start, bob, roomId, phone} = await together()
+  const {find, engine} = await start()
+  await bob.sendTextMessage(roomId, 'before that')
+  await soon(() => expect(find('before that')).toBeDefined())
+  const states: string[] = []
+  engine.onSyncState(state => void states.push(state))
+  const asked: number[] = []
+  phone.network.between = async (request, send) => {
+    if (!new URL(request.url).pathname.endsWith('/sync')) return send(request)
+    asked.push(Date.now())
+    return refusal(429, 'M_LIMIT_EXCEEDED')
+  }
+  // Ends the request that waits for news.
+  phone.network.setOnline(false)
+  phone.network.setOnline(true)
+  await bob.sendTextMessage(roomId, 'said while the server refuses')
+  await soon(() => expect(asked.length).toBeGreaterThan(0))
+  const SECONDS = 3
+  await pause(SECONDS * 1000)
+  const at = asked.map(time => time - asked[0]!)
+  expect(at.length, `in ${SECONDS} seconds: ${at.join(', ')}`).toBeLessThan(15)
+  const pauses = at.slice(1).map((time, i) => time - at[i]!)
+  expect(Math.max(...pauses.slice(-2)), `the last pauses are the longest: ${pauses.join(', ')}`).toBe(Math.max(...pauses))
+  expect(Math.max(...pauses), 'it goes on getting slower').toBeGreaterThan(600)
+  expect(find('said while the server refuses')).toBeUndefined()
+  phone.network.between = null
+  await bob.sendTextMessage(roomId, 'said after that')
+  await soon(() => expect(find('said after that')).toBeDefined())
+  expect(find('said while the server refuses')).toBeDefined()
+  expect(states, 'a fresh engine wouldn’t help').not.toContain('stuck')
 })
