@@ -1,5 +1,5 @@
-// What an answer says of the message it answers, also of one that isn't loaded. How a quote looks, and the way from it to the original, takes a page:
-// scripts/browser/replies.scenario.mjs.
+// What an answer says of the message it answers, also of one that isn't loaded. How a quote looks takes a page
+// (scripts/browser/replies.scenario.mjs), and so does the way from it to the original (scripts/browser/older-place.scenario.mjs).
 import {expect, it} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
 import {hold} from './network.ts'
