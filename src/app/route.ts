@@ -48,11 +48,14 @@ export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) 
 const ARRIVED = 'arrived'
 export const arrivedHref = (roomId: string, eventId: string, threadId: string | null = null) => panelHref(roomId, ARRIVED, eventId, threadId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
-/** The same with the cursor in the text box there, for answering. `threadId` is undefined if it isn't known where the message is. */
-const WRITE = 'write'
+/** The same with the cursor in the text box there, for answering that message. Two, because asking where the message is takes time: `write` is for
+ *  when that isn't known, and `threadId` is undefined. */
+const [WRITE, ANSWER] = ['write', 'answer']
 export const writeHref = (roomId: string, threadId: string | null | undefined, eventId: string) =>
-  (threadId === undefined ? panelHref(roomId, WRITE, eventId) : panelHref(roomId, WRITE, undefined, threadId))
-export const isToWrite = ({panel}: Pick<Route, 'panel'>) => panel === WRITE
+  (threadId === undefined ? panelHref(roomId, WRITE, eventId) : panelHref(roomId, ANSWER, eventId, threadId))
+export const isToWrite = ({panel}: Pick<Route, 'panel'>) => panel === WRITE || panel === ANSWER
+/** Whether an address that leads on to where a message is says where. */
+export const saysWhere = ({panel, threadId}: Pick<Route, 'panel' | 'threadId'>) => panel === ANSWER || threadId !== null
 
 /** Whether an address goes on to another one by itself, as those above do. */
 export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null || isToWrite(route)

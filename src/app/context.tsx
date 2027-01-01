@@ -3,7 +3,7 @@ import type {ChatApi, Message} from '@/chat/api'
 import {placeOf, roomOf} from '@/chat/timeline'
 import type {Facet, FacetRuntime} from '@/facets/facet.js'
 import {hasRoomBeside} from './beside'
-import {createComposers, type Composers, type Draft} from './composers'
+import {createComposers, type Composers} from './composers'
 import {createLayers, type Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {createJumps, type Jump, type Jumps} from './jumps'
@@ -86,7 +86,7 @@ export const useChat = (): ChatApi => useApp().chat
 /** Always the one with everything, for what there's one of for each sign-in, such as the sound that's playing. */
 export const useWholeChat = (): ChatApi => useApp().wholeChat
 export const useComposers = (): Composers => useApp().composers
-export const useDraft = (roomId: string): Draft => {
+export const useDraft = (roomId: string): ReturnType<Composers['read']> => {
   const composers = useComposers()
   return useSyncExternalStore(composers.subscribe, () => composers.read(roomId))
 }

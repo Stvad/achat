@@ -48,28 +48,32 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
     await tap('reply', data, true)
     await page.goto(app + await until('achat to be opened', () => worker.evaluate(() => self.opened)))
   }
-  /** What Bob's app has of it: in the thread, or for everybody. */
-  const arrivesIn = async (body, threadId) => {
+  /** What Bob's app has of it: as an answer, in the thread or for everybody. */
+  const arrivesIn = async (body, answered, threadId) => {
     const event = await until(`“${body}” to get to Bob`, () => eventsIn(bob, id).find(event => event.getContent().body === body))
-    assert.equal(event.getWireContent()['m.relates_to']?.event_id, threadId)
+    const {event_id: thread, 'm.in_reply_to': to} = event.getWireContent()['m.relates_to'] ?? {}
+    assert.deepEqual([to?.event_id, thread], [answered, threadId])
   }
 
-  await replyTo({threadId: null, arrived: root}, 'write')
+  const isAnswer = (where, words) => until('the line that says what’s being answered', async () => (await where.locator('.composer .mode').allTextContents()).join().includes(words))
+  await replyTo({threadId: null, arrived: root}, 'answer', root)
   await hasCursor(inRoom)
   await isAt()
   await page.keyboard.type('Me too')
+  await isAnswer(room, 'who brings the boat?') // what was typed until then goes along
   await shot('room')
   await press(room.getByRole('button', {name: 'Send', exact: true}))
-  await arrivesIn('Me too', undefined)
-  step('“Reply” starts achat in the room, ready for typing')
+  await arrivesIn('Me too', root, undefined)
+  step('“Reply” starts achat in the room, ready for typing an answer to that message')
 
   await page.setViewportSize({width: 1280, height: 800})
   await replyTo({arrived: answer}, 'write', answer)
   await hasCursor(inThread)
   await isAt('thread', root)
   await page.keyboard.type('And the oars')
+  await isAnswer(thread, 'I do')
   await press(thread.getByRole('button', {name: 'Send', exact: true}))
-  await arrivesIn('And the oars', root)
+  await arrivesIn('And the oars', answer, root)
   await thread.locator('.message', {hasText: 'I do'}).waitFor()
   await shot('thread')
   await page.setViewportSize({width: 390, height: 844})
@@ -116,8 +120,9 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   assert.deepEqual([await page.getByRole('dialog').count(), await page.evaluate(() => history.length)], [0, steps], 'a sheet would lie over the text box')
   await tap('reply', {threadId: null, arrived: root})
   await hasCursor(inRoom)
+  await isAnswer(room, 'who brings the boat?')
   assert.equal(await inRoom.inputValue(), 'half a sen')
-  step('while achat is open it leads there too, and what was being written stays')
+  step('while achat is open it leads there too, and what was being written stays, for the answer')
 
   const isWriting = () => page.evaluate(() => document.activeElement?.matches('textarea'))
   await inRoom.evaluate(box => box.blur())

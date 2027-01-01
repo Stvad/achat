@@ -9,9 +9,10 @@ import {createComposers, type ComposerMode, type Composers} from './composers'
 // for answers and for changes, however many are on their way, and also when achat closes in between. Only the
 // person decides otherwise: by cancelling, by emptying the box, or by answering another message instead.
 // Who goes back to an answer or a change finds there what they had written for it.
+// “Reply” in a notification (`tap`) is for a message that may come only later (`comes`).
 
 const step = fc.record({
-  act: fc.constantFrom('type', 'type', 'type', 'reply', 'reply', 'edit', 'cancel', 'empty', 'send', 'send', 'send', 'fails', 'fails', 'arrives', 'closes'),
+  act: fc.constantFrom('type', 'type', 'type', 'reply', 'reply', 'edit', 'tap', 'tap', 'comes', 'cancel', 'empty', 'send', 'send', 'send', 'fails', 'fails', 'arrives', 'closes'),
   pick: fc.nat(5),
 })
 const words = (text: string) => text.split(/\s+/).filter(Boolean)
@@ -65,11 +66,22 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
       meant.set(`word${i}`, target(mode))
       composers.setText('a', `${text} word${i}`)
       composers.mention('a', {userId: `@${i}:x`, text: `word${i}`})
-    } else if (act === 'reply') {
-      const reply = {id: act, message, label: act}
+    } else if (act === 'reply' || act === 'comes') {
+      const eventId = act === 'reply' ? message.eventId : read().answers
+      if (eventId === null) continue
+      const reply = {id: 'reply', message: {...message, eventId}, label: 'reply'}
       if (!changing) inBox().forEach(word => meant.set(word, target(reply)))
+      const before = inBox()
       composers.start('a', reply)
+      expect(read().answers).toBe(null)
+      if (act === 'comes') expect(inBox(), 'what was typed until it came').toEqual(expect.arrayContaining(before))
       expect(inBox(), `written for ${target(reply)} before`).toEqual(expect.arrayContaining(writtenFor(reply)))
+    } else if (act === 'tap') {
+      const before = inBox()
+      if (!changing) before.forEach(word => meant.set(word, PLAIN))
+      composers.answer('a', message.eventId!)
+      expect([read().mode, read().answers], 'nothing typed now is for another message').toEqual([null, message.eventId])
+      if (!changing) expect(inBox(), 'what was begun').toEqual(expect.arrayContaining(before))
     } else if (act === 'edit') {
       const edit = {id: act, message, label: act, text: `old${i}`}
       meant.set(`old${i}`, target(edit))
@@ -92,7 +104,8 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
   }
   while (pending.length) await settle(0, false)
   // Whatever waits comes to the box by itself, once what's there is sent.
-  while (read().text.trim() || read().mode) {
+  for (let left = 200; read().text.trim() || read().mode || read().answers; left--) {
+    expect(left, 'it ends').toBeGreaterThan(0)
     check(read().text, read().mentions, read().mode)
     if (!read().text.trim()) composers.finish('a')
     send()

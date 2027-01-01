@@ -22,7 +22,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode, mentions} = useDraft(roomId)
+  const {text, mode, mentions, answers} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const controls = useRef<HTMLElement>(null)
@@ -46,10 +46,13 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)
+  /** For an answer to this one the cursor was there already, and they can have gone on to something else since. */
+  const awaited = useRef(answers)
   useEffect(() => {
-    if (mode && mode !== focusedFor.current) box.current?.focus()
+    if (mode && mode !== focusedFor.current && mode.message.eventId !== awaited.current) box.current?.focus()
     focusedFor.current = mode
-  }, [mode])
+    awaited.current = answers
+  }, [mode, answers])
   const suggestions = useSuggestions(roomId, box, {
     text,
     setText: text => {

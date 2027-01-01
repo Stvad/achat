@@ -359,3 +359,92 @@ it('answers and changes nothing of another conversation, or what’s written her
   expect(composers.in('$t').read('!a:x').mode?.id).toBe('reply')
   expect(composers.read('!a:x').mode).toBeNull()
 })
+
+describe('an answer to a message that isn’t here yet', () => {
+  const other = mode('reply', {message: {...message, eventId: '$2'}})
+  it('takes along what was begun, for no message or for another one, once it’s here', () => {
+    for (const before of [null, other]) {
+      const composers = createComposers()
+      if (before) composers.start('a', before)
+      composers.setText('a', 'half a')
+      composers.answer('a', '$1')
+      expect(composers.read('a')).toMatchObject({text: 'half a', mode: null, answers: '$1'})
+      composers.setText('a', 'half a thought')
+      composers.start('a', reply)
+      expect(composers.read('a')).toMatchObject({text: 'half a thought', mode: reply, answers: null})
+    }
+  })
+
+  it('leaves a begun change alone, which comes back after sending, cancelling or leaving', async () => {
+    for (const end of ['send', 'finish', 'start'] as const) {
+      const composers = createComposers()
+      composers.setText('a', 'a draft')
+      composers.start('a', edit)
+      composers.setText('a', 'new words')
+      composers.answer('a', '$1')
+      expect(composers.read('a')).toMatchObject({text: 'a draft', mode: null})
+      if (end === 'send') await composers.send('a', arrives)
+      if (end === 'finish') composers.finish('a')
+      if (end === 'start') {
+        composers.start('a', reply)
+        expect(composers.read('a')).toMatchObject({text: 'a draft', mode: reply})
+        await composers.send('a', arrives)
+      }
+      expect(composers.read('a')).toMatchObject({text: 'new words', mode: edit, answers: null})
+      composers.finish('a')
+      expect(composers.read('a')).toMatchObject({text: end === 'finish' ? 'a draft' : '', mode: null})
+    }
+  })
+
+  it('keeps a begun change also if achat closes before it’s here', () => {
+    const device = createDevice()
+    const composers = createComposers(device.reopen())
+    composers.start('a', edit)
+    composers.setText('a', 'new words')
+    composers.answer('a', '$1')
+    expect(createComposers(device.reopen()).read('a')).toMatchObject({text: 'new words', mode: {id: 'edit'}, answers: null})
+  })
+
+  it('doesn’t lose a draft that lay aside while an answer that didn’t send was in the box', async () => {
+    const composers = createComposers()
+    composers.start('a', reply)
+    composers.setText('a', 'didn’t send')
+    const sending = composers.send('a', fails).catch(() => {})
+    composers.answer('a', '$2')
+    await sending
+    composers.setText('a', 'a draft')
+    composers.finish('a')
+    expect(composers.read('a')).toMatchObject({text: 'didn’t send', mode: reply})
+    composers.answer('a', '$2')
+    composers.start('a', edit)
+    composers.finish('a')
+    expect(composers.read('a').text).toBe('didn’t send\na draft')
+  })
+
+  it('ends a change that nothing was changed of', () => {
+    const composers = createComposers()
+    composers.start('a', edit)
+    composers.answer('a', '$1')
+    composers.finish('a')
+    expect(composers.read('a')).toMatchObject({text: '', mode: null})
+  })
+
+  it('gets nothing of an answer or a change that didn’t send meanwhile, nor of one from before achat closed', async () => {
+    for (const failed of [edit, other]) {
+      const device = createDevice()
+      const composers = createComposers(device.reopen())
+      composers.start('a', failed)
+      composers.setText('a', 'for another')
+      let fail = () => {}
+      const sending = composers.send('a', () => new Promise((_, reject) => { fail = () => reject(new Error('offline')) })).catch(() => {})
+      composers.answer('a', '$1')
+      composers.setText('a', 'for this')
+      fail()
+      await sending
+      expect(composers.read('a')).toMatchObject({text: 'for this', mode: null, answers: '$1'})
+      expect(createComposers(device.reopen()).unsent('a').split('\n').toSorted()).toEqual(['for another', 'for this'])
+      await composers.send('a', arrives)
+      expect(composers.read('a')).toMatchObject({text: 'for another', mode: failed})
+    }
+  })
+})

@@ -2,14 +2,14 @@ import {useEffect, type ReactNode} from 'react'
 import {BackToRooms} from './BackToRooms'
 import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
-import {AroundProvider, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
+import {AroundProvider, composersOf, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
 import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, threadActionsFacet, type Panel} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
 import {plainName, TrustSign} from './TrustSign'
-import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, threadHref} from './route'
+import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref} from './route'
 import {useSettled} from './settled'
 import {closeSheets} from './Sheet'
 import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
@@ -60,11 +60,14 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
     if (asked) return void jump(roomId, asked, {replace: true})
     if (!arrived && !toWrite) return
     let left = false
+    const eventId = arrived ?? argument
     const goOn = (thread: string | null | undefined) => {
       if (left) return
       const [from, to] = [location.hash, threadHref(roomId, thread ?? null)]
       goInstead(to)
       if (toWrite && thread !== undefined) { // or what's meant for a thread could be written to the whole room
+        const composers = composersOf(chat)
+        if (eventId) (thread === null ? composers : composers.in(thread)).answer(roomId, eventId) // before the cursor is there
         closeSheets()
         focusAt(readRoute(to), readRoute(from))
       } else if (thread) {
@@ -72,10 +75,9 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
         leaveRoomBox()
       }
     }
-    const eventId = arrived ?? argument
-    void (eventId && threadId === null ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
+    void (eventId && !saysWhere({panel, threadId}) ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
-  }, [chat, jump, roomId, threadId, argument, asked, arrived, toWrite])
+  }, [chat, jump, roomId, threadId, panel, argument, asked, arrived, toWrite])
   const isPassing = leadsOn({panel, argument})
   const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
