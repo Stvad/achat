@@ -105,6 +105,7 @@ fuzz('opens without hiding, pulling away or counting as read what it shouldn’t
         timesBehind++
         ;[storedIsRead, failed] = [false, false]
         missed = Promise.withResolvers()
+        if (atBottom.current) busy = false // as after being away: only what they do from now on keeps the view
         await show()
       } else if (now.act === 'draw' || now.act === 'startOver') {
         drawn = now.act === 'draw'
