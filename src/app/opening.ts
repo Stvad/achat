@@ -107,11 +107,12 @@ const isAtLine = (scroller: Element) => {
  * `sure` is false until that's settled, after giving up a lost place (`doubt`), and after such a mark: nothing counts as read
  * then until the person does something in the conversation (`vouch`).
  * `ahead` is true while the view is still to go to `unreadFrom`, which has to be drawn for that.
- * `jumping` skips the search, unless the message can't be found.
+ * `jumping` skips the search, unless the message can't be found. While a lost place is still looked for (`goingBack`), the view
+ * goes nowhere else, and then only if it wasn't found.
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
   {goTo, goToBottom, goOn, atBottom, isStopped}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'goToBottom' | 'goOn' | 'atBottom' | 'isStopped'>,
-  {jumping, failed, isMarked = false, isAway = false, isHidden = false, isAllDrawn = true}: {jumping: boolean; failed: boolean; isMarked?: boolean; isAway?: boolean; isHidden?: boolean; isAllDrawn?: boolean}) => {
+  {jumping, goingBack = false, failed, isMarked = false, isAway = false, isHidden = false, isAllDrawn = true}: {jumping: boolean; goingBack?: boolean; failed: boolean; isMarked?: boolean; isAway?: boolean; isHidden?: boolean; isAllDrawn?: boolean}) => {
   const chat = useChat()
   const [missed, setMissed] = useState(() => chat.reading.missed(roomId))
   const [behind, setBehind] = useState(missed !== null)
@@ -256,7 +257,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     // After being away, there can be unread ones above the line.
     const isAllReadAbove = line === unreadFrom
     const row = unreadFrom && view !== 'there' && scroller.current!.querySelector<HTMLElement>('.unread-line')
-    if (!row || !isAllDrawn) return // or what's drawn after a tap would be followed to the end
+    if (!row || !isAllDrawn || goingBack) return // or what's drawn after a tap would be followed to the end
     if (view === 'onward' || (view === 'ahead' && (atBottom.current || isStopped() || !showing))) {
       goTo(row, 'top')
       return arrive(isAllReadAbove ? {showing: true, sure: true} : {showing: true})
@@ -264,17 +265,17 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     if (view === 'ahead') arrive() // at the line already, or moved without a touch, as by a screen reader
     // Not while it searches again: what was missing can be above the line it had.
     if (!sure && !searching && isAllReadAbove && isInView(row, scroller.current!)) change({sure: true})
-  }, [scroller, unreadFrom, line, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, arrive, change])
+  }, [scroller, unreadFrom, line, sure, searching, view, showing, messages, goTo, atBottom, isStopped, isAllDrawn, goingBack, arrive, change])
   useEffect(() => {
-    if (!unreadFrom || !isOnItsWay) return
+    if (!unreadFrom || !isOnItsWay || goingBack) return
     return afterTaps(() => LANDING_MS, () => arrive({showing: true})) // It was deleted just then.
-  }, [unreadFrom, view, isOnItsWay, arrive])
+  }, [unreadFrom, view, isOnItsWay, goingBack, arrive])
 
   const isOver = !isAway && !behind && !isBehind && isCurrent && !isOnItsWay
   // The only place where it ends. Before that, more can come: the line would go above that part, or above what they're reading.
   useEffect(() => { if (isOver && absence) change({absence: null}) }, [isOver, absence, change])
 
-  const isSettled = isAllDrawn && !isAway && !behind && !searching && !isOnItsWay
+  const isSettled = isAllDrawn && !goingBack && !isAway && !behind && !searching && !isOnItsWay
   useLayoutEffect(() => {
     if (!isSettled || !isStopped()) return
     if (isCurrent && unreadFrom === null && view !== 'theirs') goToBottom() // read on another device, or nothing came
@@ -288,10 +289,11 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
      *  somebody who has done something: otherwise the view may just be passing. */
     counts: sure && !marked && (absence !== null || (behind ? view === 'theirs' : !isBehind)),
     showing, unreadFrom, line, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
-    /** Who was at the end before they were away can still go to the first message they missed. */
-    doubt: useCallback(() => {
-      const wasAtEnd = isStopped()
-      setOpening(now => ({...now, ...(now.absence && wasAtEnd ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
+    /** Who was at the end before they were away can still go to the first message they missed. Says whether that's so. */
+    doubt: useCallback((): boolean => {
+      const goesOn = latest.current.wasAway && isStopped()
+      setOpening(now => ({...now, ...(goesOn ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
+      return goesOn
     }, [isStopped]),
     vouch,
     /** `isTheirDoing`: whether the person has just done it themselves. Says whether they’re done with all that’s there. */
