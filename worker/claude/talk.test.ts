@@ -631,6 +631,22 @@ describe('a message in the thread', () => {
         expect(world.rows('SELECT asker FROM claude_runs WHERE stop_at IS NOT NULL')).toEqual([{asker: FRIEND}])
       })
 
+      it.each([['is at work', false], ['has ended, too', true]])('stops their own open pull request while somebody else’s later session %s, and then nothing more', async (_, hasEnded) => {
+        await add(FRIEND, '@Claude in blue')
+        await world.openPull()
+        await world.session({state: 'leaving'})
+        pass(1)
+        await add(ADMIN, '@Claude in green')
+        if (hasEnded) await world.session({state: 'leaving'})
+        const stopped = () => world.rows('SELECT asker FROM claude_runs WHERE stop_at IS NOT NULL')
+        await add(FRIEND, 'stop')
+        expect(stopped()).toEqual([{asker: FRIEND}])
+        expect(world.last()).toMatchObject({body: expect.stringMatching(/^The session has ended already/), content: {'m.mentions': {user_ids: [FRIEND]}}})
+        await add(FRIEND, 'stop')
+        expect(stopped()).toEqual([{asker: FRIEND}])
+        if (!hasEnded) expect(await world.session()).toMatchObject({stop: false, follow_ups: [{text: '(by somebody else who may steer) stop'}]})
+      })
+
       it('isn’t taken for the one whom a question was for', async () => {
         await add(OWNER, '@Claude in blue')
         await world.session({said: {id: 'one', text: 'Light or dark?'}})

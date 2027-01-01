@@ -71,6 +71,7 @@ fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty
         ;[asker, seen, isThere] = [who, 0, true]
       } else if (act.endsWith('stop') && [asker, OWNER].includes(who)) isThere = false
       for (const run of stopped()) if (!wasStopped.includes(run.id)) expect([run.asker, OWNER], words).toContain(who)
+      if (act.endsWith('stop') && who !== STRANGER) expect(world.rows('SELECT asker FROM claude_runs WHERE stop_at IS NULL'), `${who}: ${words}`).not.toContainEqual(who === OWNER ? expect.anything() : {asker: who})
     }
     const kept = (world.rows('SELECT text FROM claude_follow_ups') as {text: string}[]).map(({text}) => MARKED.exec(text)![2])
     for (const [words, who] of authors) if (who !== STRANGER && words.startsWith('@Claude message') && !got.has(words)) expect(kept).toContain(words)
