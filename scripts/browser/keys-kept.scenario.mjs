@@ -27,7 +27,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   /** For each time that the engine asked from a position, what it had stored by then. How many there are depends on how quick all is, so
    *  what's waited for is that it asked where that matters. */
   const checks = []
-  let [isBroken, tries] = [false, 0]
+  let [isBroken, tries, furthest] = [false, 0, 0]
   gate.meddle = async ({method, path, body}) => {
     const {pathname, searchParams} = new URL(path, 'http://x')
     if (!pathname.endsWith('/sync')) return undefined
@@ -38,6 +38,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     const {since} = JSON.parse(body).extensions?.to_device ?? {}
     // Asked of the page before the server hears of it.
     if (since) {
+      furthest = Math.max(furthest, Number(since))
       const check = beside.evaluate(storedPosition).then(stored => { if (!(Number(since) <= stored)) wrong.push(`the engine, from ${since} with ${stored} stored`) })
       checks.push(check)
       await check.catch(() => {}) // looked at in the end
@@ -82,10 +83,10 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   assert.deepEqual(before.filter(one => !after.includes(one)), [], 'the server still has them all, whatever else has come')
   assert.ok(after.length > before.length)
   isBroken = false
-  const had = checks.length
+  const storedBefore = await beside.evaluate(storedPosition)
   await page.goto(app)
   await untilKey(beside, 'the key', message, {mayBeUnsure: true})
-  await until('the engine to have asked from a position, now that it gets through', () => checks.length > had, 20_000)
+  await until('the engine to have asked from beyond what it had, now that it gets through', () => furthest > storedBefore, 20_000)
   await Promise.all(checks)
   assert.deepEqual(wrong, [])
   assert.ok(await beside.evaluate(storedPosition) > 0, 'what the engine has stored is a position of the server’s')
