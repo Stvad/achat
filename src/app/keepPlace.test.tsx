@@ -1,22 +1,27 @@
-import {act, useRef} from 'react'
+import {act, useRef, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {LATE_MS, useKeepPlace} from './keepPlace'
 import {LANDING_MS, PATIENCE_MS} from './opening'
 import type {Place} from './steadyScroll'
+import {RETRY_MS} from './tryAgain'
 
 let search: PromiseWithResolvers<string>
 let isHeldUp: boolean
 const loadBackTo = vi.fn(() => search.promise)
-const chat = {history: {loadBackTo: () => loadBackTo(), isHeldUp: () => isHeldUp}}
+const messages: never[] = []
+const chat = {messages: () => messages, history: {loadBackTo: () => loadBackTo(), isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
-const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn()]
+const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn(() => wasAtEnd)]
 let lost: Place | null
 /** The view has gone elsewhere, and `lost` is from before that. */
 let hasGone: boolean
 let root: Root
 let stay: () => void
+/** Before the connection went. */
+let wasAtEnd: boolean
+const goOn = vi.fn()
 const atBottom = {current: false}
 const goToBottom = vi.fn(() => {
   lost = null
@@ -24,8 +29,9 @@ const goToBottom = vi.fn(() => {
 })
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, atBottom, goTo, goToBottom}, {drawBackTo, doubt, jumping})
-  return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
+  const [late, setLate] = useState<Place | null>(null)
+  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, isStopped: () => wasAtEnd, atBottom, goTo, goToBottom, goOn}, {late, setLate, drawBackTo, doubt, jumping})
+  return <div ref={scroller}>{drawn && <p className="message" data-id="7" data-event="$7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
@@ -40,7 +46,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   vi.clearAllMocks()
-  isHeldUp = hasGone = false
+  isHeldUp = hasGone = wasAtEnd = false
   atBottom.current = false
   search = Promise.withResolvers()
   lost = {eventId: '$7', top: 120}
@@ -57,7 +63,7 @@ afterEach(async () => {
 it('goes back once the place is found, and drawn', async () => {
   await draw({drawn: false})
   await find()
-  expect(drawBackTo).toHaveBeenCalledWith('7')
+  expect(drawBackTo).toHaveBeenCalledWith('$7')
   expect(goTo).not.toHaveBeenCalled()
   await draw()
   isBack()
@@ -205,6 +211,55 @@ it('gives up when the message is gone', async () => {
   expect(goToBottom).toHaveBeenCalledOnce()
 })
 
+/** As when the connection goes. */
+const fail = async () => {
+  const failed = search
+  search = Promise.withResolvers()
+  await act(async () => failed.reject(new Error('There’s no connection to the server.')))
+}
+const getConnected = () => act(async () => void dispatchEvent(new Event('online')))
+
+it.each([['a little later', () => pass(RETRY_MS)], ['as soon as there’s a connection', getConnected]])('looks again when that failed, %s, and still goes back', async (_, wait) => {
+  await draw()
+  await fail()
+  expect(lost, 'the newest are shown meanwhile').toBeNull()
+  expect(loadBackTo).toHaveBeenCalledOnce()
+  await wait()
+  expect(loadBackTo).toHaveBeenCalledTimes(2)
+  await find()
+  isBack()
+})
+
+it('looks again each time that fails, and no longer than somebody would want to be led back', async () => {
+  await draw()
+  await fail()
+  await getConnected()
+  await fail()
+  await pass(RETRY_MS)
+  expect(loadBackTo).toHaveBeenCalledTimes(3)
+  await fail()
+  await pass(LATE_MS)
+  await getConnected()
+  expect(loadBackTo).toHaveBeenCalledTimes(3)
+})
+
+it('doesn’t look any longer for somebody who was at the end, and goes on to what they missed', async () => {
+  wasAtEnd = true
+  await draw()
+  await fail()
+  await getConnected()
+  expect(loadBackTo).toHaveBeenCalledOnce()
+})
+
+it('doesn’t look again for somebody who has done something', async () => {
+  await draw()
+  await fail()
+  await touch('pointerdown')
+  await getConnected()
+  await pass(RETRY_MS)
+  expect(loadBackTo).toHaveBeenCalledOnce()
+})
+
 it('changes nothing any more when that shows late', async () => {
   await draw()
   await pass(PATIENCE_MS)
@@ -223,6 +278,17 @@ it('forgets a place when another one is lost', async () => {
   await draw()
   await find()
   expect(goTo).not.toHaveBeenCalled()
+})
+
+it('stays with the first one when only the newest messages are lost, which were shown instead', async () => {
+  await draw()
+  await pass(PATIENCE_MS)
+  ;[lost, wasAtEnd] = [{eventId: '$9', top: 50}, true]
+  await draw()
+  expect(lost).toBeNull()
+  expect(loadBackTo).toHaveBeenCalledOnce()
+  await find()
+  isBack()
 })
 
 it('goes back to the second one also when the server refuses by then', async () => {
