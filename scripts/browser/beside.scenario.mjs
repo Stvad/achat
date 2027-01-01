@@ -134,10 +134,22 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await isShown(null)
   step('the icon leads from a thread to the list, which it opens and closes')
 
+  await clickIcon()
+  await threads.getByRole('link', {name: /Who brings the boat/}).click()
+  await isShown(thread)
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  await isShown(null)
+  step('the × closes a thread, also if the list led to it')
+
   await conversation.locator('.thread-replies').click()
   await isShown(thread)
   await shot('thread')
-  await toList.click()
+  const [closing, leading, title] = await Promise.all([thread.getByRole('button', {name: 'Back to the conversation'}), toList, thread.getByRole('heading')].map(place))
+  assert.ok(closing.x + closing.width <= leading.x && leading.x + leading.width <= title.x, 'it’s beside the button that closes the thread')
+  await toList.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter') // must not open what has the focus now
+  await until('the focus in the list', () => threads.evaluate(element => element.contains(document.activeElement)))
   await isShown(threads)
   await page.goBack()
   await isShown(null)

@@ -51,7 +51,10 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await page.getByRole('link', {name: /1 reply/}).click()
   const thread = page.getByRole('region', {name: 'Thread'})
   const above = thread.locator('header')
-  assert.ok(await isWhole(above.getByText('Not encrypted'), above))
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844})
+    for (const what of [above.getByText('Not encrypted'), above.getByRole('heading').getByText('Thread'), above.getByRole('button', {name: 'All threads'})]) assert.ok(await isWhole(what, above), `at ${width} px`)
+  }
   await shot('thread')
   await until('the reply to count as read', async () => (await receiptsIn(alice, openId))[replyId]?.['m.read']?.[me]?.thread_id === rootId)
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()

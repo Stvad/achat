@@ -57,7 +57,7 @@ const toggle = ({roomId, chat: {threads}, open}: Place<'openRoom'>) => {
   open(isOne ? threadHref(roomId, first.threadId) : panelHref(roomId, LIST))
 }
 
-/** For a button that does it. Null if there should be none. */
+/** The press of a button that runs `toggle`. Null if there should be none. */
 const usePress = (roomId: string) => {
   const run = useAction('openRoom', TOGGLE, usePlaceIn(roomId))
   const sheets = useSheets()
@@ -69,10 +69,16 @@ const usePress = (roomId: string) => {
 
 const ALL = 'All threads'
 
-/** In an open thread's header. */
+/** In an open thread's header. The stylesheet shows the arrow where the thread is beside the room, and the words where it covers
+ *  that: there, an arrow that closes the thread is in the same place. */
 const ToList = ({roomId}: {roomId: string}) => {
   const press = usePress(roomId)
-  return press && <button className="to-threads" onClick={press}>{ALL}</button>
+  return press && (
+    <button className="to-threads" aria-label={ALL} title={ALL} onClick={press}>
+      <span className="arrow">‹</span>
+      <span className="words">{ALL}</span>
+    </button>
+  )
 }
 
 /** In the room's header, always in the same place. */
