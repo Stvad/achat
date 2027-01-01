@@ -3,7 +3,7 @@
 // a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -13,6 +13,7 @@ import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
+import {packedIn, packedName} from './packed.mjs'
 
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
@@ -170,6 +171,15 @@ const run = async () => {
     assert.equal(found.length, 1, `and so does the one for ${start}`)
     assert.match((await fetch(`${url}/assets/${found[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
   }
+  const [engine, ...others] = packedIn('dist')
+  assert.deepEqual([/^sable_wasm_bg-/.test(engine), others], [true, []], 'the Worker goes by this name')
+  const packed = {'accept-encoding': 'br'}
+  const came = await fetch(`${url}/assets/${engine}`, {headers: packed})
+  assert.deepEqual(['content-type', 'content-encoding', 'content-length', 'cache-control', 'x-content-type-options'].map(name => came.headers.get(name)),
+    ['application/wasm', 'br', String(statSync(`dist/assets/${packedName(engine)}`).size), 'public, max-age=31536000, immutable', 'nosniff'])
+  assert.ok(Buffer.from(await came.arrayBuffer()).equals(readFileSync('src/engine/generated/sable_wasm_bg.wasm')), 'unpacked once, it’s the engine of engine/lock.json')
+  assert.equal((await fetch(`${url}/assets/${engine}`, {headers: {...packed, 'if-none-match': came.headers.get('etag')}})).status, 304)
+  step('the engine is uploaded compressed, and comes as it is')
   assert.deepEqual(await (await fetch(`${url}/push/key`)).json(), {publicKey: vapidPublicKey(vapid)})
   step('the app is still served with its security headers, beside the Worker')
 
