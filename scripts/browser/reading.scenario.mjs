@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {inTens, onScreen, openRoom, openSettings, plainText, receiptsIn, until} from './fixture.mjs'
 
-export const everyFewHours = 'that nobody is told once it’s turned off has fast tests (reading.test.ts)'
+export const everyFewHours = 'that nobody is told once it’s turned off has fast tests (tellingOthers.test.ts)'
 
 /** More than it draws at first, and than a page of history brings. */
 const NEWS = 70
@@ -131,20 +131,4 @@ export const run = async ({page, app, homeserver, alice, bob, roomId, signIn, un
   await page.getByText(/is typing…/).waitFor({state: 'detached'})
   await until('Bob to see that she read it', () => receiptOf(bob, alice.getUserId(), roomId) === answerId)
   step('both sides see what was read and who is typing')
-
-  await back()
-  await openSettings(page)
-  await page.getByLabel(/How far you’ve read/).uncheck()
-  await page.getByLabel(/That you’re typing/).uncheck()
-  await shot('sharing')
-  await page.goBack()
-  await page.reload()
-  await openRoom(page, /Secret plans/)
-  await box.fill('a secret thought')
-  const {event_id: lastId} = await bob.sendTextMessage(roomId, 'still there?')
-  await text('still there?').waitFor()
-  await until('it to count as read for her', async () => (await receiptsIn(alice, roomId))[lastId]?.['m.read.private']?.[alice.getUserId()])
-  assert.equal(receiptOf(bob, alice.getUserId(), roomId), answerId, 'Bob must not learn that she read it')
-  assert.equal(bob.getRoom(roomId).getMember(alice.getUserId()).typing, false)
-  step('turned off, nobody is told, also after a restart')
 }
