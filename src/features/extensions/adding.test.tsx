@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {answer, answering, asked} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
@@ -42,14 +43,14 @@ const until = (isSo: () => void) => vi.waitFor(async () => {
   isSo()
 }, {interval: 0, timeout: 2000})
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent?.startsWith(name) || (textContent?.includes('Lunch') && name === 'Lunch'))!
-const answer = (label: string) => [...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith(label))!.querySelector('input')!
+const choiceOf = (label: string) => [...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith(label))!.querySelector('input')!
 const press = async (name: string) => {
   await clock.pass(1000)
   await clock.tap(button(name))
 }
 const choose = async (label: string) => {
   await clock.pass(1000)
-  await act(async () => answer(label).click())
+  await act(async () => choiceOf(label).click())
 }
 const type = (code: string) => act(async () => {
   const field = page.querySelector('textarea')!
@@ -152,7 +153,7 @@ it('takes nothing for a press on the list with the second half of a double tap t
 
 it('is for one conversation only once it’s chosen', async () => {
   await openSent()
-  expect(answer('Only for me, in all of achat').checked).toBe(true)
+  expect(choiceOf('Only for me, in all of achat').checked).toBe(true)
   await choose('Only for me, in one conversation')
   expect(button('Turn on').disabled, 'or it would count everywhere').toBe(true)
   await press('Choose a conversation')
@@ -213,10 +214,10 @@ it('asks right there whether it takes the place of one with its name, and stays 
   await openSent()
   expect(page.textContent).toContain('This takes the place of “Quiet”')
   expect(page.textContent).toContain('This new version is from somebody else.')
-  expect(answer('Only for me, in one conversation').checked).toBe(true)
+  expect(choiceOf('Only for me, in one conversation').checked).toBe(true)
   await choose('Another one beside it')
   expect(page.textContent).not.toContain('This takes the place of')
-  expect(answer('A new version of the one you have').checked, 'and they can still go back to that').toBe(false)
+  expect(choiceOf('A new version of the one you have').checked, 'and they can still go back to that').toBe(false)
   await press('Turn on')
   await until(() => expect(extensions.own.list()).toHaveLength(2))
 })
@@ -304,7 +305,7 @@ it('still knows after achat was closed that it’s for one conversation, though 
   await choose('Only for me, in one conversation')
   drafts = device.reopen()
   await open()
-  expect(answer('Only for me, in one conversation').checked).toBe(true)
+  expect(choiceOf('Only for me, in one conversation').checked).toBe(true)
   expect(button('Turn on').disabled).toBe(true)
 })
 
@@ -313,7 +314,7 @@ it('lets nobody call off or change what’s being done, and forgets no other cod
   vi.spyOn(extensions.own, 'put').mockImplementation(() => new Promise<void>(resolve => { done = resolve }))
   await openSent()
   await press('Turn on')
-  expect([button('Cancel').disabled, button('Change the code').disabled, answer('Only for me, in one conversation').closest('fieldset')!.disabled]).toEqual([true, true, true])
+  expect([button('Cancel').disabled, button('Change the code').disabled, choiceOf('Only for me, in one conversation').closest('fieldset')!.disabled]).toEqual([true, true, true])
   drafts.save('extension', 'own', {source: EDITED, replacing: null, rooms: null})
   await act(async () => done())
   expect(drafts.saved('extension').get('own')).toMatchObject({source: EDITED})
@@ -349,16 +350,100 @@ it('moves one that’s there into a conversation and leads there, unless the per
   expect(location.hash).toBe('#/room/!b:x')
 })
 
-it('starts anew for a new version of one in the list, and asks before it forgets other code', async () => {
-  const asks = vi.fn(() => false)
-  vi.stubGlobal('confirm', asks)
+it('starts anew for a new version of one in the list, and asks only before it forgets what the person wrote or changed', async () => {
   await act(async () => extensions.own.put({name: 'Other', source: CODE.replace('Quiet', 'Other'), rooms: null}))
   await openSent()
   await press('New version')
-  expect([asks.mock.calls.length, page.querySelector('h3')!.textContent]).toEqual([1, '“Quiet”'])
-  asks.mockReturnValue(true)
+  expect([asked(), page.querySelector('textarea')!.value, button('Turn on')], 'it’s still in the message').toEqual([null, '', undefined])
+  await openSent()
+  await press('Change the code')
+  await type(`${CODE}\n// mine`)
   await press('New version')
-  expect([page.querySelector('textarea')!.value, button('Turn on')]).toEqual(['', undefined])
+  expect(await answer('Cancel')).toBe('Start over with other code?\nYou’ve changed “Quiet” and haven’t added it yet. Your changes are lost then.')
+  expect(page.querySelector('textarea')!.value).toBe(`${CODE}\n// mine`)
+  await press('New version')
+  await answer('Start over')
+  expect(page.querySelector('textarea')!.value).toBe('')
+  await type('let x')
+  await press('New version')
+  expect(await answer('Start over')).toContain('You’ve written code for an extension and haven’t added it yet. What you wrote is lost then.')
+})
+
+describe('opening code from a message while other code waits', () => {
+  const COLOURS = CODE.replace('Quiet', 'Colours')
+  const openColours = (source = COLOURS) => fillIn(makeChat(), extensions.own.list(), {source, from: {...FROM, original: source}})
+  const waits = () => (drafts.saved('extension').get('own') as {source: string}).source
+  const change = async (source: string) => {
+    await openSent()
+    await press('Change the code')
+    await type(source)
+    location.hash = roomHref('!a:x')
+  }
+
+  it('asks nothing as long as nobody changed that: it’s still where it came from', async () => {
+    await openSent()
+    await openColours()
+    expect([asked(), waits(), location.hash.startsWith('#/screen/extensions')]).toEqual([null, COLOURS, true])
+  })
+
+  it('names both if somebody did, and “no” leads to what they changed', async () => {
+    const mine = `${CODE}\n// mine`
+    await change(mine)
+    const here = location.hash
+    await answering(null, () => openColours())
+    expect([waits(), location.hash]).toEqual([mine, here])
+    const {question} = await answering('Go on with Quiet', () => openColours())
+    expect(question).toBe('Open “Colours” instead of “Quiet”?\nYou’ve changed “Quiet” and haven’t added it yet. Your changes are lost then.')
+    expect([waits(), location.hash]).toEqual([mine, '#/screen/extensions'])
+    location.hash = here
+    await answering('Open Colours', () => openColours())
+    expect([waits(), location.hash.startsWith('#/screen/extensions/')]).toEqual([COLOURS, true])
+  })
+
+  it('asks also if it’s as it came, but can’t be had from there any more', async () => {
+    await fillIn(makeChat(), extensions.own.list(), {source: CODE, from: {...FROM, isOnlyHere: true}})
+    location.hash = roomHref('!a:x')
+    expect((await answering('Go on with Quiet', () => openColours())).question).toBe('Open “Colours” instead of “Quiet”?\n“Quiet” isn’t added yet, and the conversation it’s from has lost its code. It’s gone then.')
+    expect(waits()).toBe(CODE)
+  })
+
+  it.each([
+    ['the same name', `${CODE}\n// mine`, `${CODE}\n// newer`, 'Open this “Quiet” instead of yours?'],
+    ['no name', 'let x', 'let y', 'Open this code instead of yours?'],
+  ])('can be told apart also with %s', async (_, mine, theirs, title) => {
+    await change(mine)
+    const {question} = await answering('Go on with yours', () => openColours(theirs))
+    expect(question.split('\n')[0]).toBe(title)
+    await answering('Open this one', () => openColours(theirs))
+    expect(waits()).toBe(theirs)
+  })
+
+  it('reads long code first, which may be as it came, and says so if that can’t be read', async () => {
+    const long = `${CODE}\n//${'x'.repeat(60_000)}`
+    const close = async () => {
+      await until(() => expect(drafts.saved('extension').get('own')).toHaveProperty('long'))
+      drafts = device.reopen()
+      location.hash = roomHref('!a:x')
+    }
+    await openColours(long)
+    await close()
+    await act(() => openColours())
+    expect([asked(), waits()]).toEqual([null, COLOURS])
+    await openColours(long)
+    await close()
+    let read!: () => void
+    vi.spyOn(drafts.files, 'all').mockReturnValueOnce(new Promise(resolve => { read = () => resolve([]) }))
+    const opening = openColours()
+    location.hash = '#/'
+    read()
+    await opening
+    expect([asked(), location.hash], 'they’ve gone elsewhere meanwhile').toEqual([null, '#/'])
+    expect(drafts.saved('extension').get('own'), 'and nothing took its place').toHaveProperty('long')
+    location.hash = roomHref('!a:x')
+    vi.spyOn(drafts.files, 'all').mockRejectedValueOnce(new Error('The storage doesn’t answer.'))
+    expect((await answering('Cancel', () => openColours())).question).toMatch(/^Open “Colours” instead of the code that you haven’t added yet\?\n.*can’t read that/)
+    expect(location.hash).toBe(roomHref('!a:x'))
+  })
 })
 
 it('moves only one that’s on', async () => {
@@ -550,12 +635,11 @@ it('says so if the device doesn’t give what was written there, which comes bac
   await press('Try again')
   await until(() => expect(page.querySelector('textarea')?.value).toBe(long))
   await again()
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
   await press('Forget it')
+  await answer('Cancel')
   expect(drafts.saved('extension').get('own')).toHaveProperty('long')
-  confirm.mockReturnValue(true)
   await press('Forget it')
+  await answer('Forget it')
   expect([button('Add an extension') !== undefined, drafts.saved('extension').get('own')]).toEqual([true, undefined])
   await until(async () => expect(await drafts.files.all('extension-code')).toEqual([]))
 })

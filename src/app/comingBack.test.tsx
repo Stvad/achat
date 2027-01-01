@@ -1,12 +1,15 @@
+import {useLayoutEffect} from 'react'
 import {flushSync} from 'react-dom'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import type {ChatApi} from '@/chat/api'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import type {ChatApi, Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {createAddresses} from './addresses.testing'
+import {ask, callOffQuestions, useAsk} from './ask'
+import {asked} from './ask.testing'
 import {Composer} from './Composer'
-import {AppProvider, composersOf} from './context'
+import {AppProvider, composersOf, useChat} from './context'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
@@ -29,14 +32,24 @@ const resize = (isWide: boolean) => {
   // The page can be drawn between two of them.
   window_.listeners.forEach(listener => flushSync(listener))
 }
-vi.mock('./Conversation', () => ({Conversation: ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}))
+vi.mock('./Conversation', () => ({Conversation: ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => <>{textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}<Asks roomId={roomId} /></>}))
+let askHere: ReturnType<typeof useAsk>
+/** As what's in a conversation does it. */
+const Asks = ({roomId}: {roomId: string}) => {
+  const [own, {here}] = [useAsk(), useChat().threads]
+  useLayoutEffect(() => { if (roomId === LAKE && here === null) askHere = own })
+  return null
+}
 
 const [LAKE, WORK] = ['!lake:x', '!work:x']
 const [lake, work, thread] = [roomHref(LAKE), roomHref(WORK), threadHref(LAKE, '$t')]
 const addresses = createAddresses()
 
+const changes = new Set<() => void>()
+let inTheThread: Message[]
 const chatOf = (here: string | null): ChatApi => standIn({
-  room: id => ({id, name: id, topic: '', picture: null, personId: null, invited: false, encrypted: true}), messages: () => [],
+  subscribe: listener => (changes.add(listener), () => changes.delete(listener)),
+  room: id => ({id, name: id, topic: '', picture: null, personId: null, invited: false, encrypted: true}), messages: () => (here === null ? [] : inTheThread),
   identities: {watch: () => () => {}, isAloneWith: () => false}, roomExtensions: {open: () => () => {}, list: () => []},
   threads: {here, in: () => inThread, of: async () => null},
 })
@@ -66,6 +79,7 @@ beforeEach(() => {
   localStorage.clear()
   drawn = []
   mayWrite = true
+  inTheThread = []
   window_.isWide = true
   addEventListener('focusin', noteUse)
   addEventListener('pointerdown', noteUse, true)
@@ -77,6 +91,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   takeFocus()
+  callOffQuestions()
   removeEventListener('focusin', noteUse)
   removeEventListener('pointerdown', noteUse, true)
   root.unmount()
@@ -187,4 +202,57 @@ it('an answer in a thread ends with that', async () => {
   await vi.waitFor(() => expect(waiting()).toEqual([null, '$m']))
   open(lake)
   expect(waiting()).toEqual([null, null])
+})
+
+describe('a question that’s open in the conversation', () => {
+  const LEAVE = {title: 'Leave “Lake house”?', yes: 'Leave'}
+  const begin = async () => {
+    const answered = vi.fn()
+    void askHere(LEAVE).then(answered)
+    await vi.waitFor(() => expect(asked()).toBe(LEAVE.title))
+    return answered
+  }
+  /** Only what's waiting already. A question that closes tells at once. */
+  const isStillOpen = async (answered: ReturnType<typeof vi.fn>, why: string) => {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect([asked(), answered.mock.calls], why).toEqual([LEAVE.title, []])
+  }
+
+  it('stays when what came back goes and comes by itself, and closes once somebody goes elsewhere', async () => {
+    leaveWith(thread)
+    open(lake)
+    const answered = await begin()
+    resize(false)
+    expect(location.hash).toBe(lake)
+    await isStillOpen(answered, 'the window got narrow')
+    resize(true)
+    expect(location.hash).toBe(thread)
+    await isStillOpen(answered, 'and wide')
+    inTheThread = [{kind: 'deleted'} as Message]
+    flushSync(() => changes.forEach(tell => tell()))
+    expect(location.hash).toBe(lake)
+    await isStillOpen(answered, 'nothing is left of the thread')
+    open(work)
+    await vi.waitFor(() => expect([asked(), answered.mock.calls]).toEqual([null, [[false]]]))
+  })
+
+  it('closes when somebody closes what came back, though the address is then the same as when that goes by itself', async () => {
+    leaveWith(thread)
+    open(lake)
+    const answered = await begin()
+    page.querySelector<HTMLElement>('.thread .back')!.click()
+    expect(location.hash).toBe(lake)
+    await vi.waitFor(() => expect([asked(), answered.mock.calls]).toEqual([null, [[false]]]))
+  })
+
+  it('stays if it was asked just before the browser told of the address, which then changes', async () => {
+    leaveWith(thread)
+    addresses.open(lake, true)
+    const answered = vi.fn()
+    void ask(LEAVE).then(answered)
+    await vi.waitFor(() => expect(asked()).toBe(LEAVE.title))
+    flushSync(() => dispatchEvent(new HashChangeEvent('hashchange')))
+    expect(location.hash).toBe(thread)
+    await isStillOpen(answered, 'it was asked there')
+  })
 })

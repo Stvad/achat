@@ -3,6 +3,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
+import {answer, asked} from './ask.testing'
 import {WAIT_MS} from './connection'
 import {signingKeys} from '@/engine/status.testing'
 
@@ -343,26 +344,35 @@ describe('when syncing gets into trouble', () => {
   it('leaves someone alone who is asked whether to sign out', async () => {
     await open('#/screen/settings')
     const before = engines.length
-    vi.stubGlobal('confirm', () => {
-      engines.at(-1)!.sync.forEach(listener => listener('stuck'))
-      return false
-    })
     await press('Sign out')
-    await settle()
-    expect(engines.length).toBe(before)
+    await vi.waitFor(() => expect(asked()).not.toBeNull())
+    await say('stuck')
+    expect([asked() !== null, engines.length]).toEqual([true, before])
+    await answer('Cancel')
   })
 
   it('says that a file that’s still on its way won’t get there after signing out', async () => {
     vi.stubGlobal('indexedDB', new IDBFactory())
     vi.stubGlobal('caches', {open: async () => ({keys: async () => []})})
     await open('#/screen/settings')
-    const asked = vi.fn<(question: string) => boolean>(() => false)
-    vi.stubGlobal('confirm', asked)
     delivering.isOne = true
     await press('Sign out')
-    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
+    expect(await answer('Cancel')).toContain('won’t get there')
     delivering.isOne = false
-    expect(asked.mock.calls[0][0]).toContain('won’t get there')
+  })
+
+  it('asks again if signing out would cost more by now than it said', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    vi.stubGlobal('caches', {open: async () => ({keys: async () => []})})
+    await open('#/screen/settings')
+    await press('Sign out')
+    await vi.waitFor(() => expect(asked()).not.toBeNull())
+    delivering.isOne = true
+    expect(await answer('Sign out')).not.toContain('won’t get there')
+    await settle()
+    expect(await answer('Cancel')).toMatch(/This has changed since you were asked[^]*won’t get there/)
+    delivering.isOne = false
+    expect(localStorage.getItem('achat.erasing')).toBeNull()
   })
 
   it.each(['only in this page', 'shared from another app'])('says that signing out deletes what isn’t sent: %s', async where => {
@@ -370,40 +380,33 @@ describe('when syncing gets into trouble', () => {
     vi.stubGlobal('indexedDB', new IDBFactory())
     vi.stubGlobal('caches', {open: async () => ({keys: async () => waiting})})
     await open('#/screen/settings')
-    const asked = vi.fn<(question: string) => boolean>(() => false)
-    vi.stubGlobal('confirm', asked)
     const {stayOpen} = await import('./stayOpen')
     const sent = waiting.length ? () => {} : stayOpen({unsent: true})
     await press('Sign out')
-    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce())
-    expect(asked.mock.calls[0][0]).toContain('haven’t sent is deleted too')
+    expect(await answer('Cancel')).toContain('haven’t sent is deleted too')
     sent()
     waiting.length = 0
     await press('Sign out')
-    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
-    expect(asked.mock.calls[1][0]).not.toContain('haven’t sent')
+    expect(await answer('Cancel')).not.toContain('haven’t sent')
   })
 
   it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
     'says before signing out what becomes of the messages, if they are backed up: %s', async (backedUp, words) => {
       account.backedUp = backedUp
       await open('#/screen/settings')
-      const confirm = vi.fn(() => false)
-      vi.stubGlobal('confirm', confirm)
       await press('Sign out')
-      await settle()
-      expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(words))
+      expect(await answer('Cancel')).toMatch(new RegExp(words))
     })
 
   it('takes what shows while achat is closed away as soon as somebody signs out, before the server has answered', async () => {
     await open('#/screen/settings')
-    vi.stubGlobal('confirm', () => true)
     vi.stubGlobal('indexedDB', {databases: async () => []})
     localStorage.setItem('achat.notifications', '{"wanted":true}')
     localStorage.setItem('achat.reminder-push', '{}')
     const answered = Promise.withResolvers<null>()
     account.logout = () => answered.promise
     await press('Sign out')
+    await answer('Sign out')
     await vi.waitFor(() => expect(localStorage.getItem('achat.erasing')).not.toBeNull())
     await settle()
     expect([localStorage.getItem('achat.notifications'), localStorage.getItem('achat.reminder-push'), localStorage.getItem('achat.erasing') !== null]).toEqual([null, null, true])
@@ -429,11 +432,11 @@ describe('when syncing gets into trouble', () => {
       extensions.haveRun = haveRun
       const drop = vi.fn(async (name: string) => name !== '')
       vi.stubGlobal('caches', {delete: drop, has: async () => false, open: async () => ({match: async () => undefined, keys: async () => []})})
-      vi.stubGlobal('confirm', () => true)
       vi.stubGlobal('indexedDB', {databases: async () => []})
       localStorage.setItem(OWN, '{}')
       const before = engines.length
       await press('Sign out')
+      await answer('Sign out')
       await vi.waitFor(async () => {
         await settle()
         expect(reload.mock.calls.length + engines.length - before, 'a new page, or the next to sign in').toBe(1)
@@ -464,12 +467,9 @@ describe('when syncing gets into trouble', () => {
     account.others = [{account_id: 'a2', user_id: '@ann:x'}]
     vi.stubGlobal('indexedDB', {databases: async () => []})
     await open('#/screen/settings')
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
     await press('Sign out')
-    await settle()
+    expect(await answer('Cancel')).toMatch(/@ann:x was signed in here before, and their messages and keys are deleted too.*\nYour messages come back/s)
     account.others = []
-    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/@ann:x was signed in here before, and their messages and keys are deleted too.*\n\nYour messages come back/s))
   })
 
   it('waits with that until someone has finished recording', async () => {
@@ -957,17 +957,28 @@ describe('what isn’t on the device when achat can’t go on', () => {
     const {stayOpen, mayInterrupt} = await import('./stayOpen')
     stayOpen({unsent: true, handOver: async () => lake})
     account.signedIn = false
-    vi.stubGlobal('confirm', () => true)
     vi.stubGlobal('indexedDB', {databases: async () => []})
     const late = vi.fn(() => stayOpen({unsent: true, handOver: async () => lake}))
     Object.defineProperty(engines.at(-1)!, 'ending', {get: async () => { if (!late.mock.calls.length) late() }})
     await press('Sign out')
+    await answer('Sign out')
     await vi.waitFor(async () => {
       await settle()
       expect(page.textContent).toContain('Sign in again')
     }, 5000)
     expect(late).toHaveBeenCalled()
     expect([offered(), mayInterrupt()]).toEqual([[], true])
+  })
+
+  it('leaves no question of a login that has ended', async () => {
+    await open()
+    const {ask} = await import('./ask')
+    let asking!: Promise<boolean>
+    await act(async () => { asking = ask({title: 'Leave “Lake”?', yes: 'Leave'}) })
+    expect(asked()).toBe('Leave “Lake”?')
+    await endLogin()
+    expect([asked(), await asking]).toEqual([null, false])
+    account.signedIn = true
   })
 
   it('isn’t held on to once somebody is signed in again', async () => {

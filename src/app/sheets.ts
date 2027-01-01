@@ -1,13 +1,13 @@
 import type {SheetToShow} from './extensionPoints'
-import {hrefNow, leadsOn, readRoute} from './route'
+import {visitNow} from './route'
 import type {Here} from './shortcuts/place'
 
 /** `by` is the action (its id is that of `keyOf`) whose keys opened it, which close it too, and where the person was then. `nth` tells it from the one
- *  before, which the browser says has closed only a moment after it did. `address` is where it was shown. */
+ *  before, which the browser says has closed only a moment after it did. `visit` is where it was shown (`visitNow`). */
 export interface Shown extends SheetToShow {
   by: {id: string; here: Here} | null
   nth: number
-  address: string
+  visit: number
 }
 
 /** What an action wanted to show or to do, when the person was at something else by then. `by` is the same for all that it wanted
@@ -62,15 +62,11 @@ export const createSheets = () => {
     /** For one thing that someone does. If it shows another one later, that takes the place of its first. */
     openerFor: (by: Shown['by']) => {
       const nth = ++count
-      const open = (sheet: SheetToShow) => set({...sheet, by, nth, address: hrefNow()})
+      const open = (sheet: SheetToShow) => set({...sheet, by, nth, visit: visitNow()})
       return Object.assign(open, {isShown: () => shown?.nth === nth})
     },
     /** The browser tells of a new address a moment later, when an action that went there can have shown something already. */
-    movedTo: (address: string) => {
-      if (!shown || shown.address === address) return
-      const [before, now] = [shown.address, address].map(readRoute)
-      set(leadsOn(before) && now.roomId === before.roomId ? {...shown, address} : null)
-    },
+    moved: () => { if (shown && shown.visit !== visitNow()) set(null) },
     /** Says why to whoever is there. */
     failed: (error: unknown) => failures.forEach(tell => tell(error)),
     onFailed: (tell: (error: unknown) => void) => {

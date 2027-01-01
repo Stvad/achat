@@ -749,16 +749,19 @@ export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})
 }
-/** Gives the question that came before it. Answered at once, because the click can wait for that. */
+/** Presses the button that says this on a question of achat's (src/app/ask.tsx), and gives what was asked. */
+export const answer = async (page, words) => {
+  const question = page.locator('.question')
+  const asked = await question.innerText()
+  await question.getByRole('button', {name: words, exact: true}).click()
+  await question.waitFor({state: 'detached'})
+  return asked
+}
+/** Gives the question that came before it. */
 export const signOut = async page => {
   const settings = await openSettings(page)
-  const [question] = await Promise.all([
-    page.waitForEvent('dialog').then(async dialog => {
-      await dialog.accept()
-      return dialog.message()
-    }),
-    settings.getByRole('button', {name: 'Sign out'}).click(),
-  ])
+  await settings.getByRole('button', {name: 'Sign out'}).click()
+  const question = await answer(page, 'Sign out')
   await page.getByLabel('Server', {exact: true}).waitFor()
   return question
 }

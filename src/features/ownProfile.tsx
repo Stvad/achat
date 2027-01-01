@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {useAsk} from '@/app/ask'
 import {useChat, useChatData, useKept, useStill} from '@/app/context'
 import {settingsFacet} from '@/app/extensionPoints'
 import {Picture} from '@/app/Picture'
@@ -17,6 +18,7 @@ const seenThere = () => {}
 
 const YourPicture = ({you, busy}: {you: Person; busy: boolean}) => {
   const {ownProfile} = useChat()
+  const ask = useAsk()
   const set = (picture: File | null) => void ownProfile.setPicture(picture).catch(seenThere)
   return (
     <div className="own-profile">
@@ -30,7 +32,7 @@ const YourPicture = ({you, busy}: {you: Person; busy: boolean}) => {
             if (file) set(file)
           }} />
         </label>
-        {you.picture && <button className="chip" disabled={busy} onClick={() => confirm('Remove your picture?') && set(null)}>Remove</button>}
+        {you.picture && <button className="chip" disabled={busy} onClick={() => void ask({title: 'Remove your picture?', about: ['Then nobody sees it any more, not in other Matrix apps either.'], yes: 'Remove picture'}).then(yes => yes && set(null))}>Remove</button>}
       </span>
     </div>
   )

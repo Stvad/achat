@@ -31,6 +31,7 @@ What's said in a thread shows only in the thread, apart from the start of its la
 - **The address still says what's open.** What was there is put into the address as somebody arrives (`withLeftBeside` in `src/app/route.ts`), before anything is drawn. So there's one step in the history for each thing somebody did, and going back shows what was there then.
 - **A link to a message, and a notification, go there,** with what was open beside it. If they lead into a thread, that one is open from then on.
 - **The cursor is for the conversation,** until somebody uses what came back. So are letters typed without a cursor. Otherwise words for everybody could go into a thread, or the other way round.
+- **Nobody went anywhere when it comes or goes by itself,** so a question or a menu that's open about the conversation stays (`visitNow` in `src/app/route.ts`). Closing it does count, as before.
 - **It counts as open:** what's new in the thread is read once it's in sight and somebody is there.
 - **Without it** the conversation opens if nothing but a deleted message is left of the thread, if the page's extension is off, or if it's an invitation by now. After a start, a thread's messages come a moment later, so one that's gone closes then. A page of a room's own extension isn't back after a start, because that extension starts only when the room opens.
 - **Kept on this device only** (`src/app/leftBeside.ts`), for the last 200 conversations, and forgotten on signing out.

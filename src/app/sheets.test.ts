@@ -25,6 +25,6 @@ it('keeps what an action shows at once in the conversation it goes to, also if s
   sheets.openerFor(null)({label: 'First', Component: () => null})
   dispatchEvent(new HashChangeEvent('hashchange'))
   expect(location.hash).toBe(threadHref('!r:x', '$t'))
-  sheets.movedTo(location.hash)
+  sheets.moved()
   expect(sheets.shown()?.label).toBe('First')
 })

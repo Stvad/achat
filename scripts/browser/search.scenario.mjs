@@ -1,6 +1,6 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, indexFilesWith, inTens, keysInBackup, onScreen, openRoom, plainText, post, until} from './fixture.mjs'
+import {answer, encryption, indexFilesWith, inTens, keysInBackup, onScreen, openRoom, plainText, post, until} from './fixture.mjs'
 
 export const everyFewHours = 'that signing out takes the index along is in `core`, and that a hidden photo isn’t named has fast tests (search.test.ts)'
 
@@ -131,8 +131,8 @@ export const run = async ({page, app, refuseOnce, refusing, gate, alice, bob, ro
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('.opfs-sahpool')
     window.stillOpen = await (await folder.getFileHandle('held', {create: true})).createWritable()
   })
-  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Erase them instead'}).click()
+  await answer(page, 'Erase them')
   await page.getByLabel('Server', {exact: true}).waitFor({timeout: 30_000})
   assert.equal(await page.evaluate(() => 'stillOpen' in window), false, 'the index was not held open, so going on in a new page isn’t tested')
   assert.equal(await filesWith('paddle'), 0, 'no message may be left in the index')

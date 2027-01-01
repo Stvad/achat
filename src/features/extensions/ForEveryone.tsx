@@ -1,15 +1,14 @@
 import {useState} from 'react'
+import {useAsk, type Question} from '@/app/ask'
 import {useStill, useWholeChat} from '@/app/context'
-import type {ChatApi} from '@/chat/api'
 import {useAttempt} from '../useAttempt'
 import {useForEveryone} from './useCodes'
 
-/** Asks before it's opened to everyone. Resolves to whether it was changed. */
-export const decideForEveryone = async ({room, roomExtensions}: Pick<ChatApi, 'room' | 'roomExtensions'>, roomId: string, isOn: boolean): Promise<boolean> => {
-  if (isOn && !confirm(`Let everyone in “${room(roomId)?.name ?? ''}” offer extensions, also people who join later? They can then also replace the extensions that are there, or remove them for everyone. Each person still decides which code runs for them.`)) return false
-  await roomExtensions.setForEveryone(roomId, isOn)
-  return true
-}
+const whetherToOpen = (name: string): Question => ({
+  title: `Let everyone in “${name}” offer extensions?`,
+  about: ['That includes people who join later. They can then also replace the extensions that are there, or remove them for everyone.', 'Each person still decides which code runs for them.'],
+  yes: 'Let everyone',
+})
 
 /** Only for those who may decide it. */
 export const ForEveryone = ({roomId}: {roomId: string}) => {
@@ -18,12 +17,13 @@ export const ForEveryone = ({roomId}: {roomId: string}) => {
   /** What this person has just chosen, until it has come back. After that somebody else can change it. */
   const [decided, setDecided] = useState<boolean | null>(null)
   const {busy, error, attempt} = useAttempt()
+  const ask = useAsk()
   if (decided !== null && found?.isOn === decided) setDecided(null)
   if (!found?.mayDecide) return null
   const decide = async (isOn: boolean) => {
-    let isChanged = false
+    if (isOn && !(await ask(() => whetherToOpen(chat.room(roomId)?.name ?? '')))) return
     setDecided(isOn)
-    await attempt(async () => { isChanged = await decideForEveryone(chat, roomId, isOn) })
+    const isChanged = await attempt(() => chat.roomExtensions.setForEveryone(roomId, isOn))
     if (!isChanged) setDecided(null)
   }
   const isOn = decided ?? found.isOn

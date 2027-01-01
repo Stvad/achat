@@ -1,0 +1,11 @@
+.question { display: grid; gap: .75rem; padding: 1rem 1rem 0; overflow-wrap: anywhere; }
+.question h3, .question p { margin: 0; }
+.question h3 { font-size: 1.15rem; }
+.question > [id] { display: grid; gap: .6rem; }
+/* In sight while the rest of a long question scrolls, or the button with the focus would take the sheet past its title. */
+.to-question { position: sticky; bottom: 0; padding: .5rem 0 calc(.75rem + env(safe-area-inset-bottom)); background: var(--panel); }
+.sheet:has(.to-question) { padding-bottom: 0; }
+.sheet .to-question button { padding: .4rem .75rem; text-align: center; }
+.sheet .to-question .secondary { border: 1px solid var(--line); }
+.sheet .to-question .primary { background: var(--accent); }
+.sheet .to-question .primary.destructive { background: var(--error); color: var(--bg); }

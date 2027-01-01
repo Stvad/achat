@@ -3,7 +3,7 @@ import {createKeptIds, forgetKeptIds} from '@/chat/keptIds'
 import {hasRoomBeside, watchRoomBeside} from './beside'
 import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
-import {aroundHref, comeAgain, goExactly, hasComeBack, hrefNow, panelHref, provideLeftBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
+import {aroundHref, comeAgain, goByItself, hasComeBack, hrefNow, panelHref, provideLeftBeside, readRoute, roomHref, routeNow, threadHref, type Route} from './route'
 
 const KIND = 'achat.beside'
 /** For signing out. */
@@ -43,7 +43,7 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
     const isNothing = threadId === null && panel === null
     if (!hasRoomBeside()) {
       // Nobody has used it, and now it would cover the conversation.
-      if (!isNothing && hasComeBack()) goExactly(aroundHref(roomHref(roomId), around))
+      if (!isNothing && hasComeBack()) goByItself(aroundHref(roomHref(roomId), around))
       return
     }
     // It covers everything, or leads on.
@@ -62,7 +62,7 @@ export const keepBeside = ({chat, layers, userId}: {chat: Pick<ChatApi, 'ready' 
   const closeIfGone = () => {
     const {roomId, around, threadId, panel, argument} = routeNow()
     if (roomId === null || threadId === null || !hasComeBack() || !isGone(roomId, threadId)) return
-    goExactly(aroundHref(hrefOf(roomId, {threadId: null, panel, argument}), around))
+    goByItself(aroundHref(hrefOf(roomId, {threadId: null, panel, argument}), around))
   }
 
   const resized = () => (hasRoomBeside() ? comeAgain() : note())

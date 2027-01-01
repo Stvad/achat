@@ -1,4 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
+import {answer, answering, asked} from '@/app/ask.testing'
 import {arrangeRooms} from '@/app/arrangeRooms'
 import {actionsFacet, roomFiltersFacet} from '@/app/extensionPoints'
 import type {RoomSummary} from '@/chat/api'
@@ -27,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals())
 const run = async (id: string, given: {room?: RoomSummary; rooms?: RoomSummary[]}) => {
   const action = runtime.read(actionsFacet).find(one => one.id === id)!
   const [markRead, markAllRead, markUnread] = [vi.fn(async () => {}), vi.fn(async () => {}), vi.fn(async () => {})]
-  const chat = standIn({rooms: () => given.rooms ?? [], reading: {markRead}, threads: {markAllRead}, marks: {unread: markUnread}})
+  const chat = standIn({rooms: () => given.rooms?.slice() ?? [], room: id => given.rooms?.find(each => each.id === id) ?? null, reading: {markRead}, threads: {markAllRead}, marks: {unread: markUnread}})
   await action.run({...given, chat} as never)
   return {label: typeof action.label === 'function' ? action.label(given as never) : action.label, marked: [markRead, markAllRead, markUnread].map(({mock}) => mock.calls.flat())}
 }
@@ -42,7 +43,22 @@ it.each([
 })
 
 it.each([[true, ['Boat', 'Cabin']], [false, []]])('marks all that have something new as read, with their threads, once that’s confirmed (%s)', async (isSure, names) => {
-  vi.stubGlobal('confirm', () => isSure)
   const rooms = [room('Boat', {unread: 1}), room('Read'), room('Cabin', {quietNews: true}), room('Invited', {invited: true, unread: 1})]
-  expect((await run('mark-all-read', {rooms})).marked).toEqual([names, names, []])
+  const {question, result: {marked}} = await answering(isSure ? 'Mark as read' : 'Cancel', () => run('mark-all-read', {rooms}))
+  expect([question, marked]).toEqual(['Mark 2 conversations as read?', [names, names, []]])
+})
+
+it('leaves unread what came while that was asked', async () => {
+  const rooms = [room('Boat', {unread: 1}), room('Cabin', {unread: 1}), room('Den', {quietNews: true, lastActivity: 1})]
+  const running = run('mark-all-read', {rooms})
+  await vi.waitFor(() => expect(asked()).toBe('Mark 3 conversations as read?'))
+  rooms[0] = room('Boat', {unread: 2})
+  rooms[2] = room('Den', {quietNews: true, lastActivity: 2})
+  await answer('Mark as read')
+  expect((await running).marked).toEqual([['Cabin'], ['Cabin'], []])
+  const alone = [room('Boat', {unread: 1})]
+  const other = run('mark-all-read', {rooms: alone})
+  await vi.waitFor(() => expect(asked()).toBe('Mark “Boat” as read?'))
+  alone[0] = room('Boat', {unread: 2})
+  await Promise.all([expect(other).rejects.toThrow('it stays unread'), answer('Mark as read')])
 })
