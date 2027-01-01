@@ -4,6 +4,8 @@ import {readdirSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {openRoom, sendVoice, until} from './fixture.mjs'
 
+export const everyFewHours = 'when a new version is offered has fast tests (updates.test.tsx)'
+
 const files = readdirSync('dist/assets')
 const only = (what, matches) => {
   const [file, ...others] = files.filter(matches)

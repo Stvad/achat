@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {shotInBothColours} from './fixture.mjs'
 import {anotherOwnDevice, askOtherDevices, emojiOn, readsHistory, verificationStep} from './newcomer.mjs'
 
+export const everyFewHours = 'that it can start again, and the order of the last messages, has tests with the real engine (comparing-devices.test.ts)'
+
 const MATCH = {name: 'They match', exact: true}
 const says = (on, heading) => on.getByRole('heading', {name: heading, exact: true}).waitFor()
 

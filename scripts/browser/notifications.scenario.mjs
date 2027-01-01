@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {leaveAchat, openSettings, signOut, until} from './fixture.mjs'
 
+export const everyFewHours = 'what may be shown, and that signing out deletes the keys meanwhile, has fast tests (sw-decrypt.fuzz.test.mjs)'
+
 /** Everything in the engine's key store, as text. */
 const keyStore = async () => {
   const {name} = (await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto'))

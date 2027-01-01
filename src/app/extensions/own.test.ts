@@ -219,7 +219,7 @@ it('names no code in the account that isn’t there, when more is decided while 
   await own.put(put('first'), 'one')
   await settle()
   const places = account.server.lists.flatMap(list => list?.items.map(({at}) => at) ?? [])
-  expect(places).toHaveLength(2)
+  expect(new Set(places).size).toBe(2)
   expect(places.filter(at => !account.server.code.has(at))).toEqual([])
 })
 
@@ -1057,7 +1057,7 @@ it('gives what they had on in a conversation until it got another version, for c
   await own.ofRooms.turnOn(ROOM, first, 'code')
   expect(await own.ofRooms.agreedBefore(ROOM, first), 'it’s that one still').toBeNull()
   own.ofRooms.run(ROOM, [second])
-  expect(await own.ofRooms.agreedBefore(ROOM, second)).toEqual({eventId: '$1', source: 'code', isOwn: false, isLast: true})
+  expect(await own.ofRooms.agreedBefore(ROOM, second)).toEqual({eventId: '$1', source: 'code', hash: await hashOf('code'), isOwn: false, isLast: true})
   await own.put(put('code'), 'mine')
   expect((await own.ofRooms.agreedBefore(ROOM, second))!.isOwn).toBe(true)
   expect(own.ofRooms.isRefused(ROOM, second)).toBe(false)
@@ -1704,4 +1704,219 @@ it('starts nothing again on the device where achat got stuck in it, when another
   here.own.turnOn(shownIn(here))
   await settle()
   expect((await phone.open()).runs()).toEqual(['code'])
+})
+
+describe('long code, which the account has as a file', () => {
+  const LONG = `long ${'x'.repeat(50_000)}`
+  const poll = {id: 'poll', eventId: '$1', addedBy: '@bob:x'}
+  const places = () => [...account.server.code.keys()]
+
+  it('comes back by itself once a device that has it is opened, and until then another one says what’s the matter', async () => {
+    const {phone, tablet} = await sharing()
+    await (await phone.open()).own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    const [at] = places().slice(-1)
+    account.server.lost.add(at)
+    const {own} = await tablet.open()
+    expect([own.state('one').kind, account.server.lost.size]).toEqual(['lost', 1])
+    await phone.open()
+    expect(account.server.lost.size).toBe(0)
+    const {own: again, runs} = await tablet.open()
+    expect([again.state('one').kind, runs()]).toEqual(['on', [LONG]])
+  })
+
+  it('of a conversation is in the account too, so a new device has it also once its message is deleted', async () => {
+    account.server.inRoom.set('$1', LONG)
+    const {phone, tablet} = await sharing()
+    const {extensions} = await phone.open()
+    extensions.follow(ROOM, [poll])
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    expect(places()).toHaveLength(2)
+    account.server.inRoom.clear()
+    const other = await tablet.open()
+    other.extensions.follow(ROOM, [poll])
+    await settle()
+    expect([other.extensions.state(ROOM, poll).kind, other.runs(ROOM)]).toEqual(['on', ['code', LONG]])
+  })
+
+  it('of a conversation stays where it is when it’s turned off and on again, and goes once there’s short code', async () => {
+    account.server.inRoom.set('$1', LONG).set('$2', 'short')
+    const device = account.createDevice()
+    const {extensions, own} = await device.open()
+    extensions.follow(ROOM, [poll])
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    const before = places()
+    extensions.turnOff(ROOM, poll)
+    await extensions.turnOn(ROOM, poll, LONG)
+    await settle()
+    expect([before.length, places()]).toEqual([1, before])
+    await extensions.turnOn(ROOM, {...poll, eventId: '$2'}, 'short')
+    await settle()
+    expect(own.whole()[0].at).toBe('')
+    await device.open()
+    expect(places()).toEqual([])
+  })
+
+  it('holds up nothing else while it goes out: an off gets to the other devices, and so does one of its own', async () => {
+    const {phone, tablet} = await sharing()
+    const {own} = await phone.open()
+    await own.put({...put('second'), name: 'Second'}, 'two')
+    await settle()
+    const upload = Promise.withResolvers<void>()
+    account.server.uploading = upload.promise
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    const told = () => account.server.lists.at(-1)!.items
+    const later = (isSo: () => void) => vi.waitFor(isSo)
+    own.turnOff('two')
+    await later(() => expect(isOn(told().find(({id}) => id === 'two')!)).toBe(false))
+    expect(await hashOf('code'), 'nobody is told of code that isn’t there').toBe(told().find(({id}) => id === 'one')!.hash)
+    expect(own.isUntold()).toBe(true)
+    own.turnOff('one')
+    await later(() => expect(isOn(told().find(({id}) => id === 'one')!)).toBe(false))
+    own.turnOn(shownIn({own}))
+    upload.resolve()
+    await settle()
+    await later(() => expect(told().find(({id}) => id === 'one')!.hash).toBe(own.list()[0].hash))
+    expect([own.isUntold(), (await tablet.open()).runs()]).toEqual([false, [LONG]])
+  })
+
+  it('goes out again, less and less often, if that fails, and everything else is told meanwhile', async () => {
+    const {phone} = await sharing()
+    const {own} = await phone.open()
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const save = vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(new Error('This server takes no more files today.'))
+    await own.put({...put(LONG), name: 'Long'}, 'two')
+    own.setRooms('one', [ROOM])
+    await settle()
+    const told = () => account.server.lists.at(-1)!.items
+    expect([told().map(({id}) => id), told()[0].rooms, own.isUntold()]).toEqual([['one'], [ROOM], true])
+    const {length} = save.mock.calls
+    await settle()
+    expect(save).toHaveBeenCalledTimes(length)
+    save.mockRestore()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await settle()
+    expect(told().map(({id}) => id)).toEqual(['one', 'two'])
+  })
+
+  it('isn’t named in the account if it never got there and the browser lost it here, and the others keep the one before', async () => {
+    const {phone, tablet} = await sharing()
+    const {own} = await phone.open()
+    vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(new Error('The connection was lost.'))
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    phone.kept.clear()
+    const again = await phone.open()
+    again.own.setRooms('one', [ROOM])
+    await settle()
+    expect(account.server.lists.at(-1)!.items.map(({hash}) => hash)).toEqual([await hashOf('code')])
+    expect((await tablet.open()).runs()).toEqual(['code'])
+  })
+
+  it('moves into a conversation in one step also on the others, however long its file takes', async () => {
+    const {phone} = await sharing()
+    const {own, extensions} = await phone.open()
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    account.server.inRoom.set('$1', LONG)
+    const upload = Promise.withResolvers<void>()
+    account.server.uploading = upload.promise
+    const before = account.server.lists.length
+    extensions.follow(ROOM, [poll])
+    await own.ofRooms.turnOn(ROOM, poll, LONG, {insteadOf: {id: 'one', hash: shownIn({own}).hash}})
+    const told = () => account.server.lists.slice(before).map(list => list!.items)
+    await vi.waitFor(() => expect(told().length).toBeGreaterThan(0))
+    upload.resolve()
+    await settle()
+    for (const items of told()) expect([items.find(({id}) => id === 'one')!.removed, items.some(each => each.carried && isOn(each))]).toEqual([true, true])
+    expect(told().at(-1)!.find(({carried}) => carried)!.at).not.toBe('')
+  })
+
+  it('is given up if it hangs, and the next one goes', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const {own} = await account.createDevice().open()
+    const save = vi.spyOn(account.chat.ownExtensions, 'save').mockReturnValueOnce(new Promise(() => {}))
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await own.put({...put(`${LONG}2`), name: 'Longer'}, 'two')
+    const pass = async () => {
+      for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve))
+    }
+    await pass()
+    expect([save.mock.calls.length, account.server.lists.at(-1)]).toEqual([1, null])
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await pass()
+    expect(account.server.lists.at(-1)!.items.map(({id}) => id)).toContain('two')
+  })
+
+  it('isn’t uploaded again while nobody knows whether the server still has it', async () => {
+    const {phone} = await sharing()
+    const {own} = await phone.open()
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    const isKept = vi.spyOn(account.chat.ownExtensions, 'isKept').mockRejectedValue(new Error('The server doesn’t answer.'))
+    const save = vi.spyOn(account.chat.ownExtensions, 'save')
+    await phone.open()
+    expect([isKept.mock.calls.length > 0, save.mock.calls]).toEqual([true, []])
+  })
+
+  it('starts from the device’s own copy before anybody asks the server about it', async () => {
+    const {phone} = await sharing()
+    await (await phone.open()).own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    const ran: string[][] = []
+    const there = vi.spyOn(account.chat.ownExtensions, 'isKept').mockImplementation(() => new Promise(() => {}))
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const opening = phone.open()
+    await vi.waitFor(() => expect(there).toHaveBeenCalled())
+    ran.push([...phone.ran].filter(source => source === LONG))
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await opening
+    expect(ran).toEqual([[LONG]])
+  })
+
+  it('doesn’t come between an off and the other devices while it’s being fetched', async () => {
+    const {phone} = await sharing()
+    const {own} = await phone.open()
+    await own.put(put('second'), 'two')
+    await settle()
+    // Another device's new version of the first.
+    const list = account.server.lists.at(-1)!
+    const fetched = Promise.withResolvers<string>()
+    vi.spyOn(account.chat.ownExtensions, 'load').mockReturnValue(fetched.promise)
+    const hash = await hashOf(LONG)
+    account.server.lists.push({...list, revision: list.revision + 1, items: list.items.map(each => (each.id === 'one' ? {...each, hash, at: 'new', changes: each.changes + 1} : each))})
+    const telling = account.tell()
+    await vi.waitFor(() => expect(account.chat.ownExtensions.load).toHaveBeenCalled())
+    own.turnOff('two')
+    await vi.waitFor(() => expect(isOn(account.server.lists.at(-1)!.items.find(({id}) => id === 'two')!)).toBe(false))
+    account.server.code.set('new', LONG)
+    fetched.resolve(LONG)
+    await telling
+    expect(own.state('one').kind).toBe('on')
+  })
+
+  it('leaves nothing behind if the person signs out while it’s on its way', async () => {
+    const device = account.createDevice()
+    const {own} = await device.open()
+    const upload = Promise.withResolvers<void>()
+    account.server.uploading = upload.promise
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await vi.waitFor(() => expect([...device.stored.values()].join()).toContain('leftOver'))
+    account.close()
+    await forgetExtensions()
+    upload.resolve()
+    await settle()
+    expect([[...device.stored.keys()], device.kept.size, account.server.lists]).toEqual([[], 0, [null]])
+  })
+
+  it('of a conversation that was refused takes no room in the account', async () => {
+    account.server.inRoom.set('$1', LONG)
+    const {extensions} = await account.createDevice().open()
+    extensions.follow(ROOM, [poll])
+    extensions.turnOff(ROOM, poll)
+    await settle()
+    expect(places()).toEqual([])
+  })
 })

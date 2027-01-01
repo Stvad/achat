@@ -1,19 +1,23 @@
 import type {CameVersion, ChatApi, OwnExtension} from './api'
+import {addressOf, createCodeFiles, fitsInEvent, parseCodeFile} from './codeFiles'
 import type {ChatCore} from './core'
 import {hashOf} from './hash'
+import {fieldsOf} from './raw'
+import {askSealed, saveSealed} from './sealed'
 import {createSealedList} from './sealedList'
+import {checkReadable} from '../../shared/codeFile'
 
 const LIST = 'dev.achat.extensions'
 /** One for each, because an event may have 64 KB. The server sees these names. */
+const LOCKED = 'Enter your recovery key first, in Settings under “Recovery”.'
 const codeAt = (at: string) => `dev.achat.extension.${at}`
-/** Encrypting makes it a third longer. */
-const MOST_BYTES = 45_000
-
-/** Throws if it wouldn't fit. To be asked first, because the account hears of it only later. */
+/** Throws if it couldn't be saved. To be asked first, because the account hears of it only later. */
 export const checkLength = (content: string | readonly OwnExtension[]): void => {
-  const length = new TextEncoder().encode(JSON.stringify({content})).length
-  if (length > MOST_BYTES) throw new Error(typeof content !== 'string' ? 'You have too many extensions to save another one.' : `This is too long to save: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+  if (typeof content === 'string') checkReadable(content)
+  else if (!fitsInEvent({content})) throw new Error('You have too many extensions to save another one.')
 }
+/** Whether code is kept as a file. Files can get lost, so of a long one that a room carries, the account has a copy of its own. */
+export const isLong = (source: string): boolean => !fitsInEvent({source})
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
@@ -69,20 +73,40 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   const {account} = core.engine.rpc
   const saved = createSealedList<OwnExtension>(core, {
     type: LIST, field: 'extensions', parseItem, inOrder: (a, b) => (a.id < b.id ? -1 : 1), merges: true,
-    locked: 'Enter your recovery key first, in Settings under “Recovery”.',
+    locked: LOCKED,
   })
+  const files = createCodeFiles(core.engine)
+  /** What the entry has: the code, or the file that it's in. Null if it's about other code, or none. */
+  const entry = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>) => {
+    const {state, content, can_seal} = await askSealed(account, codeAt(at))
+    if (state === 'locked' || !can_seal) throw new Error(LOCKED) // it may be there
+    const {source, file} = fieldsOf(state === 'sealed' ? content : null)
+    if (isText(source)) return await hashOf(source) === hash ? {source} : null
+    const kept = parseCodeFile(file)
+    return kept?.hash === hash ? {file: kept} : null
+  }
   return {
     list: saved.whole,
     update: saved.update,
-    load: async ({at, hash}) => {
-      const {state, content} = await account.sealedData({event_type: codeAt(at)})
-      const source = state === 'sealed' && (content as {source?: unknown} | null)?.source
-      if (!isText(source) || await hashOf(source) !== hash) throw new Error('Its code hasn’t arrived on this device yet.')
-      return source
+    load: async from => {
+      const kept = await entry(from)
+      if (!kept) throw new Error('Its code hasn’t arrived on this device yet.')
+      return kept.file ? files.load(kept.file) : kept.source
+    },
+    isKept: async from => {
+      const kept = await entry(from)
+      // Not knowing isn't a no, or each start without a good connection would upload it again.
+      return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
     save: async (at, source) => {
       checkLength(source)
-      await account.setSealedData({event_type: codeAt(at), content: {source}})
+      const place = codeAt(at)
+      let asked = await askSealed(account, place)
+      if (!isLong(source)) return saveSealed(account, place, {source}, asked, LOCKED)
+      if (!asked.can_seal) throw new Error(LOCKED) // before minutes of uploading
+      const file = await files.keep(source, true)
+      asked = await askSealed(account, place)
+      await saveSealed(account, place, {file}, asked, LOCKED)
     },
     forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,

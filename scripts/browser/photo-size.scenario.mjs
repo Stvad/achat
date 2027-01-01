@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {exif} from '../../src/chat/photos.testing.ts'
 import {chooseFiles, decrypted, openRoom, openSettings, until} from './fixture.mjs'
 
+export const everyFewHours = 'that a photo goes without its place, in any size, has fast tests (attachments.test.ts, placeInFile.test.ts)'
+
 /** As a phone writes it, on its side: 4032 by 3024, with a corner of each colour and noise in between. Shown, red is at the top right. */
 const fromCamera = async page => {
   const base64 = await page.evaluate(async () => {

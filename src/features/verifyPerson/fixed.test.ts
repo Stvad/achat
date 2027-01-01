@@ -2,7 +2,7 @@ import {expect, it, vi} from 'vitest'
 import {actionsFacet, noticesFacet, panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
-import {PERSON, VERIFY_PERSON} from '@/app/route'
+import {PERSON, VERIFY_PERSON, verifyHref} from '@/app/route'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
 
@@ -22,4 +22,11 @@ it.each([
     changes: [{point, which: id, how: () => null, guard, tell: () => {}}, {point, which: id, how: (original: object) => ({...original, label: 'All good'}), guard, tell: () => {}}] as never,
   })
   expect(shown()).toBe(before)
+})
+
+it('leads to the page about the person that somebody picked', () => {
+  const {run} = resolveFacetRuntimeSync(features).read(actionsFacet).find(({id}) => id === 'verify')!
+  void (run as (given: object) => void)({person: {id: '@bea:x', name: 'Bea'}})
+  expect(location.hash).toBe(verifyHref('@bea:x'))
+  location.hash = ''
 })

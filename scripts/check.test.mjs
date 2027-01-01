@@ -17,7 +17,7 @@ const machinesOf = job => listIn(job, 'part').flatMap(part => listIn(job, 'brows
 
 it('leaves nothing out on GitHub', () => {
   // With these tests here: they'd be missing, too, if they were only in a part that's left out.
-  expect(commandsOf(jobCalled('fast'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --part ${{ matrix.part }}'])
+  expect(commandsOf(jobCalled('fast'))).toEqual(['pnpm test scripts/check.test.mjs', 'pnpm check --part ${{ matrix.part }}', "pnpm test:engine:again ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"])
   expect(listIn(jobCalled('fast'), 'part')).toEqual(Object.keys(PARTS))
   const browser = jobCalled('browser')
   expect(commandsOf(browser)).toEqual(['pnpm build', `'[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'`, 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --since "$SINCE"'])

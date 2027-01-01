@@ -1,9 +1,8 @@
 import type {ChatCore} from './core'
-import {within} from './until'
+import {askSealed, saveSealed} from './sealed'
 
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
-const ANSWER_MS = 15_000
 /** How long it waits after a question that failed: twice as long each time, up to the longest. */
 const [AGAIN_MS, LONGEST_MS] = [2_000, 60_000]
 /** The same while syncing doesn't work. It asks anyway as soon as that does. */
@@ -89,7 +88,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
    *  The engine can wait for minutes, as after sleep, and every later change waits for this one. Saving has no such limit, because nobody could say then whether it worked. */
   const ask = async (peek: (copy: Answer) => void = () => {}): Promise<Answer> => {
     const before = copiesGiven
-    const answer = await within(ANSWER_MS, account.sealedData({event_type: TYPE}), 'The server doesn’t answer. Try again in a moment.')
+    const answer = await askSealed(account, TYPE)
     // Also if the copy was for another question at the same time: nobody can tell which one got it.
     if (copiesGiven === before) return answer
     peek(answer)
@@ -101,16 +100,16 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     ;[known, isCopy] = [copy, true]
     void core.changed()
   }
-  const fromServer = async (tellIfLocked: (isLocked: boolean) => void): Promise<SealedList<Item> | null | undefined> => {
+  const fromServer = async (tellIfLocked: (isLocked: boolean) => void): Promise<{synced: SealedList<Item> | null | undefined; can_seal: boolean}> => {
     const {state, content, can_seal} = await ask(copy => {
       tellIfLocked(copy.state === 'locked')
       showCopy(copy)
     })
     tellIfLocked(state === 'locked' || !can_seal)
-    if (state === 'sealed') return parse(content)
+    if (state === 'sealed') return {synced: parse(content), can_seal}
     // One that isn't encrypted didn't come from achat. The server may have made it up.
     // And none at all counts only with a connection that works.
-    return state === 'plain' && can_seal && await isLive() ? null : undefined
+    return {synced: state === 'plain' && can_seal && await isLive() ? null : undefined, can_seal}
   }
   const askAgainLater = () => {
     clearTimeout(timer)
@@ -123,7 +122,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
     let isLocked = false
     needsKey = false
     try {
-      const synced = await fromServer(is => { isLocked = is })
+      const {synced, can_seal} = await fromServer(is => { isLocked = is })
       const isNews = merges && synced && synced.write !== before && !written.has(synced.write)
       if (own && synced && (isNews || synced.revision >= own.revision)) own = null
       const now = synced === undefined ? undefined : own ?? synced
@@ -132,7 +131,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
         ;[known, isCopy, failures] = [now, false, 0]
         void core.changed()
       }
-      return {now, synced}
+      return {now, synced, can_seal}
     } catch (error) {
       if (mine === reads) failures++
       throw error
@@ -182,7 +181,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   const update = (make: (now: SealedList<Item> | null) => SealedList<Item> | null): Promise<void> =>
     inTurn(async () => {
       if (!(await connected())) throw new Error(OFFLINE)
-      const {now, synced} = await read()
+      const {now, synced, can_seal} = await read()
       if (now === undefined) throw new Error(locked)
       const made = make(now)
       if (!made) return
@@ -192,7 +191,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
         before = synced?.write
         written.add(next.write)
       }
-      await account.setSealedData({event_type: TYPE, content: {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}})
+      await saveSealed(account, TYPE, {id: next.id, revision: next.revision, ...(merges && {write: next.write}), [field]: next.items}, {can_seal}, locked)
       own = known = next
       void core.changed()
       void refresh()

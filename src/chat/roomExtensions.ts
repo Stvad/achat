@@ -1,7 +1,9 @@
 import type {CoreEvent, RoomListItemView} from '@/engine/generated/protocol'
+import {checkReadable} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
-import type {ChatApi, RoomExtension} from './api'
-import {fields, isClosed, type ChatCore} from './core'
+import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
+import {createCodeFiles, fitsInEvent, parseCodeFile, type CodeFile} from './codeFiles'
+import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {hasState, inDiffs} from './diffs'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
@@ -12,8 +14,6 @@ import {trustIssueIn} from './trust'
 const POINTER = 'dev.achat.room.extension'
 /** In the message that has the code. Other apps show the message's text, which says what it is. */
 const FIELD = 'dev.achat.extension'
-/** An event may have 64 KB, and encrypting makes it a third longer. */
-const MOST_BYTES = 45_000
 const TRY_AGAIN_MS = 30_000
 /** The server gives all of a room's state, so not for each message there. */
 const NOW_AND_THEN_MS = 60_000
@@ -30,8 +30,11 @@ const toExtensions = (state: readonly unknown[]): RoomExtension[] => state.flatM
   return type === POINTER && isId(id) && isText(sender) && isText(eventId) ? [{id, eventId, addedBy: sender}] : []
 }).sort((a, b) => (a.id < b.id ? -1 : 1))
 
-/** The server says what a room carries and which message has which id. So a new version names the one before by this. */
-const versionOf = (id: string | null, source: string, after: string | null) => hashOf(JSON.stringify([id, source, after]))
+/** What the message has: the code itself, or the file that it's in, and what it's called. */
+type InMessage = {source: string; file?: undefined} | {file: CodeFile; name: string; source?: undefined}
+/** The server says what a room carries and which message has which id. So a new version names the one before by this. Of a file it takes the
+ *  hash, so a version can be told without fetching it, also once it's lost. */
+const versionOf = (id: string | null, {source, file}: InMessage, after: string | null) => hashOf(JSON.stringify([id, file ? {hash: file.hash} : source, after]))
 
 /** What other apps show of the message. */
 const bodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
@@ -155,23 +158,28 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return !isClosed(core, roomId) && (events[isEncrypted ? 'm.room.encrypted' : 'm.room.message'] ?? events_default) <= users_default
   }
 
-  const load: ChatApi['roomExtensions']['load'] = async (roomId, {id: asked, eventId, addedBy}) => {
+  const files = createCodeFiles(engine)
+  const messageOf = async (roomId: string, {id: asked, eventId, addedBy}: RoomExtension): Promise<{about: ExtensionAbout; content: Record<string, unknown>; code: InMessage}> => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; after?: unknown; afterId?: unknown} | undefined>}
-    const {id: itsId, source, after: before, afterId} = content?.[FIELD] ?? {}
-    if (!isText(sender) || !isText(source)) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
+    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown} | undefined>}
+    const {id: itsId, source, file: given, name, after: before, afterId} = content?.[FIELD] ?? {}
+    const file = parseCodeFile(given)
+    const code = isText(source) ? {source} : file && isText(name) ? {file, name} : null
+    if (!isText(sender) || !code) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
     const [id, after] = [itsId, before].map(value => (isText(value) ? value : null))
     const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
     const find = (id: string) => there.find(person => person.id === id)
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
-    return {
-      source, version: await versionOf(id, source, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, isAsWritten: isAsWritten(content!, source), writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+    const about = {
+      name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
     }
+    return {about, content: content!, code}
   }
+  const look: ChatApi['roomExtensions']['look'] = async (roomId, extension) => (await messageOf(roomId, extension)).about
 
   return {
     mayChange: async roomId => {
@@ -204,19 +212,26 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       refresh(roomId)
     },
     current,
-    load,
+    look,
+    load: async (roomId, extension) => {
+      const {about, content, code} = await messageOf(roomId, extension)
+      const source = code.file ? await files.load(code.file) : code.source
+      checkReadable(source)
+      if (code.file && readClaims(source).name !== code.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
+      return {...about, source, isAsWritten: isAsWritten(content, source)}
+    },
     put: async (roomId, {name, source}, replacing, seen) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
       const isNew = !before
-      const after = before && await load(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
-      const content = {
-        msgtype: 'm.notice', [FIELD]: {id, source, ...(after && {after, afterId: before!.eventId})},
+      const after = before && await look(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
+      const contentWith = (code: InMessage) => ({
+        msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
         body: bodyOf(name, isNew),
-      }
-      const length = new TextEncoder().encode(JSON.stringify(content)).length
-      if (length > MOST_BYTES) throw new Error(`This is too long to send as a message: ${Math.ceil(length / 1000)} KB, and ${MOST_BYTES / 1000} KB is the most.`)
+      })
+      const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId)), name}
+      const content = contentWith(code)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
       const isOvertaken = () => new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
@@ -224,7 +239,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       await point(roomId, id, sent)
       if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()
       if (!replacing) unfinished.delete(adding)
-      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, source, after ?? null)}
+      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, code, after ?? null)}
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

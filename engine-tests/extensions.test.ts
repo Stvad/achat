@@ -14,7 +14,9 @@ const workshop = async () => {
   const {alice, bob, friend, open} = all
   const {room_id: room} = await bob.createRoom({name: 'Workshop', invite: [alice.getUserId()!], initial_state: [encryption]})
   await alice.joinRoom(room)
-  const [achat, his] = await Promise.all([open(), deviceOf(friend).open()])
+  const his = await deviceOf(friend).open()
+  await his.untilItHears()
+  const achat = await open()
   await his.untilItHas(room)
   await untilItKnows(his, achat)
   const hers = extend(achat)
