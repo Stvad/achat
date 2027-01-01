@@ -2,70 +2,62 @@
 // messages the engine hasn't stored (src/engine/onlineAsks.ts).
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
+import {answerOf} from './databases.ts'
+import {post} from './shared.ts'
 
-it('leaves a key on the server until the engine has stored it, however often achat opens meanwhile', async () => {
-  const {alice, bob, homeserver, roomId, open, phone} = await people()
-  const {databases, network} = phone
-  /** Up to where the engine has stored what came. */
-  const stored = async () => {
-    const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error!)
-    })
-    const name = (await databases.databases()).find(one => one.name!.endsWith('::matrix-sdk-crypto'))?.name
-    if (!name) return 0
-    const database = await answer(databases.open(name))
-    const position = await answer(database.transaction('core').objectStore('core').get('next_batch_token') as IDBRequest<string | undefined>)
-    database.close()
-    return position ? Number(JSON.parse(atob(position))) : 0
-  }
-  const wrong: string[] = []
-  let [isBroken, asked, tries] = [false, 0, 0]
-  network.between = async (request, send) => {
-    const {pathname, searchParams} = new URL(request.url)
-    // A lost key could come from the backup, and nobody would notice.
-    if (pathname.includes('/room_keys/keys')) return Response.json({errcode: 'M_NOT_FOUND', error: 'No keys'}, {status: 404})
-    if (!pathname.endsWith('/sync')) return send(request)
-    if (searchParams.has('since')) wrong.push(`${pathname} from ${searchParams.get('since')}`)
-    const {extensions} = JSON.parse(await request.clone().text() || '{}') as {extensions?: {to_device?: {since?: string}}}
-    const since = extensions?.to_device?.since
-    if (since) {
-      asked++
-      const now = await stored()
-      if (!(Number(since) <= now)) wrong.push(`the engine, from ${since} with ${now} stored`)
-    }
-    if (!isBroken || request.method === 'GET') return send(request) // only the engine's own is broken: an older one could delete keys
-    tries++
-    return Response.json({}, {status: 502})
-  }
+/** Up to where the engine has stored what came for this device. */
+const storedOn = async (databases: IDBFactory) => {
+  const {name} = (await databases.databases()).find(({name}) => name!.endsWith('::matrix-sdk-crypto')) ?? {}
+  if (!name) return 0
+  const database = await answerOf(databases.open(name))
+  const position = await answerOf<string | undefined>(database.transaction('core').objectStore('core').get('next_batch_token'))
+  database.close()
+  return position ? Number(JSON.parse(atob(position))) : 0
+}
+
+it('leaves a key on the server until the engine has stored it, however often achat is opened before that', async () => {
+  const {bob, roomId, homeserver, phone, open} = await people()
+  const first = await open()
+  await first.untilBobKnowsIt()
+  const token = await first.engine.rpc.session.accessToken()
+  await first.untilItHas(roomId)
+  await soon(async () => expect(await storedOn(phone.databases)).toBeGreaterThan(0))
+  await first.stop()
+  /** With a key of its own. */
   const say = async (body: string) => {
-    await bob.getCrypto()!.forceDiscardSession(roomId) // so that it has a key of its own
+    await bob.getCrypto()!.forceDiscardSession(roomId)
     await bob.sendTextMessage(roomId, body)
   }
-
-  const first = await open()
-  await Promise.all([first.untilItHas(roomId), first.untilBobKnowsIt()])
-  const token = await first.engine.rpc.session.accessToken()
-  const reads = (achat: typeof first, text: string) => soon(() => expect(achat.chat.messages(roomId).map(({body}) => body)).toContain(text))
-  await say('the first')
-  await reads(first, 'the first')
-  await first.stop()
-  alice.stopClient() // or she could pass keys on
-
-  /** What waits on the server for this device. Asking from where the engine is deletes only what that has. */
+  /** What waits for this device on the server and isn't stored here. Asking from there deletes only what is. */
   const waiting = async () => {
-    const answer = await fetch(`${homeserver}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0`, {
-      method: 'POST', headers: {'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json'},
-      body: JSON.stringify({conn_id: 'test', extensions: {to_device: {enabled: true, since: String(await stored())}}}),
-    })
-    const {extensions} = await answer.json() as {extensions: {to_device: {events: object[]}}}
-    return extensions.to_device.events.map(event => JSON.stringify(event))
+    const extensions = {to_device: {enabled: true, since: String(await storedOn(phone.databases))}}
+    const got = await (await post(`${homeserver}/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?timeout=0`, token, {conn_id: 'test', extensions})).json()
+    return (got as {extensions: {to_device: {events: unknown[]}}}).extensions.to_device.events.map(event => JSON.stringify(event))
   }
   await say('while achat was closed')
   const before = await waiting()
-  expect(before).not.toEqual([])
-  isBroken = true
-  for (const more of ['more comes meanwhile', null]) {
+  expect(before.length).toBeGreaterThan(0)
+
+  const wrong: string[] = []
+  let [checked, tries, isBroken] = [0, 0, true]
+  phone.network.between = async (request, send) => {
+    const {pathname, searchParams} = new URL(request.url)
+    if (!pathname.endsWith('/sync')) return send(request)
+    if (request.method === 'GET') {
+      if (searchParams.has('since')) wrong.push(`${pathname} from ${searchParams.get('since')}`)
+      return send(request)
+    }
+    const {since} = (await request.clone().json() as {extensions?: {to_device?: {since?: string}}}).extensions?.to_device ?? {}
+    if (since) {
+      checked++
+      const stored = await storedOn(phone.databases)
+      if (!(Number(since) <= stored)) wrong.push(`the engine, from ${since} with ${stored} stored`)
+    }
+    if (!isBroken) return send(request)
+    tries++
+    return Response.json({}, {status: 502})
+  }
+  for (const more of ['more comes meanwhile', '']) {
     tries = 0
     const {untilItHas, cutOff} = await open()
     await untilItHas(roomId)
@@ -74,13 +66,13 @@ it('leaves a key on the server until the engine has stored it, however often ach
     if (more) await say(more)
   }
   const after = await waiting()
-  expect(after, 'the server still has them all, whatever else has come').toEqual(expect.arrayContaining(before))
+  expect(after).toEqual(expect.arrayContaining(before))
   expect(after.length).toBeGreaterThan(before.length)
   isBroken = false
-  const last = await open()
-  await last.untilItHas(roomId)
-  for (const text of ['while achat was closed', 'more comes meanwhile']) await reads(last, text)
-  expect(asked, 'the engine asks from a position').toBeGreaterThan(3)
+  const {chat, untilItHas} = await open()
+  await untilItHas(roomId)
+  // Without the recovery key, so from what waited.
+  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toEqual(expect.arrayContaining(['while achat was closed', 'more comes meanwhile'])))
+  await soon(() => expect(checked, 'or this tests nothing').toBeGreaterThan(3))
   expect(wrong).toEqual([])
-  expect(await stored(), 'what the engine has stored is a position of the server’s').toBeGreaterThan(0)
 })

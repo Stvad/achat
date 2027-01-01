@@ -30,3 +30,15 @@ it.each([true, undefined])('offers to ask again only once that takes long: %s', 
   expect([...page.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(isSlow ? ['Ask again', 'Cancel'] : ['Cancel'])
   await act(async () => root.unmount())
 })
+
+it('asks the others only when told to, and calls it off however it’s left', async () => {
+  const page = document.createElement('div')
+  const root = createRoot(page)
+  const [join, stop] = [vi.fn(async () => {}), vi.fn()]
+  await act(async () => root.render(<AppProvider chat={standIn({verification: {current: () => null, isKeyless: () => false, join, stop}})} runtime={resolveFacetRuntimeSync([])}><AnotherDevice /></AppProvider>))
+  expect(join).not.toHaveBeenCalled()
+  await act(async () => page.querySelector('button')!.click())
+  expect([join, stop].map(({mock}) => mock.calls.length)).toEqual([1, 0])
+  await act(async () => root.unmount())
+  expect(stop).toHaveBeenCalledOnce()
+})

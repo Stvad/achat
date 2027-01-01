@@ -15,9 +15,20 @@ export const {noteHere, notingRequests, startTimeline} = timeline as {
   startTimeline(): {note: Note; during<T>(work: () => T): T; read(): string}
 }
 
+interface Keys {identity: string | undefined; backup: string | undefined; recoveryKey: string | undefined}
+export const {FOREIGN_BACKUP, keysOnServer, register, seesAsVerified, verificationStep} = newcomer as {
+  FOREIGN_BACKUP: object
+  keysOnServer(homeserver: string, id: string, token: string | null): Promise<Keys>
+  register(homeserver: string, user: string): Promise<{user: string; id: string}>
+  /** By what that app has heard by itself. */
+  seesAsVerified(client: MatrixClient, id: string, deviceId: string): Promise<boolean>
+  /** Which message of a comparison a request sends from device to device, such as `mac`, if it's one. */
+  verificationStep(url: string): string | undefined
+}
+
 interface People {me: string; friend: string; alice: MatrixClient; bob: MatrixClient; recoveryKey: string; friendsRecoveryKey: string; roomId: string}
 export interface EncryptedFile {url: string; key: JsonWebKey; iv: string}
-export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
+export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, plainText, post, receiptsIn, sendInThread, setUpPeople, setUpRecovery, until, untilHeard, untilKnowsDevice, uploadEncrypted, verify} = fixture as {
   PASSWORD: string
   device(homeserver: string, user: string, options?: {register?: boolean; named?: string}): Promise<MatrixClient>
   encryption: {type: string; state_key: string; content: object}
@@ -29,6 +40,7 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   receiptsIn(client: MatrixClient, roomId: string): Promise<Record<string, Record<string, Record<string, {thread_id?: string}>>>>
   sendInThread(client: MatrixClient, roomId: string, threadId: string, body: string): Promise<{event_id: string}>
   setUpPeople(homeserver: string, name: string): Promise<People>
+  setUpRecovery(client: MatrixClient, user: string): Promise<string>
   until<T>(what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
   /** What a message has as its `file`. */
   uploadEncrypted(client: MatrixClient, bytes: Uint8Array): Promise<EncryptedFile>
@@ -38,11 +50,6 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilKnowsDevice(client: MatrixClient, id: string, deviceId: string, ms?: number): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
-}
-export const {FOREIGN_BACKUP, keysOnServer} = newcomer as {
-  /** From another app, which didn't store its key. */
-  FOREIGN_BACKUP: object
-  keysOnServer(homeserver: string, id: string, token: string): Promise<{identity?: string; backup?: string; recoveryKey?: string}>
 }
 
 /** Ten at a time: with more, the homeserver that all tests share stops taking connections for a while. */

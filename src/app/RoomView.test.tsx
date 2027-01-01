@@ -31,13 +31,19 @@ afterEach(async () => {
 })
 
 const nothing = () => () => {}
+/** The rooms whose people are being watched, for who isn't who was verified any more. */
+const watched: string[] = []
+const watch = (roomId: string) => {
+  watched.push(roomId)
+  return () => { watched.splice(watched.indexOf(roomId), 1) }
+}
 /** One under another, and two under each other, which could never be closed. */
 const PAGES = [['photo', 'list'], ['list'], ['one', 'other'], ['other', 'one']].map(([id, under]) => panelsFacet.of({id, title: `The ${id}`, under, Component: () => null}))
 const extensions = {subscribe: nothing, version: () => 0, follow: nothing} as unknown as Extensions
-const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, argument = null, of: isIn = async () => null, identities = {}}: {threadId?: string | null; panel?: string | null; argument?: string | null; of?: ChatApi['threads']['of']; identities?: Partial<ChatApi['identities']>} = {}) => {
+const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, argument = null, of: isIn = async () => null, isAlone = false}: {isAlone?: boolean; threadId?: string | null; panel?: string | null; argument?: string | null; of?: ChatApi['threads']['of']} = {}) => {
   const room = {id: '!r', name: 'Garden', topic: '', picture: null, personId: null, invited: false, notify: 'all', ...of} as RoomSummary
   const chat = standIn({
-    subscribe: nothing, room: () => room, rooms: () => [room], roomExtensions: {open: nothing, list: () => []}, identities: {watch: nothing, isAloneWith: () => false, of: () => null, ...identities},
+    subscribe: nothing, room: () => room, rooms: () => [room], roomExtensions: {open: nothing, list: () => []}, identities: {watch, isAloneWith: () => isAlone, of: () => ({trust: 'verified', unconfirmed: []})},
     threads: {here: null, of: isIn, in: () => ({...chat})}, people: {watch: nothing, inRoom: async () => [], banned: async () => []},
     roomSettings: {allowed: async () => ({change: false, invite: false, unban: () => false})},
     replaced: {by: () => null, before: () => null},
@@ -52,6 +58,15 @@ const about = () => [...page.querySelectorAll('.room-details .about p')].map(({t
 it('warns in the header of a chat that isn’t encrypted, and leads to what that means', async () => {
   await show({encrypted: false})
   expect(linkWith('Not encrypted', page)).toBe(panelHref('!r', 'about'))
+})
+
+it('watches the people of an open chat, but not of an invitation, where nobody can be written to yet', async () => {
+  await show({invited: true})
+  expect(watched).toEqual([])
+  await show({})
+  expect(watched).toEqual(['!r'])
+  await act(async () => root.render(null))
+  expect(watched).toEqual([])
 })
 
 it('says nothing there when the chat is encrypted', async () => {
@@ -77,25 +92,12 @@ it('keeps signs that look like those for trust out of the name beside it', async
   expect(headers()[0]).not.toContain('🔒')
 })
 
-it('says “Verified” over a chat only if nobody else is in it', async () => {
-  const sign = async (isAlone: boolean) => {
-    await show({encrypted: true, personId: '@bea:x'}, {identities: {isAloneWith: () => isAlone, of: () => ({trust: 'verified', unconfirmed: []})}})
-    return page.querySelector('header .verified-sign')?.getAttribute('aria-label') ?? null
-  }
-  expect(await sign(true)).toBe('Verified')
-  expect(await sign(false)).toBeNull()
-})
-
-it('looks who is there and whether they’re still the same for as long as a chat is open, but not at an invitation', async () => {
-  const stop = vi.fn()
-  const watch = vi.fn(() => stop)
-  await show({invited: true}, {identities: {watch}})
-  expect(watch).not.toHaveBeenCalled()
-  await show({invited: false}, {identities: {watch}})
-  expect(watch.mock.calls).toEqual([['!r']])
-  expect(stop).not.toHaveBeenCalled()
-  await act(async () => root.render(null))
-  expect(stop).toHaveBeenCalledOnce()
+it('has a shield for somebody verified only while nobody else is in the chat', async () => {
+  const shield = () => page.querySelector('header [aria-label=Verified]')
+  await show({encrypted: true, personId: '@bea:x'})
+  expect(shield()).toBeNull()
+  await show({encrypted: true, personId: '@bea:x'}, {isAlone: true})
+  expect(shield()).not.toBeNull()
 })
 
 it('warns in a thread that covers the chat’s own header, too', async () => {
