@@ -12,6 +12,7 @@ it('serves the engine that it’s for, and ends when that is gone', async () => 
     const {promise: freed, resolve: free} = Promise.withResolvers<void>()
     held.set(name, {freed, free})
     await act()
+    free()
   }}})
   vi.stubGlobal('close', () => did.push('ended'))
   const [lifeline, others] = [await holdLifeline(), await holdLifeline()]
