@@ -1360,6 +1360,18 @@ describe('a conversation that’s open on a screen without anybody in front of i
     expect([isOnScreen(20), told.at(-1)], 'the first one that was missed, and only what’s on the screen').toEqual([true, '$27'])
   })
 
+  it('nor what comes into a short one, where all of it is in sight', async () => {
+    await open(lines(3))
+    await wait(THERE_MS)
+    told = []
+    await load(lines(5, [4]))
+    await wait(2000)
+    expect(told).toEqual([])
+    expect(shown(), 'a mention that nobody has seen').toEqual(['@'])
+    await comeBack()
+    expect([told.at(-1), shown()]).toEqual([true, []])
+  })
+
   it('goes on counting what comes while somebody does something now and then', async () => {
     await open(lines(20))
     for (let i = 0; i < 3; i++) {
