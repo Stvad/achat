@@ -4,7 +4,7 @@ import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'nod
 import {tmpdir} from 'node:os'
 import {basename, join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
-import {BySize} from '../vitest.config.ts'
+import {BySize} from '../engine-tests/spread.ts'
 import {partsFor} from './browser/parts.mjs'
 import {ALL, PARTS} from './check.mjs'
 
@@ -52,11 +52,11 @@ it('has all but the browser tests in one part or another, and of what’s split 
   }
 })
 
-it('has each file of the unit tests in one of their pieces', () => {
-  const list = (...args) => spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', ...args], {encoding: 'utf8'}).stdout.trim().split('\n').sort()
+it.each([['test', 'scripts/check.test.mjs', []], ['test:engine', 'spread.test.ts', ['--config', 'engine-tests/vitest.config.ts']]])('has each file of %s in one of its pieces', (task, one, config) => {
+  const list = (...args) => spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', ...config, ...args], {encoding: 'utf8'}).stdout.trim().split('\n').sort()
   const all = list()
-  expect(all).toContain('scripts/check.test.mjs')
-  expect(Object.values(PARTS).flat().filter(([name]) => name === 'test').flatMap(([, ...args]) => list(...args)).sort()).toEqual(all)
+  expect(all).toContainEqual(expect.stringMatching(new RegExp(`(^|/)${one}$`)))
+  expect(Object.values(PARTS).flat().filter(([name]) => name === task).flatMap(([, ...args]) => list(...args)).sort()).toEqual(all)
 })
 
 it('deals them out by size, in whatever order a machine finds them', async () => {
