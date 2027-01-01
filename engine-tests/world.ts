@@ -71,7 +71,9 @@ export const createDevice = (bundles: Bundles) => {
       mine.forEach(one => underWay.add(one))
       // Also for one that's held back until there's another connection.
       const over = AbortSignal.any([request.signal, connection.signal, ended.signal])
-      const broken = new Promise<never>((_, reject) => over.addEventListener('abort', () => reject(over.reason as Error)))
+      const broken = Promise.withResolvers<never>()
+      const breakOff = () => broken.reject(over.reason as Error)
+      over.addEventListener('abort', breakOff)
       const {method, url} = request
       let held: ReturnType<typeof setTimeout> | undefined
       /** For what a test does between achat and the server. */
@@ -100,9 +102,10 @@ export const createDevice = (bundles: Bundles) => {
       }
       try {
         over.throwIfAborted()
-        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken])
+        const answer = await Promise.race([network.between ? network.between(request, send) : send(request), broken.promise])
         return answer.url ? answer : Object.defineProperty(answer, 'url', {value: request.url}) // one that a test made, and the engine crashes without an address
       } finally {
+        over.removeEventListener('abort', breakOff) // Node keeps a signal that somebody listens to, and with it this whole world
         clearTimeout(held)
         mine.forEach(one => underWay.delete(one))
       }
