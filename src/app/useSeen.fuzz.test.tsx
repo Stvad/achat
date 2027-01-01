@@ -114,8 +114,9 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
     /** Those that came while nobody could look, or while nothing arrived, and that nobody has scrolled past since. */
     let owed: number[] = []
-    /** Those that came while only a page lay over the chat. It still follows its end then (#968), and they stay new. */
-    const underPage = new Set<number>()
+    /** The view may have gone past these, and they stay new: those that came while only a page lay over the chat, because it still follows its
+     *  end then (#968), and those missed before somebody touched it, because that keeps the view where it is. */
+    const mayBeAbove = new Set<number>()
     let isLive = isLiveAtFirst
     /** Somebody has only looked on since it opened. */
     let isUntouched = true
@@ -128,7 +129,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       said.push(...kinds.slice(0, MOST - from))
       const theirs = said.slice(from).flatMap(({mine}, i) => (mine ? [] : [from + i]))
       if (visible !== 'visible' || !isLive || isCovered) owed.push(...theirs)
-      if (visible === 'visible' && isLive && isCovered) theirs.forEach(n => underPage.add(n))
+      if (visible === 'visible' && isLive && isCovered) theirs.forEach(n => mayBeAbove.add(n))
     }
     /** What a jump has led past, and that nobody has scrolled through since. */
     const jumpedOver = new Set<number>()
@@ -286,6 +287,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       } else if (now.act === 'fill') await fill(now.isDrawn)
       else if (now.act === 'arrived') await arrive()
       else if (now.act === 'touch') {
+        owed.forEach(n => mayBeAbove.add(n))
         still = {shown: shown(), until: Date.now() + 1000}
         await act(async () => void timeline().dispatchEvent(new Event('pointerdown', {bubbles: true})))
       } else if (now.act === 'letGo') {
@@ -407,7 +409,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     await calm()
     look()
     const above = rows().filter(row => topOf(row) + HEIGHT <= timeline().scrollTop).map(numberOf)
-    expect(unseen().filter(n => above.includes(n) && !underPage.has(n)), 'the view hasn’t gone past what was missed').toEqual([])
+    expect(unseen().filter(n => above.includes(n) && !mayBeAbove.has(n)), 'the view hasn’t gone past what was missed').toEqual([])
     const wasUnread = above.filter(n => n < before.length && isNew(n) && !seen.has(n))
     if (isUntouched) expect(wasUnread, 'nor past what was unread when it opened').toEqual([])
     await scrollTo(timeline().scrollTop) // if it couldn't find out where to open, it waits for somebody to do something
@@ -477,6 +479,10 @@ it.each<[string, Story]>([
   ['a page lies over a chat that’s at its end, and more comes than fits on the screen', {
     before: [both], readAtFirst: 0, gap: [0, 0],
     steps: [{act: 'answer', pick: 0, ok: true}, {act: 'wait', ms: 5000}, {act: 'cover', isCovered: true}, {act: 'arrive', kinds: [mention, other, other, other, other, other], isDrawn: true}, {act: 'wait', ms: 5000}, {act: 'cover', isCovered: false}, {act: 'wait', ms: 5000}],
+  }],
+  ['a finger is down after a thread has fallen behind, and what was missing comes in above', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'reconnect', kinds: [], keeps: null, isLiveFirst: false}, {act: 'answer', pick: 0, ok: false}, {act: 'answer', pick: 2, ok: false}, {act: 'missAgain', answers: 0, missing: [mention, both], kinds: [both], finds: 0, isFilled: false}, {act: 'arriveBetween', answers: 1, kinds: [both, mention]}, {act: 'touch'}],
   }],
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
