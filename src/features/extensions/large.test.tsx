@@ -139,8 +139,10 @@ it('copies characters that can’t be seen as they are, and not their names', as
 })
 
 it('lets long code scroll by itself, so that what comes after it stays in reach', async () => {
-  await draw(<Code source={'x()\n'.repeat(1_200_000)} />)
+  const source = Array.from({length: 1_200_000}, (_, i) => `${i}\n`).join('')
+  await draw(<Code source={source} />)
   const boxes = [...page.querySelectorAll('pre')]
+  expect(boxes.map(({textContent}) => textContent).join('') === source, 'all of it is there, each line once').toBe(true)
   expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box drawn-later', 0]))
   expect(page.textContent).toContain('A screen reader reads only what’s in sight there')
   expect(page.textContent).toContain('Part 3 of 3')

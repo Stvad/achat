@@ -8,7 +8,7 @@ import {createExtensions} from '@/app/extensions/running'
 import {roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {Identity, Message, TrustIssue} from '@/chat/api'
+import type {Fetching, Identity, Message, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -29,7 +29,7 @@ let encrypted: boolean
 let trust: Identity['trust'] | null
 let isOffline = false
 /** What a message with a file brings. */
-let file: {name: string; hash: string; load: () => Promise<string>; trustIssue?: TrustIssue | null} | null = null
+let file: {name: string; hash: string; load: (following: Fetching) => Promise<string>; trustIssue?: TrustIssue | null} | null = null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 /** Until what it does is done: a button can't be pressed meanwhile. */
@@ -78,7 +78,7 @@ const showMessage = async (body: string, over: Partial<Message> = {}) => {
     extensionFiles: {in: async ({eventId}: Message) => {
       if (isOffline) throw new Error('offline')
       return eventId === '$file' && file ? {name: file.name, hash: file.hash} : null
-    }, load: async () => ({source: await file!.load(), trustIssue: file!.trustIssue ?? null})},
+    }, load: async (_: Message, following: Fetching) => ({source: await file!.load(following), trustIssue: file!.trustIssue ?? null})},
   })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body, ...over} as Message
   const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
@@ -457,7 +457,7 @@ describe('a new version', () => {
 describe('code in a file', () => {
   const words = () => page.querySelector('.extension-version')?.textContent ?? null
   const inFile = {kind: 'm.file', eventId: '$file', caption: '│ Here it is\n@ann:x asked for this extension.', senderName: 'Ann', senderId: '@ann:x', sentAt: 10} as const
-  const brings = async (code: string, load = async () => code) => { file = {name: 'Quiet', hash: await hashOf(code), load} }
+  const brings = async (code: string, load: (following: Fetching) => Promise<string> = async () => code) => { file = {name: 'Quiet', hash: await hashOf(code), load} }
   const draw = async (over: Partial<Message> = {}) => {
     await act(async () => root.render(null))
     await showMessage('quiet.js', {...inFile, ...over})
@@ -509,6 +509,21 @@ describe('code in a file', () => {
     expect([words(), location.hash]).toEqual(['Look at this extensionIts code isn’t on the server any more.', ''])
     await press('Look at this extension')
     expect(location.hash).toContain('extensions')
+  })
+
+  it('can be called off while it’s on its way, and leads nowhere then', async () => {
+    let following: Fetching | undefined
+    await brings(CODE, given => {
+      following = given
+      return new Promise(() => {})
+    })
+    await draw()
+    passTime(SECOND_TAP_MS)
+    await act(async () => button('Look at this extension')!.click())
+    await act(async () => following!.onProgress!(12_000_000, 48_000_000))
+    expect(words()).toBe('One moment…12 MB of 48 MBCancel')
+    await press('Cancel')
+    expect([words(), following!.signal!.aborted, location.hash]).toEqual(['Look at this extensionYou called that off.', true, ''])
   })
 
   it('takes nobody away who has gone elsewhere by the time it’s there', async () => {

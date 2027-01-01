@@ -137,6 +137,13 @@ it('puts a page about the room beside the conversation where there’s space, in
   await show({}, {panel: 'photo', threadId: '$t'})
   expect(layout(), 'what doesn’t ask for it covers both').toEqual({covered: [true, true], isBeside: false, isThreadInert: false})
 })
+it('has the conversation in the place of an invitation once the person is in it', async () => {
+  const shown = () => [[...page.querySelectorAll('button')].some(({textContent}) => textContent === 'Accept'), layout().covered.length]
+  await show({invited: true})
+  expect(shown()).toEqual([true, 0])
+  await show({})
+  expect(shown()).toEqual([false, 1])
+})
 it('has lines under the header, but not for an invitation', async () => {
   await show({})
   expect(page.querySelector('.conversation header + p')?.textContent).toBe('a line')
