@@ -28,11 +28,16 @@ const directChat = async (alice: MatrixClient, bob: MatrixClient) => {
 const timesIn = (client: MatrixClient, roomId: string, body: string) => client.getRoom(roomId)!.getLiveTimeline().getEvents().filter(event => event.getContent().body === body).length
 
 it('verifies nobody without the account’s own keys', async () => {
-  const {bob, open} = await people()
+  const {bob, open, phone} = await people()
   const {verifyPerson} = (await open()).chat
+  const sent: string[] = []
+  phone.network.between = (request, send) => {
+    if (isSend(request) || /\/(createRoom|invite)$/.test(request.url)) sent.push(request.url)
+    return send(request)
+  }
   await soon(() => expect(verifyPerson.canVerify()).toBe(false))
   await expect(verifyPerson.start(bob.getUserId()!)).rejects.toThrow('doesn’t have your account’s keys')
-  expect(bob.getRooms()).toHaveLength(1)
+  expect(sent, 'Bob hears nothing of it').toEqual([])
 })
 
 it('verifies each other in a chat of the two, once both have said that the emoji match', async () => {
