@@ -229,6 +229,21 @@ it('opens with the line a little below the edge, also when a notice then comes a
   expect(lineTop()).toBe(40 + TOP_GAP_PX)
 })
 
+it.each([['further down', '$470'], ['further up', '$420']])('goes on from the line to the first unread message when that turns out to be %s, also once a notice above has gone', async (_, first) => {
+  let edge = 40
+  layOut({line: 30, edge: () => edge})
+  ;[missed, firstUnreadId] = [Promise.withResolvers(), '$450']
+  await open()
+  const fromEdge = () => page.querySelector('.unread-line')!.getBoundingClientRect().top - edge
+  expect(fromEdge()).toBe(TOP_GAP_PX)
+  edge = 0
+  await load([...messages])
+  firstUnreadId = first
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe(first)
+  expect(fromEdge()).toBe(TOP_GAP_PX)
+})
+
 it('stays at the message where the line was when that goes further up, for somebody who touched the chat meanwhile, and nothing in between counts as read', async () => {
   vi.useFakeTimers()
   const {rows, topOf} = layOut()

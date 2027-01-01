@@ -17,6 +17,7 @@ vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typ
 const [goTo, goToBottom, goOn, atBottom] = [vi.fn(), vi.fn(), vi.fn(), {current: true}]
 let stopped = false
 const isStopped = () => stopped
+const isSentTo = () => false
 let root: Root
 /** How far the line is above the top of what's on screen. */
 let above = 0
@@ -26,7 +27,7 @@ let shown: boolean[]
 let sureWhileAway: boolean
 const Room = ({drawn = true, jumping = false, failed = false, isAway = false, isHidden = false, isAllDrawn = true}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped}, {jumping, failed, isAway, isHidden, isAllDrawn})
+  opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped, isSentTo}, {jumping, failed, isAway, isHidden, isAllDrawn})
   shown.push(opening.showing)
   if (isAway) sureWhileAway ||= opening.sure
   return <><div ref={scroller}>{drawn && opening.line && <p className="unread-line" />}</div><textarea /></>

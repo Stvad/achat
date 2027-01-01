@@ -116,7 +116,8 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     /** Those that came while nobody could look, or while nothing arrived, and that nobody has scrolled past since. */
     let owed: number[] = []
     /** The view may have gone past these, and they stay new: those that came while only a page lay over the chat, because it still follows its
-     *  end then (#968), and those missed before somebody touched it, because that keeps the view where it is. */
+     *  end then (#968), those missed before somebody touched it, because that keeps the view where it is, and those missed before an answer
+     *  failed that says where to go. */
     const mayBeAbove = new Set<number>()
     /** What came while only a page lay over the chat, and the chat hasn't heard of yet. If it hears of it only when that page is gone, somebody
      *  sees it scroll in. */
@@ -386,6 +387,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         change()
         await draw()
       } else if (now.act === 'answer') {
+        if (!now.ok) owed.forEach(n => mayBeAbove.add(n))
         answer(now.pick, now.ok)
         await settle()
       } else if (now.act === 'cover') {

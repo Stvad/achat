@@ -44,6 +44,8 @@ export const placeIn = (rows: readonly Held[]): Place | undefined => {
   return known && {eventId: known.element.dataset.event!, top: known.top}
 }
 
+/** What the view holds on to when it's sent to a row. The line can move to another message later, and nobody wants to be taken along. */
+const heldFor = (row: HTMLElement) => (row.matches('.unread-line') && row.nextElementSibling instanceof HTMLElement ? row.nextElementSibling : row)
 /** Where the view was sent, until somebody scrolls. */
 interface Goal {
   element: HTMLElement
@@ -245,8 +247,7 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     leaps.current++
     if (isBackThere) stop.current = []
     const gap = typeof where === 'number' ? -Infinity : TOP_GAP_PX // a place may have begun above the edge
-    // The line can move to another message later, and nobody wants to be taken along.
-    const element = row.matches('.unread-line') && row.nextElementSibling instanceof HTMLElement ? row.nextElementSibling : row
+    const element = heldFor(row)
     const below = topOf(element) - topOf(row)
     goal.current = {element, top: top + below, gap: gap + below, height: el.clientHeight, last: lastRow(el)}
     settle()
@@ -257,6 +258,9 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     atBottom.current = true
     settle()
   }, [settle, letGo])
+
+  /** Also when it's further down by now, because a notice above the conversation has gone. */
+  const isSentTo = useCallback((row: HTMLElement) => goal.current?.element === heldFor(row), [])
 
   /** Nothing was missed, or it's below. */
   const goOn = useCallback(() => {
@@ -271,5 +275,5 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     remember()
   }, [isLost, remember])
 
-  return {atBottom, leaps, away, lost, isLost, isStopped, settle, look, onScroll, goTo, goToBottom, goOn, here}
+  return {atBottom, leaps, away, lost, isLost, isStopped, isSentTo, settle, look, onScroll, goTo, goToBottom, goOn, here}
 }
