@@ -6,6 +6,7 @@ import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
+import {pack} from './packed.mjs'
 
 const sha256 = text => createHash('sha256').update(text).digest('hex')
 let folder, server, url, pages, asked
@@ -24,8 +25,11 @@ beforeEach(async () => {
   server = createServer(async (request, response) => {
     const path = request.url.split('?')[0]
     asked.push(`${request.method} ${path}`)
-    const page = typeof pages[path] === 'function' ? await pages[path]() : pages[path]
+    const page = typeof pages[path] === 'function' ? await Promise.try(pages[path]).catch(() => null) : pages[path]
+    if (page === null) return response.writeHead(500).end()
     const deployed = join(folder, 'live', path)
+    // As the Worker does (worker/packed.ts).
+    if (!page && existsSync(`${deployed}.br`)) return response.writeHead(200, {'content-type': 'application/wasm', 'content-encoding': 'br'}).end(readFileSync(`${deployed}.br`))
     const found = page ?? (path.startsWith('/source/') || !existsSync(deployed) ? null : readFileSync(deployed))
     response.writeHead(found === null && path.startsWith('/source/') ? 404 : 200, {'content-type': found === null ? 'text/html' : 'application/octet-stream'})
     response.end(request.method === 'HEAD' ? undefined : found ?? '<html>')
@@ -33,6 +37,7 @@ beforeEach(async () => {
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   url = `http://127.0.0.1:${server.address().port}`
   put('dist/version.txt', 'new\n')
+  put('dist/assets/engine-1.wasm.br', pack(Buffer.from('the engine')))
   put('wrangler.jsonc', '{"name": "achat"}')
   put('worker/migrations/0001_first.sql', 'SELECT 1;')
   put('out/index.js', 'the Worker')
@@ -85,7 +90,7 @@ describe('uploading a release', () => {
     release()
     for (const path of ['.env', '.env.local', '.dev.vars', '.wrangler/deploy/config.json', 'worker/.env', 'out/.env', 'cloudflare.config.ts', 'package.json']) put(path, 'CLOUDFLARE_API_BASE_URL=https://elsewhere.example')
     await expectToSucceed()
-    expect(readFileSync(join(folder, 'given'), 'utf8').trim().split('\n')).toEqual(['./dist/version.txt', './out/index.js', './worker/migrations/0001_first.sql', './wrangler.jsonc'])
+    expect(readFileSync(join(folder, 'given'), 'utf8').trim().split('\n')).toEqual(['./dist/assets/engine-1.wasm.br', './dist/version.txt', './out/index.js', './worker/migrations/0001_first.sql', './wrangler.jsonc'])
   })
 
   it('uploads nothing when a migration is a link to some other file', async () => {
@@ -144,7 +149,19 @@ describe('findMissing', () => {
     pages['/version.txt'] = 'new\n'
     expect(await findMissing(url, 'new', downloads)).toBe('speech/a.bin')
     pages['/speech/a.bin'] = 'aaa'
-    expect(await findMissing(url, 'new', downloads)).toBeNull()
+    expect(await findMissing(url, 'new', downloads, join(folder, 'dist'))).toBe('assets/engine-1.wasm, as it was built (something else came)')
+  })
+
+  // That the Worker answers says little: what comes could be packed twice, and nothing would start with it.
+  it('notices when what was uploaded compressed doesn’t come out again as it was', async () => {
+    const {findMissing} = await import('./upload.mjs')
+    const look = () => findMissing(url, 'new', [], join(folder, 'dist'))
+    Object.assign(pages, {'/version.txt': 'new\n', '/assets/engine-1.wasm': pack(Buffer.from('the engine'))})
+    expect(await look()).toBe('assets/engine-1.wasm, as it was built (something else came)')
+    pages['/assets/engine-1.wasm'] = () => { throw new Error('sent as an error') }
+    expect(await look()).toMatch(/^assets\/engine-1\.wasm, as it was built \(.*500\)$/)
+    pages['/assets/engine-1.wasm'] = 'the engine'
+    expect(await look()).toBeNull()
   })
 })
 
