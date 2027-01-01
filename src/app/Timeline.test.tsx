@@ -93,16 +93,20 @@ it('goes there again when what was missed makes the list start over', async () =
   expect(firstUnread()).toBe('$200')
 })
 
-/** Gives everything a size, which nothing has without a browser. */
-const layOut = () => {
+/** Gives everything a size, which nothing has without a browser. `edge` is how far down the conversation begins. */
+const layOut = ({line = 0, edge = () => 0}: {line?: number; edge?: () => number} = {}) => {
   const [height, view] = [50, 500]
   const rows = () => [...page.querySelectorAll('.message')]
-  const topOf = (row: Element) => rows().indexOf(row) * height - page.querySelector('.timeline')!.scrollTop
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * height)
+  const below = (row: Element) => {
+    const first = page.querySelector('.unread-line')?.nextElementSibling
+    return first && rows().indexOf(first) <= rows().indexOf(row) ? line : 0
+  }
+  const topOf = (row: Element) => edge() + rows().indexOf(row) * height + below(row) - page.querySelector('.timeline')!.scrollTop
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * height + (page.querySelector('.unread-line') ? line : 0))
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(view)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.matches('.unread-line')) return new DOMRect(0, topOf(this.nextElementSibling!), 300, 0)
-    return this.matches('.message') ? new DOMRect(0, topOf(this), 300, height) : new DOMRect(0, 0, 300, view)
+    if (this.matches('.unread-line')) return new DOMRect(0, topOf(this.nextElementSibling!) - line, 300, line)
+    return this.matches('.message') ? new DOMRect(0, topOf(this), 300, height) : new DOMRect(0, edge(), 300, view)
   })
   return {height, view, rows, topOf}
 }
@@ -206,6 +210,44 @@ it('goes back to where they were reading although the list starts over just when
   await load(anew(0, 1560))
   await act(async () => place.resolve(`anew ${read.slice(1)}`))
   expect(whereItIs()).toBe(before)
+})
+
+it('opens with the line a little below the edge, also when a notice then comes above it, and leaves it there when that goes', async () => {
+  let edge = 0
+  layOut({line: 30, edge: () => edge})
+  await open()
+  const lineTop = () => page.querySelector('.unread-line')!.getBoundingClientRect().top
+  expect(lineTop()).toBe(TOP_GAP_PX)
+  edge = 40
+  await load([...messages])
+  expect(lineTop()).toBe(40 + TOP_GAP_PX)
+  await act(async () => root.unmount())
+  root = createRoot(page)
+  await open()
+  edge = 0
+  await load([...messages])
+  expect(lineTop()).toBe(40 + TOP_GAP_PX)
+})
+
+it('stays at the message where the line was when that goes further up, for somebody who touched the chat meanwhile, and nothing in between counts as read', async () => {
+  vi.useFakeTimers()
+  const {rows, topOf} = layOut()
+  firstUnreadId = '$450'
+  await open()
+  const topOfThat = () => topOf(rows().find(row => row.getAttribute('data-event') === '$450')!)
+  expect(topOfThat()).toBe(TOP_GAP_PX)
+  ;[isBehind, missed, firstUnreadId] = [true, Promise.withResolvers(), '$420']
+  await load([...messages])
+  await tell('pointerdown')
+  await tell('pointercancel')
+  markRead.mockClear()
+  const whole = missed
+  ;[isBehind, missed] = [false, null] // by then the chat knows of nothing missing any more
+  await act(async () => whole!.resolve(true))
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  expect(firstUnread()).toBe('$420')
+  expect(topOfThat()).toBe(TOP_GAP_PX)
+  expect(markRead.mock.calls.filter(([, upTo]) => !upTo || Number(upTo.id) >= 420)).toEqual([])
 })
 
 const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)

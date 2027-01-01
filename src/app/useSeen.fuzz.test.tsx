@@ -133,6 +133,8 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     }
     /** What a jump has led past, and that nobody has scrolled through since. */
     const jumpedOver = new Set<number>()
+    /** However fast, that counts. */
+    const scrolledPast = new Set<number>()
     const unseen = () => owed.filter(n => isNew(n) && !seen.has(n))
     const missed = (upTo: number) => said.flatMap(({highlighted}, n) => (highlighted && n <= upTo && isNew(n) && !seen.has(n) ? [n] : []))
     /** What's loaded is drawn at once. */
@@ -211,7 +213,10 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const between = (top: number, bottom: number) => rows().filter(row => topOf(row) + HEIGHT > top && topOf(row) < bottom).map(numberOf)
     const scrollBy = async (top: number) => {
       const [before, after] = [timeline().scrollTop, Math.max(0, Math.min(top, atEnd()))]
-      between(Math.min(before, after), Math.max(before, after) + VIEW).forEach(n => jumpedOver.delete(n))
+      between(Math.min(before, after), Math.max(before, after) + VIEW).forEach(n => {
+        jumpedOver.delete(n)
+        scrolledPast.add(n)
+      })
       await scrollTo(top)
     }
     /** While a finger is down, and for no longer than a tap can take. */
@@ -308,7 +313,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         look()
         const [first] = between(timeline().scrollTop, timeline().scrollTop + VIEW)
         for (let n = last + 1; n < first; n++) {
-          if (seen.has(n) || said[n].mine || n <= readBefore) continue
+          if (seen.has(n) || scrolledPast.has(n) || said[n].mine || n <= readBefore) continue
           expect(read, 'what they jump over isn’t read by getting there').toBeLessThan(n)
           jumpedOver.add(n)
         }
@@ -483,6 +488,10 @@ it.each<[string, Story]>([
   ['a finger is down after a thread has fallen behind, and what was missing comes in above', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
     steps: [{act: 'reconnect', kinds: [], keeps: null, isLiveFirst: false}, {act: 'answer', pick: 0, ok: false}, {act: 'answer', pick: 2, ok: false}, {act: 'missAgain', answers: 0, missing: [mention, both], kinds: [both], finds: 0, isFilled: false}, {act: 'arriveBetween', answers: 1, kinds: [both, mention]}, {act: 'touch'}],
+  }],
+  ['somebody touches a thread at its line, and the line goes up to what was missing', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,
+    steps: [{act: 'missAgain', answers: 0, missing: [both, mention, both, other, both, both], kinds: [both, mention], finds: 2, isFilled: true}, {act: 'touch'}],
   }],
   ['the connection goes again before achat has found where to open', {
     before: [both], readAtFirst: 0, gap: [0, 0], isKnown: false, isLiveAtFirst: false,

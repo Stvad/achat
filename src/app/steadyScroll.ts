@@ -245,7 +245,10 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     leaps.current++
     if (isBackThere) stop.current = []
     const gap = typeof where === 'number' ? -Infinity : TOP_GAP_PX // a place may have begun above the edge
-    goal.current = {element: row, top, gap, height: el.clientHeight, last: lastRow(el)}
+    // The line can move to another message later, and nobody wants to be taken along.
+    const element = row.matches('.unread-line') && row.nextElementSibling instanceof HTMLElement ? row.nextElementSibling : row
+    const below = topOf(element) - topOf(row)
+    goal.current = {element, top: top + below, gap: gap + below, height: el.clientHeight, last: lastRow(el)}
     settle()
   }, [scroller, settle, letGo])
   const goToBottom = useCallback(() => {
