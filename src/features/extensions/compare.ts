@@ -1,4 +1,4 @@
-import {countUnseen, inCommon, MOST_MARKS} from './code'
+import {countUnseen, hasMuchBlank, inCommon, MOST_MARKS} from './code'
 
 /** Lines in a row that are the same in both versions, or are only in the old or the new one. */
 export interface Part {
@@ -131,7 +131,7 @@ export const compare = (before: string, now: string, mostAtOnce = MOST_AT_ONCE):
   if (isLittleLeft || isTooMuch || changed.some(({lines}) => lines.some(({length}) => length > LONGEST_LINE))) return null
   // With the lines around them, which can be of any length, and all of that is drawn at once.
   const shown = nearChanges(parts).flatMap(piece => ('leftOut' in piece ? [] : piece.flatMap(({lines}) => lines)))
-  return shown.some(({length}) => length > LONGEST_AROUND) || shown.reduce((sum, line) => sum + countUnseen(line), 0) > MOST_MARKS ? null : parts
+  return shown.some(({length}) => length > LONGEST_AROUND) || hasMuchBlank(shown.join('\n')) || shown.reduce((sum, line) => sum + countUnseen(line), 0) > MOST_MARKS ? null : parts
 }
 
 /** Leaves out what's far from any change, but never a single line: saying so would take as much room. */

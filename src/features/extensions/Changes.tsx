@@ -22,12 +22,15 @@ const NOW = 'the version you have'
 /** As long code does, so that the buttons below it stay in reach. */
 const Scrolling = ({isLong, children}: {isLong: boolean; children: ReactNode}) => (isLong ? <div className="in-box" tabIndex={0}>{children}</div> : children)
 const rowsOf = (pieces: readonly Piece[]) => pieces.reduce((all, piece) => all + ('leftOut' in piece ? 1 : piece.reduce((sum, {lines}) => sum + lines.reduce((rows, line) => rows + rowsIn(line), 0), 0)), 0)
-const Pieces = ({pieces, since}: {pieces: readonly Piece[]; since: string}) => (
-  <figure className="changes">
-    <figcaption>What changed since {since}: {inLines(count(pieces, 'new'))} new, {inLines(count(pieces, 'gone'))} gone</figcaption>
-    <Scrolling isLong={rowsOf(pieces) > MOST_ON_PAGE}>{pieces.map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut.toLocaleString('en')} lines stay as they are</p> : <Lines key={i} parts={piece} />))}</Scrolling>
-  </figure>
-)
+const Pieces = ({pieces, since}: {pieces: readonly Piece[]; since: string}) => {
+  const isLong = rowsOf(pieces) > MOST_ON_PAGE
+  return (
+    <figure className="changes">
+      <figcaption>What changed since {since}: {inLines(count(pieces, 'new'))} new, {inLines(count(pieces, 'gone'))} gone{isLong && '. Scroll in it to see all of it'}</figcaption>
+      <Scrolling isLong={isLong}>{pieces.map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut.toLocaleString('en')} lines stay as they are</p> : <Lines key={i} parts={piece} />))}</Scrolling>
+    </figure>
+  )
+}
 const Comparing = () => <p className="quiet" role="status">Looking at what changed…</p>
 
 const MUCH = 'Too much is different for showing only what changed'

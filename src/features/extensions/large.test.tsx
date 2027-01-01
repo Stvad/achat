@@ -170,7 +170,7 @@ it('lets a long comparison scroll by itself, too', async () => {
   const before = Array.from({length: 30_000}, (_, i) => `line ${i}`)
   const now = before.map((line, i) => (i % 5 ? line : `${line} changed`))
   await draw(<Changes before={before.join('\n')} now={now.join('\n')} />)
-  expect(page.querySelectorAll('.changes > .in-box').length).toBe(1)
+  expect([page.querySelectorAll('.changes > .in-box').length, page.textContent!.includes('Scroll in it')]).toEqual([1, true])
   await draw(<Changes before={before.join('\n')} now={[...before, 'x'].join('\n')} />)
   expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('1 line new')]).toEqual([0, true])
 })

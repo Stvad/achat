@@ -67,6 +67,8 @@ const cutAt = (code: string, most: number): readonly Stretch[] => {
   return stretches
 }
 const BLANK = /[ \t\n\r]{1000,}/g
+/** Whether there's so much blank space in it that it would hide what comes after. */
+export const hasMuchBlank = (code: string): boolean => code.search(BLANK) >= 0
 const nameOfBlank = (blank: string): string => {
   const n = blank.length.toLocaleString('en')
   if (/^ +$/.test(blank)) return `${n} spaces`

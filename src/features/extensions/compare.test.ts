@@ -47,6 +47,11 @@ describe('large code', () => {
     expect([withLine('\u200b'.repeat(1000)), withLine('\u200b'.repeat(1001))].map(Boolean)).toEqual([true, false])
     expect(compare([...before, 'x'.repeat(10_001)].join('\n'), [...now, 'x'.repeat(10_001)].join('\n')), 'far from any change').not.toBeNull()
   })
+  it('leaves it to all of the code if blank space would hide what comes after it', () => {
+    const before = lines(200)
+    const withBlank = (...blank: string[]) => compare(before.join('\n'), [...before.slice(0, 100), 'ok()', ...blank, 'evil()', ...before.slice(100)].join('\n'))
+    expect([withBlank(...Array(900).fill('')), withBlank(...Array(1100).fill('')), withBlank(...Array(4).fill(' '.repeat(300)))].map(Boolean)).toEqual([true, false, false])
+  })
   it('leaves much that’s only new to all of the code, in no time', () => {
     const [before, now] = [lines(10), [...lines(10), ...lines(1_000_000, i => `new ${i}`)]].map(all => all.join('\n'))
     expect([compare(before, now), compare(now, before)]).toEqual([null, null])
