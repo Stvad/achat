@@ -63,7 +63,7 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   const {busy, error, attempt} = useAttempt()
   /** Whoever goes elsewhere while a file is fetched stays there: that ends it. */
   const transfer = useTransfer()
-  const open = (source: string, trustIssue: TrustIssue | null) => fillIn(chat, own.list(), {
+  const open = (source: string, trustIssue: TrustIssue | null) => void fillIn(chat, own.list(), {
     source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
     updating: found?.extension.carried ? {roomId: found.extension.carried.roomId, id: found.extension.id} : undefined,
   })

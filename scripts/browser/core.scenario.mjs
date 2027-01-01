@@ -1,7 +1,7 @@
 // The way in, and what everybody does first: signing in, the recovery key, messages and files, a start with the same login, notifications. Being away and coming
 // back is in `away`, signing out in `erasing`. They’re apart because all three always run, and everybody waits for the longest.
 import assert from 'node:assert/strict'
-import {PASSWORD, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, plainText, post, pretendPush, until, uploadEncrypted} from './fixture.mjs'
+import {answer, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -78,8 +78,8 @@ export const run = async ({homeserver, browserName, app, gate, page, me, alice, 
   assert.equal((await oldVersionLeft()).length, 3, 'nothing may be erased without asking')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await shot('old-version')
-  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Delete the old copy'}).click()
+  await answer(page, 'Delete the old copy')
   await until('the old version’s data to go', async () => (await oldVersionLeft()).length === 0)
   await page.getByRole('link', {name: /Secret plans/}).click()
   const whoami = await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${old.access_token}`}})
