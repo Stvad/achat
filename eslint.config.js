@@ -36,6 +36,12 @@ export default tseslint.config(
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
 
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.{test,testing}.{ts,tsx}', 'src/engine/**', 'src/chat/sealed.ts'],
+    rules: {'no-restricted-syntax': ['error', {selector: "MemberExpression[property.name='setSealedData']", message: 'Use `saveSealed` (src/chat/sealed.ts), which saves nothing that can’t be encrypted.'}]},
+  },
+
   // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {
     // Features are written against the same surface extensions will get. If one needs

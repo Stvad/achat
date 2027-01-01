@@ -19,14 +19,15 @@ const setUp = (kept = new Map<string, Kept>()) => {
     return null
   }
   const setSealedData = vi.fn(write('sealed'))
+  const about = {can_seal: true}
   const server = keepFiles()
   const device = () => createOwnExtensions({
     engine: {...server, ...fakeEngine({
-      account: {sealedData: async ({event_type}: {event_type: string}) => ({...kept.get(event_type) ?? {state: 'plain', content: null}, can_seal: true}), setSealedData, setData: write('plain')},
+      account: {sealedData: async ({event_type}: {event_type: string}) => ({...kept.get(event_type) ?? {state: 'plain', content: null}, ...about}), setSealedData, setData: write('plain')},
       session: {syncStatus: async () => ({state: 'live'})},
     }).engine}, changed: async () => {}, onDispose: () => {},
   } as unknown as ChatCore)
-  return {kept, setSealedData, device, server}
+  return {kept, setSealedData, device, server, about}
 }
 const extension = (over: Partial<OwnExtension> = {}): OwnExtension => ({id: 'one', carried: null, name: 'a', from: null, hash: 'h', at: 'p', rooms: null, removed: false, changes: 1, offs: {phone: [2, 1]}, ...over})
 const read = async (own: ReturnType<ReturnType<typeof setUp>['device']>) => {
@@ -132,6 +133,35 @@ describe('code that’s too long for an entry', () => {
     await expect(own.load(from)).rejects.toBeInstanceOf(Gone)
     await own.save('p1', LONG)
     expect([await own.isKept(from), await own.load(from)]).toEqual([true, LONG])
+  })
+
+  it('waits if it can’t be sealed, before anything goes out and also if that’s so only once it’s uploaded', async () => {
+    const {device, server, setSealedData, about} = setUp()
+    about.can_seal = false
+    await expect(device().save('p1', LONG)).rejects.toThrow('recovery key')
+    expect(server.upload).not.toHaveBeenCalled()
+    about.can_seal = true
+    const {upload} = server
+    const put = upload.getMockImplementation()!
+    upload.mockImplementationOnce(async file => {
+      about.can_seal = false
+      return put(file)
+    })
+    await expect(device().save('p1', LONG)).rejects.toThrow('recovery key')
+    expect(setSealedData).not.toHaveBeenCalled()
+  })
+
+  it('isn’t taken for missing where nobody can read what’s there', async () => {
+    const {device, kept, about} = setUp()
+    const own = device()
+    await own.save('p1', LONG)
+    const from = {at: 'p1', hash: createHash('sha256').update(LONG).digest('hex')}
+    const [[place, entry]] = kept
+    kept.set(place, {state: 'locked', content: null})
+    await expect(own.isKept(from)).rejects.toThrow('recovery key')
+    kept.set(place, entry)
+    about.can_seal = false
+    await expect(own.isKept(from)).rejects.toThrow('recovery key')
   })
 
   it('is refused before anything goes out if nobody could look at it', async () => {

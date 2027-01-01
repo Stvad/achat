@@ -1801,6 +1801,20 @@ describe('long code, which the account has as a file', () => {
     expect(told().map(({id}) => id)).toEqual(['one', 'two'])
   })
 
+  it('isn’t named in the account if it never got there and the browser lost it here, and the others keep the one before', async () => {
+    const {phone, tablet} = await sharing()
+    const {own} = await phone.open()
+    vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(new Error('The connection was lost.'))
+    await own.put({...put(LONG), name: 'Long'}, 'one')
+    await settle()
+    phone.kept.clear()
+    const again = await phone.open()
+    again.own.setRooms('one', [ROOM])
+    await settle()
+    expect(account.server.lists.at(-1)!.items.map(({hash}) => hash)).toEqual([await hashOf('code')])
+    expect((await tablet.open()).runs()).toEqual(['code'])
+  })
+
   it('moves into a conversation in one step also on the others, however long its file takes', async () => {
     const {phone} = await sharing()
     const {own, extensions} = await phone.open()

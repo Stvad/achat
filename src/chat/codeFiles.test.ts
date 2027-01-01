@@ -51,6 +51,8 @@ it('sends nothing that nobody could look at, and shows nothing like that either'
   await expect(keep(`${most}x`, false)).rejects.toThrow('This is too long: 3.1 MB, and 3 MB is the most.')
   await expect(keep('\u200B'.repeat(10_001), false)).rejects.toThrow('can’t be seen')
   expect(engine.upload).toHaveBeenCalledOnce()
+  expect((await keep('\n'.repeat(99_999), false)).size).toBe(99_999)
+  await expect(keep('\n'.repeat(100_000), false)).rejects.toThrow('more than 100,000 lines')
   const hidden = '\u200B'.repeat(10_001)
   engine.media.mockResolvedValueOnce(new TextEncoder().encode(hidden))
   await expect(load({url: 'mxc://one.example/x', hash: hash(hidden), size: 30_003})).rejects.toThrow('can’t be seen')

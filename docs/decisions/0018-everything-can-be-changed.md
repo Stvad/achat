@@ -135,7 +135,7 @@ The owner, 2026-12-31: “we probably want to default to files for something ove
 
 **Without a connection,** a long one can be turned on and off and runs, but sending one or offering it to a conversation says that it couldn't be uploaded, and doesn't wait for a connection as a short message does. What was written stays on the device until then.
 
-**How long.** For now at most 3 MB, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
+**How long.** For now at most 3 MB, at most 100,000 lines, because browsers lay out no more than 1.7 million and the buttons below have to stay in reach, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
 
 | | 300 KB | 2 MB | 4 MB |
 |---|---|---|---|

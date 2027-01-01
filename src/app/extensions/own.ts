@@ -154,9 +154,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** Where the account surely has the code, as far as this device has found out since achat started. The list can take a moment to say so. */
   const saved = new Set<string>()
-  /** A version of their own that the account can't have yet. Its list never names code that isn't there. */
+  /** A version of their own that the account isn't known to have, whether or not it's still here. Its list never names code that isn't there. */
   const isNewHere = (list: OwnExtensionList | null, extension: Kept) =>
-    isOwn(extension) && hasPlace(extension) && !!copy.code[extension.hash] && !saved.has(extension.at) && inList(list, extension)?.at !== extension.at
+    isOwn(extension) && hasPlace(extension) && !saved.has(extension.at) && inList(list, extension)?.at !== extension.at
   /** What the others may hear of one by now. Until the code of a new version is in the account, that's the version before. But off is off at once. */
   const tellable = (list: OwnExtensionList | null, extension: Kept): OwnExtension | null => {
     if (!isNewHere(list, extension)) return plain(extension)
@@ -185,6 +185,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await save(at, source)
     saved.add(at)
   }
+  /** Only what the account confirms counts as there. Without a copy here, nothing can be done. */
+  const secure = async (own: ChatApi['ownExtensions'], {at, hash}: Kept, isKept: boolean) => {
+    if (isKept) return void saved.add(at)
+    const source = await codeOf(hash)
+    if (source !== null) await saveAt(own, at, source)
+  }
   const isStillThere = ({id, at}: Kept) => copy.extensions.some(each => each.id === id && each.at === at)
   /** Puts new code of their own into the account. What fails is tried again, and holds up nothing else. */
   const saveNew = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
@@ -193,9 +199,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const work = async () => {
         if (!isStillThere(extension)) return
         // It can have got there without this device hearing of it.
-        const source = await own.isKept({at, hash}).catch(() => false) ? null : await codeOf(hash)
-        if (source === null) saved.add(at)
-        else await saveAt(own, at, source)
+        await secure(own, extension, await own.isKept({at, hash}).catch(() => false))
       }
       if (!copy.longCode[hash]) await work().catch(error => console.warn('The code of an extension couldn’t be saved', error))
       else goOnLater(at, async () => {
@@ -214,9 +218,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (at && !saved.has(at) && !isNewHere(list, extension)) goOnLater(at, async () => {
         if (!isStillThere(extension)) return
         // Without an answer it may be there, and is asked about again with the next news.
-        const source = await own.isKept({at, hash}) ? null : await codeOf(hash)
-        if (source === null) saved.add(at)
-        else await saveAt(own, at, source)
+        await secure(own, extension, await own.isKept({at, hash}))
       })
       // The list names a place only once the code is there. Until then the others have it from the conversation.
       if (!at && toCopy.has(id) && copy.longCode[hash] && mayRunHere(extension)) goOnLater(`${id} ${hash}`, async () => {

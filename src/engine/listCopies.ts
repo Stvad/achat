@@ -5,7 +5,7 @@ const CACHE = 'achat-list-copies'
 /** Which entries of the account's data have to be there without a connection, too. */
 const KEPT = /\/account_data\/(dev\.achat\.reminders)$/
 
-/** How long the server may take before the copy will do. Less than whoever asked waits (`ANSWER_MS` in src/chat/sealedList.ts). */
+/** How long the server may take before the copy will do. Less than whoever asked waits (`ANSWER_MS` in src/chat/sealed.ts). */
 const PATIENCE_MS = 12_000
 
 /** A network that wants people to sign in first answers with a page of its own, and a proxy can say that something isn't there. */
