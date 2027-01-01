@@ -19,6 +19,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   page.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -58,14 +60,10 @@ it('says only what was pressed: that they match, or that they don’t', async ()
     await clock.pass(1000)
     await clock.tap([...page.querySelectorAll('button')].find(({textContent}) => textContent === name))
   }
-  try {
-    await show({step: 'compare', emoji, numbers: []})
-    expect([...page.querySelectorAll('li')].map(({lastChild}) => lastChild?.textContent)).toEqual(emoji.map(({name}) => name))
-    await press('They don’t match')
-    expect([differ.mock.calls.length, match.mock.calls.length]).toEqual([1, 0])
-    await press('They match')
-    expect([differ.mock.calls.length, match.mock.calls.length]).toEqual([1, 1])
-  } finally {
-    vi.useRealTimers()
-  }
+  await show({step: 'compare', emoji, numbers: []})
+  expect([...page.querySelectorAll('li')].map(({lastChild}) => lastChild?.textContent)).toEqual(emoji.map(({name}) => name))
+  await press('They don’t match')
+  expect([differ.mock.calls.length, match.mock.calls.length]).toEqual([1, 0])
+  await press('They match')
+  expect([differ.mock.calls.length, match.mock.calls.length]).toEqual([1, 1])
 })

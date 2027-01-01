@@ -28,9 +28,9 @@ Such a scenario still runs for a change that may touch what it's about (`scripts
 
 ## What always runs
 
-Ten scenarios run for every change, because the record of what a scenario is about can miss something, and a fault here would lock somebody out, lose keys or leave something behind. Of the others, the steps whose failure would do harm have fast tests. What only each of these ten would notice:
+These stay, because the record of what a scenario is about can miss something, and a fault here would lock somebody out, lose keys or leave something behind:
 
-| Scenario | |
+| Scenario | What only this one would notice |
 |---|---|
 | `core` | That the parts fit together in a real page: signing in, unlocking with the recovery key, sending and reading, files, starting again, one tab at a time. That signing out leaves nothing in the browser's own storage, and that being signed out by the server loses nothing |
 | `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens |
@@ -39,7 +39,7 @@ Ten scenarios run for every change, because the record of what a scenario is abo
 | `oauth` | That one can sign in through the server's own page, with the rules of the live address |
 | `signed-out` | That the microphone goes off when the server ends the login, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
-| `half-deployed` | That achat opens although its script was missing at first. Nothing in the record leads to it, so it would always run anyway |
+| `half-deployed` | That achat opens although its script was missing at first. It runs hardly any of achat's code, so the record can't say when it's needed |
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
 | `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |
 

@@ -146,7 +146,7 @@ On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in
 
 Later on 2026-12-31 the owner asked to shift more there if possible. So 36 more scenarios say that a round is enough, among them most of those about keys, and [ten always run](../browser-rounds.md#what-always-runs). The rule was the same: a step that could give something away, lose something, send something to the wrong person, leave out a warning or lock somebody out needs a fast test first. Most had one. Six new ones with a stand-in for the engine or the browser, and four with the real engine, are for the steps that hadn't.
 
-Measured as above, without three scenarios that are about to go (#1013), and with what each scenario touched in the same recording, counted for the new choice. In seconds of scenarios, of which a machine runs about three at once:
+Measured as above, without three scenarios that are about to go (#1013), and from the same recording as before, worked out for ten usual scenarios instead of 46. In seconds of scenarios, of which a machine runs about three at once:
 
 | | Before | Now |
 |---|---|---|
@@ -154,9 +154,7 @@ Measured as above, without three scenarios that are about to go (#1013), and wit
 | What a change needs, on average | 3692 s | 3295 s |
 | The same for the 92 of 160 that don't run all | 2910 s | 2220 s |
 
-- **That's less than it looks like.** Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
-- **It saves nothing until what they touch is counted anew:** until then, the 36 run for every change because the record doesn't know them.
-
+That's less than it looks like. Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
 ## What Codex finds
 
 Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {hold, openSettings, shotInBothColours, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, askOtherDevices, emojiOn, seesAsVerified} from './newcomer.mjs'
 
-export const everyFewHours = 'that nothing is called verified too early, or not verified too late, has fast tests (verification.test.ts, YourDevices.test.tsx)'
+export const everyFewHours = 'that no device says “verified” before it is, or “not verified” once it is, has fast tests (verification.test.ts, YourDevices.test.tsx)'
 
 const MATCH = {name: 'They match', exact: true}
 

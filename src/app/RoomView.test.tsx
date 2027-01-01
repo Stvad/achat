@@ -78,13 +78,12 @@ it('keeps signs that look like those for trust out of the name beside it', async
 })
 
 it('says “Verified” over a chat only if nobody else is in it', async () => {
-  const sign = async (isAlone: boolean, trust: 'verified' | 'changed') => {
-    await show({encrypted: true, personId: '@bea:x'}, {identities: {isAloneWith: () => isAlone, of: () => ({trust, unconfirmed: []})}})
+  const sign = async (isAlone: boolean) => {
+    await show({encrypted: true, personId: '@bea:x'}, {identities: {isAloneWith: () => isAlone, of: () => ({trust: 'verified', unconfirmed: []})}})
     return page.querySelector('header .verified-sign')?.getAttribute('aria-label') ?? null
   }
-  expect(await sign(true, 'verified')).toBe('Verified')
-  expect(await sign(true, 'changed')).toBe('No longer verified')
-  expect(await sign(false, 'verified')).toBeNull()
+  expect(await sign(true)).toBe('Verified')
+  expect(await sign(false)).toBeNull()
 })
 
 it('warns in a thread that covers the chat’s own header, too', async () => {

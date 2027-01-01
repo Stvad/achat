@@ -11,8 +11,9 @@ it('gives a device no key and no signature that was declined, showed other emoji
   const holder = await open()
   await holder.unlock()
   alice.stopClient() // her other app would hear each request, too, and call off two that are open at once
-  const {chat: fresh, engine: itsEngine, me: {session: {device_id: newcomer}}, untilServerKnowsIt} = await another().open()
-  await untilServerKnowsIt()
+  const asking = await another().open()
+  const {chat: fresh, me: {session: {device_id: newcomer}}} = asking
+  await Promise.all([holder, asking].map(({untilBobKnowsIt}) => untilBobKnowsIt()))
 
   const keys: string[] = []
   phone.network.between = async (request, send) => {
@@ -43,20 +44,19 @@ it('gives a device no key and no signature that was declined, showed other emoji
   }
 
   /** One after the other: his own app calls off two that are open at once. */
-  const isNotAnswered = async (engine: Started['engine'], device: string) => {
+  const isNotAnswered = async ({engine, me}: Started) => {
     const from: string[] = []
     const stop = engine.onEvent(event => { if (event.type === 'verification') from.push(event.user_id) })
-    const his = await bob.getCrypto()!.requestDeviceVerification(id, device)
+    const his = await bob.getCrypto()!.requestDeviceVerification(id, me.session.device_id)
     await soon(() => expect(from).toContain(bob.getUserId()))
     stop()
     expect(his.phase, 'nobody may have answered').toBe(VerificationPhase.Requested)
     await his.cancel()
   }
-  await bob.getCrypto()!.getUserDeviceInfo([id], true)
-  await isNotAnswered(holder.engine, holder.me.session.device_id)
+  await isNotAnswered(holder)
   expect(holder.chat.verification.asked()).toBeNull()
   await join()
-  await isNotAnswered(itsEngine, newcomer) // although it waits for somebody to begin
+  await isNotAnswered(asking) // although it waits for somebody to begin
   expect(fresh.verification.current()).toMatchObject({step: 'waiting'})
 
   holder.chat.verification.decline()

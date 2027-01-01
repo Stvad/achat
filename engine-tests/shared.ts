@@ -3,6 +3,8 @@ import type {MatrixClient, MatrixEvent} from 'matrix-js-sdk'
 // @ts-expect-error A script without types.
 import * as fixture from '../scripts/browser/fixture.mjs'
 // @ts-expect-error A script without types.
+import * as newcomer from '../scripts/browser/newcomer.mjs'
+// @ts-expect-error A script without types.
 import * as timeline from '../scripts/browser/timeline.mjs'
 
 type Note = (who: string, text: string) => void
@@ -36,6 +38,11 @@ export const {PASSWORD, decrypted, device, encryption, eventsIn, keysInBackup, p
   verify(alice: MatrixClient, bob: MatrixClient): Promise<void>
   untilKnowsDevice(client: MatrixClient, id: string, deviceId: string, ms?: number): Promise<void>
   untilHeard<T>(client: MatrixClient, what: string, check: () => T | Promise<T>, ms?: number): Promise<NonNullable<T>>
+}
+export const {FOREIGN_BACKUP, keysOnServer} = newcomer as {
+  /** From another app, which didn't store its key. */
+  FOREIGN_BACKUP: object
+  keysOnServer(homeserver: string, id: string, token: string): Promise<{identity?: string; backup?: string; recoveryKey?: string}>
 }
 
 /** Ten at a time: with more, the homeserver that all tests share stops taking connections for a while. */
