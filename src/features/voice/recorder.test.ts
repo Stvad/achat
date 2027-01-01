@@ -6,12 +6,12 @@ import type {Microphone} from './microphone'
 import {captureMicrophone, createRecorder, type Capture} from './recorder'
 import {chrome} from './recordings.testing'
 
-const setUp = ({send = async () => {}, capture, device = createDevice(), shared}: {shared?: Microphone; send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
+const setUp = ({send = async () => {}, capture, device = createDevice(), shared, create = createRecorder}: {create?: typeof createRecorder; shared?: Microphone; send?: (roomId: string, sent: OutgoingAttachment) => Promise<void>; capture?: () => Promise<Capture>; device?: ReturnType<typeof createDevice>} = {}) => {
   let ended = () => {}
   let hear: (piece: Blob) => void = () => {}
   const microphone = {level: () => 0.5, stop: vi.fn(async () => new Blob([chrome])), cancel: vi.fn(), onEnded: (listener: () => void) => void (ended = listener), onPiece: (listener: (piece: Blob) => void) => void (hear = listener)}
   const sent = vi.fn(send)
-  const recorder = createRecorder({attachments: {send: sent} as never, drafts: device.reopen()}, capture ?? (async () => microphone), shared)
+  const recorder = create({attachments: {send: sent} as never, drafts: device.reopen()}, capture ?? (async () => microphone), shared)
   return {recorder, microphone, sent, device, interrupt: () => ended(), hear: (piece: Uint8Array<ArrayBuffer>) => hear(new Blob([piece]))}
 }
 beforeEach(() => void vi.useFakeTimers())
@@ -529,4 +529,17 @@ it('waits for a recording that’s being finished, such as when the text box goe
   stopped(new Blob([chrome]))
   await carried
   expect([recorder.of('!a').phase, recorder.of('!new').phase]).toEqual(['none', 'review'])
+})
+
+it.each(['finish', 'discard'] as const)('counts whoever records as being there, until %s', async end => {
+  vi.resetModules() // others here go on recording
+  const {isSomebodyThere, THERE_MS} = await import('@/app/attendance')
+  dispatchEvent(new Event('pointerdown'))
+  const {recorder} = setUp({create: (await import('./recorder')).createRecorder})
+  await recorder.start('!a')
+  vi.advanceTimersByTime(3 * THERE_MS)
+  expect(isSomebodyThere()).toBe(true)
+  await recorder[end]('!a')
+  vi.advanceTimersByTime(THERE_MS)
+  expect(isSomebodyThere()).toBe(false)
 })

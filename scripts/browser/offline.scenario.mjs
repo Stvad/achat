@@ -87,8 +87,10 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await inTens(19, i => plainText(bob, roomId, `line ${i + 1}.`))
   await plainText(bob, roomId, 'line 20.')
   await inConversation(page, 'line 20.').waitFor() // or the view would still follow what comes
-  await inConversation(page, 'line 10.').evaluate(element => element.scrollIntoView({block: 'center'}))
   const timeline = page.locator('.conversation .timeline')
+  // The connection has only just come back, so these can count as missed, and achat would still go to the first of them. Not once somebody has touched it.
+  await timeline.click({position: {x: 5, y: 100}})
+  await inConversation(page, 'line 10.').evaluate(element => element.scrollIntoView({block: 'center'}))
   const before = await rowsInSight(timeline)
   // The second time the engine doesn't wait to hear that the connection is back, and fails again and again.
   await context.setOffline(true)
