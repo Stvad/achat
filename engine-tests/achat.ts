@@ -18,11 +18,27 @@ afterEach(() => {
   expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
 })
 
-/** Waits for what comes by itself, once the server and the engine are through with it. */
-export const soon = <T>(check: () => T | Promise<T>): Promise<T> => Promise.race([vi.waitFor(check, {timeout: 30_000, interval: 20}), crashed.promise])
-
 /** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
+
+const PATIENCE_MS = 30_000
+/** Waits for what comes by itself, once the server and the engine are through with it. Most of it is there in a moment, so it looks less and less often:
+ *  many checks ask the server, and that was a tenth of all the work. */
+export const soon = async <T>(check: () => T | Promise<T>): Promise<T> => {
+  const over = Promise.withResolvers<never>()
+  let why: unknown = new Error('What it asked had no answer')
+  const timer = setTimeout(() => over.reject(why), PATIENCE_MS)
+  try {
+    for (let wait = 10; ; wait = Math.min(100, wait * 1.5)) {
+      const looked = await Promise.race([Promise.try(check).then(value => ({value}), (error: unknown) => ({error})), over.promise, crashed.promise])
+      if ('value' in looked) return looked.value
+      why = looked.error
+      await Promise.race([pause(wait), over.promise, crashed.promise])
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
