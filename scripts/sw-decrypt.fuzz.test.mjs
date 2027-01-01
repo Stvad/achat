@@ -1,6 +1,6 @@
 // @vitest-environment node
 // public/sw/decrypt.js against messages made here, the slow way the specification describes. That it
-// can read the engine's real keys is for the browser scenario `notifications`.
+// can read the engine's real keys is for engine-tests/readForNotifications.test.ts.
 import {readFileSync} from 'node:fs'
 import {IDBFactory} from 'fake-indexeddb'
 import fc from 'fast-check'

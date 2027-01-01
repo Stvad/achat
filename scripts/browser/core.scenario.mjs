@@ -175,13 +175,14 @@ export const run = async ({homeserver, browserName, app, gate, page, me, alice, 
       .map(({kind, app_id, pushkey, data}) => ({kind, app_id, pushkey, data}))
     // worker/matrixPush.ts reads `endpoint` and `auth`. The engine adds the rest; docs/architecture.md says who learns it.
     const userId = alice.getUserId()
-    const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: 'key-1',
-      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, endpoint: 'https://push.example/device', auth: 'auth-secret',
-        p256dh: 'key-1', user_id: userId, default_payload: {user_id: userId}}}]
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     await openSettings(page)
     await page.getByRole('button', {name: 'Turn on'}).click()
     await page.getByText('Notifications are on.').waitFor()
+    const key = await page.evaluate(() => localStorage.getItem('test.push-key'))
+    const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: key,
+      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, endpoint: 'https://push.example/device', auth: 'auth-secret',
+        p256dh: key, user_id: userId, default_payload: {user_id: userId}}}]
     await page.evaluate(async () => {
       const tap = {agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: 8}
       await (await self.keptForNotifications.open()).put('/taps', Response.json([
