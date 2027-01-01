@@ -1,7 +1,7 @@
 // An extension that a conversation carries: one person adds it, the other is asked, and it acts only there. What the pages about it say is in
 // src/features/extensions, and which decisions count in src/app/extensions/own.test.ts.
 import {expect, it} from 'vitest'
-import {deviceOf, people, soon, untilItKnows} from './achat.ts'
+import {deviceOf, pause, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {encryption} from './shared.ts'
 
@@ -84,4 +84,66 @@ it('stops the old version at once and asks about the new one, and stops one that
   await soon(() => expect(now()).toEqual({state: null, links: []}))
   await bob.sendStateEvent(room, type, {event: eventId} as never, id)
   await soon(() => expect(now(), 'the same one again').toEqual({state: 'on', links: [SECOND]}))
+})
+
+// The engine keeps a copy of a room's state for 30 seconds.
+it('has what the conversation carries now, also when the engine still has its state from before', async () => {
+  const {bob, room, phone, hers, his, open} = await workshop()
+  await his.chat.roomExtensions.put(room, cake(FIRST))
+  await hers.untilIn(room, 'new')
+  await hers.turnOn(room)
+  const {id} = hers.only(room)
+  await hers.close()
+  const achat = await open()
+  const again = extend(achat)
+  const [isAsked, isOut] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  let isFirst = true
+  phone.network.between = async (request, send) => {
+    const answer = await send(request)
+    if (!isFirst || !new URL(request.url).pathname.endsWith(`/rooms/${encodeURIComponent(room)}/state`)) return answer
+    isFirst = false
+    isAsked.resolve()
+    await isOut.promise
+    return answer
+  }
+  void again.enter(room)
+  await isAsked.promise
+  await soon(() => expect(achat.chat.messages(room), 'open, so it tells of what comes').not.toEqual([]))
+  await his.chat.roomExtensions.remove(room, id)
+  await bob.sendTextMessage(room, 'no more cake')
+  await soon(() => expect(achat.chat.messages(room).at(-1)?.body).toBe('no more cake'))
+  isOut.resolve()
+  await pause(500) // the answer is there, and what achat makes of it
+  await soon(() => expect([achat.chat.roomExtensions.list(room), again.linksIn(room, 'bring cake')]).toEqual([[], []]))
+})
+
+it('has none of a conversation that she isn’t in any more', async () => {
+  const {alice, bob, room, hers, his, achat: {chat}} = await workshop()
+  await his.chat.roomExtensions.put(room, cake(FIRST))
+  await hers.untilIn(room, 'new')
+  await hers.turnOn(room)
+  expect(await chat.roomExtensions.current(room)).toHaveLength(1)
+  await bob.kick(room, alice.getUserId()!)
+  await soon(() => expect([chat.roomExtensions.list(room), hers.linksIn(room, 'bring cake')]).toEqual([[], []]))
+})
+
+it('keeps what she decided about one that’s gone for a while: what was on works again, and what was off stays off', async () => {
+  const {bob, room, hers, his, achat} = await workshop()
+  await his.chat.roomExtensions.put(room, cake(FIRST))
+  await hers.untilIn(room, 'new')
+  await hers.turnOn(room)
+  achat.chat.messages(room) // as its screen does
+  const {id, eventId} = hers.only(room)
+  const point = (content: object) => bob.sendStateEvent(room, 'dev.achat.room.extension' as never, content as never, id)
+  const comesAndGoes = async (state: string) => {
+    await point({})
+    await soon(() => expect(hers.nowIn(room, 'bring cake')).toEqual({state: null, links: []}))
+    await point({event: eventId})
+    await soon(() => expect(hers.stateIn(room)).toBe(state))
+  }
+  await comesAndGoes('on')
+  expect(hers.linksIn(room, 'bring cake')).toEqual([FIRST])
+  await hers.extensions.turnOff(room, hers.only(room))
+  await comesAndGoes('off')
+  expect(hers.linksIn(room, 'bring cake')).toEqual([])
 })
