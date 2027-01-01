@@ -23,7 +23,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   {weight: 3, arbitrary: fc.record({act: fc.constant('answer' as const), ok: fc.boolean()})},
   {weight: 3, arbitrary: fc.constantFrom<Step>({act: 'open'}, {act: 'close'}, {act: 'restart'}, {act: 'connect'})},
 )
-const settle = () => new Promise(resolve => setTimeout(resolve))
+const settle = () => new Promise(resolve => setImmediate(resolve)) // a timer takes a millisecond, thousands of times
 
 fuzz('a mark says that something was read only if it was, in the list as in the chat', 300, fc.asyncProperty(fc.array(step, {maxLength: 40}), async steps => {
   localStorage.clear()

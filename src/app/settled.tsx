@@ -16,7 +16,7 @@ export const settle = (holder: Element) => {
   const until = Math.min(now + SECOND_TAP_MS, began + LONGEST_MS)
   clearTimeout(before?.timer)
   holder.toggleAttribute(SETTLING, until > now)
-  settling.set(holder, {began, last: now, until, timer: setTimeout(() => holder.removeAttribute(SETTLING), until - now)})
+  settling.set(holder, {began, last: now, until, timer: setTimeout(() => holder.removeAttribute(SETTLING), until - now + 10)}) // by the clock, a timer can be a moment early
 }
 /** Goes by when the finger touched: on a slow device, the page gets to it later. */
 export const isTooSoon = (holder: Element, {timeStamp}: Pick<Event, 'timeStamp'>) => timeStamp < (settling.get(holder)?.until ?? -Infinity)
