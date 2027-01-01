@@ -125,7 +125,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
   const isWithheld = !isMidway && (kept ? kept === 'withheld' : !isNew && await isInMessage(desk, run, seen))
   if (!isWithheld) await post(desk, run, id, words, isMidway, seen, brought)
-  const saidAt = await desk.runs.keepWords(run, id, brought ? `${codeIn(1)}\n${words}` : words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
+  const saidAt = await desk.runs.keepWords(run, id, brought ? `${codeIn([brought.number])}\n${words}` : words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
   if (isMidway) return false // or it would count as done with what a review found
   await desk.proposals.lookAfterReview(run.id, desk.now)
   await desk.runs.update(run, {said_at: saidAt}) // last, because after that it's not done again
@@ -133,6 +133,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
 }
 
 interface Brought extends Passed {
+  number: number
   hash: string
   name: string
   size: number
@@ -144,7 +145,7 @@ const broughtIn = async (desk: Desk, run: Run, saidId: string, given: unknown): 
   const name = typeof start === 'string' ? readClaims(start).name : null
   if (!Number.isSafeInteger(id) || !Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > MOST_IN_FILE || name === null) return null
   const file = await desk.runs.bring(run, saidId, id as number)
-  return file?.hash ? {url: file.url, hash: file.hash, size: size as number, name} : null
+  return file?.hash ? {number: id as number, url: file.url, hash: file.hash, size: size as number, name} : null
 }
 /** A file with the words beside it. */
 const asFile = ({url, hash, size, name}: Brought): Fields => ({

@@ -913,6 +913,28 @@ describe('an extension', () => {
     expect(said()).toMatchObject([{extension: {id: 7}}])
   })
 
+  it('no longer goes along once somebody has written something else, and Claude hears that', async () => {
+    await begin()
+    await give(SHORT)
+    answers = [{follow_ups: [followUp(1, 'wait, in blue')], stop: false}]
+    expect((await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext).toContain('no longer goes along')
+    await end('Which blue?')
+    expect([handedIn(), said().at(-1).text]).toEqual([[], 'Which blue?'])
+  })
+
+  it('can begin with a comment of any length, of which only the name goes into the report', async () => {
+    await begin()
+    await give(`/**\n * @name Cake\n * ${'x'.repeat(200_000)}\n */\nexport default () => []\n`)
+    answers = [{id: 7}]
+    await end('Here it is.')
+    expect(said()[0].extension.start).toBe('/**\n * @name Cake\n*/')
+  })
+
+  it('needs its name at the beginning of a line, as achat reads it', async () => {
+    await begin()
+    expect(await give('/* Cake. @name Cake */\nexport default () => []\n')).toMatchObject({code: 1, answer: expect.stringContaining('@name')})
+  })
+
   it('can be taken back', async () => {
     await begin()
     await give(SHORT)

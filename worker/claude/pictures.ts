@@ -54,8 +54,9 @@ export const readFiles = (files: MatrixEvent[], others: number): {pictures: stri
 // A session would take the words for all there was. So these go along with them.
 /** It gets the numbers of the pictures as well, but not from an old hook. */
 export const picturesIn = (count: number): string => (!count ? '' : count === 1 ? '(a picture)' : `(${count} pictures)`)
-/** The same for extensions. Who wrote their code isn't known, whoever sent them. */
-export const codeIn = (count: number): string => (!count ? '' : count === 1 ? '(an extension, as a file)' : `(${count} extensions, as files)`)
+/** The same for extensions, with their numbers, so that it's known whose message brought which. Who wrote their code isn't, whoever sent them. */
+export const codeIn = (numbers: readonly number[]): string =>
+  (!numbers.length ? '' : numbers.length === 1 ? `(an extension, as a file: number ${numbers[0]})` : `(extensions, as files: numbers ${numbers.join(', ')})`)
 export const missingIn = (files: MatrixEvent[]): string => {
   const missing = files.filter(({content}) => pictureOf(content) === null && extensionOf(content) === null)
   return !missing.length ? '' : `(${missing.length === 1 ? `a ${kindOf(missing[0])}` : `${missing.length} files`} that achat couldn’t pass on)`

@@ -217,8 +217,8 @@ A picture reaches the session if `@Claude …` is its caption, if a message with
 
 What fits into a message goes in its text, as before. Anything longer goes as a file, in both directions ([decision 18](decisions/0018-everything-can-be-changed.md#long-extensions)):
 
-- **To the session.** “Suggest a change” sends the code as a file, with the wish as its words. It reaches the session in the same way as a picture, under a number and with the hash that it has to have. `extension-file <number>` in `scripts/cloud-hook.mjs` saves it, if it has that hash.
-- **From the session.** It names its file with `extension <file>`. When its turn ends, the hook hands that to the Worker, which gives it a number. The words then bring that number, so they can't name any other file. They're posted as the file's caption, with who asked for it below.
+- **To the session.** “Suggest a change” sends the code as a file, with the wish as its words. It reaches the session in the same way as a picture, under a number and with the hash that it has to have. `extension-file <number>` in `scripts/cloud-hook.mjs` saves it, if it has that hash. Each text that the session gets has the numbers of the files that came with it, so that it knows whose each one is.
+- **From the session.** It names its file with `extension <file>`. When its turn ends, the hook hands that to the Worker, which gives it a number. The words then bring that number, so they can't name any other file. They're posted as the file's caption, with who asked for it below. If somebody writes in the thread in between, the file no longer goes along, and the session hears that: its next words may be about something else.
 - The Worker passes both on as they arrive, and keeps nothing of them but the address and the hash. So it takes as much as achat does: 50 MB, or what the homeserver takes.
 - **An extension that comes as a file counts as somebody else's words,** whoever sent it, also in a message of Claude's own or from an earlier session in the thread. So a change that one led to always waits for the owner.
 

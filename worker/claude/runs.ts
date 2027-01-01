@@ -102,6 +102,9 @@ export const connectRuns = (db: Database) => {
   const first = <Row = Run>(sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).first<Row>()
   const all = async <Row = Run>(sql: string, ...values: Value[]) => (await db.prepare(sql).bind(...values).all<Row>()).results
   const run = (sql: string, ...values: Value[]) => db.prepare(sql).bind(...values).run()
+  /** Of the files that a message brought, by their addresses. */
+  const numbersOf = async (eventId: string): Promise<ReadonlyMap<string, number>> =>
+    new Map((await all<{id: number; url: string}>('SELECT id, url FROM claude_pictures WHERE event_id = ?', eventId)).map(({id, url}) => [url, id]))
 
   return {
     byEvent: (eventId: string) => first('SELECT * FROM claude_requests WHERE event_id = ?', eventId),
@@ -279,10 +282,12 @@ export const connectRuns = (db: Database) => {
       SELECT f.*, r.thread_id FROM claude_follow_ups f JOIN claude_runs r ON r.id = f.run_id
       WHERE f.settled_at IS NULL AND f.written_at < ?1 AND max(r.created_at, coalesce(r.heard_at, 0), coalesce(r.restarted_at, 0)) < ?1 ORDER BY f.id
     `, since),
-    /** Before the session can hear of them. */
-    addFiles: async (thread: string, eventId: string, files: Passed[]): Promise<void> => {
+    /** Before the session can hear of them. Gives the number of each by its address. */
+    addFiles: async (thread: string, eventId: string, files: Passed[]): Promise<ReadonlyMap<string, number>> => {
       if (files.length) await run("INSERT INTO claude_pictures (thread_id, event_id, url, hash) SELECT ?, ?, value ->> 'url', value ->> 'hash' FROM json_each(?) WHERE true ORDER BY key ON CONFLICT (event_id, url) DO NOTHING", thread, eventId, JSON.stringify(files))
+      return numbersOf(eventId)
     },
+    numbersOf,
     /** What a session hands in, until its words bring it. Gives its number. */
     addHandedIn: async ({id, thread_id: thread}: Run, {url, hash}: Passed): Promise<number> =>
       (await first<{id: number}>(`INSERT INTO claude_pictures (thread_id, event_id, url, hash) VALUES (?, ${HANDED_IN('?')}, ?, ?) RETURNING id`, thread, id, url, hash))!.id,
