@@ -76,4 +76,4 @@ export const OverSheets = ({children}: {children: ReactNode}) => {
   }, [])
   return top ? createPortal(children, top) : children
 }
-export const closeSheets = () => document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach(sheet => sheet.close())
+export const closeSheets = (within = '') => document.querySelectorAll<HTMLDialogElement>(`${within} dialog[open]`).forEach(sheet => sheet.close())

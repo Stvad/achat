@@ -9,12 +9,12 @@ import {AppProvider} from './context'
 import {panelsFacet, roomLinesFacet} from './extensionPoints'
 import type {Extensions} from './extensions/running'
 import {RoomView} from './RoomView'
-import {arrivedHref, panelHref, readRoute, roomHref, threadHref, writeHref} from './route'
+import {arrivedHref, goExactly, panelHref, readRoute, roomHref, threadHref, writeHref} from './route'
 import {takeFocus} from './shortcuts/focus'
 
-vi.mock('./Conversation', () => ({Conversation: ({covered}: {covered: boolean}) => <i data-covered={covered} />}))
+vi.mock('./Conversation', () => ({Conversation: ({covered, textBox = true}: {covered: boolean; textBox?: boolean}) => <i data-covered={covered}>{textBox && <span className="composer"><textarea /></span>}</i>}))
 let isBeside: boolean
-vi.mock('./beside', () => ({useRoomBeside: () => isBeside}))
+vi.mock('./beside', () => ({useRoomBeside: () => isBeside, hasRoomBeside: () => isBeside}))
 
 let page: HTMLElement
 let root: Root
@@ -177,5 +177,26 @@ it.each([
   location.hash = href
   await show({}, {...readRoute(href), of: async () => isIn})
   await vi.waitFor(() => expect(location.hash).toBe(to))
-  expect(takeFocus()).toBe(hasCursor)
+  expect(takeFocus() || !!document.activeElement?.matches('textarea')).toBe(hasCursor)
+})
+
+it.each([
+  ['in the thread on a computer', '(any)', '.conversation', 'thread'],
+  ['nowhere if only fingers are used, or a phone’s keyboard would come up', '(pointer: coarse)', '.conversation', null],
+  ['still in the thread if it was there', '(pointer: coarse)', '.thread', 'thread'],
+])('after a tap that leads to a thread beside its room, the cursor is %s', async (_, has, from, cursor) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({matches: query === has, addEventListener: () => {}, removeEventListener: () => {}}))
+  isBeside = true
+  const at = threadHref('!r', '$t')
+  goExactly(at)
+  await show({}, readRoute(at))
+  page.querySelector<HTMLElement>(`${from} textarea`)!.focus()
+  const sheets = ['.conversation', '.thread'].map(where => page.querySelector(where)!.appendChild(Object.assign(document.createElement('dialog'), {open: true})))
+  const to = arrivedHref('!r', '$e', '$t')
+  goExactly(to)
+  await show({}, readRoute(to))
+  await vi.waitFor(() => expect(location.hash).toBe(at))
+  expect(document.activeElement?.closest('.thread, .conversation')?.className.split(' ').at(-1) ?? null).toBe(cursor)
+  expect(sheets.map(({open}) => open), 'the room’s would give the cursor back to its text box').toEqual([false, true])
+  sheets.forEach(sheet => sheet.remove())
 })
