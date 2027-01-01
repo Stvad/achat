@@ -92,9 +92,9 @@ const isLineInSight = (scroller: Element) => {
 }
 
 /** The view still stands where it was sent. */
-const isAtLine = (scroller: Element) => {
-  const line = scroller.querySelector('.unread-line')
-  return !!line && Math.abs(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - TOP_GAP_PX) < 2
+const isAtLine = (scroller: Element, isSentTo: (row: HTMLElement) => boolean) => {
+  const line = scroller.querySelector<HTMLElement>('.unread-line')
+  return !!line && (isSentTo(line) || Math.abs(line.getBoundingClientRect().top - scroller.getBoundingClientRect().top - TOP_GAP_PX) < 2)
 }
 
 /**
@@ -111,7 +111,7 @@ const isAtLine = (scroller: Element) => {
  * goes nowhere else, and then only if it wasn't found.
  */
 export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | null>, messages: unknown,
-  {goTo, goToBottom, goOn, atBottom, isStopped}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'goToBottom' | 'goOn' | 'atBottom' | 'isStopped'>,
+  {goTo, goToBottom, goOn, atBottom, isStopped, isSentTo}: Pick<ReturnType<typeof useSteadyScroll>, 'goTo' | 'goToBottom' | 'goOn' | 'atBottom' | 'isStopped' | 'isSentTo'>,
   {jumping, goingBack = false, failed, isMarked = false, isAway = false, isHidden = false, isAllDrawn = true}: {jumping: boolean; goingBack?: boolean; failed: boolean; isMarked?: boolean; isAway?: boolean; isHidden?: boolean; isAllDrawn?: boolean}) => {
   const chat = useChat()
   const [missed, setMissed] = useState(() => chat.reading.missed(roomId))
@@ -225,7 +225,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       }
       if (id === null) setOpening(now => ({...now, showing: true, searching: false, unreadFrom: null, line: lineFor(now), isCurrent: true, sure: true}))
       else {
-        const [atLine, isReading] = [isAtLine(scroller.current!), hasOpened.current]
+        const [atLine, isReading] = [isAtLine(scroller.current!, isSentTo), hasOpened.current]
         const mayGoOn = ({unreadFrom, absence}: Opening) => atLine && unreadFrom !== id && !absence && (!isReading || isAbove(messages, id, unreadFrom))
         setOpening(now => ({...now, searching: false, unreadFrom: id, line: lineFor(now), isCurrent: true,
           view: now.view === 'theirs' ? 'theirs' : mayGoOn(now) ? 'onward' : 'ahead'}))
@@ -233,7 +233,7 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
     }, () => !stale && change({showing: true, searching: behind})) // it can work once there's a connection
     return () => { stale = true }
     // Also again if it isn't done when the news has come: it began with what had been read before.
-  }, [chat, roomId, scroller, atBottom, isStopped, searching, search, behind, change])
+  }, [chat, roomId, scroller, atBottom, isStopped, isSentTo, searching, search, behind, change])
   useEffect(() => {
     if (showing) return
     const timer = setTimeout(() => change({showing: true}), PATIENCE_MS)
