@@ -38,11 +38,11 @@ it('says when the server wouldn’t delete a message, and in which chat if that�
   expect(listeners.size).toBe(0)
 })
 
-it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the message from Bea for everyone?\n@bea:x']])('deletes only after asking (one’s own: %s)', async (mine, question) => {
+it.each([[true, 'Delete this message for everyone?\n“See you at 8”'], [false, 'Delete the message from Bea for everyone?\n@bea:x\n“See you at 8”']])('deletes only after asking (one’s own: %s)', async (mine, question) => {
   const deleted = vi.fn(async () => {})
-  let may = true
-  const chat = standIn({changes: {delete: deleted, canDelete: () => may}})
-  const message = {mine, senderName: 'Bea', senderId: '@bea:x'} as Message
+  const message = {id: 'a', roomId: '!r', mine, senderName: 'Bea', senderId: '@bea:x', kind: 'm.text', body: 'See you at 8', content: {}} as unknown as Message
+  let now = message
+  const chat = standIn({messages: () => [now], changes: {delete: deleted, canDelete: ({kind}: Message) => kind !== 'deleted'}})
   const action = resolveFacetRuntimeSync([messageActionsFeature]).read(actionsFacet).find((each): each is MessageAction => each.id === 'delete')!
   const press = async (words: string, meanwhile = () => {}) => expect((await answering(words, () => {
     const running = action.run({message, chat} as Parameters<typeof action.run>[0])
@@ -50,9 +50,9 @@ it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the messag
     return running
   })).question).toBe(question)
   await press('Cancel')
-  await expect(press('Delete for everyone', () => { may = false }), 'somebody took the right to it away meanwhile').rejects.toThrow('isn’t possible any more')
+  await expect(press('Delete for everyone', () => { now = {...message, kind: 'deleted'} }), 'somebody else did it meanwhile').rejects.toThrow('isn’t possible any more')
   expect(deleted).not.toHaveBeenCalled()
-  may = true
+  now = message
   await press('Delete for everyone')
   expect(deleted).toHaveBeenCalledExactlyOnceWith(message)
 })

@@ -14,7 +14,7 @@ const Changed = ({person}: {person: Doubt['person']}) => {
   const [error, setError] = useState('')
   const name = plainName(person.name)
   const accept = async () => {
-    if (!(await ask({title: `Write to ${name} without knowing who that is?`, id: person.id, about: ['They won’t count as verified any more.'], yes: 'Write anyway', isForGood: true}))) return
+    if (!(await ask({title: `Go on writing, although this may not be ${name}?`, id: person.id, about: [`Someone else may have got into the account, or read along. ${name} won’t count as verified until you verify them again.`], yes: 'Write anyway', isForGood: true}))) return
     identities.acceptChange(person.id).catch((e: Error) => setError(e.message))
   }
   return (

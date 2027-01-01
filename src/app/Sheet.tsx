@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
-import {SECOND_TAP_MS} from './settled'
+import {dropSecondTap, SECOND_TAP_MS} from './settled'
 import {isEnterFromBefore} from './shortcuts/typing'
 
 let nthOpened = 0
@@ -51,7 +51,9 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
       }}
       onClick={e => { // nor does the second half of the double tap that opened it close it
         const isOutside = pressed.current === e.currentTarget && e.target === e.currentTarget
-        if (isOutside && e.timeStamp - opened.current.at >= SECOND_TAP_MS) close()
+        if (!isOutside || e.timeStamp - opened.current.at < SECOND_TAP_MS) return
+        dropSecondTap(e) // that of one which closes it isn't for what lies there
+        close()
       }}>
       {children(close)}
     </dialog>

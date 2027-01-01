@@ -16,7 +16,7 @@ const usual = {person: bea, room: 'Lake', now: [], undo: 'you' as const}
 it('says what someone can do then, by the rules of that room', () => {
   expect(whatChanges({...usual, role: 'moderator', then: MODERATOR})).toEqual({title: 'Make Bea a moderator of “Lake”?', id: '@bea:x', about: expect.arrayContaining(['They can then remove people, ban them, delete what others wrote and change the name and picture.']), yes: 'Make moderator', isForGood: false})
   expect(whatChanges({...usual, role: 'moderator', then: ['ban']}).about).toContain('They can then ban people.')
-  expect(whatChanges({...usual, role: 'moderator', then: []}).about!.filter(Boolean)).toEqual([expect.stringContaining('the same rights')])
+  expect(whatChanges({...usual, role: 'moderator', then: []}).about!.filter(Boolean)).toEqual(['Here the new role allows the same as the one before.'])
 })
 
 it('says what someone can’t do any more', () => {
@@ -59,6 +59,11 @@ it('warns when nobody could give your own role back, also if the new one has the
   expect((await give(me, 'member', [{level: 100}])).asked).not.toContain('Nobody')
 })
 
+it.each([[false, 'You’ll need a new invitation to come back.'], [true, 'It’s open to all, so you can come back.'], [null, 'To come back you may need a new invitation.']])('says how one could come back, where it’s known whether a room is open to all (%s)', async (isOpen, words) => {
+  const chat = standIn({people: {inRoom: async () => []}, roomSettings: {isOpenToAll: () => isOpen, powers: async () => () => []}})
+  expect((await answering('Cancel', () => leave({room: {id: '!r:x', name: 'Lake', direct: false} as RoomSummary, chat}))).question).toContain(`${words} You may not`)
+})
+
 it('asks again with what’s true by then if somebody else changed the roles meanwhile', async () => {
   let level = 0
   const set = vi.fn(async () => {})
@@ -71,7 +76,7 @@ it('asks again with what’s true by then if somebody else changed the roles mea
   level = 50
   await answer('Make moderator')
   expect(set).not.toHaveBeenCalled()
-  await vi.waitFor(() => expect(asked()).toMatch(/Something has changed since you were asked\.\n.*the same rights/))
+  await vi.waitFor(() => expect(asked()).toMatch(/This has changed since you were asked.*\n.*allows the same/))
   await answer('Make moderator')
   await making
   expect(set).toHaveBeenCalledExactlyOnceWith('!r:x', {...bea, level: 50}, 'moderator')
@@ -95,7 +100,7 @@ it.each([['ban', 'ban'], ['unban', 'unban'], ['remove', 'remove']] as const)('as
 it('warns the last admin of a group before they leave the others without one', async () => {
   const asked = async (others: Partial<RoomPerson>[], {mine = 100, direct = false, inRoom = null as (() => Promise<never>) | null} = {}) => {
     const people = [{...me, level: mine}, ...others.map(other => ({...bea, ...other}))]
-    const chat = standIn({people: {inRoom: inRoom ?? (async () => people)}, roomSettings: {powers: async () => who => (typeof who === 'object' && who.level >= 100 ? ADMIN : [])}})
+    const chat = standIn({people: {inRoom: inRoom ?? (async () => people)}, roomSettings: {isOpenToAll: () => false, powers: async () => who => (typeof who === 'object' && who.level >= 100 ? ADMIN : [])}})
     const {question} = await answering('Cancel', () => leave({room: {id: '!r:x', name: 'Lake', direct} as RoomSummary, chat}))
     expect(question).toContain(direct ? 'Remove the chat “Lake”?' : 'Leave “Lake”?')
     return question.includes('make someone else an admin first')

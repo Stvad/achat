@@ -4,8 +4,9 @@ import {useChat, useSheets} from '@/app/context'
 import {actionsFacet, composerModesFacet, overlaysFacet, type Place, type Subjects} from '@/app/extensionPoints'
 import {routeNow} from '@/app/route'
 import type {ChatApi, Message} from '@/chat/api'
+import {inWords} from '@/chat/words'
 import {mentionsOf} from './text/Formatted'
-import {whom} from './whom'
+import {plainly, whom} from './whom'
 
 const WRITTEN = ['m.text', 'm.notice', 'm.emote']
 /** Whether it's words and nothing else, rather than a file with some. */
@@ -25,7 +26,7 @@ export const mentionedIn = ({content: {html}}: Message) => (typeof html === 'str
 /** Asks before a message goes into the text box if that would lose something: whether to `Edit` it all the same, for example. At once if
  *  there's nothing to ask, and then it's no promise. */
 export const mayGoInBox = (message: Message, chat: ChatApi, does: 'Edit' | 'Forward'): boolean | Promise<boolean> =>
-  !chat.changes.losesFormatting(message, mentionedIn(message)) || ask({title: `${does} it without some of its formatting?`, about: ['achat can’t keep all of it in the text box. Words that are hidden as a spoiler would show.'], yes: `${does} anyway`})
+  !chat.changes.losesFormatting(message, mentionedIn(message)) || ask({title: `${does} this message without some of its formatting?`, about: ['achat can’t keep all of it in the text box. If words are hidden as a spoiler, everyone sees them then.'], yes: `${does} anyway`})
 
 /** Puts what a message says in the text box, to change it. Asks first if that would lose something. */
 export const rewrite = ({id, label}: Editing, {message, chat, compose}: Pick<Place<'message'>, 'message' | 'chat' | 'compose'>): void | Promise<void> => {
@@ -42,6 +43,9 @@ const lastWritten = ({chat, roomId}: Subjects['writing']) => {
   const editing = message && editingOf(message, chat)
   return editing ? {message, editing} : null
 }
+
+/** With keys there's no menu that says which one it is. */
+const MOST_OF_MESSAGE = 100
 
 /** The menu that it was deleted from is long closed. */
 const RefusedDeletion = () => {
@@ -75,8 +79,10 @@ export const messageActionsFeature = [
     about: 'message', id: 'delete', label: 'Delete for everyone', destructive: true, keys: 'Delete', applies: ({message, chat}) => chat.changes.canDelete(message),
     run: async ({message, chat}) => {
       const author = message.mine ? null : whom({name: message.senderName, id: message.senderId})
-      const question = {title: author ? `Delete the message from ${author.name} for everyone?` : 'Delete this message for everyone?', id: author?.id}
-      if (await ask(() => (chat.changes.canDelete(message) ? {...question, yes: 'Delete for everyone', isForGood: true} : null))) await chat.changes.delete(message)
+      const question = {title: author ? `Delete the message from ${author.name} for everyone?` : 'Delete this message for everyone?', id: author?.id, about: [`“${plainly(inWords(message), MOST_OF_MESSAGE)}”`]}
+      /** Somebody else can have deleted it meanwhile. */
+      const now = () => chat.messages(message.roomId).find(({id}) => id === message.id) ?? message
+      if (await ask(() => (chat.changes.canDelete(now()) ? {...question, yes: 'Delete for everyone', isForGood: true} : null))) await chat.changes.delete(message)
     },
   }),
   overlaysFacet.of({id: 'refused-deletion', Component: RefusedDeletion}),

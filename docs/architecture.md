@@ -138,8 +138,8 @@ An action can put the text box in a mode (`ComposerMode`), such as editing: it c
 Everything that achat asks before it does something comes as a sheet: `if (await ask({title, about, yes})) …` (`src/app/ask.tsx`), and never with the browser's `confirm`, which stops the whole page. Lint says so. Only a page that can't draw any more still uses that (`App.tsx`).
 
 - **The button says what it does**, in the words of the title. With `isForGood` it has the colour for what can't be undone, and “Cancel” has the focus. Somebody's id is on a line of its own (`id`), because anyone can take any name (`src/features/whom.ts`).
-- **Anything can change while it's open.** Given a function, `ask` puts the question together anew after a yes. If that says something else by then, it asks again, and if it gives null, the person hears that it isn't possible any more. So what's done is what the question said.
-- **It's a no** once the person is at another address, another sign-in begins, or the same is being asked already. In a component, use `useAsk`: then it also goes with what asked, such as a warning that has settled by itself.
+- **Anything can change while it's open.** Given a function, `ask` puts the question together anew after a yes, and the sheet stays open until that's done. If it says something else by then, it asks again, and if it gives null, the person hears that it isn't possible any more. So what's done is what the question said.
+- **It's a no** once the person is at another address, their login ends, or the same is being asked already. In a component, use `useAsk`: then it also goes with what asked, such as a warning that has settled by itself.
 - **“No” can lead somewhere, too** (`choose`), and then closing the sheet does nothing.
 - **In tests**, `answer` and `answering` (`src/app/ask.testing.ts`, and `answer` in `scripts/browser/fixture.mjs`) press the button by its words, so a test fails if the question is another one.
 

@@ -80,7 +80,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
     setShown({hash, source})
   })
   const remove = async () => {
-    if (await ask({title: `Remove “${plainly(name)}” from all of your devices?`, yes: 'Remove', isForGood: true})) await attempt(async () => own.remove(id))
+    if (await ask({title: `Remove “${plainly(name)}” from all of your devices?`, about: ['It stops working for you. To have it again, you’d have to add it anew.'], yes: 'Remove', isForGood: true})) await attempt(async () => own.remove(id))
   }
   // It can only be turned on once it's been seen.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -182,13 +182,13 @@ const whatWaits = ({source, from}: Pick<Unsent, 'source' | 'from'>) => {
 const mayTakeItsPlace = async (waiting: Unsent | 'unread', next: string): Promise<Answer> => {
   const other = nameIn(next)
   if (waiting === 'unread') return choose({
-    title: other ? `Open “${other}” instead of the code that waits?` : 'Open this instead of the code that waits?',
-    about: ['You have code that you haven’t added yet, and achat can’t read it from this device at the moment. It’s lost then.'], yes: other ? `Open ${other}` : 'Open this', isForGood: true,
+    title: other ? `Open “${other}” instead of the code that you haven’t added yet?` : 'Open this code instead of the one that you haven’t added yet?',
+    about: ['achat can’t read that from this device at the moment, so it can’t show you what it is. It’s lost then.'], yes: other ? `Open ${other}` : 'Open this one', isForGood: true,
   })
   const mine = nameIn(waiting.source)
   const areNamed = !!other && !!mine && other !== mine
   return choose({
-    title: areNamed ? `Open “${other}” instead of “${mine}”?` : other ? `Open this “${other}” instead of yours?` : 'Open this instead of yours?', about: [whatWaits(waiting)],
+    title: areNamed ? `Open “${other}” instead of “${mine}”?` : other ? `Open this “${other}” instead of yours?` : 'Open this code instead of yours?', about: [whatWaits(waiting)],
     yes: areNamed ? `Open ${other}` : 'Open this one', no: areNamed ? `Go on with ${mine}` : 'Go on with yours', isForGood: true,
   })
 }
@@ -428,7 +428,7 @@ export const OwnExtensions = () => {
   const ask = useAsk()
   const begin = async (started: Unsent) => {
     if (unsent === undefined) return
-    if (unsent && isNowhereElse(unsent) && !(await ask({title: 'Begin with other code?', about: [whatWaits(unsent)], yes: 'Begin anew', isForGood: true}))) return
+    if (unsent && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)

@@ -61,6 +61,19 @@ export const run = async ({page, app, alice, roomId, signIn, unlock, step, shot}
   assert.equal(await box.inputValue(), 'half a sentence')
   step('Enter on “Cancel” deletes nothing')
 
+  await page.setViewportSize({width: 320, height: 170})
+  await ask()
+  const [title, yes] = [question.getByRole('heading'), question.getByRole('button', {name: 'Delete for everyone'})]
+  await until('the title and the buttons to be in sight, in a window too low for all of it', async () => {
+    const [top, bottom] = [await title.boundingBox(), await yes.boundingBox()]
+    return top.y >= 0 && bottom.y + bottom.height <= 170
+  })
+  await shot('low')
+  await page.keyboard.press('Escape')
+  await isGone()
+  await page.setViewportSize({width: 1280, height: 800})
+  step('a low window begins with what it’s about, and has the buttons in sight')
+
   await ask()
   assert.match(await answer(page, 'Delete for everyone'), /^Delete this message for everyone\?/)
   await isGone()

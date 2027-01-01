@@ -33,7 +33,7 @@ it('has no place to write while somebody there isn’t who was verified, until t
   await draw()
   expect([page.textContent!.includes('Is this still Bea?'), page.querySelector('textarea')]).toEqual([true, null])
   await press()
-  expect(await answer('Cancel')).toBe('Write to Bea without knowing who that is?\n@bea:x\nThey won’t count as verified any more.')
+  expect(await answer('Cancel')).toBe('Go on writing, although this may not be Bea?\n@bea:x\nSomeone else may have got into the account, or read along. Bea won’t count as verified until you verify them again.')
   expect(acceptChange).not.toHaveBeenCalled()
   acceptChange.mockRejectedValueOnce(new Error('No connection'))
   await press()

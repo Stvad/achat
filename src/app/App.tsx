@@ -74,10 +74,10 @@ const ListHeaderControls = () => <Contributions items={useFacet(listHeaderFacet)
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'nothing-encrypted': '',
-  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
-  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, cancel.',
-  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
-  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
+  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, don’t sign out yet: first make a new one under “Recovery” in Settings.',
+  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, don’t sign out.',
+  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Don’t sign out yet: keep achat open with a connection for a while, and try again.',
+  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, don’t sign out yet, and open “Recovery” in Settings first.',
 }
 
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
@@ -119,7 +119,7 @@ const HomeScreenFirst = () => (
 const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account: SessionInfo; onSignIn: () => void; onErase: () => void}) => {
   const ask = useAsk()
   const askToErase = () => ask(async () => ({
-    title: 'Delete the messages and keys on this device?',
+    title: 'Erase the messages and keys on this device?',
     about: ['Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.', await alsoOthers(engine, account)],
     yes: 'Erase them', isForGood: true,
   }))

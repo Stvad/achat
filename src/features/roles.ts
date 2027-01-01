@@ -31,13 +31,13 @@ export const whatChanges = ({person, role, room, now, then, undo}: {
   const about = [
     gained.length > 0 && `${who} can then ${listOf(gained)}.`,
     lost.length > 0 && `${who} can then no longer ${listOf(lost)}.`,
-    !gained.length && !lost.length && 'Here both come with the same rights to remove and ban people, delete messages, and change the name, picture and roles.',
+    !gained.length && !lost.length && 'Here the new role allows the same as the one before.',
     undo === 'someone' && 'You can’t take this back yourself.',
     undo === 'nobody' && (person.me ? 'Nobody else here could give it back to you, so this is for good.' : 'You can’t take this back: only they can give it up.'),
   ]
   const isForGood = undo !== 'you'
-  return person.me ? {title: `Become ${TITLE[role]} of “${room}”?`, about, yes: role === 'member' ? 'Give up your role' : `Become ${TITLE[role]}`, isForGood}
-    : {title: `Make ${name} ${TITLE[role]} of “${room}”?`, id, about, yes: role === 'member' ? 'Take the role away' : `Make ${role}`, isForGood}
+  return person.me ? {title: role === 'member' ? `Give up your role in “${room}”?` : `Become ${TITLE[role]} of “${room}”?`, about, yes: role === 'member' ? 'Give up your role' : `Become ${TITLE[role]}`, isForGood}
+    : {title: role === 'member' ? `Take away the role of ${name} in “${room}”?` : `Make ${name} ${TITLE[role]} of “${room}”?`, id, about, yes: role === 'member' ? 'Take the role away' : `Make ${role}`, isForGood}
 }
 
 /** Asks about what's true right now: the list on the screen can be from before. */
@@ -67,9 +67,9 @@ export const rolesFeature = [
   actionsFacet.of({
     about: 'person', id: 'ban', label: ({room}) => `Ban from this ${placeWord(room)}`, destructive: true, applies: ({person, allowed}) => allowed.ban(person),
     run: async ({person, chat, room}) => {
-      const what = person.invited ? 'The invitation is taken back, and they' : 'They’re removed, and'
       const {name, id} = whom(person)
-      if (await ask({title: `Ban ${name} from “${room.name}”?`, id, about: [`${what} can’t come back until someone lifts the ban, not even with an invitation.`, 'What they wrote stays, and so does what they’ve already read.'], yes: 'Ban', isForGood: true})) await chat.people.ban(room.id, person.id)
+      if (await ask({title: `Ban ${name} from “${room.name}”?`, id, about: person.invited ? ['The invitation is taken back, and they can’t join until someone lifts the ban, not even with another one.']
+        : ['They’re removed, and can’t come back until someone lifts the ban, not even with an invitation.', 'What they wrote stays, and so does what they’ve already read.'], yes: 'Ban', isForGood: true})) await chat.people.ban(room.id, person.id)
     },
   }),
   actionsFacet.of({

@@ -92,7 +92,7 @@ describe('what changes while it’s open', () => {
     people = 2
     expect(await answer('Leave')).toBe('Leave “Lake”?\n1 stay behind.')
     expect(answered).not.toHaveBeenCalled()
-    expect(await answer('Leave')).toBe('Leave “Lake”?\nSomething has changed since you were asked.\n2 stay behind.')
+    expect(await answer('Leave')).toBe('Leave “Lake”?\nThis has changed since you were asked, so please read it again.\n2 stay behind.')
     expect(answered).toHaveBeenCalledExactlyOnceWith(true)
   })
 

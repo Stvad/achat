@@ -15,8 +15,8 @@ const DOES: Record<string, string> = {'remove-caption': 'Remove text', delete: '
 
 it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing after a No', async ({id, run}) => {
   const did = vi.fn(async () => {})
-  const chat = standIn({changes: {canCaption: () => true, setCaption: did, canDelete: () => true, delete: did}, outbox: {drop: did, refusedText: () => null}})
-  const at = {message: {mine: true, status: 'failed', body: 'Hello'} as Message, chat} as Place<'message'>
+  const chat = standIn({messages: () => [], changes: {canCaption: () => true, setCaption: did, canDelete: () => true, delete: did}, outbox: {drop: did, refusedText: () => null}})
+  const at = {message: {mine: true, status: 'failed', body: 'Hello', content: {}} as unknown as Message, chat} as Place<'message'>
   await answering('Cancel', () => run(at))
   expect(did).not.toHaveBeenCalled()
   await answering(DOES[id], () => run(at))
@@ -42,8 +42,8 @@ it('stops at once what’s still on its way, or it could be sent before anyone h
 })
 
 it.each([
-  ['a message that waits for the network', 'waiting', null, 'Delete “See you at 8” without sending it?\nIt’s gone then.'],
-  ['a message that was refused', 'failed', null, 'Delete “See you at 8” without sending it?\nIt’s gone then.'],
+  ['a message that waits for the network', 'waiting', null, 'Delete “See you at 8” without sending it?\nYou can’t get it back.'],
+  ['a message that was refused', 'failed', null, 'Delete “See you at 8” without sending it?\nYou can’t get it back.'],
   ['a change that was refused', 'failed', {body: 'New words'}, 'Give up on your change to this message?\nThe message stays as it was.'],
 ] as const)('says what is lost with %s', async (_, status, refused, words) => {
   expect((await answering('Cancel', () => dropIt(status, {drop: vi.fn(), refusedText: () => refused}))).question).toBe(words)
@@ -60,6 +60,6 @@ it.each([
   ['someone without a name whose id tries to', {mine: false, senderId: '@b\u200B:x', senderName: '@b\u200B:x'}, 'Delete the message from @b[U+200B]:x for everyone?'],
   ['someone whose name tries to say something else', {mine: false, senderName: 'you?\n\n\u202Ekeep'}, 'Delete the message from you? keep for everyone?\n@b:x'],
 ])('says whose message is deleted: %s', async (_, over, question) => {
-  const at = {message: {senderId: '@b:x', senderName: 'Bea', ...over} as Message, chat: standIn({changes: {canDelete: () => true}})} as Place<'message'>
-  expect((await answering('Cancel', () => all.find(({id}) => id === 'delete')!.run(at))).question).toBe(question)
+  const at = {message: {senderId: '@b:x', senderName: 'Bea', kind: 'm.text', body: 'See you at 8', content: {}, ...over} as unknown as Message, chat: standIn({messages: () => [], changes: {canDelete: () => true}})} as Place<'message'>
+  expect((await answering('Cancel', () => all.find(({id}) => id === 'delete')!.run(at))).question).toBe(`${question}\n“See you at 8”`)
 })

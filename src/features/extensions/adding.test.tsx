@@ -359,14 +359,14 @@ it('starts anew for a new version of one in the list, and asks only before it fo
   await press('Change the code')
   await type(`${CODE}\n// mine`)
   await press('New version')
-  expect(await answer('Cancel')).toBe('Begin with other code?\nYou’ve changed “Quiet” and haven’t added it yet. Your changes are lost then.')
+  expect(await answer('Cancel')).toBe('Start over with other code?\nYou’ve changed “Quiet” and haven’t added it yet. Your changes are lost then.')
   expect(page.querySelector('textarea')!.value).toBe(`${CODE}\n// mine`)
   await press('New version')
-  await answer('Begin anew')
+  await answer('Start over')
   expect(page.querySelector('textarea')!.value).toBe('')
   await type('let x')
   await press('New version')
-  expect(await answer('Begin anew')).toContain('You’ve written code for an extension and haven’t added it yet. What you wrote is lost then.')
+  expect(await answer('Start over')).toContain('You’ve written code for an extension and haven’t added it yet. What you wrote is lost then.')
 })
 
 describe('opening code from a message while other code waits', () => {
@@ -409,7 +409,7 @@ describe('opening code from a message while other code waits', () => {
 
   it.each([
     ['the same name', `${CODE}\n// mine`, `${CODE}\n// newer`, 'Open this “Quiet” instead of yours?'],
-    ['no name', 'let x', 'let y', 'Open this instead of yours?'],
+    ['no name', 'let x', 'let y', 'Open this code instead of yours?'],
   ])('can be told apart also with %s', async (_, mine, theirs, title) => {
     await change(mine)
     const {question} = await answering('Go on with yours', () => openColours(theirs))
@@ -441,7 +441,7 @@ describe('opening code from a message while other code waits', () => {
     expect(drafts.saved('extension').get('own'), 'and nothing took its place').toHaveProperty('long')
     location.hash = roomHref('!a:x')
     vi.spyOn(drafts.files, 'all').mockRejectedValueOnce(new Error('The storage doesn’t answer.'))
-    expect((await answering('Cancel', () => openColours())).question).toMatch(/^Open “Colours” instead of the code that waits\?\n.*can’t read it/)
+    expect((await answering('Cancel', () => openColours())).question).toMatch(/^Open “Colours” instead of the code that you haven’t added yet\?\n.*can’t read that/)
     expect(location.hash).toBe(roomHref('!a:x'))
   })
 })

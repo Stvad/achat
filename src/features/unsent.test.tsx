@@ -87,7 +87,7 @@ it('says that an upload keeps breaking off or failing, and can let it go', async
   const {outbox} = await show([film], {}, null, stuck({}))
   expect(words()).toBe('“hike.mp4” wasn’t sent yet: The upload keeps breaking off. achat goes on trying while it’s open. A better connection or a smaller file may help. What you wrote after it waits.')
   await press('Don’t send')
-  expect(await answer('Delete it')).toBe('Delete “hike.mp4” without sending it?\nIt’s gone then.')
+  expect(await answer('Delete it')).toBe('Delete “hike.mp4” without sending it?\nYou can’t get it back.')
   expect(outbox.drop).toHaveBeenCalledWith(film)
   const {outbox: other} = await show([film], {}, null, stuck({message: message('hike.mp4', 'sending')}))
   await press('Don’t send')

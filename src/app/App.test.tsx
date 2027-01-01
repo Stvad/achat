@@ -369,7 +369,7 @@ describe('when syncing gets into trouble', () => {
     delivering.isOne = true
     expect(await answer('Sign out')).not.toContain('won’t get there')
     await settle()
-    expect(await answer('Cancel')).toMatch(/Something has changed since you were asked\.[^]*won’t get there/)
+    expect(await answer('Cancel')).toMatch(/This has changed since you were asked[^]*won’t get there/)
     delivering.isOne = false
     expect(localStorage.getItem('achat.erasing')).toBeNull()
   })

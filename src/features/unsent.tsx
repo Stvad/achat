@@ -129,7 +129,7 @@ const NeverGotThere = ({upload, more}: {upload: LostUpload & {place: NonNullable
   const {place: {name, threadId}, status, isBusy} = upload
   const ask = useAsk()
   const giveUp = async () => {
-    if (await ask({title: `Delete “${shortened(name)}” for everyone?`, about: ['Its message goes too. Nobody can open it as it is.'], yes: 'Delete for everyone', isForGood: true})) await uploads.giveUp(upload)
+    if (await ask({title: `Delete “${shortened(name)}” for everyone?`, about: ['It never fully arrived, so nobody can open it. Its message goes too.'], yes: 'Delete for everyone', isForGood: true})) await uploads.giveUp(upload)
   }
   return (
     <aside className="unsent">
@@ -187,7 +187,7 @@ const FirstSentTooLate = ({roomId}: {roomId: string}) => {
 
 const whatIsLost = (message: Message, {outbox}: ChatApi): Question => outbox.refusedText(message)
   ? {title: 'Give up on your change to this message?', about: ['The message stays as it was.'], yes: 'Give up the change', isForGood: true}
-  : {title: `Delete “${shortened(calledBy(message))}” without sending it?`, about: ['It’s gone then.'], yes: 'Delete it', isForGood: true}
+  : {title: `Delete “${shortened(calledBy(message))}” without sending it?`, about: ['You can’t get it back.'], yes: 'Delete it', isForGood: true}
 
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),

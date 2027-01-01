@@ -61,7 +61,7 @@ describe('the field for code', () => {
   it('puts nothing in the place of what somebody wrote unless they say so', async () => {
     await draw(<Field start="mine" />)
     await take(new File(['theirs'], 'x.js'))
-    expect(await answer('Cancel')).toMatch(/^Take “x.js” instead\?/)
+    expect(await answer('Cancel')).toMatch(/^Replace the code here with “x.js”\?/)
     expect(changed).not.toHaveBeenCalled()
     await draw(<Field key="long" start={LONG} />)
     await press('Begin anew')
@@ -82,7 +82,7 @@ describe('the field for code', () => {
     await vi.waitFor(() => expect(page.querySelector('textarea')).toBeNull())
     expect(page.querySelector('pre')!.textContent === LONG).toBe(true)
     await press('Begin anew')
-    expect(await answer('Begin anew')).toMatch(/^Begin anew, without this code\?/)
+    expect(await answer('Begin anew')).toMatch(/^Delete this code and begin anew\?/)
     expect([changed.mock.lastCall, page.querySelector('textarea')!.value]).toEqual([[''], ''])
   })
 

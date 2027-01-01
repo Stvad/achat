@@ -212,7 +212,7 @@ it.each([
   const losing = [{...text, body, content: {html}}]
   await change(losing)
   await pickB()
-  expect(await answer('Cancel')).toMatch(/^Forward it without some of its formatting\?/)
+  expect(await answer('Cancel')).toMatch(/^Forward this message without some of its formatting\?/)
   expect([composersOf(chat).read('b').text, location.hash]).toEqual(['', FROM])
   await pickB()
   await change([]) // its sender deletes it

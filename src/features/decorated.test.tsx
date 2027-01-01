@@ -34,7 +34,7 @@ const nobody = () => false
 const chat = standIn({
   rooms: () => [room], room: () => room, messages: () => [message], happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}, outbox: {failed: () => []},
   joining: {addressIn: () => null, leave: async () => done('left')},
-  people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {allowed: async () => ({unban: nobody}), powers: async () => () => []},
+  people: {inRoom: async () => [], banned: async () => [], watch: () => () => {}}, roomSettings: {isOpenToAll: () => false, allowed: async () => ({unban: nobody}), powers: async () => () => []},
 })
 const all = [
   peopleFeature,

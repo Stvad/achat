@@ -36,10 +36,12 @@ export const leave = async ({room, chat}: Subjects['room']) => {
   let isLastAdmin = false
   const question = async () => {
     isLastAdmin = await wouldBeWithoutAdmin(room, chat).catch(() => isLastAdmin) // without a connection, what was known before
+    const isOpen = !room.direct && chat.roomSettings.isOpenToAll(room.id)
+    const wayBack = isOpen ? 'It’s open to all, so you can come back.' : isOpen === null ? 'To come back you may need a new invitation.' : 'You’ll need a new invitation to come back.'
     const warning = isLastAdmin && 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.'
     return room.direct
       ? {title: `Remove the chat “${room.name}”?`, about: [warning, 'You leave it, so you won’t get what’s written there any more, and may not be able to read it again.', 'Whoever else is in it keeps it, and sees that you left.'], yes: 'Remove chat', isForGood: true}
-      : {title: `Leave “${room.name}”?`, about: [warning, 'You’ll need a new invitation to come back, and may not be able to read its history again.'], yes: 'Leave', isForGood: true}
+      : {title: `Leave “${room.name}”?`, about: [warning, `${wayBack} You may not be able to read its history again.`], yes: 'Leave', isForGood: true}
   }
   if (!(await ask(question))) return
   await chat.joining.leave(room.id)

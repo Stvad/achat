@@ -118,7 +118,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
   const reading = useRef<object | null>(null)
   useEffect(() => () => { reading.current = null }, [])
   const ask = useAsk()
-  const mayReplace = async (question: Pick<Question, 'title' | 'yes'>) => !source.trim() || ask({...question, about: ['The code that’s here now is lost then.'], isForGood: true})
+  const mayReplace = async (question: Pick<Question, 'title' | 'yes'>) => !source.trim() || ask({...question, about: ['What’s here now is lost then.'], isForGood: true})
   const change = (next: string) => {
     reading.current = null
     setProblem('')
@@ -141,7 +141,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
     }
     try {
       const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
-      if (isCurrent() && await mayReplace({title: `Take “${plainly(file.name)}” instead?`, yes: 'Take the file'})) change(code)
+      if (isCurrent() && await mayReplace({title: `Replace the code here with “${plainly(file.name)}”?`, yes: 'Replace it'})) change(code)
     } catch {
       if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
     }
@@ -157,7 +157,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
           event.target.value = '' // or the same one couldn't be taken again after a change
           if (file) void read(file)
         }} /></label>
-        {isLong && <button className="chip" onClick={() => void mayReplace({title: 'Begin anew, without this code?', yes: 'Begin anew'}).then(yes => { if (yes) change('') })}>Begin anew</button>}
+        {isLong && <button className="chip" onClick={() => void mayReplace({title: 'Delete this code and begin anew?', yes: 'Begin anew'}).then(yes => { if (yes) change('') })}>Begin anew</button>}
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
     </>

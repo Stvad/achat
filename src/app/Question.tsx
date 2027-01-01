@@ -46,15 +46,15 @@ const Asked = ({question: {title, id, about, yes, ...buttons}, hasChanged, onYes
   const settled = useSettled<HTMLDivElement>()
   const [isSure, setSure] = useState(false)
   const isSlow = useLasting(isSure, PATIENCE_MS)
+  const says = [hasChanged && 'This has changed since you were asked, so please read it again.', ...about ?? []].filter(Boolean) as string[]
   return (
-    <Sheet label={title} describedBy={described} onClose={() => onNo(null)}>{() => (
+    <Sheet label={title} describedBy={id || says.length ? described : undefined} onClose={() => onNo(null)}>{() => (
       <div className="question" {...settled}>
         <h3>{title}</h3>
-        <div id={described}>
+        {(id || says.length > 0) && <div id={described}>
           {id && <p className="quiet">{id}</p>}
-          {hasChanged && <p>Something has changed since you were asked.</p>}
-          {about?.map(text => text && <p key={text}>{text}</p>)}
-        </div>
+          {says.map(text => <p key={text}>{text}</p>)}
+        </div>}
         <Answers {...buttons} yes={isSlow ? 'One moment…' : yes} isSure={isSure} onAnswer={answer => {
           if (answer === 'no') return onNo(answer)
           setSure(true)
