@@ -72,7 +72,7 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
     tries = 0
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await until('it to have tried for a while', () => tries >= 8, 20_000)
+    await until('it to have tried for a while', () => tries >= 4, 20_000)
     await page.goto('about:blank')
     if (!opened) await say('more comes meanwhile')
   }

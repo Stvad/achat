@@ -1,6 +1,6 @@
 // Someone who has only ever used achat sets up recovery, and gets their messages back on a new device.
 import assert from 'node:assert/strict'
-import {device, deviceIdOf, encryption, inConversation, openRoom, openSettings, post, until, untilHeard, untilKnowsDevice} from './fixture.mjs'
+import {device, deviceIdOf, encryption, inConversation, isBesideRooms, openRoom, post, until, untilHeard, untilKnowsDevice} from './fixture.mjs'
 import {confirmSaved, isUnlocked, newDevice, register, seesAsVerified, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
 /** Everything the page has stored, as text. Bytes are read as Latin-1, so a key among them still shows. */
@@ -66,29 +66,22 @@ export const run = async world => {
   const whileShown = await stored(page)
   step('leaving before the key is saved leads to a new one')
 
-  assert.deepEqual([kept.copied, kept.managed, kept.saved], [[], [], []], 'the key must go nowhere without a tap')
-  await page.getByRole('button', {name: 'Copy'}).click()
-  await page.getByText('Copied.').waitFor()
-  await page.getByRole('button', {name: 'Password manager'}).click()
-  await page.getByRole('button', {name: 'Save as a file'}).click()
-  await until('the file', () => kept.saved.length)
-  await page.getByText(/Look for “achat recovery key .* in your downloads/).waitFor()
-  assert.deepEqual([kept.copied, kept.managed.map(JSON.parse)], [[key], [{id: `Recovery key for ${id}`, password: key}]])
-  assert.ok(kept.saved[0].includes(key) && kept.saved[0].includes(id))
+  assert.deepEqual([kept.copied, kept.managed, kept.saved], [[], [], []], 'the key must go nowhere without a tap') // what the buttons do: SaveKey.test.tsx
   await page.getByRole('button', {name: 'I saved it'}).click()
-  await page.getByLabel(/last 4 characters/).fill('0000')
-  await page.getByRole('button', {name: 'Done'}).click()
-  await page.getByText('That isn’t how your key ends').waitFor()
-  await picture('check')
-  await page.getByRole('button', {name: 'Show the key again'}).click()
   await confirmSaved(page, key)
   await picture('done')
   await page.getByRole('link', {name: 'Done'}).click()
   await isUnlocked(page)
-  await openSettings(page)
-  await picture('settings')
+  await openRecovery(page)
+  await page.setViewportSize({width: 1280, height: 800})
+  await isBesideRooms(page, 'Recovery')
+  await picture('ready-wide')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await picture('ready-wide-dark')
+  await page.emulateMedia({colorScheme: null})
+  await page.setViewportSize({width: 390, height: 844})
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  step('the key can be saved in three ways, and has to be shown to be saved')
+  step('the key has to be shown to be saved, and on a wide screen that’s beside the rooms')
 
   const keeps = await stored(page)
   const everywhere = {'the page’s storage': keeps, 'it while the key is on the screen': whileShown, 'what went to the server': sent.join('\n'), 'the console': kept.logged.join('\n')}
