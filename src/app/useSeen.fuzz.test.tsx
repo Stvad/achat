@@ -93,6 +93,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     let drawnMark = false
     let drawnBehind = false
     const draw = () => act(async () => {
+      hears()
       version++
       ;[drawnMark, drawnBehind] = [marked !== null, isBehind && !isFirstGap]
       count = said.filter((_, n) => isNew(n)).length
@@ -117,6 +118,16 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     /** The view may have gone past these, and they stay new: those that came while only a page lay over the chat, because it still follows its
      *  end then (#968), and those missed before somebody touched it, because that keeps the view where it is. */
     const mayBeAbove = new Set<number>()
+    /** What came while only a page lay over the chat, and the chat hasn't heard of yet. If it hears of it only when that page is gone, somebody
+     *  sees it scroll in. */
+    let underPage: number[] = []
+    const hears = () => {
+      if (isCovered || visible !== 'visible' || !isLive) {
+        owed.push(...underPage)
+        underPage.forEach(n => mayBeAbove.add(n))
+      }
+      underPage = []
+    }
     let isLive = isLiveAtFirst
     /** Somebody has only looked on since it opened. */
     let isUntouched = true
@@ -128,8 +139,8 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
       const from = said.length
       said.push(...kinds.slice(0, MOST - from))
       const theirs = said.slice(from).flatMap(({mine}, i) => (mine ? [] : [from + i]))
-      if (visible !== 'visible' || !isLive || isCovered) owed.push(...theirs)
-      if (visible === 'visible' && isLive && isCovered) theirs.forEach(n => mayBeAbove.add(n))
+      if (visible !== 'visible' || !isLive) owed.push(...theirs)
+      else if (isCovered) underPage.push(...theirs)
     }
     /** What a jump has led past, and that nobody has scrolled through since. */
     const jumpedOver = new Set<number>()
@@ -141,6 +152,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     const load = (from: number) => {
       loadedFrom = Math.max(0, from)
       change()
+      hears()
       version++
       listeners.forEach(listener => listener())
     }
@@ -223,9 +235,10 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     let still: {shown: string; until: number} | null = null
     let pressedAt = 0
     let goal = ''
+    const buttonFor = (label: RegExp) => [...page.querySelectorAll('.timeline-buttons button')].find(one => label.test(one.getAttribute('aria-label')!))
     const press = async (label: RegExp) => {
       still = null // a click ends it
-      const button = [...page.querySelectorAll('.timeline-buttons button')].find(one => label.test(one.getAttribute('aria-label')!))
+      const button = buttonFor(label)
       const click = new MouseEvent('click', {bubbles: true})
       Object.defineProperty(click, 'timeStamp', {value: pressedAt += 10_000})
       await act(async () => void button?.dispatchEvent(click))
@@ -319,9 +332,11 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         }
         owed = []
       } else if (now.act === 'newest') {
-        if (!await press(/newest|jumped over/)) continue
+        if (!buttonFor(/newest|jumped over/)) continue
+        // It says that they're done with all of it, and achat may tell the server at once.
         owed = []
         jumpedOver.clear()
+        await press(/newest|jumped over/)
       } else if (now.act === 'leaveUpThere') {
         if (visible !== 'visible' || isCovered || !isLive || isBehind || hidden.size) continue
         await draw()
