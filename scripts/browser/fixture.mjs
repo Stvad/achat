@@ -881,3 +881,43 @@ export const addExtension = async (page, app, code) => {
   await mine.getByRole('status').getByText('On.', {exact: true}).first().waitFor() // those of conversations are listed below
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }
+
+/** The service worker of this page in Chromium (`channel = 'chromium'`, the usual one shows no notifications), for scenarios with `pretendPush`. */
+export const notificationsOn = async (page, app) => {
+  const context = page.context()
+  await context.grantPermissions(['notifications'], {origin: app})
+  const devtools = await context.newCDPSession(page)
+  const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
+    const active = versions.find(({status}) => status === 'activated')
+    if (active) resolve(active.registrationId)
+  }))
+  await devtools.send('ServiceWorker.enable')
+  const registrationId = await registered
+  const [worker] = context.serviceWorkers()
+  // Chromium forgets a notification if it's asked for all of them just while it shows that one. So a scenario asks only once it has been shown.
+  await worker.evaluate(() => {
+    const show = self.registration.showNotification.bind(self.registration)
+    self.shown = 0
+    self.registration.showNotification = async (...given) => {
+      await show(...given)
+      self.shown++
+    }
+  })
+  return {
+    worker,
+    /** What the homeserver and our gateway would make of a message (worker/matrixPush.ts). */
+    push: data => devtools.send('ServiceWorker.deliverPushMessage', {origin: app, registrationId, data: JSON.stringify({type: 'message', unread: 1, threadId: null, ...data})}),
+    /** How many have been shown since, corrected ones too. */
+    count: () => worker.evaluate(() => self.shown),
+    untilShown: count => until(`${count} to have been shown`, () => worker.evaluate(count => self.shown >= count, count), 30_000), // also once achat has started and heard from the server
+    /** All that are on the screen. */
+    now: () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body, tag, silent, data}) => ({title, body, tag, silent, roomId: data?.roomId, threadId: data?.threadId ?? null}))),
+    /** What's kept for notifications (public/sw/kept.js). */
+    kept: path => worker.evaluate(async path => (await (await (await self.keptForNotifications.open()).match(path))?.json()) ?? null, path),
+    /** Then no window of achat's is there any more, for the browser too. */
+    close: async () => {
+      await page.goto('about:blank')
+      await until('achat to be closed', () => worker.evaluate(async () => (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).length === 0))
+    },
+  }
+}
