@@ -8,7 +8,7 @@ import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, r
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
-import {asDetails, findsOf, readReport, show, sumUp} from './browser-round.mjs'
+import {asDetails, findsOf, mergesBefore, readReport, show, sumUp} from './browser-round.mjs'
 
 const PREPARE = [['pnpm', 'install', '--frozen-lockfile'], ['pnpm', 'engine:fetch'], ['pnpm', 'build'], ['pnpm', 'exec', 'playwright', 'install', 'chromium', 'webkit']]
 const TEST = ['node', 'scripts/browser-test.mjs'] // without pnpm, which gives what it runs a process group of its own, so that the limit wouldn't end it
@@ -58,7 +58,7 @@ const finish = (places, state, how) => {
   // Where it stopped, if it's no test's fault.
   const last = state.plan.findIndex((_, i) => !readReport(places.reportOf(i))?.isOver)
   const more = last < 0 ? [] : [why, `On ${state.commit}.`, endOfLog(places.logOf(state.failed ? 'prepare' : `part-${last}`))].filter(Boolean)
-  const finds = findsOf(round, state.commit, run => logs.map(log => logOf(log, run)).find(Boolean))
+  const finds = findsOf(round, {commit: state.commit, merges: mergesBefore(state.commit)}, run => logs.map(log => logOf(log, run)).find(Boolean))
     .map(find => (find.name === 'Browser round' ? {...find, text: [find.text, ...more].join('\n\n')} : find))
   writeFileSync(places.summary, `${[show(round), why].filter(Boolean).join('\n\n')}\n`)
   if (finds.length) {
