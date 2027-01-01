@@ -68,7 +68,7 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   expect(decodeURIComponent(location.hash)).toContain('!open:x')
 })
 
-it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is too long', `${CODE}\n//${'x'.repeat(25_000)}`, 'too long'], ['is full of what takes more room', `${CODE}\n//${'"'.repeat(8000)}`, 'too long']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is too long', `${CODE}\n//${'x'.repeat(50_000)}`, 'too long'], ['is full of what takes more room', `${CODE}\n//${'"'.repeat(25_000)}`, 'too long']])('says so if its code %s, and sends nothing', async (_, source, why) => {
   await show(async () => source)
   await press('Ann')
   expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
@@ -132,4 +132,11 @@ it('begins at the top, however far down the list the conversation was', async ()
   sheet.scrollTop = 500
   await press('Ann')
   expect(sheet.scrollTop).toBe(0)
+})
+
+it('goes without formatting if both don’t fit', async () => {
+  await show(async () => `${CODE}\n//${'"'.repeat(8000)}`)
+  await press('Ann')
+  await press('Send')
+  expect(sent.mock.calls).toEqual([[expect.any(String), {body: expect.stringContaining('""'), plain: true}]])
 })

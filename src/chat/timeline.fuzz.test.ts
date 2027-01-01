@@ -397,7 +397,13 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
   try {
     const state = () => [timeline.items.map(item => item.event_id).join(), timeline.reachedStart, timeline.isBehind, timeline.isHeldUp].join(' | ')
     let heard = ''
-    const timeline = openTimeline(world.engine, '!r:x', async () => { heard = state() }, one.thread ? '$0' : null)
+    /** The newest of a room, and what that was before its list started over. */
+    let [newest, newestBefore] = [-1, -1]
+    const timeline = openTimeline(world.engine, '!r:x', async () => {
+      heard = state()
+      if (timeline.isBehind) newestBefore = newest
+      else newest = Math.max(newest, ...places())
+    }, one.thread ? '$0' : null)
     let isClosed = !one.opens
     const places = () => timeline.items.flatMap(({event_id}) => (event_id ? [Number(event_id.slice(1))] : []))
     const check = () => {
@@ -413,7 +419,7 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
       expect(heard, `whoever shows it hears of every change, ${at}`).toBe(state())
       // What a late page brings isn't known to be missing.
       if (timeline.isCutOff) expect(timeline.reachedStart, `nothing older is there to be asked for, ${at}`).toBe(true)
-      else if (!timeline.isBehind && !(one.thread && world.isPageLate())) expect(shown, `nothing is missing, ${at}`).toEqual(range(shown[0], shown.at(-1)! + 1).filter(world.isShown))
+      else if (!one.thread || !timeline.isBehind && !world.isPageLate()) expect(shown, `nothing is missing, ${at}`).toEqual(range(shown[0], shown.at(-1)! + 1).filter(world.isShown))
       if (timeline.reachedStart && !timeline.isCutOff && world.isQuiet()) expect(shown[0], `the first message is there, ${at}`).toBe(0)
       if (world.saysStart()) expect(timeline.reachedStart, `the engine says that it's the start, ${at}`).toBe(true)
     }
@@ -421,6 +427,13 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
     const wait = (promise: Promise<unknown>) => {
       waiting++
       promise.catch(() => {}).finally(() => { waiting-- })
+    }
+    const askWhole = () => {
+      const startedOver = !one.thread && timeline.isBehind
+      wait(timeline.whole().then(wasMissing => {
+        wasWhole &&= !timeline.isBehind
+        if (startedOver && !wasMissing) wasWhole &&= !range(newestBefore + 1, places()[0]).some(world.isShown)
+      }))
     }
     for (const [i, [now, ms]] of steps.entries()) {
       world.calls.fruitless = 0
@@ -442,28 +455,32 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
         world.calls.news++
         timeline.catchUp()
       } else if (now.act === 'wait for a try') wait(timeline.caughtUp())
-      else if (now.act === 'wait until whole') wait(timeline.whole().then(() => { wasWhole &&= !timeline.isBehind }))
+      else if (now.act === 'wait until whole') askWhole()
       else if (now.act === 'page by itself') { if (!one.thread) world.pageByItself() }
       else world.tellAnew()
       await world.pass(ms, check)
     }
     world.troubles.length = 0
-    for (let i = 0; i < 40 && !isClosed && (timeline.isBehind || !world.isQuiet()); i++) await world.pass(10_000, check)
+    for (let i = 0; i < 40 && !isClosed && (one.thread && timeline.isBehind || !world.isQuiet()); i++) await world.pass(10_000, check)
     await world.pass(70_000, check)
     if (timeline.isCutOff && !isClosed) {
       timeline.catchUp() // now that the server says more
       for (let i = 0; i < 40 && timeline.isBehind; i++) await world.pass(10_000, check)
       expect(timeline.isCutOff).toBe(false)
     }
-    expect(waiting, 'nobody waits any more').toBe(0)
-    expect(wasWhole, 'it was whole when it said so').toBe(true)
+    const checkAnswers = () => {
+      expect(waiting, 'nobody waits any more').toBe(0)
+      expect(wasWhole, 'it was whole when it said so').toBe(true)
+    }
     if (isClosed) {
+      checkAnswers()
       expect(world.calls.number, 'nothing is asked after closing').toBe(asked)
       expect(world.listeners.size).toBe(0)
       expect(world.timers()).toBe(0)
       return
     }
-    expect(timeline.isBehind, 'it goes on until nothing is missing').toBe(false)
+    if (one.thread) expect(timeline.isBehind, 'it goes on until nothing is missing').toBe(false)
+    else askWhole() // which waits for the first one that's listed
     for (let pages = 0; !timeline.reachedStart; pages++) {
       expect(pages, 'it gets to the start').toBeLessThan(100)
       wait(timeline.loadOlder())
@@ -471,6 +488,9 @@ fuzz('shows a conversation without holes when its list starts over, and leaves a
     }
     while (!world.isQuiet()) await world.pass(1000, check) // the first message can come after the news that it's the start
     expect(places()).toEqual(range(0, world.length()).filter(world.isShown))
+    await world.pass(1000, check)
+    checkAnswers()
+    expect(timeline.isBehind, 'nobody who asked is left in doubt').toBe(false)
   } finally {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()

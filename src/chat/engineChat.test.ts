@@ -78,6 +78,19 @@ it('keeps an answer in its thread when the message it answers was kept from an e
   chat.dispose()
 })
 
+it('sends a text without its formatted version if it’s asked to', async () => {
+  const send = vi.fn(async () => null)
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null}, messages: {send},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: []}), unsubscribe: async () => null},
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  await chat.sendText('!r:x', {body: '**a**'})
+  await chat.sendText('!r:x', {body: '**a**', plain: true})
+  expect(send.mock.calls).toEqual([[expect.objectContaining({formatted: '<strong>a</strong>'})], [expect.objectContaining({body: '**a**', formatted: null})]])
+  chat.dispose()
+})
+
 it('tells somebody who left from somebody who took their name, also in a thread and where one is quoted', async () => {
   const [before, now] = [{sender: '@left:x', sender_name: 'Bea'}, {sender: '@new:x', sender_name: 'bea'}]
   const room = [item('1', before), item('2', now), item('3', {sender: '@kim:x', sender_name: 'Kim', in_reply_to: {event_id: '$1'}})]
@@ -384,4 +397,45 @@ it('says of a new reaction what it’s to, without opening its room', async () =
   chat.newReactions.lookingAt('!r:x')
   expect(chat.rooms()[0].newReaction).toBeNull()
   await vi.waitFor(() => expect(events.mock.calls.map(([{event_type: type}]) => type), 'and it looks for more').toContain('m.reaction'))
+})
+
+it.each(['the room', 'its thread'])('knows what the other one has read also when it’s known only after the messages whose chat it is, when %s is here first', async first => {
+  const roomIsHere = Promise.withResolvers<void>()
+  if (first === 'the room') roomIsHere.resolve()
+  const mine = (id: string, over: object = {}) => item(id, {sender: '@me:x', is_own: true, read_by: ['@b:x'], ...over})
+  let looks = 0
+  const counted = Object.defineProperty(mine('one'), 'read_by', {get: () => {
+    looks++
+    return ['@b:x']
+  }})
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: []}),
+      subscribe: async ({focus}: {focus?: object}) => {
+        if (focus) return {subscription: 3, items: [mine('reply', {thread_root: '$root'})]}
+        await roomIsHere.promise
+        return {subscription: 2, items: [counted, mine('unread', {timestamp: 6, read_by: []})]}
+      },
+      refreshThread: async () => ({added_reply: null, complete: true}),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  onTestFinished(() => chat.dispose())
+  onTestFinished(() => localStorage.clear())
+  const list = (over: object) => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{room_id: '!r:x', encrypted: false, display_name: 'Bea', state: 'joined', room_kind: 'text', is_direct: false, direct_targets: [], tags: [], counts: {}, notification: {}, latest_event: null, ...over}]}]})
+  await Promise.resolve()
+  list({})
+  const thread = chat.threads.in('!r:x', '$root')
+  const marks = () => [chat, thread].map(one => one.messages('!r:x').map(({read}) => read))
+  await vi.waitFor(() => expect(marks()).toEqual([first === 'the room' ? [null, null] : [], [null]]))
+  list({is_direct: true, direct_targets: ['@b:x']})
+  roomIsHere.resolve()
+  await vi.waitFor(() => expect(marks()).toEqual([[true, false], [true]]))
+  const before = looks
+  list({is_direct: true, direct_targets: ['@b:x'], display_name: 'Beatrice'})
+  await vi.waitFor(() => expect(chat.room('!r:x')!.name).toBe('Beatrice'))
+  expect(looks, 'nothing is gone through again for any other news of the list').toBe(before)
+  list({is_direct: true, direct_targets: ['@somebody-else:x']})
+  await vi.waitFor(() => expect(marks()).toEqual([[false, false], [false]]))
 })

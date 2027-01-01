@@ -64,6 +64,7 @@ import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createUnreadReactions} from './unreadReactions'
+import {createUnsentRooms} from './unsentRooms'
 import {createUnstarted} from './unstarted'
 import {createValues} from './values'
 import {createVerification} from './verification'
@@ -138,6 +139,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isListed = true
     if (isReady()) resolveListed()
     roomsChanged()
+    for (const [roomId, room] of open) {
+      if (!reached.isOutdated(roomId)) continue
+      reached.learn(roomId, null, room.items)
+      const threads = `${roomId} `
+      open.forEach((thread, place) => { if (place.startsWith(`${threads}$`)) reached.learn(roomId, place.slice(threads.length), thread.items) })
+      void changed(roomId) // also if nothing was read: before, nobody could say
+    }
   })
   roomList.started.catch(error => {
     console.error('The room list didn’t load', error)
@@ -290,6 +298,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
+  const unsentRooms = createUnsentRooms(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
@@ -363,7 +372,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
+    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, unsentRooms.addTo(room, summary(room)))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
@@ -392,7 +401,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver, loadedPictures),

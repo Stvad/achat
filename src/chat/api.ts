@@ -65,12 +65,13 @@ export interface RoomSummary {
   notify: NotifyMode
   favourite: boolean
   lowPriority: boolean
+  /** When the newest message was sent, also one that came after what `preview` shows because that's `unsent`. */
   lastActivity: number
   /** What was said last, in a line. In a group it begins with who said it. */
   preview: string
   /** As `Message.read` has it of that. Null where it isn't yours, in a group, and while it's `unsent`. */
   previewRead: boolean | null
-  /** The server's id of that message, or of the last one that has none in words. */
+  /** The server's id of that message, or of the last one that has none in words. While it's `unsent`, of the newest that was sent. */
   lastEventId: string | null
   /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
   unsent: 'waits' | 'failed' | null
@@ -178,6 +179,8 @@ export interface PersonValue {
 export interface OutgoingText {
   /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
+  /** Goes without its formatted version, for one that's too long with both (`fitsInOne`). Not for words that may hide something: everybody sees those then. */
+  plain?: true
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
   /** The message it answers. */
@@ -559,8 +562,8 @@ export type Comparison =
   | {step: 'matched'; isSlow: boolean; isKeyless?: boolean}
   | {step: 'done'}
   /** Nothing was verified, unless it `failed`, which can be half-way. `keyless`: this device counts as verified, and didn't get the
-   *  keys. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless'}
+   *  keys. `unasked`: two requests crossed, and the next one couldn't be sent. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless' | 'unasked'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
@@ -639,7 +642,7 @@ export interface ChatApi {
     isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
-    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    /** Whether messages may be missing among the ones loaded, until the server was asked. In a room only after its list has started over (`Timeline.isBehind`). */
     isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
@@ -1086,8 +1089,9 @@ export interface ChatApi {
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */
     messages(text: string, options?: {roomId?: string}): Promise<SearchPage>
-    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive. */
-    index(): {reach: SearchReach; messages: number} | null
+    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive.
+     *  `changes` goes up when the same words may find something else, also if there are as many as before. */
+    index(): {reach: SearchReach; messages: number; changes: number} | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {

@@ -1,10 +1,16 @@
 // How Claude's messages carry their words: as text, and formatted for apps that show that.
+import {beginningOf} from '../../shared/extension'
 import {othersWordsToHtml, plainToHtml} from '../../shared/markdown'
+import {MOST_SAID} from '../../shared/workshop'
 import type {Fields} from './matrix'
 
 const MARK = '│ '
-/** Homeservers refuse an event of more than 65,536 bytes, and it carries the text as well. */
-const MAX_HTML = 30_000
+/** Homeservers refuse an event of more than 65,536 bytes. This leaves room for what else is in it. */
+const MOST_BYTES = 58_000
+/** What a session says has to fit even without formatting, with our own words around it. */
+const MOST_BYTES_SAID = 50_000
+
+export const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
 
 /** Without what nobody sees but programs may go by. The last are those that `markdown.ts` removes. */
 const visible = (text: string) =>
@@ -37,10 +43,21 @@ export const readable = (words: string): string => {
   return text.replace(FENCE, (_, fence: string, language: string) => (language ? `${fence}\n${language}` : fence)) + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
 }
 
+/** As much of a session's words as a message can carry, made `readable`, which can make them longer. */
+export const withinMessage = (words: string): string => {
+  const upTo = (most: number): string => {
+    const beginning = beginningOf(words, most)
+    const text = readable(beginning.length < words.length ? `${beginning}…` : words)
+    return bytesOf(quote(text)) > MOST_BYTES_SAID ? upTo(Math.floor(most * 0.9)) : text
+  }
+  return upTo(MOST_SAID)
+}
+
 /** The content of a message that says this. What `quote` marked is read as Markdown, inside a quotation
  *  that it can't get out of. Everything else is shown as it is: some of it, such as the start of a message
- *  that got lost, has somebody else's words in it, too. */
-export const inWords = (body: string): Fields => {
+ *  that got lost, has somebody else's words in it, too. Without formatting if both don't fit, because every app needs the text.
+ *  `taken`: bytes that the message needs for something else. */
+export const inWords = (body: string, taken = 0): Fields => {
   const parts: {quoted: boolean; lines: string[]}[] = []
   for (const line of body.split('\n')) {
     const quoted = line.startsWith(MARK)
@@ -50,5 +67,6 @@ export const inWords = (body: string): Fields => {
   if (!parts.some(({quoted}) => quoted)) return {body}
   const html = parts.map(({quoted, lines}) => ({quoted, text: lines.join('\n')})).filter(({text}) => text.trim())
     .map(({quoted, text}) => (quoted ? `<blockquote>${othersWordsToHtml(text)}</blockquote>` : plainToHtml(text))).join('')
-  return new TextEncoder().encode(html).length > MAX_HTML ? {body} : {body, format: 'org.matrix.custom.html', formatted_body: html}
+  const content = {body, format: 'org.matrix.custom.html', formatted_body: html}
+  return bytesOf(content) + taken > MOST_BYTES ? {body} : content
 }

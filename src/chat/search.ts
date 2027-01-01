@@ -6,6 +6,8 @@ import {possibleTime} from './time'
 import {hiddenName} from './words'
 
 const PAGE = 30
+/** By then the index has what came in. In a busy chat, an open search looks again no more often than that. */
+const INDEXED_MS = 3000
 const REACH: Record<SearchCoverageState, SearchReach> = {complete: 'everything', indexing: 'still-reading', partial: 'some-unreadable', stopped: 'full'}
 
 const EVERYWHERE: SearchFilter = {
@@ -37,10 +39,32 @@ export const createSearch = ({engine, userId, changed, onDispose, rooms}: ChatCo
   let index: ReturnType<ChatApi['search']['index']> = null
   let asked = false
   const learn = ({state, documents}: SearchCoverageView) => {
-    index = {reach: REACH[state], messages: documents}
+    index = {reach: REACH[state], messages: documents, changes: (index?.changes ?? 0) + 1}
     changed()
   }
-  onDispose(engine.onEvent(event => event.type === 'search_coverage' && learn(event.coverage)))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  /** Something came while it was waiting, and may not be in the index by the end of that. */
+  let cameMore = false
+  /** The engine tells only of another number of messages, and seldom. One that was edited, or came for a deleted one, doesn't change it. */
+  const hearOfNews = () => {
+    if (!asked) return
+    if (timer !== undefined) return void (cameMore = true)
+    timer = setTimeout(() => {
+      timer = undefined
+      if (cameMore) {
+        cameMore = false
+        hearOfNews()
+      }
+      if (!index) return
+      index = {...index, changes: index.changes + 1}
+      changed()
+    }, INDEXED_MS)
+  }
+  onDispose(engine.onEvent(event => {
+    if (event.type === 'search_coverage') learn(event.coverage)
+    else if (event.type === 'room_list_diff') hearOfNews()
+  }))
+  onDispose(() => clearTimeout(timer))
   return {
     messages: async (text, {roomId} = {}) => {
       const words = wordsOf(text)

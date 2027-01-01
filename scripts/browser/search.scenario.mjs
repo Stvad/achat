@@ -11,8 +11,6 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await until('Bob to see Alice', () => bob.getRoom(other)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(other, 'The canoe needs a new paddle')
   const {event_id: meeting} = await bob.sendTextMessage(other, 'We meet at noon')
-  await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
-    'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
   const {room_id: busy} = await bob.createRoom({name: 'Busy room', invite: [alice.getUserId()], initial_state: [encryption]})
   await alice.joinRoom(busy)
   await until('Bob to see Alice there', () => bob.getRoom(busy)?.getJoinedMemberCount() === 2)
@@ -95,6 +93,10 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   step('what was found is always in sight, and only the list scrolls')
 
   await search.fill('jetty')
+  await found.getByText('No message with that.').waitFor()
+  // Only now, because the engine can lose an edit that it reads in the moment in which its key comes: https://github.com/Stvad/achat/issues/1023
+  await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
+    'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
   await found.getByRole('link', {name: /We meet at the jetty/}).click()
   await onScreen(message('We meet at the jetty'))
   await page.goBack()
