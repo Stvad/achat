@@ -2,7 +2,7 @@
 // src/features/unsent.test.tsx and src/app/Replaced.test.tsx.
 import type {MatrixClient} from 'matrix-js-sdk'
 import {expect, it} from 'vitest'
-import {people, soon} from './achat.ts'
+import {pause, people, soon} from './achat.ts'
 import {hold, isSend} from './network.ts'
 import {encryption, eventsIn} from './shared.ts'
 
@@ -91,4 +91,29 @@ it('keeps what a closed room refused, also after a restart, until somebody lets 
   await again.chat.outbox.drop(message!)
   await soon(() => expect(refused(again.chat)).toEqual([]))
   expect(bobReads(lake)).not.toContain('look at this')
+})
+
+// The engine keeps a copy of a room's state for 30 seconds from when it got it, also of one that was on its way while the room got closed.
+it('knows where a closed room goes on also when the engine still has its state from before', async () => {
+  const {alice, roomId, open, phone, close} = await setUp()
+  const {chat, engine, untilItHas} = await open()
+  await untilItHas(roomId)
+  await pause(1000) // what achat asks by itself has had its answer
+  await alice.setRoomTopic(roomId, 'Cake') // so that the engine drops the copy it has
+  const [isAsked, isClosed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  phone.network.between = async (request, send) => {
+    const answer = await send(request)
+    if (!new URL(request.url).pathname.endsWith(`/rooms/${encodeURIComponent(roomId)}/state`)) return answer
+    isAsked.resolve()
+    await isClosed.promise
+    return answer
+  }
+  await soon(async () => {
+    void engine.rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'})
+    await Promise.race([isAsked.promise, pause(200).then(() => { throw new Error('The engine still has a copy') })])
+  })
+  const next = await close(alice, roomId, 'Secret plans')
+  await soon(() => expect(chat.room(roomId)!.replaced).toBe(true))
+  isClosed.resolve()
+  await soon(() => expect(chat.replaced.by(roomId)?.next?.address).toBe(next))
 })
