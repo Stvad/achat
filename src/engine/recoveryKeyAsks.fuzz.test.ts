@@ -19,7 +19,7 @@ fuzz('what the engine hears last about the recovery key is how it is, and no ans
         const now = version
         await pause(back)
         if (isLost && at < story.length - 1) throw new TypeError('lost') // without the last one, the engine couldn't know
-        return Response.json({version: now}, {status: now ? 200 : 404})
+        return now ? Response.json({version: now}) : Response.json({version: now, errcode: 'M_NOT_FOUND'}, {status: 404})
       })
       const heard: number[] = []
       const older: number[] = []

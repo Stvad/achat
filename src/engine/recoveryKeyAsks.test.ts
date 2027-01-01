@@ -23,6 +23,7 @@ it.each<[what: string, older: Says, newer: Says]>([
   ['there never was one, but one was made meanwhile', NEVER!, NEW!],
   ['there’s none any more, but one was made meanwhile', NONE!, NEW!],
   ['there is one, but it was taken away meanwhile', OLD!, NONE!],
+  ['there never was one, as the newest does', NEVER!, NEVER!],
 ])('gives the newest answer in place of a late one that says that %s, and asks nothing again', async (_, older, newer) => {
   const {send, query, answer} = setUp()
   const [first, second, third] = [query(), query(), query()]
@@ -34,13 +35,17 @@ it.each<[what: string, older: Says, newer: Says]>([
   expect(send).toHaveBeenCalledTimes(3)
 })
 
-it('takes each answer as it is if they come in the order of asking', async () => {
+it('takes each answer as it is if they come in the order of asking, and goes by the last', async () => {
   const {query, answer} = setUp()
-  const [first, second] = [query(), query()]
+  const [first, second, late, third] = [query(), query(), query(), query()]
   answer(0, NONE!)
   expect(await first).toEqual(NONE)
   answer(1, NEW!)
   expect(await second).toEqual(NEW)
+  answer(3, NONE!)
+  expect(await third).toEqual(NONE)
+  answer(2, NEW!)
+  expect(await late).toEqual(NONE)
 })
 
 it('gives each answer an address, or the engine crashes', async () => {
@@ -52,11 +57,16 @@ it('gives each answer an address, or the engine crashes', async () => {
   expect((await first).url).toBe(ADDRESS)
 })
 
-it.each<[what: string, answer: () => Response]>([
+/** What's no answer of the server, or none about this. */
+const BROKEN: [what: string, answer: () => Response][] = [
   ['failed', () => Response.json({}, {status: 500})],
   ['was refused', () => Response.json({errcode: 'M_UNKNOWN_TOKEN'}, {status: 401})],
   ['is cut off', () => new Response(new ReadableStream({start: body => body.error(new TypeError('cut off'))}))],
-])('doesn’t go by one that %s, and hands that on as it is', async (_, broken) => {
+  ['is a page of the network', () => new Response('<h1>Welcome to our hotel</h1>')],
+  ['is a network’s “not found”', () => new Response('<h1>Not found</h1>', {status: 404})],
+  ['is empty', () => new Response(null, {status: 204})],
+]
+it.each(BROKEN)('doesn’t go by one that %s, and hands that on as it is', async (_, broken) => {
   const {ask, query, answer, answers} = setUp()
   const [first, second] = [query(), ask(ADDRESS)]
   const given = broken()
@@ -64,6 +74,16 @@ it.each<[what: string, answer: () => Response]>([
   expect(await second).toBe(given)
   answer(0, OLD!)
   expect(await first).toEqual(OLD)
+})
+
+it.each(BROKEN)('hands on a late one that %s, which the engine has to hear of', async (_, broken) => {
+  const {ask, query, answer, answers} = setUp()
+  const [first, second] = [ask(ADDRESS), query()]
+  answer(1, NEW!)
+  await second
+  const given = broken()
+  answers[0]!(given)
+  expect(await first).toBe(given)
 })
 
 it('leaves everything else alone, also what stores a recovery key', async () => {
