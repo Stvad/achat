@@ -10,9 +10,9 @@ const OWNER = 'Stvad'
 const REPOSITORY = `${OWNER}/achat`
 
 const APP = process.env.APP_URL ?? 'https://achat.vlad-ccc.workers.dev'
-/** What starts the checks and sets their rules. Not the tests and what they use, which come with every feature.
- *  A second run would use the same files, so this is a precaution, against what behaves differently there. */
-const DECIDES = /^(\.[^/]+(\/|$)|scripts\/(check|tasks|crowd|browser-test|browser\/(parts|selection)|already-checked)\.mjs$|scripts\/browser\/touched\.json$|(engine-tests\/)?(vite|vitest|eslint)\.config\.\w+$|engine-tests\/spread\.ts$|eslint-rules\/|tsconfig[^/]*$|package\.json$|pnpm-[^/]*$)/
+/** What starts the checks and the deploy, and this rule. A deploy starts the checks in another way than a branch or a pull request
+ *  does, so with one of these changed, a second run could say something else. With any other file it would do the same again. */
+const DECIDES = /^(\.github\/(workflows\/(check|deploy)\.yml$|actions\/)|scripts\/already-checked\.mjs$)/
 
 const readVersion = async () => (await (await fetch(`${APP}/version.txt`, {signal: AbortSignal.timeout(20_000)})).text()).trim()
 const readGitHub = async path => {

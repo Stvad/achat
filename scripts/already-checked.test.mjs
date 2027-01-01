@@ -127,10 +127,19 @@ describe('a commit that was checked itself', () => {
 describe('a commit, however it was checked,', () => {
   beforeEach(() => checkedItself())
 
-  it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/browser/parts.mjs', 'scripts/browser/selection.mjs', 'scripts/browser/touched.json', 'scripts/already-checked.mjs',
-    'vite.config.ts', 'vitest.config.ts', 'engine-tests/vitest.config.ts', 'engine-tests/spread.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
+  it.each(['.github/workflows/check.yml', '.github/workflows/deploy.yml', '.github/actions/setup/action.yml', 'scripts/already-checked.mjs'])('is checked again if %s isn’t as it is live', async filename => {
     github[CHANGES].files.push({filename, status: 'modified'})
     expect(await why()).toContain(filename)
+  })
+
+  it('is checked again for each file of ours that these two workflows start', async () => {
+    const started = ['check', 'deploy'].flatMap(name => [...readFileSync(`.github/workflows/${name}.yml`, 'utf8').matchAll(/uses: \.\/(\S+)/g)].map(([, path]) => path))
+    expect(started).toContain('.github/actions/setup')
+    for (const path of started) {
+      const filename = /\.ya?ml$/.test(path) ? path : `${path}/action.yml`
+      github[CHANGES].files = [{filename, status: 'modified'}]
+      expect(await why()).toContain(filename)
+    }
   })
 
   it.each([
@@ -146,8 +155,11 @@ describe('a commit, however it was checked,', () => {
     expect(await why()).toEqual(expect.any(String))
   })
 
-  it('isn’t for the tests that come with a feature', async () => {
-    for (const filename of ['src/app/x.test.ts', 'scripts/claude-test.mjs', 'scripts/browser/fixture.mjs', 'docs/package.json.md', 'src/check.mjs']) github[CHANGES].files.push({filename, status: 'modified'})
+  // A second run would take the same files, so it would say the same.
+  it.each(['src/app/x.test.ts', 'scripts/claude-test.mjs', 'scripts/browser/fixture.mjs', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/browser-test.mjs', 'scripts/browser/selection.mjs', 'scripts/browser/touched.json',
+    'vite.config.ts', 'vitest.config.ts', 'engine-tests/vitest.config.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', '.npmrc', '.github/workflows/draft.yml',
+    'docs/.github/workflows/check.yml', 'scripts/already-checked.test.mjs'])('isn’t checked again because of %s', async filename => {
+    github[CHANGES].files.push({filename, status: 'modified'}, {filename: 'docs/x', previous_filename: filename, status: 'renamed'})
     expect(await why()).toBeNull()
   })
 })
