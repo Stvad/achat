@@ -2,7 +2,7 @@ import {useState, useSyncExternalStore} from 'react'
 import {isSomebodyThere, watchAttendance} from '@/app/attendance'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
-import {readRoute} from '@/app/route'
+import {openPlacesNow, watchOpenPlaces} from '@/app/openPlaces'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
@@ -41,14 +41,10 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let said = ''
   /** The same, by the time what's left here about reminders last went by it. */
   let remindedBy = ''
-  const reading = () => {
-    const {roomId, threadId} = readRoute(location.hash)
-    return roomId !== null && isSomebodyThere() ? {roomId, threadId} : null
-  }
+  const reading = () => openPlacesNow() ?? []
   /** Also whenever something changes: one can come just before achat was on the screen. */
   const onOpened = () => {
-    const place = reading()
-    if (place) clearReactions(place.roomId).catch(e => console.warn('Old notifications not cleared', e))
+    for (const roomId of new Set(reading().map(place => place.roomId))) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
   }
   const readRooms = () => chat.rooms().map(room => ({
     ...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null,
@@ -112,12 +108,12 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     followAnew()
   }
   follow()
-  addEventListener('hashchange', onOpened)
+  const stopWatchingPlaces = watchOpenPlaces(onOpened)
   const stopWatching = watchAttendance(onReturn)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
-    removeEventListener('hashchange', onOpened)
+    stopWatchingPlaces()
     stopWatching()
     removeEventListener('online', onReturn)
     endings.forEach(end => end())

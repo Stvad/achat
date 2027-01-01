@@ -703,7 +703,7 @@ it.each(['getting there', 'showing'])('says nothing more when somebody signs out
   }
 })
 
-it('leaves the number of unread messages to the app while that’s on screen', async () => {
+it('leaves the number of unread messages to the app while the chat is open there', async () => {
   const closed = device()
   await closed.push({unread: 3, ...text('Hi')})
   expect(closed.setAppBadge).toHaveBeenCalledWith(3)
@@ -763,6 +763,7 @@ describe('threads', () => {
     await read([{id: GROUP, unread: 1, unreadInRoom: 0, threads: [TWO]}, {id: SECRET, unread: 1, unreadInRoom: 1, threads: []}])
     expect(left(), 'the room and one thread were read').toEqual([TWO, SECRET])
     await all()
+    await vi.advanceTimersByTimeAsync(10_000) // by then an open achat has heard of them
     await read([{id: GROUP, unread: 1, unreadInRoom: 1, threads: []}])
     expect(left(), 'the threads and the other room were read').toEqual([GROUP])
     await read([{id: GROUP, unread: 0, unreadInRoom: 0, threads: []}])
@@ -846,6 +847,9 @@ describe('one about messages goes only once these were read for certain', () => 
     await read([], unreadPlaces([]), asked)
     expect(now(GROUP, '$one'), 'while nobody looks, the app may not know the room yet').toBeDefined()
     await read([], undefined, asked)
+    expect(now(GROUP, '$one'), 'nor has it heard of everything right away while somebody does').toBeDefined()
+    await vi.advanceTimersByTimeAsync(10_000)
+    await read([], undefined, asked)
     expect(now(GROUP, '$one')).toBeUndefined()
     expect(asked).not.toHaveBeenCalled()
   })
@@ -861,11 +865,11 @@ describe('one about messages goes only once these were read for certain', () => 
   })
 })
 
-it('takes down only the one that came while the app is on screen', async () => {
+it('takes down only the one that came while its thread was open', async () => {
   const windows = []
   const {push, now} = device({windows})
   await push(text('Who cooks?'))
-  windows.push({visibilityState: 'visible'})
+  windows.push({visibilityState: 'visible', open: [{roomId: GROUP, threadId: '$one'}]})
   await push({threadId: '$one', ...text('I do')})
   expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner', 'Bob: Who cooks?'], undefined])
 })
@@ -1145,6 +1149,7 @@ describe('the number of messages in the title', () => {
     await sayNamed(push, 'one', 'two', 'three')
     await tell(GROUP, ['$notice'], 1)
     expect(now(GROUP)[0]).toBe('Dinner (3)')
+    await vi.advanceTimersByTimeAsync(10_000) // by then an open achat has heard of them
     await tell(GROUP, ['$notice'], 1, {isSure: true})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
   })
@@ -1162,6 +1167,7 @@ describe('the number of messages in the title', () => {
   it('goes up again if the app was behind when somebody looked at it', async () => {
     const {push, now, tell} = device()
     await sayNamed(push, 'one', 'two', 'three')
+    await vi.advanceTimersByTimeAsync(10_000) // by then an open achat has heard of them
     await tell(GROUP, ['$one'], 1, {isSure: true})
     expect(now(GROUP)).toEqual(['Dinner', 'Bob: three'])
     await tell(GROUP, ['$one', '$three'], 3)

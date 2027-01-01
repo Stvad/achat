@@ -74,16 +74,34 @@
 
   /** A page that's on the screen answers in a moment, unless it's very busy. */
   const SEEN_MS = 1000
-  /** Whether somebody is looking at achat, by what its pages say: `nobody` comes first from one that hasn't been touched for a while
-   *  (src/app/attendance.ts). One that says nothing in time doesn't count, because a notification too many is better than none. */
-  self.isSeen = () => within(SEEN_MS, windowsOfAchat().then(windows => Promise.any(windows.map(client => new Promise((resolve, reject) => {
-    const {port1, port2} = new MessageChannel()
-    port1.onmessage = ({data}) => {
-      if (data === 'nobody') reject(new Error('Nobody is there'))
-      if (data === 'drawn') resolve(true)
-    }
-    client.postMessage({isSeen: true, at: Date.now()}, [port2])
-  })))).catch(() => false), false)
+  /** The conversations that are open in front of somebody (`Place` in src/app/openPlaces.ts), by what all pages on the screen say, and null if nobody
+   *  is there. The browser's word for the screen isn't enough: it can be on a computer that was left alone, and Chrome on Android calls a window visible
+   *  that never came up. One that says nothing in time doesn't count, because a notification too many is better than none. */
+  self.openPlaces = async () => {
+    const places = []
+    let isSomebodyThere = false
+    const ask = client => new Promise(resolve => {
+      const {port1, port2} = new MessageChannel()
+      let isOver = false // 'drawn' follows the other answers
+      const answer = open => {
+        if (isOver) return
+        isOver = true
+        if (open) {
+          isSomebodyThere = true
+          places.push(...open)
+        }
+        resolve()
+      }
+      port1.onmessage = ({data}) => {
+        if (data === 'nobody') answer(null)
+        if (Array.isArray(data?.open)) answer(data.open)
+        if (data === 'drawn') answer([]) // an older page, where somebody is, but it can't say where
+      }
+      client.postMessage({isSeen: true, saysOpen: true, at: Date.now()}, [port2])
+    })
+    await within(SEEN_MS, windowsOfAchat().then(windows => Promise.all(windows.filter(isVisible).map(ask))))
+    return isSomebodyThere ? places : null
+  }
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))

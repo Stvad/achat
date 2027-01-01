@@ -159,8 +159,8 @@ describe('a key that achat gets itself while it’s closed', () => {
     expect(last(phone)).toMatchObject({why: 'no key', isFilled: true, fetched: {ms: 900, isRenewed: true}})
   })
 
-  it('gets it also beside an achat that only seems to be on the screen', async () => {
-    const phone = closed({windows: [{...background, id: 'page', visibilityState: 'visible', pretends: true}], fetchKey: fetchKey(opened, 1)})
+  it.each([['only seems to be on the screen', {pretends: true}], ['nobody is in front of', {isLeft: true}]])('gets it also beside an achat that %s', async (_, over) => {
+    const phone = closed({windows: [{...background, id: 'page', visibilityState: 'visible', ...over}], fetchKey: fetchKey(opened, 1)})
     await phone.push(encrypted, 10_000)
     expect(phone.history.at(-1).body).toBe(SAID)
   })
@@ -401,9 +401,9 @@ it('also puts in the text when an open achat gets the key a little late', async 
   expect(last(phone).isFilled).toBe(true)
 })
 
-it('puts in the text also when somebody leaves achat before the notification is there, and shows and notes none while achat is on the screen', async () => {
+it('puts in the text also when somebody leaves achat before the notification is there, and shows and notes none while the chat is open', async () => {
   for (const leaves of [true, false]) {
-    const windows = [{visibilityState: 'visible', focused: true}]
+    const windows = [{visibilityState: 'visible', focused: true, open: [{roomId: SECRET, threadId: null}]}]
     const phone = device({isQuiet: true, windows, decryptMessage: after(12)})
     if (leaves) setTimeout(() => { windows[0] = background }, 500)
     await phone.push(encrypted, 1100)
