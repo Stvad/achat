@@ -30,9 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 2 # a pull request is checked as it would be on main, and the commit before that is main
       - uses: ./.github/actions/setup
         timeout-minutes: 4 # it takes half a minute
         with:
           browser: chromium
       - run: pnpm test scripts/check.test.mjs
       - run: pnpm check --part ${{ matrix.part }}
+      - run: pnpm test:engine:again ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
