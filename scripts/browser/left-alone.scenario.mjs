@@ -98,7 +98,9 @@ export const run = async world => {
   await page.locator('.timeline').waitFor({state: 'detached'})
   await move()
   last = await say('bring a towel')
+  const shownSoFar = await computer.count()
   await computer.push({roomId: id, eventId: last, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'bring a towel'}}})
+  await computer.untilShown(shownSoFar + 1) // or the browser may forget it, and it's shown anew without a sound
   await until('a notification while achat is used', async () => (await computer.now()).some(({roomId, silent}) => roomId === id && !silent))
   assert.equal(await isRead(last), false)
   await openRoom(page, /Lake house/)
