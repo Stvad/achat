@@ -169,6 +169,19 @@ it('tries again when it couldn’t be read, and doesn’t call that a no', async
   chat.dispose()
 })
 
+// The engine keeps a copy of a room's state for a while, and can say that a room is closed a moment before it drops the one from before that.
+it('asks again when the engine says that a room is closed and has the closing only a moment later', async () => {
+  const closings = vi.fn(async () => [{sender: '@bea:x', content: goesOnIn(NEW), origin_server_ts: Date.now() - 1000}]).mockResolvedValueOnce([])
+  const late = {event_id: '$late', origin_server_ts: Date.now(), sender: '@me:x', type: 'm.room.message', content: {msgtype: 'm.text', body: 'see you at eight'}}
+  const timeline = {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: []}), unsubscribe: async () => null, events: async () => [late]}
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said: Date.now()}}, {room_state: {accountData: async () => null, eventsRaw: closings}, timeline})
+  await vi.waitFor(() => expect(closings).toHaveBeenCalled())
+  await settle()
+  expect(chat.replaced.by(OLD)).toBeNull()
+  await vi.waitFor(() => expect([chat.replaced.by(OLD)?.next?.address, chat.room(OLD)?.sentTooLate]).toEqual([NEW, true]), 3000)
+  chat.dispose()
+})
+
 it('keeps the name of who closed it when that can’t be looked up any more', async () => {
   const member = vi.fn(async ({user_id}: {user_id: string}) => ({user_id, display_name: 'Bea'}) as object | null)
   const {chat, now} = await start({[OLD]: {closed: goesOnIn(NEW)}}, {members: {member}})

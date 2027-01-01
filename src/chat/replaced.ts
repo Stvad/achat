@@ -75,7 +75,9 @@ export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn,
 } => {
   const closingOf = lookedUp<Closing>(async ({room_id: roomId, latest_event: latest}, before) => {
     const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
-    const by = typeof closing?.sender === 'string' ? closing.sender : ''
+    // It can say that a room is closed, and answer from a copy of its state that's from before. Often nothing new comes after that which would have this read again.
+    if (!closing) throw new Error('The engine doesn’t have the closing yet')
+    const by = typeof closing.sender === 'string' ? closing.sender : ''
     const server = PERSON_ID.exec(by)?.[1]
     if (!server) return null
     const address = roomIn(fields(closing.content).replacement_room)
