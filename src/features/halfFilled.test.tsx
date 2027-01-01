@@ -1,7 +1,7 @@
 // What's half filled in is there again after achat was closed. Each form that keeps it with `useKept`, or in another way, belongs here or beside its own tests.
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {panelsFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {typeInto} from '@/app/typing.testing'
@@ -86,4 +86,43 @@ it('whoever was picked for a new group is still in it after achat was closed', a
   await act(async () => root.unmount())
   await start()
   expect(picked()).toEqual(['Bea is in it. Leave out'])
+})
+
+describe('a picture for a room', () => {
+  const press = (words: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === words)!.click())
+  const isOpen = () => [...page.querySelectorAll('button')].some(({textContent}) => textContent === 'Cancel')
+  const choose = (...files: File[]) => act(async () => {
+    const field = page.querySelector<HTMLInputElement>('input[type=file]')!
+    Object.defineProperty(field, 'files', {value: files, configurable: true})
+    field.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  const start = async (device: ReturnType<typeof createDevice>) => {
+    root = createRoot(page)
+    await act(async () => root.render(<AppProvider chat={standIn({...given, drafts: device.reopen()})} runtime={runtime}>{about()}</AppProvider>))
+  }
+
+  it('is there again after achat was closed, in a form that’s open', async () => {
+    const device = createDevice()
+    await start(device)
+    await press('Edit')
+    await choose(new File(['x'], 'lake.png', {type: 'image/png'}))
+    await act(async () => root.unmount())
+    await start(device)
+    await vi.waitFor(() => act(async () => expect(page.textContent).toContain('Chosen: lake.png')))
+    await choose()
+    expect([page.textContent.includes('Chosen'), isOpen()], 'taken out, and the form stays').toEqual([false, true])
+  })
+
+  it('is gone for good once that’s cancelled', async () => {
+    const device = createDevice()
+    await start(device)
+    await press('Edit')
+    await choose(new File(['x'], 'lake.png', {type: 'image/png'}))
+    expect(page.textContent).toContain('Chosen: lake.png')
+    await press('Cancel')
+    expect(isOpen()).toBe(false)
+    await vi.waitFor(() => expect(device.isEmpty()).toBe(true))
+    await press('Edit')
+    expect(page.textContent).not.toContain('Chosen')
+  })
 })

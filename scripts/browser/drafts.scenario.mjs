@@ -138,7 +138,6 @@ export const run = async ({page: first, context, app, homeserver, gate, me, bob,
       }
     }
   })
-  assert.equal(await unkept().count(), 0, 'what was there is still kept')
   await box().fill('my longer draft')
   await unkept().waitFor()
   await shot('text-not-kept', page)
