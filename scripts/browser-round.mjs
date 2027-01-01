@@ -40,10 +40,16 @@ export const show = ({runs, leftOut, failed, ...others}) => [
   ...(failed.length ? ['The log of its part ends with what happened, by seconds. What to do now: `docs/browser-rounds.md`.'] : []),
 ].flat().join('\n\n')
 
+/** As code too. */
+const asDetails = log => `<details><summary>What happened, by seconds</summary>\n\n~~~~text\n${log.replaceAll('~~~~', '~~~')}\n~~~~\n\n</details>`
+
 /** For scripts/test-issues.mjs: one for each scenario. What fails only with answers held back has an issue apart, or it could hide that the same begins to
- *  fail without. */
-export const findsOf = (round, commit) => [
-  ...round.failed.map(run => ({...(round.failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? {name: run.scenario} : {name: `${run.scenario} with answers held back`, mayWait: true}), text: `${sectionOf(run)}\n\nOn ${commit}.`})),
+ *  fail without. `logOf` is for where nobody else can see the log. */
+export const findsOf = (round, commit, logOf = () => null) => [
+  ...round.failed.map(run => ({
+    name: round.failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : `${run.scenario} with answers held back`,
+    text: [sectionOf(run), ...[logOf(run)].filter(Boolean).map(asDetails), `On ${commit}.`].join('\n\n'),
+  })),
   ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
 ]
 

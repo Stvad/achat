@@ -2,17 +2,27 @@
 
 > **Status:** current, 2026-12-31. Why: [#808](https://github.com/Stvad/achat/issues/808).
 
-`browser-round.yml` runs all browser tests whenever something was put on `main`: as they are, and in one of the two browsers, mostly in turns, once more with the server's answers held back, in another way each time (`LATE=<number>`). That takes about an hour and twenty minutes on one machine; with two, [deploys would wait](decisions/0016-fast-requests.md). One round runs at a time. When the next one's turn comes and `main` has moved on, it ends at once, green, and leaves its changes to the round of the newest commit. So each commit has been through a round some three hours later at the latest, and with nothing new there's none. It doesn't go by the clock, because GitHub starts such runs late or not at all. It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change.
+A scheduled Claude session in the cloud runs all browser tests every two hours, if `main` has something new: as they are, and in one of the two browsers, in turns, once more with the server's answers held back, in another way each time (`LATE=<number>`). That takes about 50 minutes on its own machine, so no change and no deploy waits for it. It's for faults that may be live for some hours, and to find tests that aren't steady before they hold up somebody's change. GitHub did this before, but starts what's due by the clock late or not at all, and has too few machines ([decision 16](decisions/0016-fast-requests.md)).
 
-What fails is tried three more times on the same commit. Each scenario that failed gets an issue with the label `browser round`, or a comment if one is open for it: whether it failed each time again or only now and then, and the command that repeats it. So leave the name in the quotes “…” of its title as it is, and close it once it's settled. The page of the run has the same, and the log of its part ends with what happened, by seconds. The run is green also when tests failed, because the issue says so already. It's red only if the round itself went wrong, and an issue says that too. The next push brings another. To start one by hand: `gh workflow run browser-round.yml`. It waits for its turn too, and starts no session for what it finds.
+What fails is tried three more times on the same commit. Each scenario that failed gets an issue with the label `browser round`, or a comment if one is open for it: whether it failed each time again or only now and then, the command that repeats it, and what happened before it failed, by seconds. That's the end of its log, because nobody but the owner can open the session that the issue links to. So leave the name in the quotes “…” of its title as it is, and close it once it's settled. If the round itself went wrong, an issue says that too.
 
-A round that wrote a new issue also starts a Claude session in the cloud, which reads the open ones and offers a pull request. It's the one that looks into the nightly random tests ([fuzzing.md](fuzzing.md#when-one-fails)). What fails again while its issue is open starts none.
+What fails only with answers held back gets an issue of its own, “… with answers held back”. There are many of those at first, and the session "rock-solid tests" works through them (#808). For anything else that's new, the session of the round looks for the cause and offers a pull request.
 
-What fails only with answers held back gets an issue of its own, “… with answers held back”, and **for now it starts no session**: at first there will be many of those, and the session "rock-solid tests" works through them (#808). That ends once a whole day has passed without a new one. Then take out `mayWait` in `scripts/browser-round.mjs`.
+## Doing a round
+
+On the newest `main`, with Node 26, from the repository:
+
+```bash
+node scripts/whole-round.mjs /tmp/round
+```
+
+This installs what's needed, builds achat and goes on by itself. The command waits nine minutes at most and ends with `round: STILL RUNNING` and how far it is. The same again waits for more, until the last line is `round: PASS`, `round: FAIL`, or `round: BROKE OFF` if something ended it. Each round needs a folder of its own, outside of the repository. After `FAIL` it names the command that writes the issues.
+
+On GitHub's machines, with two of them: `gh workflow run browser-round.yml`. From `main` it writes the same issues. The run is green also when tests failed, because the issues say so already, and red only if the round itself went wrong.
 
 ## What a change leaves to the round
 
-A scenario says itself that a look in each round is enough, in one line in its own file with the reason: `export const everyFewHours = 'widths only'`. One without that line runs for every change, and so does a new one. It fits what does no harm within some hours: a fault that shows and loses nothing, or whose harm a fast test finds. If a step of it could give something away or lose something, that step first needs a fast test, or stays in a scenario that always runs.
+A scenario says itself that a look in each round is enough, so about every two hours and up to three hours after a change, in one line in its own file with the reason: `export const everyFewHours = 'widths only'`. One without that line runs for every change, and so does a new one. It fits what does no harm within some hours: a fault that shows and loses nothing, or whose harm a fast test finds. If a step of it could give something away or lose something, that step first needs a fast test, or stays in a scenario that always runs.
 
 Such a scenario still runs for a change that may touch what it's about (`scripts/browser/selection.mjs`), and the log of each part says which ones and why:
 
