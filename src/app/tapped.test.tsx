@@ -40,7 +40,7 @@ let drafts: ChatApi['drafts']
 const conversation = (roomId: string, threadId: string | null, ids: string[]) => {
   const messages = ids.map(id => message(roomId, id, threadId !== null && `$${id}` !== threadId ? threadId : null))
   const chat: ChatApi = standIn({
-    version: () => 1, live: () => true, messages: () => messages, happenings: () => [], drafts,
+    version: () => Number(hasLoaded), live: () => true, messages: () => messages, happenings: () => [], drafts,
     room: id => (!hasLoaded ? null : {id, name: NAMES[id]!, topic: '', picture: null, personId: null, invited: false, encrypted: true, notify: 'all', unreadInRoom: 0}),
     rooms: () => [chat.room(roomId)!],
     sendText: async (to, {body}) => void sent.push([NAMES[to]!, ...(threadId ? ['thread'] : []), body]),
@@ -71,7 +71,7 @@ const App = () => {
   change = () => setChanges(changes + 1)
   if (roomId === null) return <p>All rooms</p>
   return <AppProvider chat={roomId === LAKE ? ROOM_CHATS.lake! : ROOM_CHATS.work!} runtime={runtime} extensions={extensions}>
-    <RoomView key={`${roomId} ${hasLoaded}`} roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} />
+    <RoomView key={roomId} roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} />
   </AppProvider>
 }
 
@@ -221,6 +221,13 @@ afterEach(() => {
 /** How achat is when the tap comes. */
 const STATES: [string, () => void][] = [
   ['while achat is closed', () => {}],
+  ['while achat is closed, and its rooms take a while', () => {
+    hasLoaded = false
+    setTimeout(() => {
+      hasLoaded = true
+      change()
+    }, 50)
+  }],
   ['with achat in the background, at the list', () => { openAchat(roomListHref); window_!.visibilityState = 'hidden' }],
   ['with achat in the background, in another chat', () => { openAchat(roomHref(WORK)); window_!.visibilityState = 'hidden' }],
   ['with another chat on the screen', () => openAchat(roomHref(WORK))],
@@ -248,6 +255,9 @@ describe.each([['beside its room', true], ['over its room', false]])('a tap lead
     await typeAndSend()
     await tapOn(inThread)
     await arrives({...IN_THREAD, cursor: isBeside ? 'thread' : null}) // on a computer, where no keyboard comes up
+    await isGone()
+    await tapOn(() => push(LAKE, 'reply'))
+    await arrives({...IN_THREAD, cursor: isBeside ? 'thread' : null})
     await isGone()
     await tapOn(inThread, 'Reply')
     await arrives({...IN_THREAD, cursor: 'thread'})

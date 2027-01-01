@@ -372,6 +372,8 @@ it('keeps what was shared before, and says so when something can’t be kept', a
   await share(app, {text: 'another'})
   const answer = await share(app, {text: 'too large'}, () => Promise.reject(new Error('no space')))
   expect([answer.status, answer.headers.get('location')]).toEqual([303, 'https://achat.example/#/screen/share/not-kept'])
+  app.stored.set = () => { throw new Error('the device is full') }
+  expect((await share(app, {text: 'one too many'})).headers.get('location'), 'read, but not written').toBe('https://achat.example/#/screen/share/not-kept')
   const kept = await Promise.all([...app.stored.values()].map(async one => readShared(await one.formData()).text))
   expect(kept).toEqual(['an earlier one', 'another'])
   vi.useRealTimers()
