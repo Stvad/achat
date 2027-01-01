@@ -183,6 +183,22 @@ it('counts nothing as seen that shows only because the list has started over, un
   expect(shown()).toEqual(['@', '↓25'])
 })
 
+it('takes nothing for read while it says that it couldn’t find a message, and after that only what’s on the screen', async () => {
+  vi.spyOn(chat.history, 'find').mockRejectedValue(new Error('That message isn’t there any more.'))
+  ;[unreadFrom, unread, jumpsTo] = ['$20', 80, 500]
+  await open(lines(100))
+  const says = () => page.querySelector('.toast')?.textContent ?? null
+  expect([says(), isOnScreen(20), isOnScreen(99)], 'it shows the first unread message meanwhile').toEqual(['Couldn’t find that message.', true, false])
+  let meanwhile = told.length
+  while (says()) {
+    meanwhile = told.length
+    await wait(100)
+  }
+  expect(meanwhile, 'told while it said so').toBe(0)
+  await pause()
+  expect(told).toEqual(['$27'])
+})
+
 it('@ leads to each mention that hasn’t been on the screen, one after the other', async () => {
   unreadFrom = '$20'
   await open(lines(100, [5, 22, 60, 80]))
