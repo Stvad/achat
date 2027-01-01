@@ -19,7 +19,7 @@ fuzz('knows who is there in any order of leaving, coming back, doing something a
   vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame))
   const {createStay, isSomebodyThere, THERE_MS, watchAttendance} = await import('./attendance')
   const pass = (ms: number) => vi.advanceTimersByTime(ms)
-  const draw = () => { for (const _ of [1, 2]) frames.splice(0).forEach(frame => frame()) }
+  const draw = () => { for (let i = 0; i < 2; i++) frames.splice(0).forEach(frame => frame()) }
   try {
     const stays = [createStay(), createStay()]
     const going = [false, false]
