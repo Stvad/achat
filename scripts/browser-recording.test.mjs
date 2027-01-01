@@ -54,7 +54,7 @@ it('doesn’t take “it ran” for “all of its branches ran”', async () => 
 it('loads nothing before the browser counts, and lets a worker begin only then, also one that isn’t recorded', async () => {
   const done = []
   const devtools = Object.assign(new EventEmitter(), {send: async (method, {sessionId, message} = {}) => {
-    await new Promise(resolve => setTimeout(resolve, 5))
+    await new Promise(setImmediate) // as a browser, which never answers at once
     const said = message && JSON.parse(message)
     done.push(said ? `${sessionId}: ${said.method}` : method)
     if (said) devtools.emit('Target.receivedMessageFromTarget', {message: JSON.stringify({id: said.id, ...(sessionId === 'broken' && said.method === 'Profiler.enable' ? {error: {message: 'no'}} : {result: {result: []}})})})
