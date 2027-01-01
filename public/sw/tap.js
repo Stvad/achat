@@ -27,8 +27,9 @@
 
   /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
    *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, was `onWay` to where `message` leads,
-   *  and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
-  const askPages = (message, isFor, mayGo) => {
+   *  and `there`. `nobody` is from one that hasn't been touched for a while (src/app/attendance.ts). It's on the screen once it has said `enough`, if
+   *  it `isFor` this, and one that `mayGo` goes there if it isn't. */
+  const askPages = (message, isFor, mayGo, enough = 'drawn') => {
     const [at, asked, pages] = [Date.now(), new Map(), []]
     const [drawn, there] = [Promise.withResolvers(), Promise.withResolvers()]
     const ask = client => {
@@ -37,7 +38,7 @@
         const said = {}
         port1.onmessage = ({data}) => {
           said[data] = Date.now() - at
-          if (data === 'drawn' && isFor(client)) drawn.resolve(client)
+          if (data === enough && isFor(client, said)) drawn.resolve(client)
           if (data === 'there') there.resolve(true)
         }
         client.postMessage({isSeen: true, mayGo: mayGo(client), to: message, at}, [port2])
@@ -74,10 +75,10 @@
 
   /** A page that's on the screen answers in a moment, unless it's very busy. */
   const SEEN_MS = 1000
-  /** Whether achat is on the screen, and not only visible by the browser's word. */
-  self.isSeen = async () => {
+  /** Whether achat is on the screen and somebody is there. Unless it `needsDrawing`, the browser's word is enough for the first. */
+  self.isSeen = async needsDrawing => {
     const end = Date.now() + SEEN_MS
-    return !!await within(SEEN_MS, askPages({}, () => true, () => false).upBy(() => end)) // the clock can be set back
+    return !!await within(SEEN_MS, askPages({}, (_, {nobody}) => nobody === undefined, () => false, needsDrawing ? 'drawn' : 'heard').upBy(() => end)) // the clock can be set back
   }
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */

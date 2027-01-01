@@ -1,4 +1,5 @@
 import {useState, useSyncExternalStore} from 'react'
+import {isSomebodyThere, watchAttendance} from '@/app/attendance'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
 import {readRoute} from '@/app/route'
@@ -42,7 +43,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let remindedBy = ''
   const reading = () => {
     const {roomId, threadId} = readRoute(location.hash)
-    return roomId !== null && isLookedAt() ? {roomId, threadId} : null
+    return roomId !== null && isSomebodyThere() ? {roomId, threadId} : null
   }
   /** Also whenever something changes: one can come just before achat was on the screen. */
   const onOpened = () => {
@@ -114,11 +115,13 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   follow()
   addEventListener('hashchange', onOpened)
   document.addEventListener('visibilitychange', onReturn)
+  const stopWatching = watchAttendance(onOpened)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
     removeEventListener('hashchange', onOpened)
     document.removeEventListener('visibilitychange', onReturn)
+    stopWatching()
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
     clearTimeout(again)

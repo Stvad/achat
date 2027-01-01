@@ -17,11 +17,12 @@ class Channel {
   port2 = {postMessage: data => queueMicrotask(() => this.port1.onmessage?.({data}))}
 }
 /** What a page says when it's asked whether it's on the screen (src/app/taps.ts). One that only `pretends` counts as visible for the browser, but
- *  isn't there, as in Chrome on Android, one that's `old` doesn't know the question, and one that's busy answers only after so many milliseconds. */
-const answer = async ({visibilityState, pretends, isOld, busyFor = 0}, {mayGo}, port) => {
+ *  isn't there, as in Chrome on Android, one that's `left` is there without anybody in front of it, one that's `old` doesn't know the question, and one that's busy answers only after so many milliseconds. */
+const answer = async ({visibilityState, pretends, isLeft, isOld, busyFor = 0}, {mayGo}, port) => {
   if (isOld) return
   if (mayGo) throw new Error('This would take the place of a tap')
   if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
+  if (isLeft) port.postMessage('nobody')
   port.postMessage('heard')
   if (visibilityState === 'visible' && !pretends) port.postMessage('drawn')
 }

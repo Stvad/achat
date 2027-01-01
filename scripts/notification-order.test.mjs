@@ -467,7 +467,7 @@ it('goes by the database that the page and the service worker share, until someb
 })
 
 describe('while the browser says that achat is on the screen', () => {
-  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, []], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
+  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, []], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
     const windows = []
     const phone = phoneOn({windows})
     await phone.push({eventId: '$one', ...text('one')}, 5000)
@@ -492,7 +492,20 @@ describe('while the browser says that achat is on the screen', () => {
     expect(phone.history).toHaveLength(1)
   })
 
-  it('doesn’t ask it in Safari, which wants a notification for each push, and soon', async () => {
+  it('needs one page with somebody there, of several', async () => {
+    const page = {visibilityState: 'visible'}
+    const phone = phoneOn({windows: [{...page, id: 'left', isLeft: true}, {...page, id: 'used', busyFor: 100}]})
+    await phone.push({eventId: '$one', ...text('one')}, 5000)
+    expect(phone.history).toEqual([])
+  })
+
+  it('shows one in Safari with a sound, and leaves it there, if nobody is', async () => {
+    const mac = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', isLeft: true}]})
+    await mac.push({eventId: '$one', ...text('one')}, 5000)
+    expect([mac.history.map(({silent}) => silent), [...mac.shown.values()].map(({title}) => title)]).toEqual([[false], ['Dinner']])
+  })
+
+  it('doesn’t wait in Safari until it has drawn something, because that wants a notification for each push, and soon', async () => {
     const phone = device({isSafari: true, windows: [{id: 'page', visibilityState: 'visible', pretends: true}]})
     await phone.push({eventId: '$one', ...text('one')}, 50)
     expect(phone.history).toHaveLength(1)

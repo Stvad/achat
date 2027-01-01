@@ -25,9 +25,9 @@ let opening: ReturnType<typeof useOpening>
 /** Every `showing` that was drawn, to see that a conversation never vanishes. */
 let shown: boolean[]
 let sureWhileAway: boolean
-const Room = ({drawn = true, jumping = false, failed = false, isAway = false, isHidden = false, isAllDrawn = true}) => {
+const Room = ({drawn = true, jumping = false, failed = false, isAway = false, isUnattended = false, isAllDrawn = true}) => {
   const scroller = useRef<HTMLDivElement>(null)
-  opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped, isSentTo}, {jumping, failed, isAway, isHidden, isAllDrawn})
+  opening = useOpening('!r', scroller, drawn, {goTo, goToBottom, goOn, atBottom, isStopped, isSentTo}, {jumping, failed, isAway, isUnattended, isAllDrawn})
   shown.push(opening.showing)
   if (isAway) sureWhileAway ||= opening.sure
   return <><div ref={scroller}>{drawn && opening.line && <p className="unread-line" />}</div><textarea /></>
@@ -272,7 +272,7 @@ describe('when what was missed hasn’t arrived yet', () => {
     await find(null)
     await touch()
     say('$new')
-    await draw({isAway: true, isHidden: true})
+    await draw({isAway: true, isUnattended: true})
     if (when === 'while') await act(async () => opening.clear(true))
     await draw()
     if (when === 'after') await act(async () => opening.clear(true))
@@ -557,7 +557,7 @@ describe('while somebody was away', () => {
   }
   const leave = async (how: 'hidden' | 'cut off' = 'hidden') => {
     if (how === 'cut off') missed = Promise.withResolvers()
-    await draw({isAway: true, isHidden: how === 'hidden'})
+    await draw({isAway: true, isUnattended: how === 'hidden'})
     stopped = atBottom.current // as the view does by itself
     search = Promise.withResolvers()
   }
@@ -611,13 +611,13 @@ describe('while somebody was away', () => {
   })
   it.each(['a room', 'a thread that had just fallen behind'])('looks again if it was hidden before anybody knew what was there: %s', async what => {
     say('$old')
-    if (what === 'a room') await draw({isAway: true, isHidden: true})
+    if (what === 'a room') await draw({isAway: true, isUnattended: true})
     else {
       await draw()
       await find(null)
       ;[isBehind, missed] = [true, Promise.withResolvers()]
       await draw()
-      await draw({isAway: true, isHidden: true})
+      await draw({isAway: true, isUnattended: true})
     }
     await find(null)
     say('$new')
@@ -670,10 +670,10 @@ describe('while somebody was away', () => {
   })
   it.each(['while the page is hidden', 'while cut off', 'just after that'] as const)('believes nobody whose message goes out %s, about what they missed', async when => {
     await open()
-    const isHidden = when !== 'while cut off'
-    await leave(isHidden ? 'hidden' : 'cut off')
+    const isUnattended = when !== 'while cut off'
+    await leave(isUnattended ? 'hidden' : 'cut off')
     say('$new')
-    await draw({isAway: true, isHidden})
+    await draw({isAway: true, isUnattended})
     if (when !== 'just after that') await act(async () => opening.clear(true))
     missed = Promise.withResolvers()
     await comeBack()
@@ -759,7 +759,7 @@ describe('while somebody was away', () => {
   })
   it('leaves somebody at the message they were on their way to when they left', async () => {
     await draw({jumping: true})
-    await draw({jumping: true, isAway: true, isHidden: true})
+    await draw({jumping: true, isAway: true, isUnattended: true})
     say('$new')
     await draw()
     search.resolve('$new')

@@ -1,4 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest'
+import {THERE_MS} from './attendance'
 import {readRoute, roomHref, threadHref} from './route'
 import {followNotificationTaps} from './taps'
 
@@ -44,11 +45,21 @@ it('says so later if it draws in the background first', () => {
   become('hidden')
   ask()
   for (let i = 0; i < 4; i++) draw()
-  expect(said).toEqual(['heard'])
+  expect(said).toEqual(['nobody', 'heard'])
   become('visible')
   draw()
   draw()
-  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
+  expect(said).toEqual(['nobody', 'heard', 'drawn', 'onWay', 'there'])
+})
+
+it('says first that nobody is there, if that’s so, and is on the screen all the same', () => {
+  vi.useFakeTimers()
+  const {ask, said, draw} = start()
+  vi.setSystemTime(Date.now() + THERE_MS)
+  ask()
+  for (let i = 0; i < 4; i++) draw()
+  vi.useRealTimers()
+  expect(said).toEqual(['nobody', 'heard', 'drawn', 'onWay', 'there'])
 })
 
 it('lets the service worker know that it can say so, and leaves other messages alone', () => {

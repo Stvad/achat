@@ -1,4 +1,5 @@
 import {useEffect, type RefObject} from 'react'
+import {isSomebodyThere} from '@/app/attendance'
 import {useChat, useChatData} from '@/app/context'
 import type {Message} from '@/chat/api'
 
@@ -9,7 +10,7 @@ export const useUnseen = ({roomId, eventId}: Message): readonly string[] =>
   JSON.parse(useChatData(chat => JSON.stringify(chat.newReactions.unseen(roomId).filter(one => one.eventId === eventId).map(({key}) => key)), [roomId, eventId])) as string[]
 
 /** Whether somebody can see any of what's in there, and nothing lies over it, such as a thread. */
-const isInSight = (element: Element): boolean => document.visibilityState === 'visible' && [...element.children].some(child => {
+const isInSight = (element: Element): boolean => isSomebodyThere() && [...element.children].some(child => {
   const {left, top, width, height} = child.getBoundingClientRect()
   const there = document.elementFromPoint(left + width / 2, top + height / 2)
   return there !== null && child.contains(there)

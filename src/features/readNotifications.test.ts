@@ -1,6 +1,7 @@
 // When the app takes down what was read in threads (`followRooms` in messageNotifications.tsx), as it gets to know of that.
 import {beforeEach, expect, it, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
+import {THERE_MS} from '@/app/attendance'
 import {pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
 let shown: {tag: string; data: object; close(): void}[]
@@ -124,4 +125,19 @@ it.each(['while it waits', 'while it asks'])('not once achat has ended %s', asyn
   areRead.mockClear()
   await pass(60_000)
   expect(areRead).not.toHaveBeenCalled()
+})
+
+it('leaves one about a new reaction in the open chat until somebody is there', async () => {
+  location.hash = '#/room/!lake%3Ax'
+  await start()
+  await pass(THERE_MS)
+  shown = [{tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = [] }}]
+  const isSettled = () => false // or the list would say that it's seen
+  await startFollowing({threads: {news: () => news}, notifications: {areRead}, reactionNotifications: {isSettled}})
+  await pass(1000)
+  expect(shown).toHaveLength(1)
+  dispatchEvent(new Event('keydown'))
+  await pass(0)
+  expect(shown).toEqual([])
+  location.hash = ''
 })
