@@ -145,6 +145,18 @@ it('sends a file as its box said when Send was pressed, whatever the chat is set
   expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({withoutPlace: true}))
 })
 
+it('sends a file that may say where it was taken only once somebody ticked that, and says so', async () => {
+  const {send, found} = await open()
+  await found('unclear')
+  await act(async () => click(button('Send')))
+  expect(send).not.toHaveBeenCalled()
+  expect(page.querySelector('dialog [role=alert]')?.textContent).toContain('First decide about a.mp4')
+  await act(async () => click(page.querySelector('dialog input[type=checkbox]')!))
+  expect(place()).toEqual([['Send anyway', true, false]])
+  await act(async () => click(button('Send')))
+  expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({evenWithPlace: true}))
+})
+
 it('keeps the box of a chat that kept places in view after it’s unticked, to change it back', async () => {
   const {found} = await open({keeps: true})
   await found('unclear')

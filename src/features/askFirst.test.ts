@@ -23,6 +23,17 @@ it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing a
   vi.unstubAllGlobals()
 })
 
+it('takes only the text away from a message with a file, never the message', async () => {
+  const [setCaption, others] = [vi.fn(async () => {}), vi.fn(async () => {})]
+  vi.stubGlobal('confirm', () => true)
+  const message = {id: 'voice', mine: true, status: 'sent', caption: 'Hey'} as Message
+  const chat = standIn({changes: {setCaption, delete: others}, outbox: {drop: others, refusedText: () => null}})
+  await all.find(({id}) => id === 'remove-caption')!.run({message, chat} as Place<'message'>)
+  expect(setCaption).toHaveBeenCalledExactlyOnceWith(message, null)
+  expect(others).not.toHaveBeenCalled()
+  vi.unstubAllGlobals()
+})
+
 const dropIt = (status: Message['status'], outbox: Partial<ChatApi['outbox']>) =>
   all.find(({id}) => id === 'drop')!.run({message: {status} as Message, chat: standIn({outbox})} as Place<'message'>)
 

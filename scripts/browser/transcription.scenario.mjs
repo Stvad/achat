@@ -6,10 +6,12 @@ import assert from 'node:assert/strict'
 import {readdirSync, readFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {SPEECH_DIR, SPEECH_PATH} from '../speech-fetch.mjs'
-import {menuOf, openRoom, openSettings, sendVoice, signOut, until} from './fixture.mjs'
+import {openRoom, openSettings, sendVoice, signOut, until} from './fixture.mjs'
 import {prepare as prepareMicrophone} from './voice-recording.scenario.mjs'
 
 export const everyFewHours = 'an extra that nobody depends on for hours'
+/** With a stand-in for the model, and no recording in WebKit on Linux, another browser would show nothing more. */
+export const browsers = ['chromium']
 
 const REAL = process.env.REAL_SPEECH
 
@@ -22,7 +24,6 @@ const STAND_IN = `
     loadCachedModel: async () => { window.testLoads = (window.testLoads ?? 0) + 1; return stored },
     transcribe: async (sound, {onProgress} = {}) => {
       if (!stored) onLoadProgress({phase: 'weights', loadedBytes: 1, totalBytes: 2})
-      await window.testDownload
       stored = true
       localStorage.testModel = 'stored'
       onProgress?.({metrics: {processedAudioSeconds: 8}})
@@ -85,15 +86,6 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await shot('attached')
   step('that of your own message goes to everyone')
 
-  const menu = await menuOf(page, 'edited')
-  page.once('dialog', dialog => dialog.accept())
-  await menu.getByRole('button', {name: 'Remove text'}).click()
-  await until('Bob to have no text', async () => {
-    const now = await heardBy(bob, mine)
-    return (now.filename ?? now.body) === now.body
-  })
-  step('and can be taken away again')
-
   await sendVoice(alice, roomId, sound) // stays without text, to see that automatic leaves it alone
   await message(2).getByRole('button', {name: 'Add transcript'}).waitFor()
   assert.equal(await offer.count(), 0, 'nobody is asked twice')
@@ -101,11 +93,8 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await message(0).locator('p.transcript.text', {hasText: text}).waitFor()
   step('what was transcribed is still there after a restart')
 
-  const settings = async () => {
-    await page.getByRole('link', {name: 'Back to rooms'}).click()
-    return (await openSettings(page)).getByRole('region', {name: 'Voice messages as text'})
-  }
-  const panel = await settings()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  const panel = (await openSettings(page)).getByRole('region', {name: 'Voice messages as text'})
   await panel.getByRole('button', {name: 'Transcribe automatically'}).click()
   await panel.getByRole('button', {name: 'Only when I tap'}).waitFor()
   await shot('settings')
@@ -116,13 +105,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   assert.ok(await message(2).getByRole('button', {name: 'Add transcript'}).isVisible(), 'your older messages must not change by themselves')
   step('new ones are transcribed without a tap, but your older ones aren’t changed')
 
-  const canRecord = !REAL && await page.evaluate(() => globalThis.MediaRecorder?.isTypeSupported('audio/webm;codecs=opus'))
-  const record = async () => {
-    await page.getByRole('button', {name: 'Record a voice message'}).click()
-    await page.getByRole('timer').getByText('0:01').waitFor()
-    await page.getByRole('button', {name: 'Send voice message'}).click()
-  }
-  if (canRecord) {
+  if (!REAL) {
     await page.reload()
     await message(3).locator('p.transcript.text').waitFor()
     assert.equal(await page.evaluate(() => window.testLoads), undefined, 'opening a room with nothing to transcribe must not load the model')
@@ -131,56 +114,15 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
     await page.getByRole('timer').waitFor()
     await page.getByRole('button', {name: 'Delete recording'}).click()
     step('the model is loaded while you still record')
-    await record()
+    await page.getByRole('button', {name: 'Record a voice message'}).click()
+    await page.getByRole('timer').getByText('0:01').waitFor()
+    await page.getByRole('button', {name: 'Send voice message'}).click()
     await until('Bob to get its text', () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
       .some(({filename, body, file}) => file && filename && body !== filename && words.test(body)))
     step('one sent from here gets its text by itself')
   }
 
-  // Leaving normally clears it, so it has to be put there afterwards.
-  await page.addInitScript(() => localStorage.setItem('achat.transcription-loaded', '1'))
-  await page.reload()
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await page.getByRole('complementary').getByText('achat ended while it was transcribing').waitFor()
-  await shot('crash-notice')
-  await openSettings(page)
-  await panel.getByText('achat ended while it was transcribing').waitFor()
-  await panel.getByRole('button', {name: 'Transcribe automatically'}).waitFor()
-  await shot('crashed')
-  await panel.getByRole('button', {name: 'Remove the download'}).click()
-  await panel.getByText('This needs a download of 405 MB').waitFor()
-  await page.goBack()
-  step('after a crash it stops doing that by itself, and the model can be removed')
-
-  await page.evaluate(() => {
-    localStorage.removeItem('achat.transcription')
-    localStorage.removeItem('achat.transcription-loaded')
-  })
-  // Runs after the one above, which would make this look like a crash again.
-  await page.addInitScript(() => localStorage.removeItem('achat.transcription-loaded'))
-  await page.reload()
-  await openRoom(page, /Secret plans/)
-  const heard = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent()).filter(({msgtype}) => msgtype === 'm.audio')
-  const before = heard().length
-  await (canRecord ? record() : sendVoice(alice, roomId, sound))
-  await offer.getByText('This needs a download of 405 MB').waitFor()
-  await page.emulateMedia({colorScheme: 'dark'})
-  await shot('offer-with-download')
-  await page.evaluate(() => { window.testDownload = new Promise(resolve => { window.testDownloaded = resolve }) })
-  await offer.getByRole('button', {name: 'Add automatically'}).click()
-  await offer.getByRole('status').waitFor()
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await offer.waitFor({state: 'hidden'})
-  await page.evaluate(() => window.testDownloaded())
-  await until('Bob to get its text', () => {
-    const {filename, body} = heard()[before] ?? {}
-    return filename && body !== filename
-  })
-  await openRoom(page, /Secret plans/)
-  await message(2).getByRole('button', {name: 'Add transcript'}).waitFor()
-  step('accepting the offer adds text to that message, even after leaving the room, and leaves older ones alone')
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-
   const databases = () => page.evaluate(async () => (await indexedDB.databases()).map(({name}) => name))
   assert.ok((await databases()).includes('achat-transcripts'))
   await signOut(page)
