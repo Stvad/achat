@@ -28,9 +28,12 @@ const leftOf = async (waiting: unknown, after?: unknown, name = NAME) => {
   }
   ;(await answerOf(opening)).close()
   await takeOutFinishedUploads(databases)
-  const again = databases.open(name, 2)
-  again.onblocked = () => { throw new Error('It’s still open, and nobody could sign out') }
-  return answerOf<unknown>((await answerOf(again)).transaction('room_send_queue').objectStore('room_send_queue').get('room'))
+  const again = await new Promise<IDBDatabase>((resolve, reject) => {
+    const opening = databases.open(name, 2)
+    opening.onblocked = () => reject(new Error('It’s still open, and nobody could sign out.'))
+    opening.onsuccess = () => resolve(opening.result)
+  })
+  return answerOf<unknown>(again.transaction('room_send_queue').objectStore('room_send_queue').get('room'))
 }
 
 it('takes out an upload that the server has, and leaves what waits behind it', async () => {
