@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes scripts/browser/touched.json: which files of achat each scenario with `everyFewHours` is about, by what ran in its pages. A change to
-// such a file has it run for that change (scripts/browser/selection.mjs). From a run of .github/workflows/browser-touched.yml, which records it:
+// one that few are about has those run (scripts/browser/selection.mjs). From a run of .github/workflows/browser-touched.yml, which records it:
 //   gh workflow run browser-touched.yml, and once it's done: node scripts/browser-touched.mjs <run>
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'

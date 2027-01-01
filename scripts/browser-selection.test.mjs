@@ -1,7 +1,10 @@
 // @vitest-environment node
-import {existsSync} from 'node:fs'
-import {expect, it} from 'vitest'
-import {ABOUT_ALL, KEEP_THE_LOGIN, usedBy, usualNames, whyRare, whyRun} from './browser/selection.mjs'
+import {execFileSync} from 'node:child_process'
+import {existsSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {expect, it, onTestFinished} from 'vitest'
+import {ABOUT_ALL, changedSince, KEEP_THE_LOGIN, usedBy, usualNames, whyRare, whyRun} from './browser/selection.mjs'
 
 const NOW = Date.parse('2027-01-10')
 const MANY = ['drafts', 'media', 'opening', 'place', 'reading', 'search']
@@ -44,6 +47,21 @@ it('runs all for another engine, other packages, another way to build, and other
 it('runs what it can’t tell about: all if the record is old, and one that isn’t in it', () => {
   expect(whichRun([], {now: NOW + 13 * 24 * 3_600_000})).toEqual(MANY)
   expect(whichRun([], {touched: {...touched, scenarios: FEW}})).toEqual(['drafts'])
+})
+
+it('counts a file that was moved under both names, whatever it’s called', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-selection-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.org', '-c', 'commit.gpgsign=false', ...args], {cwd: folder, encoding: 'utf8'}).trim()
+  const save = () => { git('add', '-A'); git('commit', '--quiet', '-m', 'x'); return git('rev-parse', 'HEAD') }
+  git('init', '--quiet')
+  writeFileSync(join(folder, 'old “name”.ts'), 'the same')
+  const before = save()
+  renameSync(join(folder, 'old “name”.ts'), join(folder, 'new.ts'))
+  save()
+  expect(changedSince(before, folder).sort()).toEqual(['new.ts', 'old “name”.ts'])
+  expect(changedSince('HEAD', folder)).toEqual([])
+  expect(() => changedSince('0'.repeat(40), folder)).toThrow()
 })
 
 it('leaves only those to the round that say why', () => {

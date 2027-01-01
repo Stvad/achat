@@ -1,7 +1,7 @@
 // Which scenarios a change needs. One that says `everyFewHours` runs in each round on `main` anyway (docs/browser-rounds.md), and for a change
 // only if that touches what it's about. Each machine works this out for itself, so all have to get the same result.
 import {execFileSync} from 'node:child_process'
-import {readdirSync, readFileSync, statSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import touched from './touched.json' with {type: 'json'}
 
@@ -60,17 +60,21 @@ export const whyRun = ({rare, changed, uses, touched, now}) => {
 }
 
 /** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
-const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
-const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
+const git = (cwd, ...args) => execFileSync('git', args, {cwd, encoding: 'utf8', maxBuffer: 2 ** 28})
+const pathsIn = text => text.split('\0').filter(Boolean)
+/** A file that was moved counts under both names: the record knows only the old one. */
+export const changedSince = (commit, cwd) => pathsIn(git(cwd, 'diff', '--name-only', '--no-renames', '-z', commit, 'HEAD'))
 /** The names of all that the code here needs if `commit` was checked. `say` gets why. */
 export const neededSince = (commit, say = () => {}) => {
   const fileOf = name => `scripts/browser/${name}.scenario.mjs`
+  const files = new Set(pathsIn(git('.', 'ls-files', '-z'))) // a Mac's disk also opens exif.ts as Exif.ts
+  const read = path => (files.has(path) ? readFileSync(path, 'utf8') : null)
   const rare = usualNames.filter(name => whyRare(read(fileOf(name))))
   const used = new Map(rare.map(name => [name, usedBy(fileOf(name), read)]))
   const why = whyRun({
     rare, uses: name => used.get(name), touched,
-    changed: git('diff', '--name-only', '--no-renames', '-z', commit, 'HEAD').split('\0').filter(Boolean),
-    now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
+    changed: changedSince(commit, '.'),
+    now: Number(git('.', 'log', '-1', '--format=%ct', 'HEAD')) * 1000,
   })
   for (const [name, reason] of why) say(`browser-test: ${name} runs for this change: ${reason}`)
   const left = rare.filter(name => !why.has(name))
