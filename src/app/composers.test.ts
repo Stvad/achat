@@ -396,6 +396,40 @@ describe('an answer to a message that isn’t here yet', () => {
     }
   })
 
+  it('doesn’t lose what didn’t send meanwhile if a change is begun instead', async () => {
+    const composers = createComposers()
+    composers.answer('a', '$1')
+    composers.setText('a', 'for one')
+    let fail = () => {}
+    const sending = composers.send('a', () => new Promise((_, reject) => { fail = () => reject(new Error('offline')) })).catch(() => {})
+    composers.answer('a', '$2')
+    fail()
+    await sending
+    composers.start('a', edit)
+    composers.finish('a')
+    expect(composers.read('a').text).toBe('for one')
+  })
+
+  it('is never an answer to another one, also if it didn’t send itself, or achat closed', async () => {
+    for (const end of ['closes', 'fails'] as const) {
+      const device = createDevice()
+      let composers = createComposers(device.reopen())
+      composers.start('a', other)
+      composers.setText('a', 'for two')
+      let fail = () => {}
+      const sending = composers.send('a', () => new Promise((_, reject) => { fail = () => reject(new Error('offline')) })).catch(() => {})
+      composers.answer('a', '$1')
+      fail()
+      await sending
+      composers.setText('a', 'for one')
+      if (end === 'closes') composers = createComposers(device.reopen())
+      else await composers.send('a', fails).catch(() => {})
+      expect(composers.read('a')).toMatchObject({text: 'for two', mode: {message: {eventId: '$2'}}})
+      await composers.send('a', arrives)
+      expect(composers.read('a')).toMatchObject({text: 'for one', mode: null})
+    }
+  })
+
   it('keeps a begun change also if achat closes before it’s here', () => {
     const device = createDevice()
     const composers = createComposers(device.reopen())

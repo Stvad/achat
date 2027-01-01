@@ -1132,7 +1132,7 @@ const leadTo = ({roomId, eventId, threadId, arrived} = {}, toWrite = false) => {
   if (!roomId) return {address: '/'}
   // As `tappedHref` in src/app/route.ts makes it. The app looks whether what arrived is in a thread. Never that thread's own address, with nothing after it: to one that's open already, Safari would load achat anew.
   const inThread = threadId ? ['thread', threadId] : []
-  const place = [roomId, ...(toWrite && arrived ? [...inThread, threadId === undefined ? 'write' : 'answer', arrived] : eventId ? ['message', eventId] : [...inThread, ...(arrived ? ['arrived', arrived] : [])])]
+  const place = [roomId, ...(toWrite && arrived ? [...inThread, threadId === null ? 'answer' : 'write', arrived] : eventId ? ['message', eventId] : [...inThread, ...(arrived ? ['arrived', arrived] : [])])]
   return {
     address: `/#/room/${place.map(encodeURIComponent).join('/')}`,
     message: {openRoom: roomId, atMessage: eventId, inThread: threadId, arrived, ...(toWrite && {toWrite})},

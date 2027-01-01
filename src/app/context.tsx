@@ -169,11 +169,14 @@ export const useJumpTarget = (roomId: string) => {
  *  what to call once the answer is on its way. What's typed stays. */
 export const useAnswering = (roomId: string): {replyTo: Message | undefined; answered: () => void} => {
   const composers = useComposers()
-  const {mode} = useDraft(roomId)
+  const {mode, answers} = useDraft(roomId)
   return {
     replyTo: mode?.replyTo,
     // Another answer may have been started meanwhile.
-    answered: useCallback(() => { if (mode?.replyTo && composers.read(roomId).mode === mode) composers.finish(roomId) }, [composers, roomId, mode]),
+    answered: useCallback(() => {
+      const now = composers.read(roomId)
+      if (mode?.replyTo ? now.mode === mode : answers !== null && now.answers === answers) composers.finish(roomId)
+    }, [composers, roomId, mode, answers]),
   }
 }
 const Room = createContext<string | null>(null)

@@ -176,7 +176,7 @@ it('leads to the text box with “Reply”, in the thread if it knows that', asy
   for (const [data, address] of [
     [{roomId: '!a:x', arrived: '$e/1'}, '/#/room/!a%3Ax/write/%24e%2F1'],
     [{roomId: '!a:x', threadId: null, arrived: '$e/1'}, '/#/room/!a%3Ax/answer/%24e%2F1'],
-    [{roomId: '!a:x', threadId: '$t/1', arrived: '$e/1'}, '/#/room/!a%3Ax/thread/%24t%2F1/answer/%24e%2F1'],
+    [{roomId: '!a:x', threadId: '$t/1', arrived: '$e/1'}, '/#/room/!a%3Ax/thread/%24t%2F1/write/%24e%2F1'],
   ]) {
     const click = {action: 'reply', notification: {close: vi.fn(), data}}
     const closed = start()

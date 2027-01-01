@@ -28,6 +28,8 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
   const arrived: string[] = []
   let pending: {text: string; settle: (arrives: boolean) => void; done: Promise<unknown>}[] = []
   const read = () => composers.read('a')
+  /** Typed while the box waited for a message, and for which, until the person decides something else. */
+  const awaiting = new Map<string, string>()
   const inBox = () => words(read().text)
   const check = (text: string, mentions: readonly Mention[], mode: ComposerMode | null) => {
     // Words that are for no message may go along with an answer.
@@ -64,6 +66,7 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
     const message = {eventId: `$${pick % 3}`, roomId: 'a', senderId: '@b:x'} as Message
     if (act === 'type') {
       meant.set(`word${i}`, target(mode))
+      if (read().answers !== null) awaiting.set(`word${i}`, read().answers!)
       composers.setText('a', `${text} word${i}`)
       composers.mention('a', {userId: `@${i}:x`, text: `word${i}`})
     } else if (act === 'reply' || act === 'comes') {
@@ -97,10 +100,18 @@ fuzz('sends each word once, for the message it was written for', 300, fc.asyncPr
       composers.setText('a', '')
     } else if (act === 'send') send()
     else if (act === 'closes') {
+      // Nothing says of those on their way that they waited for a message. They come back like any that are for no message.
+      pending.forEach(({text}) => words(text).forEach(word => awaiting.delete(word)))
       pending = []
       composers = createComposers(device.reopen())
+      expect(read().answers, 'nobody waits for it any more').toBe(null)
     } else await settle(pick, act === 'arrives')
     check(read().text, read().mentions, read().mode)
+    if (read().answers !== null) expect(read().mode, 'it’s for no message until then').toBe(null)
+    if (['reply', 'edit', 'tap', 'cancel', 'empty'].includes(act)) awaiting.clear()
+    // Sent as an ordinary message and back in the box as one, they join an answer like any other words that are for no message.
+    if (!read().mode && read().answers === null) inBox().forEach(word => awaiting.delete(word))
+    if (read().mode) expect(inBox().filter(word => awaiting.has(word) && awaiting.get(word) !== read().mode!.message.eventId), 'for another message').toEqual([])
   }
   while (pending.length) await settle(0, false)
   // Whatever waits comes to the box by itself, once what's there is sent.

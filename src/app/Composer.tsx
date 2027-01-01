@@ -113,7 +113,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
-    if (event.key === 'Escape' && mode) {
+    if (event.key === 'Escape' && (mode || answers !== null)) {
       event.preventDefault() // or it would mean something else after that (`src/app/shortcuts`)
       return composers.finish(roomId)
     }

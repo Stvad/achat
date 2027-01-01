@@ -34,6 +34,8 @@ const message = (roomId: string, id: string, threadId: string | null = null) => 
 let sent: string[][]
 /** Whether achat can find out in which thread a message is. */
 let knowsThreads: boolean
+/** Whether the person may write there, or is asked first whether it's still who they think. */
+let mayWrite: boolean
 /** The messages that achat went to, and where. */
 let wentTo: string[][]
 /** Whether achat knows its rooms yet, which takes a while after it was started. */
@@ -59,7 +61,7 @@ const conversation = (roomId: string, threadId: string | null, ids: string[]) =>
       return {id: messages.find(one => one.eventId === eventId)!.id, around: null}
     }},
     reading: {position: async () => '$root', firstUnread: async () => null, missed: () => null, markRead: async () => {}, typing: () => [], setTyping: async () => {}},
-    identities: {mayWrite: () => true, others: () => null, doubts: () => [], watch: () => () => {}, isAloneWith: () => false},
+    identities: {mayWrite: () => mayWrite, others: () => null, doubts: () => [], watch: () => () => {}, isAloneWith: () => false},
     people: {inRoom: async () => [], former: async () => null}, changes: {losesFormatting: () => false}, replies: {canReply: ({eventId}) => eventId !== '$deleted', load: async () => {}},
     outbox: {failed: () => [], isHeldUp: () => false}, replaced: {before: () => null, by: () => null, tooLate: () => []},
     roomSettings: {mentionsEveryone: () => false, mayMentionEveryone: async () => false}, roomExtensions: {open: () => () => {}, list: () => []},
@@ -215,7 +217,7 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => window_?.visibilityState ?? 'hidden')
   Element.prototype.animate = vi.fn()
-  ;[sent, wentTo, said, knowsThreads, hasLoaded, beside.is, root, window_, shown] = [[], [], [], true, true, true, null, null, new Map()]
+  ;[mayWrite, sent, wentTo, said, knowsThreads, hasLoaded, beside.is, root, window_, shown] = [true, [], [], [], true, true, true, null, null, new Map()]
   drafts = createDevice().reopen()
   kept = {
     '/rooms': {[LAKE]: {name: 'Lake house', encrypted: false}, [WORK]: {name: 'Work', encrypted: false}}, '/me': {id: '@me:x'}, '/show': {show: 'message'},
@@ -408,7 +410,60 @@ describe('“Reply” while the text box is in the middle of something else', ()
     flushSync(() => comes[LAKE]!('deleted'))
     await reply()
     await vi.waitFor(() => expect(waiting('.conversation')).not.toBeNull(), 5000)
+    expect([lineIn('.conversation'), waiting('.conversation')!.textContent]).toEqual([null, 'That message can’t be answeredCancel'])
+  })
+
+  const waitWithChange = async () => {
+    const reply = await openAfter(roomHref(LAKE), 'never')
+    begin('lake', 'edit', '$old')
+    type('new words', boxIn('.conversation'))
+    await reply()
+    await vi.waitFor(() => expect(waiting('.conversation')).not.toBeNull(), 5000)
+  }
+  const cancelTwice = async () => {
+    const at = (button: Element | null) => void button?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1, clientX: 300, clientY: 500}))
+    await vi.waitFor(() => {
+      flushSync(() => at(waiting('.conversation')?.querySelector('button') ?? null))
+      expect(lineIn('.conversation')).toBe('edit')
+    })
+    flushSync(() => at(page.querySelector('.conversation .composer .mode button')))
+  }
+  it('throws nothing away with a second tap on “Cancel”', async () => {
+    await waitWithChange()
+    await cancelTwice()
+    expect(ROOM_BOX()).toEqual(['new words', 'edit'])
+  })
+
+  it('doesn’t wait any more after Escape', async () => {
+    await waitWithChange()
+    flushSync(() => boxIn('.conversation').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true})))
+    expect(ROOM_BOX()).toEqual(['new words', 'edit'])
+  })
+
+  it.each([
+    ['nobody may write there just then', () => { mayWrite = false }, () => { mayWrite = true }],
+    ['its rooms aren’t there yet', () => { hasLoaded = false }, () => { hasLoaded = true }],
+  ])('doesn’t wait for whoever has left, also if %s', async (_, before, after) => {
+    const reply = await openAfter(roomHref(WORK), 'said')
+    before()
+    flushSync(change)
+    void reply()
+    const composers = composersOf(ROOM_CHATS.lake!)
+    await vi.waitFor(() => expect(composers.read(LAKE).answers).toBe('$said'), 5000)
+    flushSync(() => { location.hash = roomHref(WORK) })
+    await vi.waitFor(() => expect(composers.read(LAKE).answers).toBeNull())
+    after()
+    flushSync(() => { location.hash = roomHref(LAKE) })
+    await vi.waitFor(() => expect(at().room).toBe('Lake house'))
     expect(lineIn('.conversation')).toBeNull()
+  })
+
+  it('goes at once to where the notification says the message is, without asking', async () => {
+    knowsThreads = false
+    const reply = await openAfter(roomHref(WORK), 'said')
+    await reply()
+    await arrives({...IN_LAKE, cursor: 'room'})
+    await vi.waitFor(() => expect(lineIn('.conversation')).toBe('Replying to Beaabout said'))
   })
 
   it('takes the cursor from nobody once the message comes', async () => {

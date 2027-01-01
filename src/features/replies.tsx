@@ -4,6 +4,7 @@ import {actionsFacet, composerModesFacet, messageExtrasFacet, roomStatusFacet, t
 import {QuoteWarning} from '@/app/QuoteWarning'
 import type {Message, Quote} from '@/chat/api'
 import {inWords} from '@/chat/words'
+import {dropSecondTap} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import {TinyPicture} from './media/TinyPicture'
 import {REPLY_ICON} from './messageIcons'
@@ -60,12 +61,20 @@ const SOON_MS = 1500
 const AnswerLater = ({roomId}: {roomId: string}) => {
   const composers = useComposers()
   const {answers} = useDraft(roomId)
-  const message = useChatData(chat => (answers === null ? null : chat.messages(roomId).find(each => each.eventId === answers && chat.replies.canReply(each)) ?? null), [roomId, answers])
-  useLayoutEffect(() => { if (message) composers.start(roomId, answerTo(message)) }, [composers, roomId, message])
-  // Whoever leaves doesn't wait for it any more, and finds what was there before.
-  useEffect(() => () => { if (composers.read(roomId).answers !== null) composers.finish(roomId) }, [composers, roomId])
+  const message = useChatData(chat => (answers === null ? null : chat.messages(roomId).find(({eventId}) => eventId === answers) ?? null), [roomId, answers])
+  const mayAnswer = useChatData(chat => message !== null && chat.replies.canReply(message), [message])
+  // Before anything is drawn without the line that says what's being answered.
+  useLayoutEffect(() => { if (message && mayAnswer) composers.start(roomId, answerTo(message)) }, [composers, roomId, message, mayAnswer])
   const isLate = useLasting(answers !== null, SOON_MS)
-  return isLate && <p className="answers-later"><span role="status">The message you’re answering isn’t here yet</span><button className="chip" onClick={() => composers.finish(roomId)}>Cancel</button></p>
+  return isLate && (
+    <p className="answers-later">
+      <span role="status">{message ? 'That message can’t be answered' : 'The message you’re answering isn’t here yet'}</span>
+      <button className="chip" onClick={tap => {
+        dropSecondTap(tap) // what was begun comes back, with its own “Cancel” about there
+        composers.finish(roomId)
+      }}>Cancel</button>
+    </p>
+  )
 }
 
 export const repliesFeature = [

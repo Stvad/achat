@@ -28,7 +28,7 @@ it('tells a link to a message from one to where a message arrived', () => {
   expect([messageIn(arrived), arrivedIn(arrived)]).toEqual([null, '$e/1'])
   const answers = [undefined, null, '$t/1'].map(threadId => readRoute(writeHref('!a:x.org', threadId, '$e/1')))
   expect(answers.map(route => [messageIn(route), arrivedIn(route), route.panel, route.argument, route.threadId, leadsOn(route)]))
-    .toEqual([['write', null], ['answer', null], ['answer', '$t/1']].map(([panel, threadId]) => [null, null, panel, '$e/1', threadId, true]))
+    .toEqual([['write', null], ['answer', null], ['write', '$t/1']].map(([panel, threadId]) => [null, null, panel, '$e/1', threadId, true]))
 })
 
 /** As a browser does it for a link. The test's own keeps the state of the place before. */

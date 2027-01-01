@@ -109,9 +109,9 @@ const PART = 'text'
 const packMode = (mode: ComposerMode | null) => mode && {...mode, message: withoutKeys(mode.message), replyTo: undefined, answers: !!mode.replyTo}
 const packDraft = (draft: Draft) => ({text: draft.text, mentions: draft.mentions, mode: packMode(draft.mode)})
 const pack = (entry: Entry) => {
-  const {text, mode, aside, waiting, leaving} = entry
+  const {text, mode, aside, waiting, leaving, answers} = entry
   // What waits is sorted in again at the start, like what was on its way.
-  return text || mode || aside.text || leaving.length || waiting.length ? {...packDraft(entry), aside, leaving: [...leaving, ...waiting].map(packDraft)} : null
+  return text || mode || aside.text || leaving.length || waiting.length ? {...packDraft(entry), aside, answers, leaving: [...leaving, ...waiting].map(packDraft)} : null
 }
 
 type Unknown<T> = {[Key in keyof T]?: unknown}
@@ -159,33 +159,21 @@ export const createComposers = (drafts?: Drafts): Composers => {
     else set(roomId, {...join(failed, now), mode: now.mode ?? mode})
   }
 
-  /** Without a mode, the box is for no message afterwards. */
-  const begin = (roomId: string, mode: ComposerMode | null, answers: string | null) => {
-    const {text, mentions, mode: before, aside, waiting} = get(roomId)
-    const isForThis = (one: Draft) => mode !== null && isSameReply(one.mode!, mode)
-    if (!mode && !hasOwnText(before)) set(roomId, {...join({text, mentions}, aside), aside: NOTHING, mode, answers})
-    else if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, answers, waiting: waiting.filter(one => !isForThis(one))})
-    else {
-      const inBox = {text, mentions, mode: before}
-      const written = before && isChanged(inBox) ? [inBox, ...waiting] : waiting
-      const begun = mode?.text ? written.find(one => isSame(one.mode!, mode)) : undefined
-      const own = begun ?? {text: mode?.text ?? '', mentions: mode?.mentions ?? []}
-      const draft = before ? aside : {text, mentions}
-      const box = hasOwnText(mode) ? {text: own.text, mentions: own.mentions, aside: draft} : {...draft, aside: NOTHING}
-      set(roomId, {...box, mode, answers, waiting: written.filter(one => one !== begun && !isForThis(one))})
-    }
-    // The last first, because each goes above what's there.
-    waiting.filter(isForThis).toReversed().forEach(one => restore(roomId, {body: one.text, mentions: one.mentions}, mode))
+  const finish: Composers['finish'] = roomId => {
+    const now = get(roomId)
+    set(roomId, next(hasOwnText(now.mode) ? NOTHING : {text: now.text, mentions: now.mentions}, now))
   }
 
   drafts?.saved(PART).forEach((value, roomId) => {
-    const {aside, leaving} = fields<Entry>(value)
+    const {aside, leaving, answers} = fields<Entry>(value)
     const draft = unpackDraft(value)
     const before = unpackText(aside)
-    entries.set(roomId, {...EMPTY, ...(draft.mode ? {...draft, aside: before} : join(draft, before))})
+    entries.set(roomId, {...EMPTY, ...(draft.mode ? {...draft, aside: before} : join(draft, before)), answers: typeof answers === 'string' ? answers : null})
     // Whether it got out isn't known. Better twice than not at all.
     // The last first, because each goes above what's there.
     list(leaving).map(unpackDraft).toReversed().forEach(({text, mentions, mode}) => restore(roomId, {body: text, mentions}, mode))
+    // Nobody waits for that message any more. What was typed for it isn't for one that comes to the box now.
+    if (get(roomId).answers !== null) finish(roomId)
   })
 
   /** What `inThreads` gave, and after how many changes. Every message in a room asks on each key press. */
@@ -203,13 +191,28 @@ export const createComposers = (drafts?: Drafts): Composers => {
     start: (roomId, mode) => {
       // Or what's written here would go there. `roomId` can be a thread's place, which begins with its room.
       if ([mode.message, mode.replyTo].some(message => message && message.roomId !== roomId.split(' ')[0])) throw new Error('That’s about a message in another conversation.')
-      begin(roomId, mode, null)
+      const {text, mentions, mode: before, aside, waiting} = get(roomId)
+      const isForThis = (one: Draft) => isSameReply(one.mode!, mode)
+      if (!hasOwnText(mode) && !hasOwnText(before)) set(roomId, {mode, answers: null, waiting: waiting.filter(one => !isForThis(one))})
+      else {
+        const inBox = {text, mentions, mode: before}
+        const written = before && isChanged(inBox) ? [inBox, ...waiting] : waiting
+        const begun = mode.text ? written.find(one => isSame(one.mode!, mode)) : undefined
+        const own = begun ?? {text: mode.text!, mentions: mode.mentions ?? []}
+        const draft = before ? aside : join({text, mentions}, aside) // something can lie aside while a message is waited for
+        const box = hasOwnText(mode) ? {text: own.text, mentions: own.mentions, aside: draft} : {...draft, aside: NOTHING}
+        set(roomId, {...box, mode, answers: null, waiting: written.filter(one => one !== begun && !isForThis(one))})
+      }
+      // The last first, because each goes above what's there.
+      waiting.filter(isForThis).toReversed().forEach(one => restore(roomId, {body: one.text, mentions: one.mentions}, mode))
     },
-    answer: (roomId, eventId) => begin(roomId, null, eventId),
-    finish: roomId => {
-      const now = get(roomId)
-      set(roomId, next(hasOwnText(now.mode) ? NOTHING : {text: now.text, mentions: now.mentions}, now))
+    answer: (roomId, eventId) => {
+      const {text, mentions, mode, aside, waiting} = get(roomId)
+      const inBox = {text, mentions, mode}
+      const isChange = hasOwnText(mode)
+      set(roomId, {...join(isChange ? NOTHING : inBox, aside), aside: NOTHING, mode: null, answers: eventId, waiting: isChange && isChanged(inBox) ? [inBox, ...waiting] : waiting})
     },
+    finish,
     restore,
     send: async (roomId, act) => {
       const now = get(roomId)
@@ -221,7 +224,10 @@ export const createComposers = (drafts?: Drafts): Composers => {
       try {
         await act({body, mentions}, mode)
       } catch (error) {
-        restore(roomId, {body, mentions}, mode)
+        const since = get(roomId)
+        // It was for a message that hadn't come, so it's no part of what's for another one.
+        if (now.answers !== null && (since.mode || since.answers !== null)) set(roomId, {aside: join({text: body, mentions}, since.aside)})
+        else restore(roomId, {body, mentions}, mode)
         throw error
       } finally {
         set(roomId, {leaving: get(roomId).leaving.filter(one => one !== gone)})

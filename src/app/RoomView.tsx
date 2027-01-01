@@ -78,6 +78,11 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
     void (eventId && !saysWhere({panel, threadId}) ? chat.threads.of(roomId, eventId) : Promise.resolve(threadId)).then(goOn)
     return () => { left = true }
   }, [chat, jump, roomId, threadId, panel, argument, asked, arrived, toWrite])
+  // Whoever leaves doesn't wait for the message to answer any more, and finds what was there before. Here, because the text box isn't always drawn.
+  useEffect(() => () => {
+    const composers = threadId === null ? composersOf(chat) : composersOf(chat).in(threadId)
+    if (composers.read(roomId).answers !== null) composers.finish(roomId)
+  }, [chat, roomId, threadId])
   const isPassing = leadsOn({panel, argument})
   const way = wayBack(roomId, threadId, around)
   const beside = useRoomBeside()
