@@ -90,6 +90,8 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
+let replaceSearchIndex = () => {}
+
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const engine = session.then(async saved => {
@@ -103,7 +105,7 @@ const engine = session.then(async saved => {
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
-  attachSearchIndex(core)
+  replaceSearchIndex = attachSearchIndex(core, searchIndex => send({searchIndex}, [searchIndex.port]))
   void deliveries.resume().catch(error => console.warn('What wasn’t delivered yet can’t be read', error))
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
@@ -168,6 +170,9 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
       return {value: null}
     case 'online': // Chromium says it only to the page
       self.dispatchEvent(new Event('online'))
+      return {value: null}
+    case 'searchFailed':
+      replaceSearchIndex()
       return {value: null}
     case 'shutdown':
       await core.shutdown()
