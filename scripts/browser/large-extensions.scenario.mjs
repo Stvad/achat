@@ -29,7 +29,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   await signIn()
   await unlock()
   const mine = page.getByRole('region', {name: 'Your extensions'})
-  const settled = () => page.locator('[data-settling]').waitFor({state: 'detached'})
+  const settled = () => until('nothing to have just appeared', async () => await page.locator('[data-settling]').count() === 0)
   const timed = async act => {
     const began = performance.now()
     await act()
@@ -102,7 +102,10 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   }})}, and on`)
   const third = second.replace('🍰 a slice', '🧁 a cupcake').replace('// Flavour 10:', '// Another flavour, 10:')
   const compared = await take(third, '🧁 a cupcake', 'compared', {shown: async () => {
-    if (second.length + third.length > 50_000_000) return mine.getByText('Too much is different').waitFor() // `MOST_TO_COMPARE`
+    if (second.length + third.length > 50_000_000) { // `MOST_TO_COMPARE`
+      // Not by its text: Playwright would copy all of the page's for that, and run out of memory.
+      return until('it to say so', () => page.evaluate(() => [...document.querySelectorAll('.extensions p')].some(one => one.textContent.startsWith('Too much is different'))))
+    }
     await mine.locator('ins').first().waitFor()
     assert.equal(await mine.locator('ins').count(), 2, 'only the lines that changed are new')
   }})
