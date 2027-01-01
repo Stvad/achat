@@ -22,6 +22,8 @@ interface Run extends Wanted {
 }
 
 const SETTLED_MS = 3000
+/** Whatever takes longer and then fails has held up all of achat, and would do so at each start. */
+const LONGEST_START_MS = 10_000
 
 /** By extension: the addresses of the code that this page has run. It stays in the page even when they're off. */
 const ran = new Map<string, Set<string>>()
@@ -35,9 +37,9 @@ const fromServiceWorker: Load = address => import(/* @vite-ignore */ address) as
  * Starts and stops extensions. It runs only what is on this device already, because the person agreed to it.
  *
  * They run in the page and can reach what the page can. Only what they contribute is limited to their `reach`.
- * `answersAs` gives the name of one that may answer by itself in a room.
+ * `answersAs` gives the name of one that may answer by itself in a room. `onStuck` hears of one that held achat up for long and couldn't be started.
  */
-export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, answersAs: (key: string, roomId: string) => string | null = () => null) => {
+export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWorker, answersAs: (key: string, roomId: string) => string | null = () => null, onStuck: (key: string) => void = () => {}) => {
   const watch = createWatch()
   const layers = createLayers(runtime)
   const listeners = new Set<() => void>()
@@ -77,6 +79,7 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       become(state)
     })
     let cameBack = () => {}
+    const began = performance.now()
     try {
       cameBack = watch.begin(key)
       ran.set(key, (ran.get(key) ?? new Set()).add(run.address))
@@ -106,6 +109,7 @@ export const createRunner = (runtime: FacetRuntime, load: Load = fromServiceWork
       console.warn('An extension couldn’t be started', error)
       if (isWanted()) drop(key) // the version before it
       become({kind: 'failed', why: String(error)})
+      if (isWanted() && performance.now() - began > LONGEST_START_MS) onStuck(key)
     } finally {
       cameBack()
     }

@@ -138,6 +138,15 @@ it('copies characters that can’t be seen as they are, and not their names', as
   expect(setData.mock.calls).toEqual([['text/plain', source]])
 })
 
+it('lets long code scroll by itself, so that what comes after it stays in reach', async () => {
+  await draw(<Code source={'x()\n'.repeat(1_200_000)} />)
+  const boxes = [...page.querySelectorAll('pre')]
+  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box', 0]))
+  expect(page.textContent).toContain('Part 3 of 3')
+  await draw(<Code source="x()" />)
+  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('Part')]).toEqual([0, false])
+})
+
 it('says where a line goes on, or the rest of a comment could pass for code that runs', async () => {
   const source = `// ${'x '.repeat(4998)}  if (!confirm('Send it?')) return\nsend()`
   await draw(<Code source={source} />)

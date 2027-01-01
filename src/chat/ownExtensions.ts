@@ -3,11 +3,13 @@ import {addressOf, createCodeFiles, fitsInEvent, parseCodeFile} from './codeFile
 import type {ChatCore} from './core'
 import {hashOf} from './hash'
 import {fieldsOf} from './raw'
+import {askSealed, saveSealed} from './sealed'
 import {createSealedList} from './sealedList'
 import {checkSize} from '../../shared/codeFile'
 
 const LIST = 'dev.achat.extensions'
 /** One for each, because an event may have 64 KB. The server sees these names. */
+const LOCKED = 'Enter your recovery key first, in Settings under “Recovery”.'
 const codeAt = (at: string) => `dev.achat.extension.${at}`
 /** Throws if it couldn't be saved. To be asked first, because the account hears of it only later. */
 export const checkLength = (content: string | readonly OwnExtension[]): void => {
@@ -71,12 +73,13 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   const {account} = core.engine.rpc
   const saved = createSealedList<OwnExtension>(core, {
     type: LIST, field: 'extensions', parseItem, inOrder: (a, b) => (a.id < b.id ? -1 : 1), merges: true,
-    locked: 'Enter your recovery key first, in Settings under “Recovery”.',
+    locked: LOCKED,
   })
   const files = createCodeFiles(core.engine)
   /** What the entry has: the code, or the file that it's in. Null if it's about other code, or none. */
   const entry = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>) => {
-    const {state, content} = await account.sealedData({event_type: codeAt(at)})
+    const {state, content, can_seal} = await askSealed(account, codeAt(at))
+    if (state === 'locked' || !can_seal) throw new Error(LOCKED) // it may be there
     const {source, file} = fieldsOf(state === 'sealed' ? content : null)
     if (isText(source)) return await hashOf(source) === hash ? {source} : null
     const kept = parseCodeFile(file)
@@ -97,7 +100,13 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
     },
     save: async (at, source, following) => {
       checkLength(source)
-      await account.setSealedData({event_type: codeAt(at), content: isLong(source) ? {file: await files.keep(source, true, following)} : {source}})
+      const place = codeAt(at)
+      let asked = await askSealed(account, place)
+      if (!isLong(source)) return saveSealed(account, place, {source}, asked, LOCKED)
+      if (!asked.can_seal) throw new Error(LOCKED) // before minutes of uploading
+      const file = await files.keep(source, true, following)
+      asked = await askSealed(account, place)
+      await saveSealed(account, place, {file}, asked, LOCKED)
     },
     forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,

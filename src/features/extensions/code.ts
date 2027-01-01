@@ -63,6 +63,25 @@ export const inStretches = (code: string, most = MOST_CHARACTERS): readonly Stre
 /** The same, with at most `MOST_MARKS` characters that can't be seen in each. */
 export const inMarkedStretches = (code: string): readonly Stretch[] => inStretches(code).flatMap(stretch =>
   (countUnseen(stretch.text) <= MOST_MARKS ? [stretch] : inStretches(stretch.text, MOST_MARKS).map((part, i) => (i ? part : {...part, goesOn: stretch.goesOn}))))
+/** In rows. Browsers lay out no more than 33,554,432 px, 1.7 million rows, and less fits where letters are larger. */
+const MOST_IN_BOX = 500_000
+/** Code with more rows than that doesn't stand on the page itself, or what comes after it would be far away, or out of reach. */
+const MOST_ON_PAGE = 10_000
+/** One for what stands on the page. Otherwise boxes that each scroll by themselves, all of them in a row being all of the code. */
+export const inBoxes = (stretches: readonly Stretch[]): {isOnPage: boolean; boxes: readonly (readonly Stretch[])[]} => {
+  const boxes: Stretch[][] = [[]]
+  let [inThis, inAll] = [0, 0]
+  for (const stretch of stretches) {
+    if (inThis + stretch.rows > MOST_IN_BOX && inThis) {
+      boxes.push([])
+      inThis = 0
+    }
+    boxes.at(-1)!.push(stretch)
+    inThis += stretch.rows
+    inAll += stretch.rows
+  }
+  return {isOnPage: inAll <= MOST_ON_PAGE, boxes}
+}
 /** Keeps nothing of what it finds, because that can be a million. */
 const countIn = (text: string, what: RegExp): number => {
   const finding = new RegExp(what)

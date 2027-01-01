@@ -78,6 +78,16 @@ it.each([true, false])('goes only by the very message that’s on the screen, wh
   expect(await chat.load(shown)).toMatchObject({source: CODE})
 })
 
+it('opens only what the button said, in the room that it’s in', async () => {
+  const {chat, messages, message} = setUp(false)
+  await chat.send(ROOM, {source: CODE, words: 'An extension'})
+  const sent = messages.get('$1')!
+  expect(await chat.in(message())).toMatchObject({name: 'Quiet/“Room”'})
+  messages.set('$1', {...sent, [FIELD]: {...sent[FIELD] as object, name: 'Loud'}})
+  await expect(chat.load(message())).rejects.toThrow('can’t tell any more')
+  expect(await chat.in(message({roomId: '!elsewhere:x'})), 'the same id in another room').toMatchObject({name: 'Loud'})
+})
+
 it('says how far the message can be trusted that it got the code by', async () => {
   const {chat, messages, eventSource, message} = setUp(true)
   await chat.send(ROOM, {source: CODE, words: 'An extension'})

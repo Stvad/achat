@@ -442,3 +442,31 @@ it('says which of a person’s own that they have on don’t run: all at first, 
   broken.own.turnOff('one')
   expect([waiting(broken), told.mock.calls.length > 0], 'off is what they want').toEqual([[], true])
 })
+
+it('leaves one off that held up all of achat and then couldn’t be started, or each start would', async () => {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const first = start()
+  const turnOn = (page: typeof first) => page.extensions.turnOn(ROOM, one(), 'good')
+  first.extensions.follow(ROOM, [one()])
+  const usual = load.getMockImplementation()!
+  load.mockImplementation(async () => {
+    now += 2000
+    throw new RangeError('Maximum call stack size exceeded.')
+  })
+  await turnOn(first)
+  await vi.waitFor(() => expect(first.extensions.state(ROOM, one()).kind).toBe('failed'))
+  load.mockImplementation(async () => {
+    now += 49_000
+    throw new RangeError('Maximum call stack size exceeded.')
+  })
+  const second = start()
+  second.extensions.follow(ROOM, [one()])
+  await vi.waitFor(() => expect(second.extensions.state(ROOM, one()).kind).toBe('stuck'))
+  load.mockClear()
+  const third = start()
+  third.extensions.follow(ROOM, [one()])
+  await settle()
+  expect([third.extensions.state(ROOM, one()).kind, load.mock.calls.length]).toEqual(['stuck', 0])
+  load.mockImplementation(usual)
+})

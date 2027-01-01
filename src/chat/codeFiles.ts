@@ -4,7 +4,7 @@ import {everyCharacterOf, hashOf} from './hash'
 import {fieldsOf} from './raw'
 import {within} from './until'
 
-/** As Matrix has it for every encrypted file. Its hash isn't looked at: the one of the code says more. */
+/** As Matrix has it for every encrypted file. */
 interface EncryptedFile {
   url: string
   key: JsonWebKey
@@ -44,16 +44,19 @@ export const parseCodeFile = (value: unknown): CodeFile | null => {
 export const addressOf = ({url, file}: CodeFile): string => (file ? file.url : url)
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=+$/, '')
+const sha256In = async (bytes: BufferSource) => base64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
 const encrypt = async (bytes: Uint8Array<ArrayBuffer>): Promise<{encrypted: ArrayBuffer; secret: Omit<EncryptedFile, 'url'>}> => {
   const key = await crypto.subtle.generateKey({name: 'AES-CTR', length: 256}, true, ['encrypt', 'decrypt'])
   const iv = new Uint8Array(16)
   crypto.getRandomValues(iv.subarray(0, 8)) // the other half counts
   const encrypted = await crypto.subtle.encrypt({name: 'AES-CTR', counter: iv, length: 64}, key, bytes)
-  const sha256 = base64(new Uint8Array(await crypto.subtle.digest('SHA-256', encrypted)))
+  const sha256 = await sha256In(encrypted)
   return {encrypted, secret: {v: 'v2', key: await crypto.subtle.exportKey('jwk', key), iv: base64(iv), hashes: {sha256}}}
 }
 
-const decrypt = async (bytes: Uint8Array<ArrayBuffer>, {key, iv}: EncryptedFile): Promise<Uint8Array<ArrayBuffer>> => {
+/** Throws if it's another file than the one that `hashes` names, before anything of it's decrypted. */
+const decrypt = async (bytes: Uint8Array<ArrayBuffer>, {key, iv, hashes}: EncryptedFile): Promise<Uint8Array<ArrayBuffer>> => {
+  if (await sha256In(bytes) !== hashes.sha256.replace(/=+$/, '')) throw new Error('This isn’t the file')
   const secret = await crypto.subtle.importKey('jwk', {...key, key_ops: ['decrypt'], ext: true}, {name: 'AES-CTR'}, false, ['decrypt'])
   return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Uint8Array.from(atob(iv), each => each.charCodeAt(0)), length: 64}, secret, bytes))
 }

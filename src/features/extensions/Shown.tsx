@@ -1,10 +1,10 @@
-import {memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
+import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize} from '../../../shared/codeFile'
 import {useNearView} from '../useNearView'
-import {countLines, countUnseen, inMarkedStretches, inStretches, MOST_MARKS, seen, type Stretch} from './code'
+import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i} data-is={part.is}>{part.name}{part.endsLine && '\n'}</mark>))
@@ -32,16 +32,24 @@ const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
   event.preventDefault()
 }
 
-/** All of it is on the page, for searching and copying, too. But the browser draws only what's near the screen. */
+/** All of it is on the page, for searching and copying, too. But the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
+ *  buttons below it stay in reach. */
 export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
-  const {stretches, unseen, lines} = useMemo(() => {
+  const {unseen, lines, isOnPage, boxes} = useMemo(() => {
     const unseen = countUnseen(source)
-    return {unseen, lines: countLines(source), stretches: unseen > MOST_MARKS ? inMarkedStretches(source) : inStretches(source)}
+    return {unseen, lines: countLines(source), ...inBoxes(unseen > MOST_MARKS ? inMarkedStretches(source) : inStretches(source))}
   }, [source])
   return (
     <figure>
-      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}</figcaption>
-      <pre onCopy={copyAsItIs}>{stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}</pre>
+      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && '. Scroll in it to see all of it'}</figcaption>
+      {boxes.map((stretches, nth) => (
+        <Fragment key={nth}>
+          {boxes.length > 1 && <p className="quiet">Part {nth + 1} of {boxes.length}</p>}
+          <pre onCopy={copyAsItIs} className={isOnPage ? undefined : 'in-box'} tabIndex={isOnPage ? undefined : 0}>
+            {stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}
+          </pre>
+        </Fragment>
+      ))}
     </figure>
   )
 })
