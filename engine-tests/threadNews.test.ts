@@ -180,8 +180,11 @@ it('counts a reply in the list and in its thread until that thread is read, here
 
   const elsewhere = await answer('read on the other device')
   await soon(() => expect(news()).toEqual([1, 1, {[root]: 1}]))
+  const {reading} = achat().chat.threads.in(room, root)
+  expect(await reading.firstUnread(room)).toBe(elsewhere)
   await alice.http.authedRequest('POST' as never, `/rooms/${encodeURIComponent(room)}/receipt/m.read/${encodeURIComponent(elsewhere)}`, undefined, {thread_id: root})
   await soon(() => expect(news()).toEqual([0, 0, {}]))
+  await soon(async () => expect(await reading.firstUnread(room), 'an open thread stays at the end then').toBeNull())
 })
 
 it('has what a program says in passing there, but neither as new nor in the list, and it doesn’t hide a reply that came before much of it', async () => {

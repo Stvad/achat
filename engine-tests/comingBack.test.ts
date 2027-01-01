@@ -58,6 +58,22 @@ it('an open room says that it missed something, where that begins, and has all o
   await soon(() => expect(idsIn(achat).slice(-MISSED - 1)).toEqual([before, ...ids]))
 })
 
+it('says so as well when more comes at once than one answer brings, although the connection was there all the time', async () => {
+  const {phone, room, say, sayMuch, achat, said} = await start()
+  const {chat} = achat
+  const letGo = hold(phone, ({url}) => new URL(url).pathname.endsWith('/sync'))
+  const first = await say('ends the request that waits for news')
+  await letGo.asked
+  await sayMuch()
+  const seen: boolean[] = []
+  chat.subscribe(() => seen.push(chat.live() && chat.history.isBehind(room) && chat.reading.missed(room) !== null))
+  letGo()
+  await soon(() => expect(said(achat)).toContain('missed, the last'))
+  await soon(() => expect(seen, 'an open chat asks again what was missed').toContain(true))
+  await soon(async () => expect(await chat.reading.firstUnread(room)).toBe(first))
+  await soon(() => expect(said(achat)).toContain('missed, the first'))
+})
+
 it('the same when achat was closed meanwhile: it shows what’s stored, and says that something may be missing until the news is in', async () => {
   const {phone, room, open, said, sayMuch, before, achat, idsIn} = await start()
   await achat.stop()

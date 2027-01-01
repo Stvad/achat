@@ -47,10 +47,13 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
     Object.defineProperty(document, 'hidden', {configurable: true, get: () => state === 'hidden'})
     document.dispatchEvent(new Event('visibilitychange'))
   }, to)
-  const missMany = async what => {
+  /** `isAsleep` as a phone is: nobody can look, and there's no connection either. */
+  const missMany = async (what, {isAsleep = false} = {}) => {
+    if (isAsleep) await look('hidden')
     await context.setOffline(true)
     await say(what, MANY)
     await context.setOffline(false)
+    if (isAsleep) await look('visible')
     await text(`${what} ${MANY - 1}.`).waitFor({state: 'attached'})
   }
   /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. `heardOne`: the first one can have come by itself once
@@ -93,12 +96,12 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
   }
 
   await box.fill('I was just about')
-  await missMany('asleep')
+  await missMany('asleep', {isAsleep: true})
   await isAtFirst('asleep', {heardOne: true})
   assert.equal(await box.inputValue(), 'I was just about')
   await shot(`asleep-${kind}`)
   await box.fill('')
-  step(`${kind}: the same when more came without a connection than one answer brings, with a text half written`)
+  step(`${kind}: the same when more came while the device was asleep than one answer brings, with a text half written`)
 
   // Gone again before the server has heard how far they got. By its place, because those in between come in any order: too far down would be the end, and the line goes there.
   await line.evaluate(element => new Promise(done => {
