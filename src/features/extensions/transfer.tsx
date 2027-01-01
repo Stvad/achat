@@ -4,8 +4,6 @@ import {inMB, Larger} from '../../../shared/codeFile'
 
 /** Below this, code is there in a moment, and nobody has to hear of it. */
 const WORTH_SAYING = 1_000_000
-/** Nobody gets more than this without being asked: it can be somebody's data for the day. */
-export const LARGE = 5_000_000
 
 /** Of code that somebody was told about instead of getting it. */
 export const sizeIn = (why: unknown): number | null => (why instanceof Larger ? why.size : null)

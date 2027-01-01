@@ -47,6 +47,8 @@ export const inStretches = (code: string): readonly Stretch[] => {
   if (start < code.length || !stretches.length) cut(code.length)
   return stretches
 }
+/** So many that can't be seen are marked at once. Each mark is a box of its own, and with 100,000 of them WebKit hangs. */
+export const MOST_MARKS = 1000
 /** How many characters can't be seen. */
 export const countUnseen = (code: string): number => {
   let count = 0

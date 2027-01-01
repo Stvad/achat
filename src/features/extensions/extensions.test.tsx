@@ -14,6 +14,7 @@ import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pointing} from '../changeThis/pointing'
+import {Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
 
@@ -423,6 +424,20 @@ it('changes nothing in a conversation’s list during a tap', async () => {
   await happen('click')
   await settle()
   expect(page.querySelectorAll('h3')).toHaveLength(2)
+})
+
+it('gets large code only once somebody wants it, and says how much it is', async () => {
+  const load = vi.spyOn(chat.roomExtensions, 'load').mockImplementation(async (_, {eventId}, {most} = {}) => {
+    if (most !== undefined) throw new Larger(48_000_000)
+    return codeOf(eventId)
+  })
+  await act(async () => root.render(null))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
+  await settle()
+  expect([page.textContent!.includes('Its code has 48 MB.'), page.querySelector('pre'), button('Turn on')]).toEqual([true, null, undefined])
+  expect(load.mock.lastCall![2]!.most).toBe(5_000_000)
+  await press('Get it')
+  expect([page.querySelector('pre')!.textContent, button('Turn on') !== undefined]).toEqual([sources.$1, true])
 })
 
 describe('one whose file the server has lost', () => {

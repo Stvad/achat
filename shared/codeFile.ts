@@ -7,6 +7,9 @@ export const CODE_TYPE = 'text/javascript'
 /** In bytes. Nothing that achat does with code takes long below this (docs/decisions/0018-everything-can-be-changed.md), and a server may take less. */
 export const MOST_IN_FILE = 50_000_000
 
+/** In bytes. More than this isn't fetched without asking, or uploaded again over a phone's own connection: it can be somebody's data for the day. */
+export const LARGE = 5_000_000
+
 export const sizeOf = (text: string): number => new TextEncoder().encode(text).length
 export const inMB = (bytes: number): string => `${(Math.ceil(bytes / 100_000) / 10).toLocaleString('en')} MB`
 /** Throws if achat takes no code as long as this. So it's never turned on, and never sent. */

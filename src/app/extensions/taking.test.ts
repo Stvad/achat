@@ -1,4 +1,4 @@
-import {beforeEach, expect, it} from 'vitest'
+import {beforeEach, expect, it, vi} from 'vitest'
 import type {ExtensionCode, Identity} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {readTaken} from './taking'
@@ -64,4 +64,20 @@ it('ends with a chain that never does', async () => {
 it('doesn’t know if something can’t be read', async () => {
   delete messages.$2
   await expect(take(3)).rejects.toThrow('not there')
+})
+
+it('fetches nothing from anybody else, and nothing large without asking', async () => {
+  const load = vi.spyOn(chat.roomExtensions, 'load')
+  messages.$2 = made(2, {size: 5_000_001})
+  expect(await take(2)).toBeNull()
+  messages.$2 = made(2, {writer: {id: '@robin:x', mine: false}})
+  expect([await take(2), load.mock.calls]).toEqual([null, []])
+  load.mockRestore()
+})
+
+it('goes by what came with the code, whatever the server said of it before', async () => {
+  const look = vi.spyOn(chat.roomExtensions, 'look').mockResolvedValueOnce(made(2))
+  messages.$2 = made(2, {writer: {id: '@robin:x', mine: false}})
+  expect(await take(2)).toBeNull()
+  look.mockRestore()
 })

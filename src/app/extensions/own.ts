@@ -3,7 +3,7 @@ import {hashOf} from '@/chat/hash'
 import {Gone} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
-import {Larger} from '../../../shared/codeFile'
+import {LARGE, Larger} from '../../../shared/codeFile'
 import {beginningOf, readClaims} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {dropCode, keepCode, PREFIX, readCode} from './code'
@@ -23,6 +23,11 @@ const LONGEST_WAIT_MS = 10 * 60_000
 /** One that hangs mustn't hold up the next for ever. On a slow connection, the longest code takes some minutes. */
 const LONGEST_UPLOAD_MS = 15 * 60_000
 const MOST_OF_NAME = 60
+/** As far as a browser says. Safari and Firefox don't. */
+const isCostly = () => {
+  const {type, saveData} = (navigator as {connection?: {type?: string; saveData?: boolean}}).connection ?? {}
+  return type === 'cellular' || saveData === true
+}
 const LOST = 'The server has lost the code of this extension. Anybody who has it on still has it, and can offer it here again from this page, if they may change which extensions this conversation has.'
 /** After so many versions that nobody looked at, the next one asks. */
 const MOST_UNTOLD = 10
@@ -186,6 +191,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await save(at, source)
     saved.add(at)
   }
+  /** Otherwise it's for the next start, or the next news. */
+  const mayGoByItself = (source: string) => source.length <= LARGE || !isCostly()
   const isStillThere = ({id, at}: Kept) => copy.extensions.some(each => each.id === id && each.at === at)
   /** Puts new code of their own into the account. What fails is tried again, and holds up nothing else. */
   const saveNew = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
@@ -217,13 +224,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         // Without an answer it may be there, and is asked about again with the next news.
         const source = await own.isKept({at, hash}) ? null : await codeOf(hash)
         if (source === null) saved.add(at)
-        else await saveAt(own, at, source)
+        else if (mayGoByItself(source)) await saveAt(own, at, source)
       })
       // The list names a place only once the code is there. Until then the others have it from the conversation.
       if (!at && toCopy.has(id) && copy.longCode[hash] && mayRunHere(extension)) goOnLater(`${id} ${hash}`, async () => {
         const [source, place] = [await codeOf(hash), crypto.randomUUID()]
         const isSo = () => copy.extensions.some(each => each.id === id && each.hash === hash && !each.at && mayRunHere(each))
-        if (source === null || !isSo()) return
+        if (source === null || !isSo() || !mayGoByItself(source)) return
         await saveAt(own, place, source)
         if (isSo()) decide(id, now => ({at: place, changes: now.changes + 1}))
       })

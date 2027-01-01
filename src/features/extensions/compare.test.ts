@@ -40,6 +40,13 @@ describe('large code', () => {
     const nested = (between: string) => lines(6000).flatMap((line, i, all) => (i ? [line, between, all[i - 1], between] : [line, between])).join('\n')
     expect(compare(nested('y'), nested('z'))).toBeNull()
   })
+  it('leaves it to all of the code if it had to draw too much at once', () => {
+    const [before, now] = [['a', ...lines(20)], ['b', ...lines(20)]]
+    const withLine = (line: string) => compare([line, ...before].join('\n'), [line, ...now].join('\n'))
+    expect([withLine('x'.repeat(10_000)), withLine('x'.repeat(10_001))].map(Boolean)).toEqual([true, false])
+    expect([withLine('\u200b'.repeat(1000)), withLine('\u200b'.repeat(1001))].map(Boolean)).toEqual([true, false])
+    expect(compare([...before, 'x'.repeat(10_001)].join('\n'), [...now, 'x'.repeat(10_001)].join('\n')), 'far from any change').not.toBeNull()
+  })
   it('leaves much that’s only new to all of the code, in no time', () => {
     const [before, now] = [lines(10), [...lines(10), ...lines(1_000_000, i => `new ${i}`)]].map(all => all.join('\n'))
     expect([compare(before, now), compare(now, before)]).toEqual([null, null])

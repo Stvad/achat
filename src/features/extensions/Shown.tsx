@@ -1,14 +1,16 @@
 import {memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
-import {countLines, countUnseen, inStretches, seen, type Stretch} from './code'
+import {everyCharacterOf} from '@/chat/hash'
+import {inMB, MOST_IN_FILE} from '../../../shared/codeFile'
+import {countLines, countUnseen, inStretches, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
+/** In characters. With more, a text box takes too long for each letter. */
+const MOST_TO_TYPE = 1_000_000
 
-/** So many marks are drawn at once. Each is a box of its own, and with 100,000 of them WebKit hangs. */
-const MOST_MARKS = 1000
 /** With `isLater`, characters that can't be seen are marked once it comes into sight. Until then they're on the page as they are, like everything else. */
 const Drawn = ({stretch: {text, rows}, isLater}: {stretch: Stretch; isLater: boolean}) => {
   const box = useRef<HTMLSpanElement>(null)
@@ -94,9 +96,44 @@ export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p classNam
 
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
-export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
-  <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
-)
+export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => {
+  const [problem, setProblem] = useState('')
+  const change = (next: string) => {
+    setProblem('')
+    onChange(next)
+  }
+  const isLong = source.length > MOST_TO_TYPE
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const [pasted, {selectionStart, selectionEnd}] = [event.clipboardData.getData('text/plain'), event.currentTarget]
+    if (pasted.length <= MOST_TO_TYPE) return
+    event.preventDefault()
+    change(source.slice(0, selectionStart) + pasted + source.slice(selectionEnd))
+  }
+  const read = async (file: File) => {
+    if (file.size > MOST_IN_FILE) return setProblem(`This is too long: ${inMB(file.size)}, and ${inMB(MOST_IN_FILE)} is the most.`)
+    try {
+      change(everyCharacterOf(new Uint8Array(await file.arrayBuffer())))
+    } catch {
+      setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
+    }
+  }
+  return (
+    <>
+      {isLong ? <Code source={source} title="Its code" />
+        : <label>Its code<textarea rows={6} value={source} onPaste={paste} onChange={event => change(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>}
+      {isLong && <p className="quiet">That’s too long for changing it here. Change it in an editor, and take the file.</p>}
+      <div className="choices">
+        <label className="chip">Take it from a file<input type="file" accept=".js,.mjs,text/javascript" onChange={event => {
+          const [file] = event.target.files ?? []
+          event.target.value = '' // or the same one couldn't be taken again after a change
+          if (file) void read(file)
+        }} /></label>
+        {isLong && <button className="chip" onClick={() => change('')}>Begin anew</button>}
+      </div>
+      {problem && <p className="error" role="alert">{problem}</p>}
+    </>
+  )
+}
 
 /** About code that's written and not added yet. */
 export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>

@@ -1836,6 +1836,22 @@ describe('long code, which the account has as a file', () => {
     expect(account.server.lists.at(-1)!.items.map(({id}) => id)).toContain('two')
   })
 
+  it('isn’t uploaded again by itself over a phone’s own connection if it’s large, but a new one of theirs is', async () => {
+    const large = `long ${'x'.repeat(5_000_000)}`
+    const device = account.createDevice()
+    vi.stubGlobal('navigator', {...navigator, connection: {type: 'cellular'}})
+    const {own} = await device.open()
+    await own.put({...put(large), name: 'Large'}, 'one')
+    await settle()
+    const [at] = places()
+    account.server.lost.add(at)
+    await device.open()
+    expect(account.server.lost.size).toBe(1)
+    vi.stubGlobal('navigator', {...navigator, connection: {type: 'wifi'}})
+    await device.open()
+    expect(account.server.lost.size).toBe(0)
+  })
+
   it('isn’t uploaded again while nobody knows whether the server still has it', async () => {
     const {phone} = await sharing()
     const {own} = await phone.open()

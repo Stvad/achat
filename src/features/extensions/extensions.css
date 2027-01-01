@@ -60,7 +60,12 @@
 .extension-version[data-unknown] { visibility: hidden; }
 .changes > p { margin: 0; }
 .extensions .changes pre { padding: .4rem 0; }
-.changes pre > * { position: relative; display: block; min-height: 1lh; padding: 0 .75rem 0 1.6rem; color: inherit; text-decoration: none; unicode-bidi: bidi-override; /* its own box, so what `pre` says doesn't reach it */ }
+.changes pre > * { position: relative; display: block; min-height: 1lh; padding: 0 .75rem 0 1.6rem; color: inherit; text-decoration: none; unicode-bidi: bidi-override; /* its own box, so what `pre` says doesn't reach it */ content-visibility: auto; contain-intrinsic-block-size: auto 1lh; }
+.extensions .chip input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.extensions .chip:has(input[type=file]) { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+.extensions .chip:has(:focus-visible) { outline: 2px solid var(--accent); }
+.under-way { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; color: var(--quiet); font-size: .9rem; }
+.under-way progress { flex: 1 1 8rem; min-width: 6rem; accent-color: var(--accent); }
 .changes pre > :is(ins, del)::before { position: absolute; left: .6rem; font-weight: 700; }
 .changes ins { background: light-dark(#d9f0dc, #1f4028); }
 .changes del { background: light-dark(#f8dcd6, #54291f); }

@@ -1,4 +1,4 @@
-import {inCommon} from './code'
+import {countUnseen, inCommon, MOST_MARKS} from './code'
 
 /** Lines in a row that are the same in both versions, or are only in the old or the new one. */
 export interface Part {
@@ -10,10 +10,11 @@ export type Piece = readonly Part[] | {leftOut: number}
 
 /** Pairs of lines that are compared at once, and lines or pairs that are looked at in all. More takes too long, and memory: the first is two stretches of 2000 lines. */
 const [MOST_AT_ONCE, MOST_IN_ALL] = [4_000_000, 16_000_000]
-/** Each is a box of its own on the page, and nobody reads more. */
-const MOST_CHANGED = 5000
+/** Each is a box of its own on the page. */
+const MOST_CHANGED = 20_000
 /** In a longer line, nobody finds what changed. */
 const LONGEST_LINE = 400
+const LONGEST_AROUND = 10_000
 const AROUND = 3
 
 const lengthOf = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.length + 1, 0)
@@ -124,7 +125,10 @@ export const compare = (before: string, now: string, mostAtOnce = MOST_AT_ONCE):
   const [same, changed] = [parts.filter(({kind}) => kind === 'same'), parts.filter(({kind}) => kind !== 'same')]
   const isLittleLeft = lengthOf(same.flatMap(({lines}) => lines)) * 5 < now.length
   const isTooMuch = changed.reduce((sum, {lines}) => sum + lines.length, 0) > MOST_CHANGED
-  return isLittleLeft || isTooMuch || changed.some(({lines}) => lines.some(({length}) => length > LONGEST_LINE)) ? null : parts
+  if (isLittleLeft || isTooMuch || changed.some(({lines}) => lines.some(({length}) => length > LONGEST_LINE))) return null
+  // With the lines around them, which can be of any length, and all of that is drawn at once.
+  const shown = nearChanges(parts).flatMap(piece => ('leftOut' in piece ? [] : piece.flatMap(({lines}) => lines)))
+  return shown.some(({length}) => length > LONGEST_AROUND) || shown.reduce((sum, line) => sum + countUnseen(line), 0) > MOST_MARKS ? null : parts
 }
 
 /** Leaves out what's far from any change, but never a single line: saying so would take as much room. */
