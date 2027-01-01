@@ -169,30 +169,16 @@ it('tries again when it couldn’t be read, and doesn’t call that a no', async
   chat.dispose()
 })
 
-// The engine keeps a copy of a room's state for half a minute. It can say that a room is closed a moment before it drops the one from before that, or keep that one to its end.
-it.each([['a moment later', 1, 2500], ['only once its copy of the room is too old', 3, 35_000]])('asks again when the engine says that a room is closed and has the closing %s', async (_, without, withinMs) => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const closings = vi.fn(async () => (closings.mock.calls.length > without ? [{sender: '@bea:x', content: goesOnIn(NEW), origin_server_ts: Date.now() - 1000}] : []))
+// The engine keeps a copy of a room's state for a while. It can say that a room is closed and still answer from one that's from before.
+it('asks the server where the engine says that a room is closed and has no closing', async () => {
+  const closing = {type: 'm.room.tombstone', state_key: '', sender: '@bea:x', content: goesOnIn(NEW), origin_server_ts: Date.now() - 1000}
+  const fullState = vi.fn(async () => [{type: 'm.room.create', state_key: '', sender: '@bea:x', content: {}}, {...closing, state_key: 'another', content: goesOnIn('!elsewhere')}, closing])
   const late = {event_id: '$late', origin_server_ts: Date.now(), sender: '@me:x', type: 'm.room.message', content: {msgtype: 'm.text', body: 'see you at eight'}}
   const timeline = {subscribeRoomList: async () => ({subscription: 0}), subscribe: async () => ({subscription: 1, items: []}), unsubscribe: async () => null, events: async () => [late]}
-  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said: Date.now()}}, {room_state: {accountData: async () => null, eventsRaw: closings}, timeline})
-  await settle()
-  expect([closings.mock.calls.length, chat.replaced.by(OLD)]).toEqual([1, null])
-  await vi.advanceTimersByTimeAsync(withinMs)
-  expect([chat.replaced.by(OLD)?.next?.address, chat.room(OLD)?.sentTooLate]).toEqual([NEW, true])
+  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW), said: Date.now()}}, {room_state: {accountData: async () => null, eventsRaw: async () => [], fullState}, timeline})
+  await vi.waitFor(() => expect([chat.replaced.by(OLD)?.next?.address, chat.room(OLD)?.sentTooLate]).toEqual([NEW, true]))
+  expect(fullState).toHaveBeenCalledExactlyOnceWith({room_id: OLD})
   chat.dispose()
-  vi.restoreAllMocks()
-})
-
-it('asks no more once achat is closed', async () => {
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  const closings = vi.fn(async () => [])
-  const {chat} = await start({[OLD]: {closed: goesOnIn(NEW)}}, {room_state: {accountData: async () => null, eventsRaw: closings}})
-  await settle()
-  chat.dispose()
-  await vi.advanceTimersByTimeAsync(60_000)
-  expect(closings).toHaveBeenCalledTimes(1)
-  vi.restoreAllMocks()
 })
 
 it('keeps the name of who closed it when that can’t be looked up any more', async () => {

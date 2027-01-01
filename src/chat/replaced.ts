@@ -23,6 +23,7 @@ interface Closing {
   /** What this person wrote after that has been answered up to here, on any device. */
   settledTo: number
 }
+const CLOSING = 'm.room.tombstone'
 const SETTLED = 'dev.achat.closed_room'
 /** What was sent too late is told of for this long, or everybody's goodbyes in rooms that were closed long ago would be. */
 const TELL_MS = 7 * 24 * 3_600_000
@@ -32,22 +33,19 @@ const SAVE_MS = 10_000
 const numberIn = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 /** Of the stored messages. */
 const NEARBY = 50
-/** After a failure, and last once the engine's copy of a room's state is surely too old: it keeps one for 30 seconds, and that can be from before the closing. */
-const AGAIN_MS = [1000, 1000, 31_000]
-/** After so many failures, nobody waits for an answer any more. */
-const PATIENT_FOR = 3
+const TRIES = 3
+const AGAIN_MS = 1000
 /** What's in the engine's memory about a room: null if there's nothing, undefined while that isn't known. It's read again once
  *  the engine says anything new of the room. Until that's there, or if it's nothing, the last answer counts. */
-const lookedUp = <Answer,>(look: (room: RoomListItemView, before: Answer | null | undefined) => Promise<Answer | null>, {changed, onDispose}: Pick<ChatCore, 'onDispose'> & {changed: () => void}) => {
+const lookedUp = <Answer,>(look: (room: RoomListItemView, before: Answer | null | undefined) => Promise<Answer | null>, changed: () => void) => {
   const known = new Map<string, {room: RoomListItemView; answer: Answer | null | undefined}>()
-  onDispose(() => known.clear()) // so that nothing is asked again
   return (room: RoomListItemView): Answer | null | undefined => {
     const id = room.room_id
     const before = known.get(id)
     if (before?.room === room) return before.answer
     const now = {room, answer: before?.answer}
     known.set(id, now)
-    const ask = (failures: number) => {
+    const ask = (triesLeft: number) => {
       if (known.get(id) !== now) return
       const learn = (found: Answer | null) => {
         const answer = found ?? now.answer ?? null
@@ -56,19 +54,18 @@ const lookedUp = <Answer,>(look: (room: RoomListItemView, before: Answer | null 
         changed()
       }
       look(room, now.answer).then(learn, error => {
-        if (failures < AGAIN_MS.length) setTimeout(ask, AGAIN_MS[failures], failures + 1)
-        if (failures + 1 !== PATIENT_FOR) return
+        if (triesLeft > 1) return void setTimeout(ask, AGAIN_MS, triesLeft - 1)
         console.warn('Where a closed room goes on couldn’t be read', error)
         learn(null) // so nothing waits for it, and what isn't confirmed is warned of
       })
     }
-    ask(0)
+    ask(TRIES)
     return now.answer
   }
 }
 
 /** `changed` is called when the summaries of rooms may be different, too. */
-export const createReplaced = ({engine: {rpc}, userId, rooms, onDispose}: ChatCore, {ownIn, changed}: {
+export const createReplaced = ({engine: {rpc}, userId, rooms}: ChatCore, {ownIn, changed}: {
   /** What this person wrote and the server has, of what's loaded in a room. */
   ownIn: (roomId: string) => readonly Message[]
   changed: () => void
@@ -78,10 +75,10 @@ export const createReplaced = ({engine: {rpc}, userId, rooms, onDispose}: ChatCo
   addTo(room: RoomListItemView, summary: RoomSummary): RoomSummary
 } => {
   const closingOf = lookedUp<Closing>(async ({room_id: roomId, latest_event: latest}, before) => {
-    const [closing] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.tombstone', state_key: ''})).map(fields)
-    // It can say that a room is closed, and answer from a copy of its state that's from before. Often nothing new comes after that which would have this read again.
-    if (!closing) throw new Error('The engine doesn’t have the closing yet')
-    const by = typeof closing.sender === 'string' ? closing.sender : ''
+    const [kept] = (await rpc.room_state.eventsRaw({room_id: roomId, event_type: CLOSING, state_key: ''})).map(fields)
+    // The engine can say that a room is closed while it still answers from a copy of its state from before. Only this goes past that, to the server.
+    const closing = kept ?? (await rpc.room_state.fullState({room_id: roomId})).map(fields).find(({type, state_key: key}) => type === CLOSING && key === '')
+    const by = typeof closing?.sender === 'string' ? closing.sender : ''
     const server = PERSON_ID.exec(by)?.[1]
     if (!server) return null
     const address = roomIn(fields(closing.content).replacement_room)
@@ -101,11 +98,11 @@ export const createReplaced = ({engine: {rpc}, userId, rooms, onDispose}: ChatCo
       ...known, lastSaidAt: messages.find(({sender, isSaid}) => isSaid && sender === userId)?.at ?? 0,
       settledTo: numberIn(settled.settled_to) ?? before?.settledTo ?? 0,
     }
-  }, {changed, onDispose})
+  }, changed)
   const beforeOf = lookedUp<string>(async ({room_id: roomId}) => {
     const created = fields(await rpc.room_state.event({room_id: roomId, event_type: 'm.room.create', state_key: ''}))
     return roomIn(fields(created.predecessor).room_id)
-  }, {changed, onDispose})
+  }, changed)
 
   const joined = (roomId: string | undefined) => rooms().find(room => room.room_id === roomId && room.state === 'joined' && room.room_kind !== 'space')
   /** Any room can name any other, as the one it replaces or the one that replaces it. Only if both do, it's true. */
