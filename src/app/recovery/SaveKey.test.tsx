@@ -88,7 +88,7 @@ it('doesn’t count as saved when another device has taken over the account mean
   await press('I saved it')
   await type(key.slice(-4))
   await press('Done')
-  await says('This key doesn’t open your account')
+  await says('This key doesn’t open everything in your account')
   expect(page.querySelector('[role=alert]')).not.toBeNull()
   expect(onSaved).not.toHaveBeenCalled()
   await leave()

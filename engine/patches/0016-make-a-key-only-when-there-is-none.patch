@@ -1,0 +1,483 @@
+A key for sealed account data is made only when there certainly is none.
+
+Ours. `adopt_key` runs whenever a recovery key is made or entered. It makes a key if neither secret storage nor this device has
+one. One that is there and can't be read ends it: nothing is stored, and the next recovery key goes on with the same key.
+Entering a recovery key that doesn't open the one in secret storage makes none either. Making a new recovery key on a device
+without the key does: that's how someone starts over.
+achat counts a recovery key as saved only if it has this key too (`confirmKeySaved` in src/engine/recovery.ts). Nor does a key from
+another device take the place of one that can't be read.
+
+`account.sealed_data` and `account.set_sealed_data` answer `unavailable`, without a report, when this device can't read its key, and
+say that there is none, or `document_locked`, only when that's so.
+
+diff --git a/crates/sable-core/src/api/encryption.rs b/crates/sable-core/src/api/encryption.rs
+index 199d521..1250b4a 100644
+--- a/crates/sable-core/src/api/encryption.rs
++++ b/crates/sable-core/src/api/encryption.rs
+@@ -135,7 +135,7 @@ async fn recover_identity(
+         }
+         Err(error) => return Err(failed(error)),
+     }
+-    session.adopt_account_data_key(&recovery_key).await;
++    session.enter_account_data_key(&recovery_key).await;
+     session.connect_backup(&store, turn_on_backup).await
+ }
+ 
+diff --git a/crates/sable-core/src/sdk_helpers_tests.rs b/crates/sable-core/src/sdk_helpers_tests.rs
+index 704c6d4..6f018ef 100644
+--- a/crates/sable-core/src/sdk_helpers_tests.rs
++++ b/crates/sable-core/src/sdk_helpers_tests.rs
+@@ -2664,7 +2664,8 @@ async fn sealed_account_data_is_only_written_sealed() {
+     assert_eq!(written().await.len(), 1);
+ 
+     rename("kv_blob", "kv_blob_gone");
+-    assert!(is_refused(save().await), "the key cannot be read");
++    let unread = save().await.unwrap_err().code;
++    assert!(matches!(unread, RpcCode::Unavailable), "{unread:?}");
+     assert_eq!(written().await.len(), 1);
+ 
+     rename("kv_blob_gone", "kv_blob");
+@@ -2676,6 +2677,189 @@ async fn sealed_account_data_is_only_written_sealed() {
+     }
+ }
+ 
++/// Who takes over the key for account data, with what the server and the device have of it.
++struct KeyAdoption {
++    server: MatrixMockServer,
++    store: tempfile::TempDir,
++    client: matrix_sdk::Client,
++    core: Arc<Core>,
++    recovery: matrix_sdk_base::crypto::secret_storage::SecretStorageKey,
++}
++
++impl KeyAdoption {
++    /// `on_server` is the secret as the recovery key finds it. None if the server has no such event.
++    async fn new(on_server: Option<&str>) -> Self {
++        Self::sealed_for(on_server, None).await
++    }
++
++    /// With `other`, the secret is there for the recovery key with that id, and not for this one.
++    async fn sealed_for(on_server: Option<&str>, other: Option<&str>) -> Self {
++        use matrix_sdk_base::crypto::secret_storage::SecretStorageKey;
++
++        use crate::sealed_account_data::ADK_SECRET;
++
++        let server = MatrixMockServer::new().await;
++        let store = tempfile::tempdir().unwrap();
++        let client = server
++            .client_builder()
++            .on_builder(|builder| builder.sqlite_store(store.path(), None))
++            .build()
++            .await;
++        let recovery = SecretStorageKey::new();
++        let user_id = client.user_id().unwrap().to_owned();
++        server
++            .mock_get_default_secret_storage_key()
++            .ok(&user_id, recovery.key_id())
++            .mount()
++            .await;
++        server
++            .mock_get_secret_storage_key()
++            .ok(&user_id, recovery.event_content())
++            .mount()
++            .await;
++        let answer = match on_server {
++            Some(secret) => {
++                let sealed = recovery.encrypt(secret.as_bytes().to_vec(), &ADK_SECRET.into());
++                ResponseTemplate::new(200).set_body_json(json!({
++                    "encrypted": { other.unwrap_or(recovery.key_id()): sealed },
++                }))
++            }
++            None => ResponseTemplate::new(404).set_body_json(json!({
++                "errcode": "M_NOT_FOUND",
++                "error": "not found",
++            })),
++        };
++        Mock::given(method("GET"))
++            .and(path_regex(format!(
++                r"/account_data/{}$",
++                regex_lite::escape(ADK_SECRET)
++            )))
++            .respond_with(answer)
++            .mount(server.server())
++            .await;
++        Mock::given(method("PUT"))
++            .and(path_regex(r"/account_data/"))
++            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
++            .mount(server.server())
++            .await;
++        let (core, _) = core_with_events(&server, client.clone()).await;
++        Self {
++            server,
++            store,
++            client,
++            core,
++            recovery,
++        }
++    }
++
++    async fn adopt(&self) {
++        self.core
++            .signed_in()
++            .unwrap()
++            .adopt_account_data_key(&self.recovery.to_base58())
++            .await;
++    }
++
++    async fn enter(&self) {
++        self.core
++            .signed_in()
++            .unwrap()
++            .enter_account_data_key(&self.recovery.to_base58())
++            .await;
++    }
++
++    /// How often a key was put into secret storage.
++    async fn stored(&self) -> usize {
++        self.server
++            .server()
++            .received_requests()
++            .await
++            .unwrap()
++            .iter()
++            .filter(|request| request.method == wiremock::http::Method::PUT)
++            .count()
++    }
++
++    fn sql(&self, statement: &str) {
++        rusqlite::Connection::open(self.store.path().join("matrix-sdk-state.sqlite3"))
++            .unwrap()
++            .execute_batch(statement)
++            .unwrap();
++    }
++}
++
++#[tokio::test]
++async fn no_account_data_key_is_made_while_the_one_on_the_device_cannot_be_read() {
++    use crate::sealed_account_data::{AccountDataKey, cache_key, cached_key};
++
++    let sealed = json!({ "v": 1 });
++    let account = KeyAdoption::new(None).await;
++    let key = AccountDataKey::generate().unwrap();
++    let document = key.seal("dev.example.list", &sealed).unwrap();
++    cache_key(&account.client, &key).await;
++
++    account.sql("ALTER TABLE kv_blob RENAME COLUMN value TO value_gone");
++    account.adopt().await;
++    assert_eq!(account.stored().await, 0);
++
++    account.sql("ALTER TABLE kv_blob RENAME COLUMN value_gone TO value");
++    let opened = async || {
++        let key = cached_key(&account.client).await.unwrap();
++        key.open("dev.example.list", &document)
++    };
++    assert_eq!(opened().await, Some(sealed.clone()), "nothing was lost");
++
++    account.adopt().await;
++    assert_eq!(account.stored().await, 1, "trying again goes on");
++    assert_eq!(opened().await, Some(sealed), "with the same key");
++}
++
++#[tokio::test]
++async fn no_account_data_key_is_made_while_one_of_the_two_places_has_something_else() {
++    use crate::sealed_account_data::{AccountDataKey, cache_key, cached_key};
++
++    let account = KeyAdoption::new(Some("no key")).await;
++    account.adopt().await;
++    assert_eq!(account.stored().await, 0);
++    assert!(cached_key(&account.client).await.is_none());
++
++    cache_key(&account.client, &AccountDataKey::generate().unwrap()).await;
++    account.adopt().await;
++    assert_eq!(account.stored().await, 1, "the one on the device is good");
++
++    let account = KeyAdoption::new(None).await;
++    account
++        .client
++        .state_store()
++        .set_custom_value_no_read(b"sable.msc4483.account_data_key", b"no key".to_vec())
++        .await
++        .unwrap();
++    account.adopt().await;
++    assert_eq!(account.stored().await, 0);
++}
++
++#[tokio::test]
++async fn entering_a_recovery_key_makes_no_account_data_key_beside_one_it_does_not_open() {
++    use crate::sealed_account_data::{AccountDataKey, cache_key, cached_key};
++
++    let account = KeyAdoption::sealed_for(Some("sealed"), Some("other")).await;
++    account.enter().await;
++    assert_eq!(account.stored().await, 0);
++    assert!(cached_key(&account.client).await.is_none());
++
++    cache_key(&account.client, &AccountDataKey::generate().unwrap()).await;
++    account.enter().await;
++    assert_eq!(account.stored().await, 1, "the one on the device is good");
++
++    let account = KeyAdoption::sealed_for(Some("sealed"), Some("other")).await;
++    account.adopt().await;
++    assert_eq!(account.stored().await, 1, "a new recovery key starts over");
++
++    let account = KeyAdoption::new(None).await;
++    account.enter().await;
++    assert_eq!(account.stored().await, 1, "there was none");
++}
++
+ /// An account-data event the server stores, served back slowly enough that two
+ /// unguarded read-modify-writes would both read the empty document.
+ #[derive(Clone, Default)]
+diff --git a/crates/sable-core/src/sdk_verification_tests.rs b/crates/sable-core/src/sdk_verification_tests.rs
+index 0f81a13..4d63465 100644
+--- a/crates/sable-core/src/sdk_verification_tests.rs
++++ b/crates/sable-core/src/sdk_verification_tests.rs
+@@ -770,7 +770,7 @@ async fn the_account_data_key_is_shared_only_with_a_verified_own_device() {
+         AccountDataKey, cache_key, cached_key, request_account_data_key,
+     };
+ 
+-    for trusted in [false, true] {
++    for (trusted, has_unreadable) in [(false, false), (true, false), (true, true)] {
+         let server = MatrixMockServer::new().await;
+         let (mut old, mut new, queue) = two_devices(&server, true).await;
+         let user_id = old.client.user_id().unwrap().to_owned();
+@@ -778,6 +778,13 @@ async fn the_account_data_key_is_shared_only_with_a_verified_own_device() {
+ 
+         let key = AccountDataKey::generate().unwrap();
+         cache_key(&old.client, &key).await;
++        if has_unreadable {
++            new.client
++                .state_store()
++                .set_custom_value_no_read(b"sable.msc4483.account_data_key", b"no key".to_vec())
++                .await
++                .unwrap();
++        }
+         for (device, other, trusts) in [(&old, &new, trusted), (&new, &old, true)] {
+             if trusts {
+                 device
+@@ -798,7 +805,7 @@ async fn the_account_data_key_is_shared_only_with_a_verified_own_device() {
+         deliver(&server, &queue, &mut [&mut old, &mut new]).await;
+ 
+         let shared = cached_key(&new.client).await;
+-        assert_eq!(shared.is_some(), trusted);
++        assert_eq!(shared.is_some(), trusted && !has_unreadable);
+         if let Some(shared) = shared {
+             let content = json!({ "v": 1 });
+             let sealed = key.seal("moe.sable.next.drafts", &content).unwrap();
+diff --git a/crates/sable-core/src/sealed_account_data.rs b/crates/sable-core/src/sealed_account_data.rs
+index 545be04..f5c9a0d 100644
+--- a/crates/sable-core/src/sealed_account_data.rs
++++ b/crates/sable-core/src/sealed_account_data.rs
+@@ -14,6 +14,7 @@ use matrix_sdk::ruma::events::StaticEventContent;
+ use matrix_sdk::ruma::events::macros::EventContent;
+ use matrix_sdk::ruma::serde::Raw;
+ use matrix_sdk_base::crypto::CollectStrategy;
++use matrix_sdk_base::store::StoreError;
+ use serde::{Deserialize, Serialize};
+ use sha2::Sha256;
+ 
+@@ -151,17 +152,27 @@ pub(crate) fn sealable(event_type: &str) -> bool {
+     !event_type.starts_with("m.") && event_type.contains('.')
+ }
+ 
+-pub(crate) async fn cached_key(client: &matrix_sdk::Client) -> Option<AccountDataKey> {
+-    match client.state_store().get_custom_value(CACHE_KEY).await {
+-        Ok(Some(bytes)) => bytes.try_into().ok().map(AccountDataKey),
+-        Ok(None) => None,
+-        Err(error) => {
+-            tracing::warn!("reading the account data key failed: {error}");
+-            None
+-        }
++/// None only if this device certainly has no key. Whoever makes or takes over another one has to ask this.
++async fn stored_key(client: &matrix_sdk::Client) -> Result<Option<AccountDataKey>, StoreError> {
++    let Some(bytes) = client.state_store().get_custom_value(CACHE_KEY).await? else {
++        return Ok(None);
++    };
++    match bytes.try_into() {
++        Ok(key) => Ok(Some(AccountDataKey(key))),
++        Err(_) => Err(StoreError::InvalidData {
++            details: format!("the account data key is not {KEY_SIZE} bytes"),
++        }),
+     }
+ }
+ 
++/// None also if the key could not be read.
++pub(crate) async fn cached_key(client: &matrix_sdk::Client) -> Option<AccountDataKey> {
++    stored_key(client).await.unwrap_or_else(|error| {
++        tracing::warn!("reading the account data key failed: {error}");
++        None
++    })
++}
++
+ pub(crate) async fn cache_key(client: &matrix_sdk::Client, key: &AccountDataKey) {
+     if let Err(error) = client
+         .state_store()
+@@ -176,30 +187,59 @@ pub(crate) async fn cache_key(client: &matrix_sdk::Client, key: &AccountDataKey)
+ pub(crate) enum AdoptError {
+     #[error("{0}")]
+     SecretStorage(SecretStorageError),
++    #[error("secret storage has one that is not {KEY_SIZE} bytes")]
++    Malformed,
++    #[error("the one on this device cannot be read: {0}")]
++    Device(StoreError),
++    #[error("this recovery key does not open the one in secret storage")]
++    OtherRecoveryKey,
+     #[error("{0}")]
+     Random(getrandom::Error),
+ }
+ 
+-pub(crate) async fn adopt_key(
++/// How this device came by the recovery key.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum RecoveryKeyOrigin {
++    /// Made here just now, so nothing is sealed with it yet.
++    Made,
++    Entered,
++}
++
++/// Makes a key only if neither secret storage nor this device has one. Another key could not open what
++/// is sealed, so one that is there and cannot be read ends this, and trying again goes on.
++/// One that only another recovery key opens counts as there when the recovery key was entered. Someone
++/// who makes a new recovery key on a device without it gives it up.
++async fn adopt_key(
+     core: &Core,
+     client: &matrix_sdk::Client,
+     store: &SecretStore,
++    origin: RecoveryKeyOrigin,
+ ) -> Result<(), AdoptError> {
+-    let remote = store
+-        .get_secret(ADK_SECRET)
+-        .await
+-        .map_err(AdoptError::SecretStorage)?
+-        .and_then(|secret| AccountDataKey::from_base64(&secret));
+-    if let Some(key) = remote {
++    // `get_secret` takes an event that was emptied, which is how account data is deleted, for a broken one.
++    let is_kept = is_kept(client).await?;
++    let secret = if is_kept {
++        store
++            .get_secret(ADK_SECRET)
++            .await
++            .map_err(AdoptError::SecretStorage)?
++    } else {
++        None
++    };
++    if let Some(key) = secret.as_deref().and_then(AccountDataKey::from_base64) {
+         cache_key(client, &key).await;
+         return Ok(());
+     }
+ 
+     let key = match core
+-        .with_open_stores(async || cached_key(client).await)
++        .with_open_stores(async || stored_key(client).await)
+         .await
++        .map_err(AdoptError::Device)?
+     {
+         Some(key) => key,
++        None if secret.is_some() => return Err(AdoptError::Malformed),
++        None if origin == RecoveryKeyOrigin::Entered && is_kept => {
++            return Err(AdoptError::OtherRecoveryKey);
++        }
+         None => AccountDataKey::generate().map_err(AdoptError::Random)?,
+     };
+     store
+@@ -210,6 +250,17 @@ pub(crate) async fn adopt_key(
+     Ok(())
+ }
+ 
++/// Whether secret storage has a key, whichever recovery key opens it. What makes no sense counts as one.
++async fn is_kept(client: &matrix_sdk::Client) -> Result<bool, AdoptError> {
++    let secret = read_account_data(client, ADK_SECRET, true)
++        .await
++        .map_err(|error| AdoptError::SecretStorage(error.into()))?;
++    Ok(secret
++        .as_ref()
++        .and_then(|secret| secret.get("encrypted"))
++        .is_some_and(|sealed| sealed.as_object().is_none_or(|sealed| !sealed.is_empty())))
++}
++
+ pub(crate) async fn read_account_data(
+     client: &matrix_sdk::Client,
+     event_type: &str,
+@@ -257,6 +308,18 @@ pub(crate) async fn read_document(
+ }
+ 
+ impl SignedIn {
++    /// A key that cannot be read is `unavailable`, which is not the same as having none.
++    async fn account_data_key(&self) -> Result<Option<AccountDataKey>, RpcError> {
++        let client = self.client();
++        self.core()
++            .with_open_stores(async || stored_key(client).await)
++            .await
++            .map_err(|error| {
++                tracing::warn!("reading the account data key failed: {error}");
++                RpcCode::Unavailable.into()
++            })
++    }
++
+     pub(crate) async fn sealed_account_data(
+         &self,
+         event_type: &str,
+@@ -265,10 +328,7 @@ impl SignedIn {
+             return Err(RpcCode::Unsupported.into());
+         }
+         let client = self.client();
+-        let key = self
+-            .core()
+-            .with_open_stores(async || cached_key(client).await)
+-            .await;
++        let key = self.account_data_key().await?;
+         read_document(client, event_type, true, key)
+             .await
+             .or_failed(self.core(), "sealed_account_data")
+@@ -292,13 +352,8 @@ impl SignedIn {
+         if !sealable(event_type) {
+             return Err(RpcCode::Unsupported.into());
+         }
+-        let client = self.client();
+         // Without the key, or if it cannot be read, nothing is sent.
+-        let Some(key) = self
+-            .core()
+-            .with_open_stores(async || cached_key(client).await)
+-            .await
+-        else {
++        let Some(key) = self.account_data_key().await? else {
+             return Err(RpcCode::DocumentLocked.into());
+         };
+         let content = key
+@@ -308,7 +363,19 @@ impl SignedIn {
+             .await
+     }
+ 
++    /// For a recovery key that was made just now.
+     pub(crate) async fn adopt_account_data_key(&self, recovery_key: &str) {
++        self.take_account_data_key(recovery_key, RecoveryKeyOrigin::Made)
++            .await;
++    }
++
++    /// For one that the account already has.
++    pub(crate) async fn enter_account_data_key(&self, recovery_key: &str) {
++        self.take_account_data_key(recovery_key, RecoveryKeyOrigin::Entered)
++            .await;
++    }
++
++    async fn take_account_data_key(&self, recovery_key: &str, origin: RecoveryKeyOrigin) {
+         let client = self.client();
+         let store = match client
+             .encryption()
+@@ -322,7 +389,7 @@ impl SignedIn {
+                 return;
+             }
+         };
+-        let adopted = adopt_key(self.core(), client, &store).await;
++        let adopted = adopt_key(self.core(), client, &store, origin).await;
+         self.start_dehydrated_device(store);
+         if let Err(error) = adopted {
+             tracing::warn!("adopting the account data key failed: {error}");
+@@ -381,7 +448,7 @@ impl SignedIn {
+                         if verified_own_sender(&client, &event.sender, encryption)
+                             .await
+                             .is_none()
+-                            || cached_key(&client).await.is_some()
++                            || !matches!(stored_key(&client).await, Ok(None))
+                         {
+                             return;
+                         }
