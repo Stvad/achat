@@ -6,10 +6,11 @@ import {join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
 import {logOf, planFor} from './whole-round.mjs'
 
-/** In the place of pnpm. Notes each call, and writes the report that `reports` has for it, by what comes after `test:browser`. */
-const STAND_IN = `#!/usr/bin/env node
+/** In the place of pnpm and node. Notes each call, and writes the report that `reports` has for it, by what comes after the script's name. */
+const STAND_IN = `#!${process.execPath}
 const {appendFileSync, readFileSync, writeFileSync} = require('node:fs')
-const [args, here] = [process.argv.slice(2).join(' '), __dirname]
+const {basename} = require('node:path')
+const [args, here] = [[basename(process.argv[1]), ...process.argv.slice(2)].join(' '), __dirname]
 appendFileSync(here + '/calls', args.replace(/\\S+(?=\\/part-)/, '') + (process.env.LATE ? ' LATE' : '') + '\\n')
 const {reports, hangs, fails} = JSON.parse(readFileSync(here + '/plan.json', 'utf8'))
 if (args === hangs) setTimeout(() => {}, 4000)
@@ -29,24 +30,27 @@ const prepare = plan => {
   onTestFinished(() => rmSync(folder, {recursive: true, force: true}))
   const bin = join(folder, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'pnpm'), STAND_IN, {mode: 0o755})
+  for (const name of ['pnpm', 'node']) writeFileSync(join(bin, name), STAND_IN, {mode: 0o755})
   writeFileSync(join(bin, 'plan.json'), JSON.stringify({reports: {}, ...plan}))
   const round = join(folder, 'round')
+  // Never without the stand-ins: that would be a real round.
+  const call = (...args) => spawnSync(process.execPath, ['scripts/whole-round.mjs', round, ...args], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1'}})
   return {
-    round,
+    round, call,
     ask: wait => {
-      const {status, stdout} = spawnSync(process.execPath, ['scripts/whole-round.mjs', round, '--wait', String(wait)], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1'}})
+      const {status, stdout} = call('--wait', String(wait))
       return {status, says: stdout.trim(), last: stdout.trim().split('\n').at(-1)}
     },
     calls: () => readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n'),
   }
 }
-const PREPARES = ['install --frozen-lockfile', 'run engine:fetch', 'run build']
+const PREPARES = ['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm build']
+const TEST = 'node scripts/browser-test.mjs'
 
 it('does both browsers and one with answers held back, and says that all is well', () => {
   const {ask, calls} = prepare()
   expect(ask(1)).toMatchObject({status: 0, last: 'round: PASS', says: expect.stringContaining('All 3 runs passed.')})
-  expect(calls()).toEqual([...PREPARES, 'run test:browser chromium', 'run test:browser webkit', expect.stringMatching(/^run test:browser (chromium|webkit) LATE$/)])
+  expect(calls()).toEqual([...PREPARES, `${TEST} chromium`, `${TEST} webkit`, expect.stringMatching(/^node scripts\/browser-test\.mjs (chromium|webkit) LATE$/)])
 })
 
 it('tries what failed again, and leaves what the issues are to say, with the log, for who sees only them', () => {
@@ -54,29 +58,29 @@ it('tries what failed again, and leaves what the issues are to say, with the log
   const {status, last, says} = ask(1)
   expect([status, last]).toEqual([0, 'round: FAIL'])
   expect(says).toContain(`node scripts/test-issues.mjs ${round}/finds https://claude.ai/code/session_1 --browser`)
-  expect(calls()).toContain('run test:browser webkit --again /part-1.json')
+  expect(calls()).toContain(`${TEST} webkit --again /part-1.json`)
   const finds = JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))
   expect(finds.map(({name}) => name)).toEqual(['pins'])
   for (const words of ['Failed 1 of 3 times again', '0.4 s the page asked', /On [0-9a-f]{40}\./]) expect(finds[0].text).toMatch(words)
 })
 
 it('goes on by itself, and says how far it is each time that it’s asked', () => {
-  const {ask, calls, round} = prepare({hangs: 'run test:browser webkit'})
+  const {ask, call, calls, round} = prepare({hangs: `${TEST} webkit`})
   expect(ask(0.02).last).toMatch(/^round: STILL RUNNING/)
-  while (!calls().includes('run test:browser webkit')) ask(0.002)
+  while (!calls().includes(`${TEST} webkit`)) ask(0.002)
   expect(ask(0)).toMatchObject({status: 0, says: expect.stringMatching(/chromium: 1 of \d+ tests done, none failed\n/)})
   process.kill(JSON.parse(readFileSync(join(round, 'round.json'), 'utf8')).pid, 'SIGKILL')
   expect(ask(1)).toMatchObject({status: 1, last: expect.stringMatching(/^round: BROKE OFF/)})
-  const again = spawnSync(process.execPath, ['scripts/whole-round.mjs', round, '--go'], {encoding: 'utf8'})
+  const again = call('--go')
   expect([again.status, again.stderr], 'never twice in one folder').toEqual([1, expect.stringContaining('EEXIST')])
-  expect(calls()).toEqual([...PREPARES, 'run test:browser chromium', 'run test:browser webkit'])
+  expect(calls()).toEqual([...PREPARES, `${TEST} chromium`, `${TEST} webkit`])
 })
 
 it('says so in an issue if nothing could be tested', () => {
-  const {ask, calls, round} = prepare({fails: 'run build'})
+  const {ask, calls, round} = prepare({fails: 'pnpm build'})
   expect(ask(1)).toMatchObject({status: 0, last: 'round: FAIL'})
   expect(calls()).toEqual(PREPARES)
-  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toEqual([{name: 'Browser round', text: expect.stringContaining('`pnpm run build` failed')}])
+  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toEqual([{name: 'Browser round', text: expect.stringContaining('`pnpm build` failed')}])
 })
 
 it('holds answers back in the other browser two hours later, and in another way each time', () => {

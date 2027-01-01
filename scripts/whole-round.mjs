@@ -10,7 +10,8 @@ import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
 import {findsOf, readReport, show, sumUp} from './browser-round.mjs'
 
-const PREPARE = [['install', '--frozen-lockfile'], ['run', 'engine:fetch'], ['run', 'build']]
+const PREPARE = [['pnpm', 'install', '--frozen-lockfile'], ['pnpm', 'engine:fetch'], ['pnpm', 'build']]
+const TEST = ['node', 'scripts/browser-test.mjs'] // without pnpm, which gives what it runs a process group of its own, so that the limit wouldn't end it
 /** Far longer than it takes, so that one that's stuck doesn't keep the others from running. */
 const LIMIT_MS = 60 * 60_000
 const LOOK_MS = 250
@@ -50,9 +51,9 @@ const goThrough = async folder => {
     renameSync(`${places.state}.new`, places.state) // or somebody could read half of it
   }
   /** Gives whether it went well. */
-  const run = (args, log, env = {}) => new Promise(resolve => {
+  const run = ([command, ...args], log, env = {}) => new Promise(resolve => {
     const output = openSync(log, 'a')
-    const child = spawn('pnpm', args, {detached: true, stdio: ['ignore', output, output], env: {...process.env, LATE: '', ...env}})
+    const child = spawn(command, args, {detached: true, stdio: ['ignore', output, output], env: {...process.env, LATE: '', ...env}})
     const limit = setTimeout(() => process.kill(-child.pid), LIMIT_MS) // with all that it started
     child.on('error', () => resolve(false))
     child.on('close', code => {
@@ -70,18 +71,18 @@ const goThrough = async folder => {
     note({now: null, ended: finds.length ? 'FAIL' : 'PASS'})
   }
 
-  for (const args of PREPARE) {
-    note({now: args.at(-1)})
-    if (await run(args, places.logOf('prepare'))) continue
-    const text = `Nothing was tested: \`pnpm ${args.join(' ')}\` failed on ${state.commit}.`
+  for (const command of PREPARE) {
+    note({now: command.join(' ')})
+    if (await run(command, places.logOf('prepare'))) continue
+    const text = `Nothing was tested: \`${command.join(' ')}\` failed on ${state.commit}.`
     return end(text, [{name: 'Browser round', text}])
   }
   for (const [i, {browserName, seed}] of state.plan.entries()) {
     note({now: i})
     const env = {BROWSER_REPORT: places.reportOf(i), ...(seed !== null && {LATE: String(seed)})}
-    await run(['run', 'test:browser', browserName], places.logOf(`part-${i}`), env)
+    await run([...TEST, browserName], places.logOf(`part-${i}`), env)
     if (readReport(places.reportOf(i))?.runs.some(({failed}) => failed !== null))
-      await run(['run', 'test:browser', browserName, '--again', places.reportOf(i)], places.logOf(`part-${i}-again`), {...env, BROWSER_REPORT: places.reportOf(i, '-again')})
+      await run([...TEST, browserName, '--again', places.reportOf(i)], places.logOf(`part-${i}-again`), {...env, BROWSER_REPORT: places.reportOf(i, '-again')})
   }
   const round = sumUp(state.plan.map((_, i) => ({first: readReport(places.reportOf(i)), again: readReport(places.reportOf(i, '-again'))})), state.plan.length)
   const logs = state.plan.map((_, i) => readFileSync(places.logOf(`part-${i}`), 'utf8'))
