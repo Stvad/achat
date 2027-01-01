@@ -75,7 +75,7 @@ it('goes on looking also if there was no word from the server for a while', asyn
 
 it('leaves one about a reaction that it may not have heard of yet, while nobody looks', async () => {
   shown = [...shown, {tag: '!lake:x reactions $2', data: {arrived: '$3', ids: ['$3']}, close: () => { shown = shown.slice(0, 1) }}]
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await see('hidden')
   await start()
   await pass(60_000)
   expect(shown).toHaveLength(2)
