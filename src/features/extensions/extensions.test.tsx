@@ -880,6 +880,29 @@ describe('offering for everyone', () => {
     expect(asked).toHaveBeenCalledTimes(2)
     expect(box()!.checked).toBe(false)
   })
+  it('shows what counts now, also after another admin has changed it, and one’s own choice until that has come back', async () => {
+    const hears = async (isOn: boolean) => {
+      everyone = {isOn, mayDecide: true}
+      await roomHas(...list)
+      return box()!.checked
+    }
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    setForEveryone.mockResolvedValueOnce(undefined) // and it hasn't come back
+    await tap()
+    expect(await hears(true), 'not yet back').toBe(false)
+    expect(await hears(false)).toBe(false)
+    expect(await hears(true), 'by another admin').toBe(true)
+
+    let end = () => {}
+    setForEveryone.mockReturnValueOnce(new Promise(resolve => { end = resolve }))
+    await tap()
+    expect(await hears(false)).toBe(false)
+    expect(await hears(true), 'by another admin, before the change has ended').toBe(true)
+    end()
+    await settle()
+    expect(box()!.checked).toBe(true)
+  })
   it('takes no tap right after something above it came', async () => {
     everyone = {isOn: true, mayDecide: true}
     await openAgain()
