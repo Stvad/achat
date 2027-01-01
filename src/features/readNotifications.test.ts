@@ -1,8 +1,9 @@
 // When the app takes down what was read in threads (`followRooms` in messageNotifications.tsx), as it gets to know of that.
-import {beforeEach, expect, it, vi} from 'vitest'
+import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatApi} from '@/chat/api'
 import {THERE_MS} from '@/app/attendance'
-import {pass, pretendBrowser, startFollowing} from './followRooms.testing'
+import {openPlace} from '@/app/openPlaces'
+import {LAKE, pass, pretendBrowser, startFollowing} from './followRooms.testing'
 
 let shown: {tag: string; data: object; close(): void}[]
 let areRead: ReturnType<typeof vi.fn<ChatApi['notifications']['areRead']>>
@@ -139,7 +140,7 @@ it.each(['while it waits', 'while it asks'])('not once achat has ended %s', asyn
 })
 
 it('leaves one about a new reaction in the open chat until somebody is there', async () => {
-  location.hash = '#/room/!lake%3Ax'
+  const close = openPlace({roomId: '!lake:x', threadId: null})
   await start()
   await pass(THERE_MS)
   shown = [{tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = [] }}]
@@ -150,7 +151,116 @@ it('leaves one about a new reaction in the open chat until somebody is there', a
   dispatchEvent(new Event('keydown'))
   await pass(0)
   expect(shown).toEqual([])
-  location.hash = ''
+  close()
+})
+
+describe('while somebody uses achat, and a notification can be there before achat has heard of what it’s about', () => {
+  const justCame = (tag: string, data: object) => ({tag, data: {arrived: '$3', ids: ['$3'], cameAt: Date.now(), ...data}, close: () => { shown = shown.filter(one => one.tag !== tag) }})
+  it.each([['a reaction', '!lake:x reactions $2', {roomId: '!lake:x'}], ['an invitation', '!new:x room', {roomId: '!new:x', threadId: null}]])('leaves that of %s until it surely has', async (_, tag, data) => {
+    const {change} = await start()
+    shown = [justCame(tag, data)]
+    dispatchEvent(new Event('keydown'))
+    await change({inRooms: true})
+    await pass(9000)
+    expect(shown).toHaveLength(1)
+    dispatchEvent(new Event('keydown'))
+    await pass(20_000)
+    expect(shown, 'seen elsewhere, or taken back').toEqual([])
+  })
+
+  it('leaves that of an invitation until it’s answered, however long achat has known of it', async () => {
+    shown = [justCame('!lake:x room', {roomId: '!lake:x', threadId: null})]
+    areRead.mockResolvedValue(true) // nobody can read anything there yet
+    const isInvited = {...LAKE, invited: true}
+    let rooms = [isInvited]
+    const {change} = await startFollowing({threads: {news: () => news}, notifications: {areRead}, rooms: () => rooms})
+    await pass(60_000)
+    expect(shown).toHaveLength(1)
+    rooms = [LAKE]
+    await change()
+    expect(shown).toEqual([])
+  })
+
+  it('goes by its list at once for what came before achat had all from the server', async () => {
+    shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
+    let isLive = false
+    const {change} = await startFollowing({live: () => isLive, threads: {news: () => news}, notifications: {areRead}})
+    dispatchEvent(new Event('keydown'))
+    await pass(1000)
+    expect(shown).toHaveLength(1)
+    isLive = true
+    await change()
+    expect(shown).toEqual([])
+  })
+
+  it('doesn’t leave it for longer because the clock was set back', async () => {
+    await start()
+    shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
+    vi.setSystemTime(Date.now() - 3_600_000)
+    dispatchEvent(new Event('keydown'))
+    await pass(1000)
+    expect(shown).toEqual([])
+  })
+
+  const fromWorker = (data: object, ports: object[] = []) => navigator.serviceWorker.dispatchEvent(Object.assign(new Event('message'), {data, ports}))
+  it('looks again once one has been shown, because it can have come after that was read', async () => {
+    shown = []
+    areRead.mockResolvedValue(true)
+    const {end} = await start()
+    const close = openPlace({roomId: '!lake:x', threadId: null})
+    await pass(60_000)
+    shown = [justCame('!lake:x room', {roomId: '!lake:x', threadId: null})]
+    fromWorker({announced: true})
+    await pass(1000)
+    expect(shown).toEqual([])
+    dispatchEvent(new Event('keydown'))
+    await pass(0)
+    shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
+    fromWorker({announced: true})
+    await pass(1000)
+    expect(shown, 'its room is open').toEqual([])
+    close()
+    end()
+    shown = [justCame('!lake:x room', {roomId: '!lake:x', threadId: null})]
+    fromWorker({announced: true})
+    await pass(60_000)
+    expect(shown).toHaveLength(1)
+  })
+
+  it('says in which thread a message is, if it can find that out', async () => {
+    const of = vi.fn(async (_: string, eventId: string) => ({$room: null, $reply: '$t'})[eventId])
+    await startFollowing({threads: {news: () => news, of}, notifications: {areRead}})
+    const said: unknown[] = []
+    for (const eventId of ['$room', '$reply', '$unknown', 7]) fromWorker({whereIs: {roomId: '!lake:x', eventId}}, [{postMessage: (one: unknown) => said.push(one)}])
+    await pass(0)
+    expect([said, of.mock.calls.length]).toEqual([[{thread: null}, {thread: '$t'}], 3])
+  })
+
+  it('tells the service worker what’s open, whose numbers needn’t be put right', async () => {
+    const told: unknown[] = []
+    const registration = {...await navigator.serviceWorker.getRegistration(), active: {postMessage: (one: unknown) => told.push(one)}}
+    vi.stubGlobal('navigator', {...navigator, serviceWorker: Object.assign(new EventTarget(), {getRegistration: async () => registration, ready: Promise.resolve(registration)})})
+    vi.stubGlobal('Notification', {permission: 'granted', prototype: {renotify: false}})
+    const close = openPlace({roomId: '!lake:x', threadId: '$boat'})
+    await start()
+    await pass(1000)
+    expect(told).toContainEqual({countAgain: {isSure: true, heardUntil: Date.now() - 1000, reading: [{roomId: '!lake:x', threadId: '$boat'}]}})
+    close()
+  })
+
+  it('takes down those about reactions in a chat only once that’s in front of them, not while a page lies over it', async () => {
+    location.hash = '#/room/!lake%3Ax/about'
+    shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
+    await startFollowing({threads: {news: () => news}, notifications: {areRead}, reactionNotifications: {isSettled: () => false}})
+    dispatchEvent(new Event('keydown'))
+    await pass(1000)
+    expect(shown).toHaveLength(1)
+    const close = openPlace({roomId: '!lake:x', threadId: null})
+    await pass(0)
+    expect(shown).toEqual([])
+    close()
+    location.hash = ''
+  })
 })
 
 it('leaves one about a reaction that it may not have heard of yet also on a screen where nobody is', async () => {
