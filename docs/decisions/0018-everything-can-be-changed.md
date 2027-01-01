@@ -201,7 +201,7 @@ You choose or tap something, and achat says what that is ("Reactions, under a me
 
 The smallest version uses what's there: the request goes into the group chat, a cloud session works on it, and the answer comes back in its thread. For "everyone" that's a pull request, as today. For "me" or "this conversation" it's an extension, with a button to look at it and turn it on.
 
-**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. The wish goes to Claude with the extension's code, and the answer is a new version, which changes nothing until somebody who may puts it there. One of more than 18,000 characters can't be changed this way yet, because Claude neither reads nor sends files ([1016](https://github.com/Stvad/achat/issues/1016)).
+**“Suggest a change”** is beside each extension on a conversation's page “Extensions” (2026-12-31), for everybody there and not only for those who may change it. The wish goes to Claude with the extension's code, and the answer is a new version, which changes nothing until somebody who may puts it there. A long one goes as a file beside the wish, and comes back as one ([asking-claude.md](../asking-claude.md#long-extensions)).
 
 **Which conversation it goes to.** Until 2026-12-28 everybody had to say once where Claude is. Now achat finds it. The Worker, which knows the room, tells everyone a hash of its id (`/claude/workshop`, `shared/workshop.ts`), and each device looks for it among the conversations that the person has joined.
 

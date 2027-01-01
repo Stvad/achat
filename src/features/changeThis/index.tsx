@@ -9,13 +9,13 @@ import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import {useAttempt} from '../useAttempt'
-import {Named, Theirs} from '../extensions/Shown'
+import {Code, Named, Theirs} from '../extensions/Shown'
+import {Progress, useTransfer} from '../extensions/transfer'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
-import {fitsInOne, fitsPlain} from '@/chat/words'
-import {MOST_CODE, MOST_READ} from '../../../shared/workshop'
+import {fitsInOne} from '@/chat/words'
 import {canBegin, isLooking, isPointing, pointing, type Picked, type Suggested} from './pointing'
-import {ownNames, pageOf, placeOf, requestFor, suggestionFor, type For} from './request'
+import {isReadWhole, ownNames, pageOf, placeOf, requestFor, suggestionFor, type For} from './request'
 import {notePresses, thing} from './thing'
 import {workshop, type Whereabouts} from './workshop'
 
@@ -108,8 +108,8 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   const [unsent, setUnsent] = useKept<Unsent>('change-this', extension ? `${extension.roomId} ${extension.id}` : 'words', isWritten)
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
+  const transfer = useTransfer()
   useEffect(() => workshop.askAgain(), [])
-  if (extension && (extension.source.trimEnd().length > MOST_CODE || !fitsPlain(extension.source))) return <p role="status">This extension is too long for Claude to send back in one message. About {MOST_CODE.toLocaleString('en')} characters fit, and fewer in some alphabets. You can still change it yourself, with “Make it yours”.</p>
   if (where !== 'in') return <>
     <WhyNot where={where} />
     {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send it to somebody”.</p>}
@@ -123,10 +123,11 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
       }} />
     </>
   )
-  const request = 'source' in about ? suggestionFor({words, source: about.source}) : requestFor({words, whom, ...about}, __APP_VERSION__)
-  const isTooLong = request.length > MOST_READ || !fitsPlain(request)
+  const {text: request, source} = 'source' in about ? suggestionFor({words, source: about.source}) : {text: requestFor({words, whom, ...about}, __APP_VERSION__)}
+  const isTooLong = !isReadWhole(request)
   const send = () => attempt(async () => {
-    await chat.sendText(room.id, {body: request, ...(!fitsInOne(request) && {plain: true as const})})
+    if (source === undefined) await chat.sendText(room.id, {body: request, ...(!fitsInOne(request) && {plain: true as const})})
+    else await transfer.follow(following => chat.extensionFiles.send(room.id, {source, words: request}, following))
     setUnsent(null)
     onClose()
     closeSheets() // the one they pointed into would lie over what was sent, except "Send files", which stays while there are some
@@ -151,11 +152,13 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{extension ? <Theirs text={request} /> : request}</pre>
       </figure>
+      {source !== undefined && <div className="extensions"><Code source={source} title="With this file" /></div>}
       <div className="sheet-end">
         {isTooLong && <p className="error" role="alert">That’s too long: Claude would get only the beginning. Say it in fewer words.</p>}
         {error && <p className="error" role="alert">{error}</p>}
+        <Progress transfer={transfer} />
         <div className="answers">
-          <button type="button" className="chip" onClick={() => setChoosing(true)}>Another conversation</button>
+          <button type="button" className="chip" disabled={busy} onClick={() => setChoosing(true)}>Another conversation</button>
           <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim() || isTooLong}>{busy ? 'Sending…' : 'Send'}</button>
         </div>
       </div>

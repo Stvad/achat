@@ -4,10 +4,10 @@ import {MOST_READ} from '../../shared/workshop'
 import {afterName, saysStop} from './called'
 import {mayAsk, mention, say, tellAsker, threadOf, type Desk} from './desk'
 import {fields, Refusal, type MatrixEvent} from './matrix'
-import {hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
+import {codeIn, hasFile, missingIn, picturesIn, readFiles, withOthers} from './pictures'
 import {hasLink, isVoice, linkedMessages, markSpoken, mayHaveExtension, ownTextOf, readRequest, seenText, type Request} from './request'
 import {A_LINK, A_PICTURE, BY_A_FRIEND, BY_ANOTHER, NOT_ALL, OTHERS_WORDS, type Run, type Runs} from './runs'
-import {ANSWER_IT, createKey, isListening, isPending, isStop, isUnstopped, mayCallAgain, picturesBy, stop} from './talk'
+import {ANSWER_IT, createKey, filesBy, isListening, isPending, isStop, isUnstopped, mayCallAgain, stop} from './talk'
 import {quote} from './words'
 
 const MINUTE = 60 * 1000
@@ -37,7 +37,7 @@ const lengthOf = (words: unknown): number => encode([[[[words]]]]).length
 const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[], key: string, goingOn?: {pull_request: number; now: string}): Promise<{brief: string; hasAsides: boolean}> => {
   const inThread = await runs.inThread(run.thread_id)
   const earlier = inThread.slice(0, inThread.findIndex(({id}) => id === run.id)) // later ones have sessions of their own
-  const picturesOf = picturesBy(await runs.pictures(run.thread_id))
+  const filesOf = filesBy(await runs.files(run.thread_id))
   const said = await Promise.all([...earlier, ...goingOn ? [run] : []].map(each => runs.conversation(each, run.asker, owner)))
   const newest = said.flat().reverse()
   type Said = (typeof newest)[number]
@@ -49,8 +49,8 @@ const writeBrief = async (runs: Runs, owner: string, run: Run, referred: string[
     request: shorten(run.request, ofRequest),
     refers_to: referred.filter(Boolean).map(text => shorten(text, ofReferred)),
     ...(run.question !== null && {answers_question: shortenStart(run.question, ofReferred)}),
-    ...picturesOf(run.event_id),
-    earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request: shorten(request, ofEarlier), asked_by: asker === run.asker ? 'they' : asker === owner ? 'the owner' : 'somebody else', ...picturesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
+    ...filesOf(run.event_id),
+    earlier_requests_in_this_thread: earlier.map(({request, asker, state, pull_number: pull, event_id: event}, i) => ({request: shorten(request, ofEarlier), asked_by: asker === run.asker ? 'they' : asker === owner ? 'the owner' : 'somebody else', ...filesOf(event), state, pull_request: pull, said_since: saidSince(i)})),
     ...(goingOn && {go_on: {...goingOn, said_since: saidSince(earlier.length)}}),
   })
   const forTalk = Math.min(FOR_TALK, newest.reduce((sum, {words}) => sum + lengthOf(words), 0))
@@ -150,7 +150,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const quoted = await Promise.all(own.map(message => runs.inThread(threadOf(message))))
   const isElsewhere = own.some(message => threadOf(message) === message.id) // only those are outside of threads
   const files = [...others, event, ...messages].filter(hasFile)
-  const {pictures, note} = readFiles(files, others.length)
+  const {pictures, extensions, note} = readFiles(files, others.length)
   const before = [...await runs.inThread(thread), ...quoted.flat()]
   const missing = missingIn(files.filter(({id}) => !before.some(({event_id: asked}) => asked === id))) // those say it themselves
   const byPeople = [event, ...messages].filter(({sender}) => sender !== settings.claude)
@@ -160,7 +160,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const bringsLink = byPeople.some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: answeredTexts.length === answered.length, pictures, note, missing,
+    texts, isClear: answeredTexts.length === answered.length, passed: [...pictures.map(url => ({url, hash: null})), ...extensions], said: inLines(picturesIn(pictures.length), codeIn(extensions.length)), note, missing,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : missing ? NOT_ALL : null,
   }
 }
@@ -174,16 +174,16 @@ const passOn = async (desk: Desk, run: Run, event: MatrixEvent, {text, thread, a
   const {runs, proposals, now} = desk
   const reply = (occasion: string, words: string) => say(desk, thread, `${occasion}-${event.id}`, words, [event.sender])
   // The session got the thread's first message when it started.
-  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run, [run.asker, desk.settings.owner])
+  const {texts, isClear, passed, said, lookBecause, note, missing} = await read(desk, event, thread, answers === null || answers === thread ? [] : [answers], others, run, [run.asker, desk.settings.owner])
   if (text === null || !isClear) {
     await reply('refusal', UNCLEAR)
     return true
   }
   if (note) await reply('note', note)
-  const words = inLines(markSpoken(event, text), picturesIn(pictures.length), missing)
+  const words = inLines(markSpoken(event, text), said, missing)
   if (!words) return true
   if (lookBecause) await runs.waitBecause(run, lookBecause) // before the session can get them
-  await runs.addPictures(thread, event.id, pictures)
+  await runs.addFiles(thread, event.id, passed)
   const isAdded = await runs.addFollowUp(run, {event_id: event.id, sender: event.sender, text: words, refers_to: JSON.stringify(texts.filter(Boolean)), written_at: event.sentAt, from_achat: 0})
   if (isAdded) await proposals.freshen(run.id, now)
   return isAdded
@@ -198,15 +198,15 @@ const overhear = async (desk: Desk, latest: Run, running: Run | undefined, event
   const known = [(running ?? latest).asker, desk.settings.owner]
   if (known.includes(event.sender) && !maySteer) return true // they asked, and aren't invited any more
   const mark = known.includes(event.sender) ? '' : maySteer ? BY_A_FRIEND : BY_ANOTHER
-  const {texts, isClear, pictures, missing} = await read(desk, event, thread, answers === null ? [] : [answers], others, null, known)
+  const {texts, isClear, passed, said: withIt, missing} = await read(desk, event, thread, answers === null ? [] : [answers], others, null, known)
   // They asked for nothing, so nobody bothers them about what's missing.
-  const said = inLines(text === null || !isClear ? UNSURE : markSpoken(event, text), picturesIn(pictures.length), missing)
+  const said = inLines(text === null || !isClear ? UNSURE : markSpoken(event, text), withIt, missing)
   if (!said) return true
   const words = {
     event_id: event.id, sender: event.sender, written_at: event.sentAt, from_achat: 0, is_aside: 1,
     text: mark + said, refers_to: JSON.stringify(texts.filter(Boolean)),
   }
-  await runs.addPictures(thread, event.id, pictures)
+  await runs.addFiles(thread, event.id, passed)
   if (running) {
     await runs.waitBecause(running, OTHERS_WORDS) // before the session can get them
     if (await runs.addFollowUp(running, words)) return true
@@ -351,9 +351,9 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const together = question ? await withOthers(desk, event, {...request, addressed: true}) : {request, others}
-  const {texts, isClear, pictures, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
+  const {texts, isClear, passed, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
   if (text === null || !isClear) return refuse(UNCLEAR)
-  await runs.addPictures(thread, event.id, pictures)
+  await runs.addFiles(thread, event.id, passed)
   const claimed = await runs.claim({
     event_id: event.id, thread_id: thread, asker: event.sender, request: inLines(markSpoken(event, text), missing), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, question, settings.dailyLimit, now)

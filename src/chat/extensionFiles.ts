@@ -1,4 +1,4 @@
-import {CODE_TYPE, IN_FILE} from '../../shared/codeFile'
+import {CODE_TYPE, fileNameFor, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionInFile, Message} from './api'
 import {createCodeFiles, goOut, parseCodeFile, type CodeFile} from './codeFiles'
@@ -6,9 +6,6 @@ import {eventIdOf, fields, mayBeEncrypted, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
 import {fileIn, fileOf} from './shared'
 import {trustIssueIn} from './trust'
-
-/** As any other app has it, when somebody saves it there. */
-const fileNameFor = (name: string) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'extension'}.js`
 
 /** What a message says of the extension in its file. Null if it has none, or what it says can't be so. */
 const read = ({msgtype, url, file, info, [IN_FILE]: about}: Raw): {name: string; file: CodeFile} | null => {

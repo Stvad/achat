@@ -3,6 +3,8 @@
 /** In the message of a file: what extension is in it, as `{hash, name}`. Whoever sent it can claim anything, so what's in the file is compared with this. */
 export const IN_FILE = 'dev.achat.extension.file'
 export const CODE_TYPE = 'text/javascript'
+/** As any other app has it, when somebody saves it there. */
+export const fileNameFor = (name: string): string => `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'extension'}.js`
 
 /** In bytes. Nothing that achat does with code takes long below this (docs/decisions/0018-everything-can-be-changed.md), and a server may take less. */
 export const MOST_IN_FILE = 50_000_000
