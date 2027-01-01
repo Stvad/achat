@@ -398,3 +398,44 @@ it('says of a new reaction what it’s to, without opening its room', async () =
   expect(chat.rooms()[0].newReaction).toBeNull()
   await vi.waitFor(() => expect(events.mock.calls.map(([{event_type: type}]) => type), 'and it looks for more').toContain('m.reaction'))
 })
+
+it.each(['the room', 'its thread'])('knows what the other one has read also when it’s known only after the messages whose chat it is, when %s is here first', async first => {
+  const roomIsHere = Promise.withResolvers<void>()
+  if (first === 'the room') roomIsHere.resolve()
+  const mine = (id: string, over: object = {}) => item(id, {sender: '@me:x', is_own: true, read_by: ['@b:x'], ...over})
+  let looks = 0
+  const counted = Object.defineProperty(mine('one'), 'read_by', {get: () => {
+    looks++
+    return ['@b:x']
+  }})
+  const {engine, emit} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {
+      subscribeRoomList: async () => ({subscription: 1}), unsubscribe: async () => null, unreadDiagnostics: async () => ({main: {receipt_event_id: null}, threads: []}),
+      subscribe: async ({focus}: {focus?: object}) => {
+        if (focus) return {subscription: 3, items: [mine('reply', {thread_root: '$root'})]}
+        await roomIsHere.promise
+        return {subscription: 2, items: [counted, mine('unread', {timestamp: 6, read_by: []})]}
+      },
+      refreshThread: async () => ({added_reply: null, complete: true}),
+    },
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  onTestFinished(() => chat.dispose())
+  onTestFinished(() => localStorage.clear())
+  const list = (over: object) => emit({type: 'room_list_diff', subscription: 1, diffs: [{op: 'reset', values: [{room_id: '!r:x', encrypted: false, display_name: 'Bea', state: 'joined', room_kind: 'text', is_direct: false, direct_targets: [], tags: [], counts: {}, notification: {}, latest_event: null, ...over}]}]})
+  await Promise.resolve()
+  list({})
+  const thread = chat.threads.in('!r:x', '$root')
+  const marks = () => [chat, thread].map(one => one.messages('!r:x').map(({read}) => read))
+  await vi.waitFor(() => expect(marks()).toEqual([first === 'the room' ? [null, null] : [], [null]]))
+  list({is_direct: true, direct_targets: ['@b:x']})
+  roomIsHere.resolve()
+  await vi.waitFor(() => expect(marks()).toEqual([[true, false], [true]]))
+  const before = looks
+  list({is_direct: true, direct_targets: ['@b:x'], display_name: 'Beatrice'})
+  await vi.waitFor(() => expect(chat.room('!r:x')!.name).toBe('Beatrice'))
+  expect(looks, 'nothing is gone through again for any other news of the list').toBe(before)
+  list({is_direct: true, direct_targets: ['@somebody-else:x']})
+  await vi.waitFor(() => expect(marks()).toEqual([[false, false], [false]]))
+})
