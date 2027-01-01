@@ -26,6 +26,32 @@ it('lets the engine finish writing before it ends, except when another one has t
   expect(workers[1].terminate).toHaveBeenCalled()
 })
 
+it('starts the search worker when the engine asks for it, says if it didn’t load, and ends it with the engine, after which none starts', async () => {
+  const workers: {url: URL; postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn>; onmessage?: (event: object) => void; onerror?: (event: object) => void}[] = []
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: object) => void
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    constructor(readonly url: URL) { workers.push(this) }
+  })
+  const engine = startEngine()
+  const ask = () => {
+    const searchIndex = {port: new MessageChannel().port1, lifeline: 'engine'}
+    workers[0].onmessage!({data: {searchIndex}})
+    return searchIndex
+  }
+  const wanted = ask()
+  expect(workers[1].url.href).toContain('searchWorker')
+  expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith(wanted, [wanted.port])
+  workers[1].onerror!({message: 'no network', preventDefault: () => {}})
+  expect(workers[0].postMessage).toHaveBeenLastCalledWith({id: 1, request: {kind: 'searchFailed'}}, [])
+  ask()
+  await engine.stop(true)
+  expect(workers[2].terminate).toHaveBeenCalled()
+  ask()
+  expect(workers, 'nothing would end it').toHaveLength(3)
+})
+
 it('gives the engine time to save its login, but ends one that never finishes', async () => {
   vi.useFakeTimers()
   const terminate = vi.fn()
