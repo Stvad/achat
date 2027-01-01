@@ -84,7 +84,7 @@ By 2026-12-31 there were 133 browser scenarios instead of 23, still on three mac
 
 - **Parts that take equally long.** They went by name, and the slowest took one and a half times as long as the fastest. Now each scenario's time in earlier runs decides (`scripts/browser/times.json`, written by `node scripts/browser-times.mjs <run>...`). One without a time counts as the longest. Old times only make the parts less even: nothing is left out.
 - **Five parts for each browser instead of three, and the browser tests of one pull request at a time instead of two.** Each check is done sooner. But when many wait in a row, those at the end wait longer than before: the sixth is done after 29 minutes instead of 23.
-- **The unit tests have machines of their own,** two of them. They were most of `rest`: over 200 seconds on a machine that did all the rest too. They and `rest` still have two turns, because drafts need nothing else.
+- **What needs no browser is spread over three machines** (`PARTS` in `scripts/check.mjs`), so that they take about equally long. First the unit tests, which took over 200 seconds beside all the rest, got two of their own. Then the engine tests became the longest, up to 243 seconds, and now run in two halves, each beside something else. This job, `fast`, still has two turns, because drafts need nothing else.
 - **Marking a pull request as ready ends its run as a draft.** Most sessions push and mark it right after, and then the check waited behind that run, which did the same tests. It cost more than a minute in the first check with all of this.
 
 So pull requests take sixteen machines at most, and one check takes thirteen. A deploy or a check before a merge never waits for a turn, but on a busy day some of its jobs wait for a machine. That's why merges get hardly any faster.
@@ -112,6 +112,35 @@ Between four and six it's too close to tell. Five leaves four machines free of p
 So it gets one. Having that one start only after the deploy brought next to nothing, and fewer machines for pull requests didn't help deploys.
 
 Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
+
+## Only the browser tests that a change needs
+
+38 of the 93 scenarios, almost half of the browser time, are run by the rounds on `main` as well, and a fault that only they find does no harm until then. Since 2026-12-31 they run for a change only if it may touch what they're about ([how that's decided](../browser-rounds.md#what-a-change-leaves-to-the-round)).
+
+Measured by putting the last 160 merges through the rule: a change needs 16 of 76 machine-minutes less on average. 48 of the 160 run at most five of the 38, and 67 run all: 25 for a stylesheet or a file that nobody recorded, 24 for `fixture.mjs`, and the others for the engine, the packages and the like. Stylesheets could be told apart by who uses them, but most are used nearly everywhere, and it would have saved only half a minute more.
+
+How many machines are worth it now, from the same kind of replay as above, with today's changes and lengths. Minutes, the median and the slowest tenth:
+
+| Parts for each browser | A check | Before a merge | A deploy |
+|---|---|---|---|
+| 5, all scenarios for each change (before) | 5.9 / 23.6 | 7.9 / 22.4 | 5.2 / 12.2 |
+| 3, one at a time | 6.8 / 30.0 | 6.6 / 11.8 | 5.7 / 8.4 |
+| 3, two at a time | 6.0 / 17.3 | 6.8 / 13.4 | 5.8 / 8.9 |
+| 4, one at a time | 5.7 / 20.0 | 6.7 / 15.2 | 5.2 / 8.7 |
+| **5, one at a time** | 5.4 / 18.3 | 6.5 / 17.7 | 5.1 / 9.2 |
+| 6, one at a time | 5.4 / 18.9 | 6.7 / 19.6 | 5.1 / 10.1 |
+
+So it stays at five. The same with how the tests without a browser are spread, with the times that the scenarios take since #987:
+
+| Tests without a browser | Parts for each browser | Machines for a check | A check | A draft | Before a merge | A deploy |
+|---|---|---|---|---|---|---|
+| all engine tests in `rest` (before) | 5 | 13 | 4.9 / 16.9 | 5.3 / 15.9 | 6.8 / 17.9 | 4.6 / 9.4 |
+| engine tests on a machine of their own | 5 | 14 | 4.9 / 18.1 | 5.4 / 15.5 | 7.1 / 20.7 | 4.6 / 10.6 |
+| the same | 4 | 12 | 5.5 / 19.7 | 4.9 / 14.4 | 7.2 / 17.6 | 5.1 / 9.4 |
+| **engine tests in halves** | 5 | 13 | 4.6 / 17.3 | 4.2 / 12.5 | 6.9 / 20.0 | 4.3 / 10.0 |
+| the same | 4 | 11 | 5.3 / 17.7 | 3.8 / 12.3 | 7.1 / 16.0 | 5.1 / 9.1 |
+
+On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in one run. Alone, all engine tests take 236. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
 
 ## What Codex finds
 

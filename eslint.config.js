@@ -27,7 +27,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
+    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs', 'scripts/browser/asleep.mjs'],
     plugins: {tests: {rules: {...noWaiting.rules, ...wholeChat.rules}}},
     rules: {'tests/no-waiting': 'error', 'tests/whole-chat': 'error'},
     linterOptions: {reportUnusedDisableDirectives: 'error'},

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {inConversation, PASSWORD, post, until} from './fixture.mjs'
 
+export const everyFewHours = 'which key does what has fast tests (shortcuts.test.tsx), and all of it works without keys'
+
 /** Writes once the test says so. */
 const LATE = `/** @name Late */
 export default ({actionsFacet}) => [...['bus', 'train', 'boat', 'bike', 'foot'].map(by => actionsFacet.of({about: 'openRoom', id: 'late/' + by, label: 'On my way by ' + by, run: () => {}})), actionsFacet.of({about: 'openRoom', id: 'late/soon', label: 'Say soon', keys: 'Mod+Shift+E', run: async ({write}) => {

@@ -14,5 +14,5 @@ sumUp('quick', (await Promise.all([
   run('lint', '--cache', '--cache-strategy', 'content', '--cache-location', '.local/quick/lint'),
   run('test', '--changed', MAIN),
   readers.length ? run('test', ...readers) : [],
-  scenarios.length ? buildThen([['test:browser', 'chromium', ...scenarios]]) : [],
+  buildThen(scenarios.length ? [['test:browser', 'chromium', ...scenarios]] : []),
 ])).flat())

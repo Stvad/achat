@@ -403,10 +403,10 @@ describe('when what was missed hasn’t arrived yet', () => {
 })
 
 describe('when a thread falls behind while it’s open', () => {
-  const fallBehind = async () => {
+  const fallBehind = async (props?: Parameters<typeof draw>[0]) => {
     isBehind = true
     missed = Promise.withResolvers()
-    await draw()
+    await draw(props)
   }
   const catchUp = (any: boolean, first: string | null) => act(async () => {
     search = Promise.withResolvers()
@@ -453,17 +453,58 @@ describe('when a thread falls behind while it’s open', () => {
     goTo.mockClear()
     ;[atBottom.current, above] = [false, where]
     await fallBehind()
+    for (const id of ['$new', '$old']) say(id)
     await catchUp(true, '$new')
     isOpen(true, '$new')
     expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
   })
 
-  it('leaves somebody alone who has been doing something since long before', async () => {
+  it.each([['goes there also for somebody who has done something before', 'before', true], ['leaves somebody alone who does something meanwhile', 'after', false]])('%s', async (_, when, goes) => {
+    const doSomething = () => act(async () => void dispatchEvent(new Event('wheel')))
+    await draw()
+    await find(null)
+    goTo.mockClear()
+    if (when === 'before') await doSomething()
+    await fallBehind()
+    if (when === 'after') await doSomething()
+    await catchUp(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('stays at the line that somebody reads at when what was missed is further down', async () => {
+    await draw()
+    await find('$old')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, -60]
+    await fallBehind()
+    for (const id of ['$old', '$new']) say(id)
+    await catchUp(true, '$new')
+    expect([goTo.mock.calls.length, opening.unreadFrom]).toEqual([0, '$new'])
+  })
+
+  it('still goes where it was on its way to if nothing was missing', async () => {
+    await draw({drawn: false})
+    await find('$old')
+    await fallBehind({drawn: false})
+    await catchUp(false, '$old')
+    expect(goTo).not.toHaveBeenCalled()
+    await draw()
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('doesn’t get in the way of a jump', async () => {
+    await draw({jumping: true})
+    await fallBehind({jumping: true})
+    await catchUp(true, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
+  it('leaves somebody alone who has scrolled up', async () => {
     await draw()
     await find('$old')
     await act(async () => void dispatchEvent(new Event('wheel')))
     goTo.mockClear()
-    above = 500
+    ;[above, atBottom.current] = [500, false]
     await fallBehind()
     await catchUp(true, '$new')
     isOpen(false, '$new')

@@ -824,6 +824,43 @@ describe('offering for everyone', () => {
     await openAgain()
     expect(box()!.checked).toBe(true)
   })
+  it('comes, like the button for adding one, once achat knows what this person may do, and stays when that can’t be read for a moment', async () => {
+    const shown = () => [box() !== null, button('Add an extension') !== undefined]
+    await openAgain()
+    expect(shown()).toEqual([false, false])
+    everyone = {isOn: false, mayDecide: true}
+    mayChange = true
+    await roomHas(...list)
+    expect(shown()).toEqual([true, true])
+    const failOnce = () => { for (const name of ['forEveryone', 'mayChange'] as const) vi.spyOn(chat.roomExtensions, name).mockRejectedValueOnce(new Error('busy')) }
+    failOnce()
+    await roomHas(...list)
+    expect(shown()).toEqual([true, true])
+    everyone = {isOn: false, mayDecide: false}
+    mayChange = false
+    await roomHas(...list)
+    expect(shown(), 'no longer an admin').toEqual([false, false])
+    failOnce()
+    await roomHas(...list)
+    expect(shown()).toEqual([false, false])
+  })
+  it('comes with the first answer, however often something changes meanwhile, and goes by the newest', async () => {
+    const answers: ((mayDecide: boolean) => Promise<void>)[] = []
+    vi.spyOn(chat.roomExtensions, 'forEveryone').mockImplementation(() => new Promise(resolve => {
+      answers.push(async mayDecide => {
+        resolve({isOn: false, mayDecide})
+        await settle()
+      })
+    }))
+    await openAgain()
+    for (let i = 0; i < 3; i++) await roomHas(...list)
+    await answers[1](true)
+    expect(box()).not.toBeNull()
+    await answers[0](false)
+    expect(box(), 'an older answer that comes later').not.toBeNull()
+    await answers[3](false)
+    expect(box()).toBeNull()
+  })
   it('asks before it opens to everyone, and not before it closes', async () => {
     everyone = {isOn: false, mayDecide: true}
     const asked = vi.fn(() => false)
@@ -843,6 +880,29 @@ describe('offering for everyone', () => {
     expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, false)
     expect(asked).toHaveBeenCalledTimes(2)
     expect(box()!.checked).toBe(false)
+  })
+  it('shows what counts now, also after another admin has changed it, and one’s own choice until that has come back', async () => {
+    const hears = async (isOn: boolean) => {
+      everyone = {isOn, mayDecide: true}
+      await roomHas(...list)
+      return box()!.checked
+    }
+    everyone = {isOn: true, mayDecide: true}
+    await openAgain()
+    setForEveryone.mockResolvedValueOnce(undefined) // and it hasn't come back
+    await tap()
+    expect(await hears(true), 'not yet back').toBe(false)
+    expect(await hears(false)).toBe(false)
+    expect(await hears(true), 'by another admin').toBe(true)
+
+    let end = () => {}
+    setForEveryone.mockReturnValueOnce(new Promise(resolve => { end = resolve }))
+    await tap()
+    expect(await hears(false)).toBe(false)
+    expect(await hears(true), 'by another admin, before the change has ended').toBe(true)
+    end()
+    await settle()
+    expect(box()!.checked).toBe(true)
   })
   it('takes no tap right after something above it came', async () => {
     everyone = {isOn: true, mayDecide: true}

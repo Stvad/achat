@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {device, openRoom, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'pixels'
+
 export const run = async ({page, app, alice, bob, signIn, step, shot, homeserver}) => {
   const jonas = await device(homeserver, `jonas-${alice.getUserIdLocalpart()}`, {register: true})
   await Promise.all([bob.setDisplayName('Mika Lund'), jonas.setDisplayName('Jonas Feld')])

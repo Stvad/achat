@@ -6,7 +6,7 @@ import {readersOf} from './readers.mjs'
 
 it('knows the tests of a file that they read instead of importing it', () => {
   expect(readersOf(['public/sw.js'])).toEqual(expect.arrayContaining(['scripts/service-worker.test.mjs', 'scripts/sw-shell.fuzz.test.mjs']))
-  expect(readersOf(['src/app/App.tsx', 'README.md'])).toEqual([])
+  expect(readersOf(['worker/push.ts', 'README.md'])).toEqual([])
   expect(readersOf(['public/sw.js', 'public/sw/words.js']), 'each once').toEqual(readersOf(['public/sw.js']))
 })
 

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Chrome on Android: what's on the screen has its data, or a tap on it does nothing. In any order: notification-order.fuzz.test.mjs.
+// Chrome: what's on the screen has its data, or a tap on it does nothing. Most of it is about Android. In any order: notification-order.fuzz.test.mjs.
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {forgetNotifications} from '../src/features/messagePush.ts'
 import {closeNotifications} from '../src/features/pushSubscription.ts'
@@ -497,6 +497,97 @@ describe('while the browser says that achat is on the screen', () => {
     await phone.push({eventId: '$one', ...text('one')}, 50)
     expect(phone.history).toHaveLength(1)
   })
+})
+
+describe('on a computer, where Chromium forgets one that somebody asks for while it’s being shown', () => {
+  const whileAPageLooks = async show => {
+    const computer = device({computer: {display: after(20)}})
+    const shown = show(computer)
+    await wait(10)
+    await computer.self.registration.getNotifications() // as an open achat does when it hears of the message
+    await wait(1000)
+    await shown
+    return computer
+  }
+
+  it('shows it again without a sound, so that a tap on it works, and it goes once it’s read', async () => {
+    const computer = await whileAPageLooks(({push}) => push(text('one')))
+    expect(onScreen(computer)).toEqual([['Dinner', expect.stringContaining('one')]])
+    expect(computer.shown.get(TAG), 'it has its data').toBe(computer.screen.get(TAG))
+    expect(computer.history.map(({body, silent, renotify}) => [body, silent, renotify])).toEqual([[expect.stringContaining('one'), false, true], [expect.stringContaining('one'), true, false]])
+    await computer.read([room(0)])
+    expect(onScreen(computer)).toEqual([])
+  })
+
+  it('does the same with a reminder', async () => {
+    const computer = await whileAPageLooks(({remind}) => remind('one'))
+    expect(computer.shown.get('reminder:one')).toBe(computer.screen.get('reminder:one'))
+    expect(computer.history.map(({silent = false, renotify}) => [silent, renotify])).toEqual([[false, true], [true, false]])
+  })
+
+  it('does so also if another one is taken down just then', async () => {
+    const computer = device({computer: {display: after(20)}, slowly: tag => tag && after(5)()})
+    await computer.push(text('one'), 1000)
+    await computer.remind('one')
+    await wait(16)
+    const read = computer.read([room(0)])
+    await wait(1000)
+    await read
+    expect(onScreen(computer)).toEqual([['achat', 'Reminder about a message']])
+    expect(computer.shown.get('reminder:one')).toBe(computer.screen.get('reminder:one'))
+  })
+
+  it('leaves the newer one there, with both messages, if the older took longer than its turn', async () => {
+    const takes = [2200, 100]
+    const computer = device({computer: {display: () => after(takes.shift() ?? 20)()}})
+    const first = computer.push(text('one'))
+    await wait(100)
+    const second = computer.push(text('two'))
+    await wait(2050)
+    await computer.self.registration.getNotifications()
+    await wait(10_000)
+    await Promise.all([first, second])
+    expect(onScreen(computer)).toEqual([['Dinner (2)', expect.stringMatching(/one[^]*two/)]])
+    expect(computer.shown.get(TAG)).toBe(computer.screen.get(TAG))
+  })
+
+  it('brings nothing back that was read while it took long to be shown again', async () => {
+    const holds = [0, 0, 2600]
+    const computer = device({computer: {display: after(20)}, before: () => after(holds.shift() ?? 0)()})
+    await computer.push({eventId: '$one', ...text('one')}, 1000)
+    await computer.push({eventId: '$two', ...text('two')}, 1000)
+    const corrected = computer.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
+    await wait(50)
+    const read = computer.read([room(0)])
+    await wait(20_000)
+    await Promise.all([corrected, read])
+    expect(onScreen(computer)).toEqual([])
+  })
+
+  it('doesn’t put it over a message that has come while the browser took long to say what’s there', async () => {
+    const [takes, computer] = [[1500, 0], device({computer: {display: () => after(takes.shift() ?? 0)()}, slowly: tag => tag && after(900)()})]
+    const first = computer.push(text('one'))
+    await wait(100)
+    const second = computer.push(text('two')) // waits its turn, but not for ever
+    await wait(900)
+    await computer.self.registration.getNotifications()
+    await wait(10_000)
+    await Promise.all([first, second])
+    expect(onScreen(computer)).toEqual([['Dinner', expect.stringContaining('two')]])
+  })
+})
+
+it.each([
+  ['on a computer if nobody asked meanwhile', {computer: {display: after(20)}}],
+  ['on a computer that doesn’t say what’s there', {computer: {display: after(20)}, slowly: tag => tag && new Promise(() => {})}],
+  ['on Android, also if it’s gone at once', {android: {check: after(0), pass: after(0)}, listed: () => []}],
+  ['in Safari, also if it’s gone at once', {isSafari: true, listed: () => []}],
+])('shows one only once %s', async (_, over) => {
+  const one = device(over)
+  const pushed = one.push(text('one'))
+  await wait(3000)
+  await pushed
+  expect(one.history).toHaveLength(1)
 })
 
 describe('in Safari, which keeps several with the same tag', () => {
