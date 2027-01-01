@@ -1,11 +1,14 @@
-import {useEffect, useEffectEvent} from 'react'
-import {useChat, useChatData, useJump} from '@/app/context'
-import {actionsFacet, composerModesFacet, messageExtrasFacet} from '@/app/extensionPoints'
+import {useEffect, useEffectEvent, useLayoutEffect} from 'react'
+import {useChat, useChatData, useComposers, useDraft, useJump} from '@/app/context'
+import {actionsFacet, composerModesFacet, messageExtrasFacet, roomStatusFacet, type Means} from '@/app/extensionPoints'
 import {QuoteWarning} from '@/app/QuoteWarning'
 import type {Message, Quote} from '@/chat/api'
 import {inWords} from '@/chat/words'
+import {dropSecondTap} from '@/app/settled'
+import {useLasting} from '@/app/useLasting'
 import {TinyPicture} from './media/TinyPicture'
 import {REPLY_ICON} from './messageIcons'
+import './replies.css'
 
 /** The beginning of a message, shown with another, and its picture if it is one. Leads to it. */
 export const QuoteButton = ({roomId, quote, label}: {roomId: string; quote: Quote; label: string}) => {
@@ -46,15 +49,40 @@ const QuotedMessage = ({message}: {message: Message}) => {
   )
 }
 
+const answerTo = (message: Message): Parameters<Means['message']['compose']>[0] => ({
+  id: 'reply', message,
+  label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),
+  replyTo: message,
+})
+
+/** Usually it's here in a moment. */
+const SOON_MS = 1500
+/** “Reply” in a notification can be for a message that isn't loaded yet. Then the cursor is in the text box already, and the answer begins once the message is here. */
+const AnswerLater = ({roomId}: {roomId: string}) => {
+  const composers = useComposers()
+  const {answers} = useDraft(roomId)
+  const message = useChatData(chat => (answers === null ? null : chat.messages(roomId).find(({eventId}) => eventId === answers) ?? null), [roomId, answers])
+  const mayAnswer = useChatData(chat => message !== null && chat.replies.canReply(message), [message])
+  // Before anything is drawn without the line that says what's being answered.
+  useLayoutEffect(() => { if (message && mayAnswer) composers.start(roomId, answerTo(message)) }, [composers, roomId, message, mayAnswer])
+  const isLate = useLasting(answers !== null, SOON_MS)
+  return isLate && (
+    <p className="answers-later">
+      <span role="status">{message ? 'That message can’t be answered' : 'The message you’re answering isn’t here yet'}</span>
+      <button className="chip" onClick={tap => {
+        dropSecondTap(tap) // what was begun comes back, with its own “Cancel” about there
+        composers.finish(roomId)
+      }}>Cancel</button>
+    </p>
+  )
+}
+
 export const repliesFeature = [
   messageExtrasFacet.of({fixed: true, id: 'quoted-message', place: 'top', Component: QuotedMessage}),
   actionsFacet.of({
     about: 'message', id: 'reply', label: 'Reply', keys: 'q', swipeIcon: REPLY_ICON, inBar: REPLY_ICON, applies: ({message, chat}) => chat.replies.canReply(message),
-    run: ({message, compose}) => compose({
-      id: 'reply', message,
-      label: message.mine ? 'Replying to yourself' : `Replying to ${message.senderName}`, quote: inWords(message),
-      replyTo: message,
-    }),
+    run: ({message, compose}) => compose(answerTo(message)),
   }),
+  roomStatusFacet.of({id: 'answer-later', Component: AnswerLater}),
   composerModesFacet.of({id: 'reply', send: (text, message, chat) => chat.sendText(message.roomId, {...text, replyTo: message})}),
 ]

@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {isSomebodyThere, THERE_MS} from '@/app/attendance'
 import {FakeAudio} from './audio.testing'
 import {createPlayer, type Track} from './player'
 
@@ -206,30 +207,13 @@ it('takes a recording for visible as long as one of the places that show it is',
   expect(player.isVisible('a')).toBe(false)
 })
 
-it('counts whoever listens as being there, until it ends or is paused', async () => {
-  vi.resetModules() // others here go on playing
-  const {isSomebodyThere, THERE_MS} = await import('@/app/attendance')
+it('doesn’t count whoever only listens as being there: what comes may be seen by nobody', async () => {
+  const {player} = setUp()
   dispatchEvent(new Event('pointerdown'))
-  const audio = new FakeAudio()
-  const player = (await import('./player')).createPlayer(audio as unknown as HTMLAudioElement)
-  const now = vi.spyOn(Date, 'now')
-  const isThereLater = () => {
-    now.mockReturnValue(Date.now() + THERE_MS)
-    return isSomebodyThere()
-  }
-  const a = track('a', {next: () => track('b')})
-  player.toggle(a)
+  player.toggle(track('a'))
   await settle()
-  const playing = isThereLater()
-  player.toggle(a)
-  const paused = isThereLater()
-  dispatchEvent(new Event('pointerdown'))
-  player.toggle(a)
-  audio.dispatchEvent(new Event('ended'))
-  await settle()
-  const next = isThereLater()
-  audio.dispatchEvent(new Event('ended'))
-  const ended = isThereLater()
-  now.mockRestore()
-  expect({playing, paused, next, ended}).toEqual({playing: true, paused: false, next: true, ended: false})
+  expect([player.of('a').state, isSomebodyThere()]).toEqual(['playing', true])
+  const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + THERE_MS)
+  expect([player.of('a').state, isSomebodyThere()]).toEqual(['playing', false])
+  later.mockRestore()
 })
