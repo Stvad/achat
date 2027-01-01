@@ -392,7 +392,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver, loadedPictures),

@@ -6,6 +6,8 @@ import {readFileSync} from 'node:fs'
 import {addExtension, device, encryption, menuOf, openRoom, openSettings, plainText, post, pressLong, until, verify} from './fixture.mjs'
 import {contrastOfSigns} from './signs.mjs'
 
+export const everyFewHours = 'what’s in sight: a fault shows at once'
+
 const BACKGROUND = '#f3e9dc'
 const LAST_LINE = '// The end of it'
 const CODE = `/** @name Quiet colours */

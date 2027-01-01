@@ -57,6 +57,7 @@ const press = async (words: string) => {
 it('invites only after a Yes, and whoever was asked about', async () => {
   await pick('ann')
   expect(question()!.textContent).toContain('@ann:x')
+  expect(button('Invite')!.hasAttribute('autofocus'), 'so that Enter invites').toBe(true)
   await press('Cancel')
   expect(question()).toBeNull()
   expect(invite).not.toHaveBeenCalled()
@@ -65,6 +66,7 @@ it('invites only after a Yes, and whoever was asked about', async () => {
   expect(question()).toBeNull()
   expect(invite).toHaveBeenCalledExactlyOnceWith('!r', '@bea:x')
   expect(row('bea')).toBeUndefined()
+  expect(page.querySelector('[role=status]')!.textContent).toBe('bea is invited.')
 })
 
 it('doesn’t take the second half of a double tap on somebody for the answer', async () => {

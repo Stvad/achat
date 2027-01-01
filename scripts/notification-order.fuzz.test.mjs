@@ -2,6 +2,7 @@
 // Chrome on Android, where a notification reaches the screen only a while after `showNotification` has answered, and `close` can overtake it. Then
 // it stays there without its data, and a tap on it does nothing. Messages, reading and restarts in any order. And achat, which knows nothing of what's
 // new right after it has started, and hears of one message after the other.
+// And Chromium on computers, which forgets a notification that anybody lists while it's on its way to the screen.
 import fc from 'fast-check'
 import {expect, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -24,17 +25,22 @@ const step = fc.oneof(
   {weight: 1, arbitrary: fc.constant({act: 'restart'})},
   {weight: 5, arbitrary: fc.record({act: fc.constant('wait'), ms: fc.constantFrom(1, 20, 130, 1000, 5000, MINUTE)})},
 )
-const ms = fc.constantFrom(0, 5, 130, 900)
+/** How long each step takes, and what comes before one is noted, such as its pictures. On a computer that's milliseconds. With steps as slow as on a phone, a turn
+ *  in the service worker would be over before one was shown again, and what comes next wouldn't wait. */
+const TAKES = {
+  'on Android': {step: fc.constantFrom(0, 5, 130, 900), before: fc.constantFrom(0, 0, 0, 300, 2500)},
+  'on a computer': {step: fc.constantFrom(0, 5, 130), before: fc.constantFrom(0, 0, 0, 300)},
+}
 
-/** A phone, and what's unread on the server. `delays` are how long each step of a notification to the screen takes. */
-const phoneWith = (delays, shows, keepsOrder) => {
+/** A phone or a computer, and what's unread on the server. `delays` are how long each step of a notification to the screen takes. */
+const phoneWith = (delays, shows, keepsOrder, isComputer) => {
   let taken = 0
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
   const slowly = () => pause(delays[taken++ % delays.length])
   const windows = []
   let pages = 0
   const isVisible = () => windows[0]?.visibilityState === 'visible' && !windows[0].pretends
-  const phone = device({android: {check: slowly, pass: slowly}, keepsOrder, before: () => (taken % 2 ? undefined : pause(shows[taken % shows.length])), slowly: () => (taken % 3 ? undefined : slowly()), windows})
+  const phone = device({...(isComputer ? {computer: {display: slowly}} : {android: {check: slowly, pass: slowly}}), keepsOrder, before: () => (taken % 2 ? undefined : pause(shows[taken % shows.length])), slowly: () => (taken % 3 ? undefined : slowly()), windows})
   /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
   const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
   const running = []
@@ -85,11 +91,11 @@ const check = ({phone, truth}) => {
   })
 }
 
-fuzz('on Android, whatever is on the screen in the end has its data, and nothing stays that was read', 300, fc.asyncProperty(
-  fc.array(step, {minLength: 3, maxLength: 25}), fc.array(ms, {minLength: 1, maxLength: 8}), fc.array(fc.constantFrom(0, 0, 0, 300, 2500), {minLength: 1, maxLength: 8}), fc.boolean(), async (steps, delays, shows, keepsOrder) => {
+for (const [where, takes] of Object.entries(TAKES)) fuzz(`${where}, whatever is on the screen in the end has its data, and nothing stays that was read`, 300, fc.asyncProperty(
+  fc.array(step, {minLength: 3, maxLength: 25}), fc.array(takes.step, {minLength: 1, maxLength: 8}), fc.array(takes.before, {minLength: 1, maxLength: 8}), fc.boolean(), async (steps, delays, shows, keepsOrder) => {
     vi.useFakeTimers()
     try {
-      const all = phoneWith(delays, shows, keepsOrder)
+      const all = phoneWith(delays, shows, keepsOrder, where === 'on a computer')
       const {phone, truth, left, follow, message, settle, look, isOpen, lack} = all
       for (const {act, place: at, but, to, ms, lacks} of steps) {
         if (act === 'message') message(at)

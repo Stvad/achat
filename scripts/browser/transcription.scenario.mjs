@@ -9,6 +9,8 @@ import {SPEECH_DIR, SPEECH_PATH} from '../speech-fetch.mjs'
 import {menuOf, openRoom, openSettings, sendVoice, signOut, until} from './fixture.mjs'
 import {prepare as prepareMicrophone} from './voice-recording.scenario.mjs'
 
+export const everyFewHours = 'an extra that nobody depends on for hours'
+
 const REAL = process.env.REAL_SPEECH
 
 const STAND_IN = `

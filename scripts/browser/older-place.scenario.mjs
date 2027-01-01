@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'where the view stands: nothing gets lost'
+
 export const run = async ({page, context, gate, app, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Old times', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {menuOf, openRoom, until, pressLong} from './fixture.mjs'
 
+export const everyFewHours = 'the focus and a phone’s keyboard: who is mentioned (Composer.test.tsx), what of others’ formatting may show (Formatted.test.tsx) and the warning before hidden words show (messageActions.fuzz.test.tsx) have fast tests'
+
 export const run = async ({context, page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
   await bob.setDisplayName('Bob Stone')
   await page.goto(app)

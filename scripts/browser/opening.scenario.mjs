@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {hold, openRoom, plainText, receiptsIn, sendInThread, sendVoice, until} from './fixture.mjs'
 
+export const everyFewHours = 'where a chat opens has random tests (opening.fuzz.test.tsx)'
+
 const PICTURES = 8
 
 export const run = async ({page, app, gate, browserName, context, homeserver, alice, bob, signIn, unlock, step, shot}) => {
