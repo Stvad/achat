@@ -119,6 +119,7 @@ const open = async (hash = '', before = () => {}) => {
   location.hash = hash
   vi.resetModules() // As after closing the app: storage survives, what's in memory doesn't.
   const {App} = await import('./App')
+  dispatchEvent(new Event('wheel')) // somebody is there from the beginning
   before()
   await act(async () => root.render(<App callback={null} />))
   await vi.waitFor(async () => {
