@@ -97,6 +97,8 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
     info: {w: 1600, h: 1200, size: wide.length, mimetype: 'image/jpeg', 'xyz.amorgan.blurhash': 'LEHV6nWB2yk8pyo0adR*.7kCMdnj'}})
   const theirs = pictures.nth(2)
   await theirs.waitFor()
+  // Quicker than its key, it's opened with the one from the backup, which doesn't say for sure who wrote it. The sign for that has a line of its own.
+  await theirs.locator('xpath=ancestor::*[@data-event][1]').getByRole('button', {name: 'About this message'}).waitFor({state: 'detached'})
   const before = await theirs.boundingBox()
   assert.equal(await theirs.locator('img').count(), 0)
   assert.ok(Math.abs(before.width / before.height - 4 / 3) < 0.02)
