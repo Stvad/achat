@@ -82,8 +82,7 @@ it('goes on by itself, says how far it is each time that it’s asked, and what 
 
 it('ends a part that takes too long, whatever it does about that, and goes on with the next', () => {
   const {ask, calls, round} = prepare({hangs: `${TEST} webkit`})
-  // Three seconds: a Mac looks at a new program before it runs it for the first time, and the stand-ins are new.
-  expect(ask(0.2, '--limit', '0.05'), 'before it would have ended by itself').toMatchObject({last: 'round: FAIL', says: expect.stringContaining('Parts that ended before they were through: 1.')})
+  expect(ask(0.2, '--limit', '0.01'), 'before it would have ended by itself').toMatchObject({last: 'round: FAIL', says: expect.stringContaining('Parts that ended before they were through: 1.')})
   expect(calls().at(-1)).toMatch(/LATE$/)
   expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toMatchObject([{name: 'Browser round'}])
 })
