@@ -91,7 +91,7 @@ document.addEventListener('visibilitychange', () => {
 noteOnceDrawn()
 
 /** For what somebody follows without touching anything, such as a video: says whether it goes on. Then they don't go by themselves, only by
- *  leaving achat. */
+ *  leaving achat. Not for what's only heard: whoever listens needn't look. */
 export const createStay = () => {
   const stay = Symbol()
   return (isOn: boolean) => {
