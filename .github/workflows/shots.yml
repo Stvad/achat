@@ -13,18 +13,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        code: [main, branch]
+        code: [webkit, chromium]
         late: ['', '1']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - if: matrix.code == 'main'
-        run: git checkout ae45f8db5 -- src scripts package.json pnpm-lock.yaml vite.config.ts
       - uses: ./.github/actions/setup
         with:
-          browser: webkit
+          browser: ${{ matrix.code }}
       - run: pnpm build
       - run: |
           [ -n "${{ matrix.late }}" ] && export LATE=1
-          node scripts/browser-test.mjs webkit --only threads --times 16
+          node scripts/browser-test.mjs ${{ matrix.code }} --only threads --times 16
