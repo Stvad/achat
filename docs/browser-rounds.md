@@ -28,7 +28,7 @@ Such a scenario still runs for a change that may touch what it's about (`scripts
 
 - **its own file, and what that uses,**
 - **a file of achat's in which it runs something that at most three of the usual scenarios run,** down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). Now and then the browser says only that a function ran, in `sw.js` nearly always. Then every scenario counts that ran it, and none of the usual ones is taken to have noticed. The index of a folder counts for all that the folder does. A file of which no scenario called anything needs none of them, unless it does something by itself or has a constant for others. That goes by the file as it was recorded: what a change adds to it at the top, and runs at once, isn't noticed.
-- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs`, for any stylesheet, the packages and the engine, for a file that's newer than the record or of which it isn't sure, and if nobody said since when, or the record is older than three weeks.
+- **In any doubt all run:** for what all tests are made of, such as `fixture.mjs` (but not `times.json`, which only spreads them over the machines), for any stylesheet, the packages and the engine, for a file that's newer than the record or of which it isn't sure, and if nobody said since when, or the record is older than three weeks.
 
 "Changed" means since the commit that a check compares with, which it names at the end of its title. A deploy counts on a check only if that commit is live by then (`scripts/already-checked.mjs`): what's only on `main` may have failed.
 

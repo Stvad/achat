@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {expect, it} from 'vitest'
+import {partOf} from './browser/parts.mjs'
 import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 
 const NOW = Date.parse('2027-01-10')
@@ -22,6 +23,12 @@ it('runs what a change touches: the scenario itself, what it’s made of, and th
 
 it('runs none for what isn’t part of the app that these tests open', () => {
   expect(whichRun(['docs/vision.md', 'AGENTS.md', 'worker/push.ts', 'scripts/merge.mjs', 'scripts/browser/core.scenario.mjs', 'engine-tests/pins.test.ts', 'src/app/keepPlace.test.tsx', 'src/app/x.fuzz.test.ts', 'eslint.config.js', '.github/workflows/fuzz-nightly.yml'])).toEqual([])
+})
+
+it('runs none for the times by which they’re spread over the machines, but what else changed with them', () => {
+  expect(whichRun(['scripts/browser/times.json'])).toEqual([])
+  expect(whichRun(['scripts/browser/times.json', 'src/app/keepPlace.ts'])).toEqual(['place'])
+  expect(whichRun(['scripts/browser/times.json', 'scripts/browser/fixture.mjs'])).toEqual(ALL)
 })
 
 it('runs all of them in any doubt', () => {
@@ -54,4 +61,11 @@ it('finds what a file is made of by the files it names', () => {
     'scripts/browser/b.mjs': "import './a.scenario.mjs'", 'scripts/browser/c.mjs': '', 'src/x.ts': '', 'scripts/browser/clip.webm': "'./other.mjs'", 'scripts/browser/other.mjs': '',
   }
   expect([...usedBy('scripts/browser/a.scenario.mjs', path => files[path] ?? null)].sort()).toEqual(['scripts/browser/a.scenario.mjs', 'scripts/browser/b.mjs', 'scripts/browser/c.mjs', 'scripts/browser/clip.webm', 'src/x.ts'])
+})
+
+it.each([['none', {}], ['wrong ones', {chromium: {a: -5, b: 'x', c: null, gone: 1e9}, webkit: {d: 0}}], ['right ones', {chromium: {a: 9, b: 2, c: 3, d: 4}, webkit: {a: 5, b: 50, c: 1, d: 7}}]])('has each scenario on exactly one machine with %s of the times', (_, times) => {
+  const jobs = ['a', 'b', 'c', 'd'].flatMap(scenario => ['chromium', 'webkit'].map(browserName => ({browserName, scenario})))
+  const all = ['1/3', '2/3', '3/3'].flatMap(part => partOf(jobs, part, times))
+  const names = list => list.map(({browserName, scenario}) => `${browserName} ${scenario}`).sort()
+  expect(names(all)).toEqual(names(jobs))
 })
