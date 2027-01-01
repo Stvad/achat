@@ -77,7 +77,10 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     setLost(null)
   }
   const drawBackTo = (id: string) => void drawnBackTo.push(id)
-  const doubt = () => { gaveUp++ }
+  const doubt = () => {
+    gaveUp++
+    return false
+  }
   const Room = ({places, drawn, jumping, elsewhere}: {places: number; drawn: boolean; jumping: boolean; elsewhere: number}) => {
     const scroller = useRef<HTMLDivElement>(null)
     const [place, setPlace] = useState<Place | null>(null)

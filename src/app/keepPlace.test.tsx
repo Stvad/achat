@@ -12,7 +12,7 @@ const loadBackTo = vi.fn(() => search.promise)
 const chat = {history: {loadBackTo: () => loadBackTo(), isHeldUp: () => isHeldUp}}
 vi.mock('./context', () => ({useChat: () => chat, useChatData: (read: (from: typeof chat) => unknown) => read(chat)}))
 
-const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn()]
+const [goTo, drawBackTo, doubt] = [vi.fn(), vi.fn(), vi.fn(() => wasAtEnd)]
 let lost: Place | null
 /** The view has gone elsewhere, and `lost` is from before that. */
 let hasGone: boolean

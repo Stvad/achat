@@ -21,7 +21,7 @@ export const LATE_MS = 10_000
  */
 export const useKeepPlace = (roomId: string, scroller: Scroller, messages: readonly Message[],
   {lost, isLost, isStopped, atBottom, goTo, goToBottom, goOn}: Pick<ReturnType<typeof useSteadyScroll>, 'lost' | 'isLost' | 'isStopped' | 'atBottom' | 'goTo' | 'goToBottom' | 'goOn'>,
-  {late, setLate, drawBackTo, doubt, jumping}: {late: Place | null; setLate: Dispatch<SetStateAction<Place | null>>; drawBackTo: (id: string) => void; doubt: () => void; jumping: boolean}) => {
+  {late, setLate, drawBackTo, doubt, jumping}: {late: Place | null; setLate: Dispatch<SetStateAction<Place | null>>; drawBackTo: (id: string) => void; doubt: () => boolean; jumping: boolean}) => {
   const chat = useChat()
   const [found, setFound] = useState<{place: Place; id: string | null} | null>(null)
   const place = late ?? lost
@@ -54,8 +54,8 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
     if (!lost || late) return
     const showNewest = () => {
       if (!isLost()) return
-      setLate(touched.current || isStopped() ? null : lost) // who was at the end goes on to what they missed (`useOpening`)
-      doubt()
+      const goesElsewhere = doubt()
+      setLate(touched.current || goesElsewhere ? null : lost)
       goToBottom()
     }
     if (isMissing || isHeldUp) return showNewest()
@@ -64,7 +64,7 @@ export const useKeepPlace = (roomId: string, scroller: Scroller, messages: reado
     if (id) return afterTaps(() => Math.max(left(), LANDING_MS), showNewest)
     const timer = setTimeout(showNewest, left())
     return () => clearTimeout(timer)
-  }, [lost, late, isLost, isStopped, id, isMissing, isHeldUp, doubt, goToBottom, setLate])
+  }, [lost, late, isLost, id, isMissing, isHeldUp, doubt, goToBottom, setLate])
 
   useEffect(() => {
     if (!late) return

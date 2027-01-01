@@ -289,10 +289,11 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
      *  somebody who has done something: otherwise the view may just be passing. */
     counts: sure && !marked && (absence !== null || (behind ? view === 'theirs' : !isBehind)),
     showing, unreadFrom, line, isCurrent, search, marks, ahead: view === 'ahead', sure: sure && !marked && !behind && !isBehind && !isAway,
-    /** Who was at the end before they were away can still go to the first message they missed. */
-    doubt: useCallback(() => {
-      const wasAtEnd = isStopped()
-      setOpening(now => ({...now, ...(now.absence && wasAtEnd ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
+    /** Who was at the end before they were away can still go to the first message they missed. Says whether that's so. */
+    doubt: useCallback((): boolean => {
+      const goesOn = latest.current.wasAway && isStopped()
+      setOpening(now => ({...now, ...(goesOn ? {showing: true} : {...DONE, absence: now.absence}), sure: false}))
+      return goesOn
     }, [isStopped]),
     vouch,
     /** `isTheirDoing`: whether the person has just done it themselves. Says whether they’re done with all that’s there. */
