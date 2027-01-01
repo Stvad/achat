@@ -12,7 +12,7 @@
 `pnpm test:engine [name]` runs `engine-tests/`: achat's chat layer (`src/chat`), what runs extensions, and its worker with the engine, both unchanged, against a real homeserver, with Bob's app on the other side. Most take one to three seconds.
 
 - Requests reach the homeserver through a file, not over the network (`homeserver.ts`), and any other server is refused at once.
-- Eight files run at once, and a process goes on with the next one. What a file leaves running or changes for all (a clock, `console`, a global) would reach others, so each test puts back what it changed.
+- Eight files run at once, and a process goes on with the next one. Vitest takes spies off in between. Anything else that a file changes for all, such as a global, it has to put back itself.
 - There are two homeservers, and each process keeps to one (`homeserver.ts`). They don't wait for the disk.
 - The engine is compiled once in each process, and each device makes its own from that (`world.ts`).
 - A file takes as long as its tests one after the other, so one over about 20 seconds holds up its machine: put them in two. One that's short but waits long goes into the list in `spread.ts`, so that it begins early.
