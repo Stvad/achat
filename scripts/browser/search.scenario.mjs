@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict'
 import {encryption, indexFilesWith, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
 
-export const failsLate = 'https://github.com/Stvad/achat/issues/881'
 export const everyFewHours = 'that signing out erases the index is in `core`, and that a hidden photo isn’t named has fast tests (search.test.ts)'
 
 export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
