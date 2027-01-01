@@ -15,7 +15,7 @@ const DOES: Record<string, string> = {'remove-caption': 'Remove text', delete: '
 
 it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing after a No', async ({id, run}) => {
   const did = vi.fn(async () => {})
-  const chat = standIn({changes: {setCaption: did, canDelete: () => true, delete: did}, outbox: {drop: did, refusedText: () => null}})
+  const chat = standIn({changes: {canCaption: () => true, setCaption: did, canDelete: () => true, delete: did}, outbox: {drop: did, refusedText: () => null}})
   const at = {message: {mine: true, status: 'failed', body: 'Hello'} as Message, chat} as Place<'message'>
   await answering('Cancel', () => run(at))
   expect(did).not.toHaveBeenCalled()
@@ -26,7 +26,7 @@ it.each(all.map(({id, run}) => ({id, run})))('$id asks first, and does nothing a
 it('takes only the text away from a message with a file, never the message', async () => {
   const [setCaption, others] = [vi.fn(async () => {}), vi.fn(async () => {})]
   const message = {id: 'voice', mine: true, status: 'sent', caption: 'Hey'} as Message
-  const chat = standIn({changes: {setCaption, delete: others}, outbox: {drop: others, refusedText: () => null}})
+  const chat = standIn({changes: {canCaption: () => true, setCaption, delete: others}, outbox: {drop: others, refusedText: () => null}})
   await answering('Remove text', () => all.find(({id}) => id === 'remove-caption')!.run({message, chat} as Place<'message'>))
   expect(setCaption).toHaveBeenCalledExactlyOnceWith(message, null)
   expect(others).not.toHaveBeenCalled()

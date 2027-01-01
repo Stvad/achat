@@ -1,9 +1,10 @@
-import {useId, type MouseEvent} from 'react'
+import {useId, useState, type MouseEvent} from 'react'
 import {flushSync} from 'react-dom'
 import {createRoot} from 'react-dom/client'
-import {dropSecondTap, useSettled} from './settled'
+import {dropSecondTap, settle, useSettled} from './settled'
 import {Sheet} from './Sheet'
 import {wakeTextBox} from './shortcuts/focus'
+import {useLasting} from './useLasting'
 import './Question.css'
 
 export interface Question {
@@ -25,7 +26,7 @@ export type Answer = 'yes' | 'no' | null
 const focusFirst = (button: HTMLButtonElement | null) => button?.setAttribute('autofocus', '')
 
 /** The two buttons below a question in a sheet. Enter does what can be undone, and nothing else. */
-export const Answers = ({yes, no = 'Cancel', isForGood = false, onAnswer}: Pick<Question, 'yes' | 'no' | 'isForGood'> & {onAnswer: (answer: 'yes' | 'no') => void}) => {
+export const Answers = ({yes, no = 'Cancel', isForGood = false, isSure = false, onAnswer}: Pick<Question, 'yes' | 'no' | 'isForGood'> & {/** They've said yes, and it isn't done yet. */ isSure?: boolean; onAnswer: (answer: 'yes' | 'no') => void}) => {
   const press = (answer: 'yes' | 'no') => (event: MouseEvent) => {
     dropSecondTap(event)
     onAnswer(answer)
@@ -33,16 +34,20 @@ export const Answers = ({yes, no = 'Cancel', isForGood = false, onAnswer}: Pick<
   return (
     <div className="answers to-question">
       <button className="secondary" ref={isForGood ? focusFirst : undefined} onClick={press('no')}>{no}</button>
-      <button className={isForGood ? 'primary destructive' : 'primary'} ref={isForGood ? undefined : focusFirst} onClick={press('yes')}>{yes}</button>
+      <button className={isForGood ? 'primary destructive' : 'primary'} ref={isForGood ? undefined : focusFirst} disabled={isSure} onClick={press('yes')}>{yes}</button>
     </div>
   )
 }
 
-const Asked = ({question: {title, id, about, ...buttons}, hasChanged, onAnswer}: {question: Question; hasChanged: boolean; onAnswer: (answer: Answer) => void}) => {
+/** So that something quick doesn't flicker. */
+const PATIENCE_MS = 500
+const Asked = ({question: {title, id, about, yes, ...buttons}, hasChanged, onYes, onNo}: {question: Question; hasChanged: boolean; onYes: () => void; onNo: (answer: 'no' | null) => void}) => {
   const described = useId()
   const settled = useSettled<HTMLDivElement>()
+  const [isSure, setSure] = useState(false)
+  const isSlow = useLasting(isSure, PATIENCE_MS)
   return (
-    <Sheet label={title} describedBy={described} onClose={() => onAnswer(null)}>{() => (
+    <Sheet label={title} describedBy={described} onClose={() => onNo(null)}>{() => (
       <div className="question" {...settled}>
         <h3>{title}</h3>
         <div id={described}>
@@ -50,40 +55,47 @@ const Asked = ({question: {title, id, about, ...buttons}, hasChanged, onAnswer}:
           {hasChanged && <p>Something has changed since you were asked.</p>}
           {about?.map(text => text && <p key={text}>{text}</p>)}
         </div>
-        <Answers {...buttons} onAnswer={onAnswer} />
+        <Answers {...buttons} yes={isSlow ? 'One moment…' : yes} isSure={isSure} onAnswer={answer => {
+          if (answer === 'no') return onNo(answer)
+          setSure(true)
+          onYes()
+        }} />
       </div>
     )}</Sheet>
   )
 }
 
-/** What closes each one that's open, by what it says. */
-const open = new Map<string, () => void>()
-/** Whoever asked is gone, such as with a new sign-in. */
-export const callOffQuestions = () => open.forEach(callOff => callOff())
+/** What's asked at the moment. */
+const open = new Set<string>()
 
-/** In a root of its own, because whoever asks can be anywhere, also outside of any component. Once they're no longer `at` that address, it closes. */
-export const showQuestion = (question: Question, {hasChanged, at, signal}: {hasChanged: boolean; at: string; signal?: AbortSignal}) => new Promise<Answer>(resolve => {
+/** In a root of its own, because whoever asks can be anywhere, also outside of any component. After a yes it waits for `again`, which says what would be asked
+ *  by now, and gives that as well. Until then, closing it is still a no. It closes by itself with `signal`, and once `isHere` says that somebody is elsewhere. */
+export const showQuestion = <Now,>(question: Question, {hasChanged, isHere, signal, again}: {hasChanged: boolean; isHere: () => boolean; signal: AbortSignal; again: () => Promise<Now>}) => new Promise<{answer: 'yes'; now: Now} | {answer: 'no' | null}>((resolve, reject) => {
   const words = JSON.stringify(question)
-  if (open.has(words)) return resolve(null)
+  if (open.has(words)) return resolve({answer: null})
   const place = document.body.appendChild(document.createElement('div'))
   const root = createRoot(place)
-  const answer = (given: Answer) => {
+  /** Only the first counts. */
+  const close = (tell: () => void) => {
     if (!open.delete(words)) return
     removeEventListener('hashchange', onMove)
-    signal?.removeEventListener('abort', callOff)
+    signal.removeEventListener('abort', callOff)
     place.querySelector('dialog')?.close() // first, because nothing under it can take the focus while it's open
-    resolve(given)
+    tell()
     queueMicrotask(() => { // not in the middle of drawing, which can be what calls it off
       root.unmount()
       place.remove()
       if (document.activeElement instanceof HTMLTextAreaElement) wakeTextBox()
     })
   }
-  const callOff = () => answer(null)
-  const onMove = () => { if (location.hash !== at) callOff() }
-  open.set(words, callOff)
+  const callOff = () => close(() => {
+    resolve({answer: null})
+    settle([...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body) // or a tap on its way to an answer would hit what lies there
+  })
+  const onMove = () => { if (!isHere()) callOff() }
+  open.add(words)
   addEventListener('hashchange', onMove)
-  signal?.addEventListener('abort', callOff)
-  flushSync(() => root.render(<Asked question={question} hasChanged={hasChanged} onAnswer={answer} />)) // or a tap could go through to what it lies over
+  signal.addEventListener('abort', callOff)
+  flushSync(() => root.render(<Asked question={question} hasChanged={hasChanged} onNo={answer => close(() => resolve({answer}))}
+    onYes={() => void again().then(now => close(() => resolve({answer: 'yes', now})), error => close(() => reject(error)))} />)) // or a tap could go through to what it lies over
 })
-

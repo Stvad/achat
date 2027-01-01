@@ -141,7 +141,7 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
     }
     try {
       const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
-      if (isCurrent() && await mayReplace({title: `Take “${plainly(file.name)}” instead?`, yes: 'Take the file'}) && isCurrent()) change(code)
+      if (isCurrent() && await mayReplace({title: `Take “${plainly(file.name)}” instead?`, yes: 'Take the file'})) change(code)
     } catch {
       if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
     }

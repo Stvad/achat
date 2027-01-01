@@ -33,8 +33,9 @@ const wouldBeWithoutAdmin = async (room: RoomSummary, chat: ChatApi): Promise<bo
 const LEAVE = 'leave'
 /** Leaving can't be undone in a private room, so it says what's lost. */
 export const leave = async ({room, chat}: Subjects['room']) => {
+  let isLastAdmin = false
   const question = async () => {
-    const isLastAdmin = await wouldBeWithoutAdmin(room, chat).catch(() => false)
+    isLastAdmin = await wouldBeWithoutAdmin(room, chat).catch(() => isLastAdmin) // without a connection, what was known before
     const warning = isLastAdmin && 'You’re the only one here who can give people roles, and after you leave nobody can, for good. To avoid that, make someone else an admin first.'
     return room.direct
       ? {title: `Remove the chat “${room.name}”?`, about: [warning, 'You leave it, so you won’t get what’s written there any more, and may not be able to read it again.', 'Whoever else is in it keeps it, and sees that you left.'], yes: 'Remove chat', isForGood: true}

@@ -12,6 +12,6 @@ export const captionsFeature = [
   }),
   composerModesFacet.of({id: 'edit-caption', send: (text, message, chat) => chat.changes.setCaption(message, text)}),
   actionsFacet.of({about: 'message', id: 'remove-caption', label: 'Remove text', destructive: true, applies, run: async ({message, chat}) => {
-    if (await ask({title: 'Remove this text for everyone?', about: ['The file itself stays.'], yes: 'Remove text', isForGood: true})) await chat.changes.setCaption(message, null)
+    if (await ask(() => (chat.changes.canCaption(message) ? {title: 'Remove this text for everyone?', about: ['The file itself stays.'], yes: 'Remove text', isForGood: true} : null))) await chat.changes.setCaption(message, null)
   }}),
 ]

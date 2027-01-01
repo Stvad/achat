@@ -104,7 +104,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   }
   const makeOwn = () => {
     const {writtenBy, writer, encrypted, trustIssue} = shown!.code
-    void fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!}, here: roomId, insteadOf: {roomId, id: extension.id}})
+    void fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!, isOnlyHere: shown!.isLost}, here: roomId, insteadOf: {roomId, id: extension.id}})
   }
   return (
     <section>

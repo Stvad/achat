@@ -56,4 +56,9 @@ it('leaves unread what came while that was asked', async () => {
   rooms[2] = room('Den', {quietNews: true, lastActivity: 2})
   await answer('Mark as read')
   expect((await running).marked).toEqual([['Cabin'], ['Cabin'], []])
+  const alone = [room('Boat', {unread: 1})]
+  const other = run('mark-all-read', {rooms: alone})
+  await vi.waitFor(() => expect(asked()).toBe('Mark “Boat” as read?'))
+  alone[0] = room('Boat', {unread: 2})
+  await Promise.all([expect(other).rejects.toThrow('it stays unread'), answer('Mark as read')])
 })

@@ -169,11 +169,12 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
 /** For a button. */
 const MOST_IN_BUTTON = 30
 const nameIn = (source: string) => plainly(readClaims(source).name ?? '', MOST_IN_BUTTON)
-/** Whether a person wrote or changed it. Otherwise it's still where it came from, and nothing is lost without it. */
-const isOwnWork = (unsent: Partial<Unsent>) => isWritten(unsent) && unsent.source !== unsent.from?.original
+/** Whether it would be lost: a person wrote or changed it, or it isn't where it came from any more. */
+const isNowhereElse = ({from, ...unsent}: Partial<Unsent>) => isWritten(unsent) && (unsent.source !== from?.original || from?.isOnlyHere === true)
 /** What is lost with code that somebody wrote and hasn't added. */
 const whatWaits = ({source, from}: Pick<Unsent, 'source' | 'from'>) => {
   const name = nameIn(source)
+  if (from && from.original === source) return `${name ? `“${name}”` : 'An extension'} isn’t added yet, and the conversation it’s from has lost its code. It’s gone then.`
   const which = name ? `“${name}”` : from ? 'an extension' : 'code for an extension'
   return `You’ve ${from ? 'changed' : 'written'} ${which} and haven’t added it yet. ${from ? 'Your changes are' : 'What you wrote is'} lost then.`
 }
@@ -199,7 +200,7 @@ export const fillIn = async ({drafts}: Pick<ChatApi, 'drafts'>, own: readonly Ow
   const here = location.hash
   const waiting = now === 'later' ? await inTime(unsent.fetch(PLACE), SOON_MS).then(found => found as Partial<Unsent> | undefined, () => 'unread' as const) : now
   if (location.hash !== here) return
-  if (waiting && (waiting === 'unread' || (isOwnWork(waiting) && waiting.source !== source))) {
+  if (waiting && (waiting === 'unread' || (isNowhereElse(waiting) && waiting.source !== source))) {
     const answer = await mayTakeItsPlace(waiting as Unsent | 'unread', source)
     if (answer === 'no' && waiting !== 'unread') location.hash = screenHref(SCREEN)
     if (answer !== 'yes') return
@@ -217,8 +218,9 @@ interface Unsent {
   rooms: readonly string[] | null
   /** Kept too, or “in one conversation” would turn into everywhere if achat is closed before one is chosen. Older ones don't have it. */
   forWhom?: ForWhom
-  /** Who sent the message that this code is from, and the code as it was there. `isEdited` is by this person, `isMessageChanged` by the sender. */
-  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string; sentAt?: number; isMessageChanged?: boolean}
+  /** Who sent the message that this code is from, and the code as it was there. `isEdited` is by this person, `isMessageChanged` by the sender. `isOnlyHere`
+   *  if it can't be had from there any more. */
+  from?: {name: string; id: string; mine?: boolean; encrypted: boolean; trustIssue: TrustIssue | null; besides?: string | null; isEdited?: boolean; original?: string; isOnlyHere?: boolean; sentAt?: number; isMessageChanged?: boolean}
   /** The one of a conversation that this is made from. With both on, the person would have everything twice there. */
   insteadOf?: {roomId: string; id: string}
   /** The conversation that the person came from. */
@@ -426,7 +428,7 @@ export const OwnExtensions = () => {
   const ask = useAsk()
   const begin = async (started: Unsent) => {
     if (unsent === undefined) return
-    if (unsent && isOwnWork(unsent) && !(await ask({title: 'Begin with other code?', about: [whatWaits(unsent)], yes: 'Begin anew', isForGood: true}))) return
+    if (unsent && isNowhereElse(unsent) && !(await ask({title: 'Begin with other code?', about: [whatWaits(unsent)], yes: 'Begin anew', isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)

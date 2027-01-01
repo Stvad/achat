@@ -1,9 +1,8 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ask, choose, useAsk, type Question} from './ask'
+import {ask, callOffQuestions, choose, useAsk, type Question} from './ask'
 import {answer, asked} from './ask.testing'
-import {callOffQuestions} from './Question'
 import {goInstead} from './route'
 import {HALF_TO_HALF_MS, passTime, stopClock} from './settled.testing'
 import {mayInterrupt} from './stayOpen'
@@ -115,20 +114,80 @@ describe('what changes while it’s open', () => {
     expect(answered).toHaveBeenCalledExactlyOnceWith(false)
   })
 
-  it('isn’t asked at all once they are, but what they said yes to is done', async () => {
-    const texts = [Promise.withResolvers<Question>(), Promise.withResolvers<Question>(), Promise.withResolvers<Question>()]
+  /** The browser tells of a new address only a moment later. */
+  const goTo = (hash: string) => act(async () => {
+    const told = new Promise(resolve => addEventListener('hashchange', resolve, {once: true}))
+    location.hash = hash
+    await told
+  })
+
+  it('isn’t asked at all once they are', async () => {
+    const text = Promise.withResolvers<Question>()
+    const answered = await begin(() => ask(() => text.promise))
+    await goTo('#/')
+    await act(async () => text.resolve(LEAVE))
+    expect([asked(), answered.mock.calls]).toEqual([null, [[false]]])
+  })
+
+  it('stays open where the address has only led on, such as from a message to its room', async () => {
+    await goTo('#/room/!lake/message/%24one')
+    const answered = await begin(() => ask(LEAVE))
+    await act(async () => goInstead('#/room/!lake/around/%24one'))
+    expect([asked() !== null, answered.mock.calls]).toEqual([true, []])
+    await goTo('#/room/!lake')
+    expect([asked(), answered.mock.calls], 'and from there it’s as always').toEqual([null, [[false]]])
+  })
+
+  it('stays open after a yes until it’s sure what that is a yes to, and can be closed until then', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    for (const isClosed of [false, true]) {
+      const again = Promise.withResolvers<Question>()
+      let nth = 0
+      const answered = await begin(() => ask(() => (nth++ ? again.promise : LEAVE)))
+      await answer('Leave')
+      expect([button('Leave').disabled, answered.mock.calls]).toEqual([true, []])
+      await act(async () => vi.advanceTimersByTime(500))
+      expect(button('One moment…').disabled).toBe(true)
+      if (isClosed) await answer('Cancel')
+      await act(async () => again.resolve(LEAVE))
+      expect([sheet(), answered.mock.calls]).toEqual([null, [[!isClosed]]])
+    }
+    vi.useRealTimers()
+  })
+
+  it('says why if that can’t be found out', async () => {
     let nth = 0
-    const next = () => texts[nth++].promise
-    const first = await begin(() => ask(next))
-    location.hash = '#/'
-    await act(async () => texts[0].resolve(LEAVE))
-    expect([asked(), first.mock.calls]).toEqual([null, [[false]]])
-    const second = await begin(() => ask(next))
-    await act(async () => texts[1].resolve(LEAVE))
+    const answered = await begin(() => ask(async () => {
+      if (nth++) throw new Error('No connection')
+      return LEAVE
+    }))
     await answer('Leave')
-    location.hash = '#/room/!other'
-    await act(async () => texts[2].resolve(LEAVE))
-    expect(second).toHaveBeenCalledExactlyOnceWith(true)
+    expect([sheet(), answered.mock.calls]).toEqual([null, [[new Error('No connection')]]])
+  })
+
+  it('takes no taps where it was for a moment if it closes by itself', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    await begin(() => ask(LEAVE))
+    await act(async () => callOffQuestions())
+    expect(document.body.hasAttribute('data-settling')).toBe(true)
+    await act(async () => vi.advanceTimersByTime(500))
+    expect(document.body.hasAttribute('data-settling')).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('ends with the login also while it’s put together, before it’s asked and after a yes', async () => {
+    for (const when of ['before', 'after']) {
+      const [first, second] = [Promise.withResolvers<Question>(), Promise.withResolvers<Question>()]
+      const texts = [first, second]
+      const answered = await begin(() => ask(() => texts.shift()!.promise))
+      if (when === 'after') {
+        await act(async () => first.resolve(LEAVE))
+        await answer('Leave')
+      }
+      await act(async () => callOffQuestions())
+      await act(async () => { first.resolve(LEAVE); second.resolve(LEAVE) })
+      expect([asked(), answered.mock.calls], when).toEqual([null, [[false]]])
+    }
   })
 
   it('goes with what asked, and with the person who was signed in', async () => {

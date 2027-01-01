@@ -400,6 +400,13 @@ describe('opening code from a message while other code waits', () => {
     expect([waits(), location.hash.startsWith('#/screen/extensions/')]).toEqual([COLOURS, true])
   })
 
+  it('asks also if it’s as it came, but can’t be had from there any more', async () => {
+    await fillIn(makeChat(), extensions.own.list(), {source: CODE, from: {...FROM, isOnlyHere: true}})
+    location.hash = roomHref('!a:x')
+    expect((await answering('Go on with Quiet', () => openColours())).question).toBe('Open “Colours” instead of “Quiet”?\n“Quiet” isn’t added yet, and the conversation it’s from has lost its code. It’s gone then.')
+    expect(waits()).toBe(CODE)
+  })
+
   it.each([
     ['the same name', `${CODE}\n// mine`, `${CODE}\n// newer`, 'Open this “Quiet” instead of yours?'],
     ['no name', 'let x', 'let y', 'Open this instead of yours?'],
@@ -424,6 +431,15 @@ describe('opening code from a message while other code waits', () => {
     expect([asked(), waits()]).toEqual([null, COLOURS])
     await openColours(long)
     await close()
+    let read!: () => void
+    vi.spyOn(drafts.files, 'all').mockReturnValueOnce(new Promise(resolve => { read = () => resolve([]) }))
+    const opening = openColours()
+    location.hash = '#/'
+    read()
+    await opening
+    expect([asked(), location.hash], 'they’ve gone elsewhere meanwhile').toEqual([null, '#/'])
+    expect(drafts.saved('extension').get('own'), 'and nothing took its place').toHaveProperty('long')
+    location.hash = roomHref('!a:x')
     vi.spyOn(drafts.files, 'all').mockRejectedValueOnce(new Error('The storage doesn’t answer.'))
     expect((await answering('Cancel', () => openColours())).question).toMatch(/^Open “Colours” instead of the code that waits\?\n.*can’t read it/)
     expect(location.hash).toBe(roomHref('!a:x'))

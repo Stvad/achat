@@ -16,7 +16,7 @@ import {settingsHref} from './route'
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>, showQuestion: (async () => null) as (question: Question, at: {signal?: AbortSignal}) => Promise<Answer>}))
+const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>, showQuestion: (async () => ({answer: null})) as (question: Question, at: {signal: AbortSignal; again: () => Promise<unknown>}) => Promise<{answer: Answer; now?: unknown}>}))
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget(), forgetKept: async () => {}, lookAtKept: async () => ({match: async () => undefined})}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
@@ -25,7 +25,8 @@ vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}}}),
 }))
 vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}, unsentHere: {now: () => outside.unsent, subscribe: () => () => {}}}))
-vi.mock('./Question', () => ({showQuestion: (...given: Parameters<typeof outside.showQuestion>) => outside.showQuestion(...given), callOffQuestions: () => {}, Answers: () => null}))
+vi.mock('./Question', () => ({showQuestion: (...given: Parameters<typeof outside.showQuestion>) => outside.showQuestion(...given), Answers: () => null}))
+vi.mock('./ask', async original => ({...await original<object>(), callOffQuestions: () => {}})) // all tabs are one page here, and the end of a login is only that of its own
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
@@ -142,14 +143,19 @@ class World {
     // Each tab has its own.
     const staying: Page[] = []
     // The answer takes time, and meanwhile anything can happen.
-    outside.showQuestion = ({title, about = []}, {signal}) => new Promise(resolve => {
+    outside.showQuestion = ({title, about = []}, {signal, again}) => new Promise(resolve => {
       const page = this.browser.current!
       this.questions++
-      signal?.addEventListener('abort', () => resolve(null))
+      this.confirmed.delete(page) // it asks anew
+      signal.addEventListener('abort', () => {
+        this.confirmed.delete(page)
+        resolve({answer: null})
+      })
       this.browser.later(page, () => {
-        if (signal?.aborted) return
-        if (this.agrees) this.confirmed.set(page, {question: [title, ...about].join(' '), login: this.loginIn(page)})
-        resolve(this.agrees ? 'yes' : 'no')
+        if (signal.aborted) return
+        if (!this.agrees) return resolve({answer: 'no'})
+        this.confirmed.set(page, {question: [title, ...about].join(' '), login: this.loginIn(page)})
+        void again().then(now => signal.aborted || resolve({answer: 'yes', now}))
       })
     })
     outside.stayOpen = () => {

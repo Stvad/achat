@@ -22,7 +22,9 @@ export const roomMarksFeature = [
         const now = chat.room(id)
         return now?.unread === unread && now.lastActivity === lastActivity
       }
-      await Promise.all(unread.filter(isAsBefore).map(room => markAllRead(room.id, chat)))
+      const seen = unread.filter(isAsBefore)
+      if (!seen.length) throw new Error('Something new came meanwhile, so it stays unread.')
+      await Promise.all(seen.map(room => markAllRead(room.id, chat)))
     },
   }),
   roomFiltersFacet.of({
