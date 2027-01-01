@@ -37,7 +37,7 @@ export const createDevice = (bundles: Bundles) => {
     }
   }
   /** How many of the next ones don't load, as when the connection goes. */
-  const searchWorkers = {failing: 0}
+  const searchWorkers = {failing: 0, areSilent: false}
   /** Ends what's under way when the connection goes. */
   let connection: AbortController | null = new AbortController()
   const network = {
@@ -216,7 +216,8 @@ export const createDevice = (bundles: Bundles) => {
     if (isForSearch && searchWorkers.failing > 0) {
       searchWorkers.failing--
       setImmediate(() => outside.onerror?.({message: 'It doesn’t load', preventDefault: () => {}}))
-    } else inside.run(isForSearch ? bundles.searchWorker : bundles.worker)
+    } else if (isForSearch && searchWorkers.areSilent) inside.world.onmessage = () => {}
+    else inside.run(isForSearch ? bundles.searchWorker : bundles.worker)
     return outside
   }
 
