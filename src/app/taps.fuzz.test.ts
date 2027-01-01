@@ -23,7 +23,8 @@ fuzz('follows each tap once, and ends with the last one it heard of, wherever it
     fc.record({act: fc.constantFrom('hide' as const, 'show' as const)}),
   ), {maxLength: 12}),
   (from, steps) => {
-    let [frames, visibilityState, now]: [(() => void)[], string, number] = [[], 'visible', 1000]
+    const frames: (() => void)[] = []
+    let [visibilityState, now] = ['visible', 1000]
     const worker = new EventTarget()
     vi.stubGlobal('navigator', {serviceWorker: worker})
     vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame))
