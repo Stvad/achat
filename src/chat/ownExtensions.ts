@@ -90,7 +90,7 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
     update: saved.update,
     load: async (from, following) => {
       const kept = await entry(from)
-      if (!kept) throw new Error('Its code hasn’t arrived on this device yet.')
+      if (!kept) throw new Error('This device doesn’t have its code yet.')
       return kept.file ? files.load(kept.file, following) : kept.source
     },
     isKept: async from => {

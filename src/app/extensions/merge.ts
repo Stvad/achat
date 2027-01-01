@@ -28,7 +28,7 @@ export const askedAgain = ({asks = {}}: Pick<OwnExtension, 'asks'>, device: stri
 type Came = NonNullable<OwnExtension['came']>
 /** One that they've been told of. */
 export const asTold = ({version, nth}: Came[number]): Came[number] => ({version, eventId: '', nth, told: true, hash: '', by: '', name: ''})
-/** So many are kept, and those that are still news to one of the two, or “All right” would never get there. A device that hears of an
+/** So many are kept, and those that are still news to one of the two, or “OK” would never get there. A device that hears of an
  *  older one only later tells it once more. */
 const MOST_TOLD = 20
 /** All that either knows of. Told on one is told on both, and nothing else takes one away. */

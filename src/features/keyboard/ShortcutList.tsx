@@ -52,7 +52,7 @@ export const ShortcutList = () => {
         return <Group key={title} title={title} shortcuts={first} />
       })}
       {/* Those can call themselves anything, so they don't stand among achat's own. */}
-      <Group title="From extensions of this conversation" shortcuts={shortcuts.filter(({ofRoom}) => ofRoom)} />
+      <Group title="From this chat’s extensions" shortcuts={shortcuts.filter(({ofRoom}) => ofRoom)} />
     </div>
   )
 }

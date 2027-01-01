@@ -22,13 +22,13 @@ export const fitsInEvent = (content: unknown): boolean => new TextEncoder().enco
 
 /** What the server has isn't the file that was asked for. */
 export class Another extends Error {
-  constructor() { super('The file isn’t what its message says, so achat doesn’t show it.') }
+  constructor() { super('The file doesn’t match its message, so achat won’t show it.') }
 }
 /** The server will never take it. */
 export class Refused extends Error {}
 /** The server doesn't have the file any more. */
 export class Gone extends Error {
-  constructor() { super('Its code isn’t on the server any more.') }
+  constructor() { super('The server doesn’t have its code any more.') }
 }
 
 /** Null if it can't be one: somebody else wrote it. */
@@ -87,12 +87,12 @@ export const createCodeFiles = (engine: Files) => ({
     checkSize(source)
     const bytes = new TextEncoder().encode(source)
     const about = {hash: await hashOf(bytes), size: bytes.length}
-    const tooLarge = (most?: number | null) => new Refused(`The server takes no file as large as this code${most ? `, which has ${inMB(about.size, Math.ceil)}. Its most is ${inMB(most)}` : ''}.`)
+    const tooLarge = (most?: number | null) => new Refused(`This code is too large for your server${most ? `: ${inMB(about.size, Math.ceil)}. The limit is ${inMB(most)}` : ''}.`)
     const most = await within(LIMIT_MS, engine.rpc.messages.mediaConfig(), 'The server didn’t say how much it takes.').then(({upload_size}) => upload_size, () => null) // it refuses what's too large anyway
     if (most !== null && about.size > most) throw tooLarge(most)
     const upload = (data: Uint8Array<ArrayBuffer>) => engine.putFile(data, toEngine(following, about.size)).catch((error: unknown) => {
       following.signal?.throwIfAborted()
-      throw error instanceof EngineError && error.errcode === 'M_TOO_LARGE' ? tooLarge() : new Error('The code couldn’t be uploaded. Try again in a moment.', {cause: error})
+      throw error instanceof EngineError && error.errcode === 'M_TOO_LARGE' ? tooLarge() : new Error('achat couldn’t upload the code. Try again in a moment.', {cause: error})
     })
     if (!isEncrypted) return {...about, url: await upload(bytes)}
     const {encrypted, secret} = await encrypt(bytes)
@@ -104,7 +104,7 @@ export const createCodeFiles = (engine: Files) => ({
     const bytes = await engine.getFile(file ? file.url : url, size, toEngine(following, size)).catch((error: unknown) => {
       following.signal?.throwIfAborted()
       const code = error instanceof EngineError ? error.code : null
-      throw code === 'media_not_found' ? new Gone() : code === 'too_large' ? new Another() : new Error('Its code couldn’t be fetched. Try again in a moment.', {cause: error})
+      throw code === 'media_not_found' ? new Gone() : code === 'too_large' ? new Another() : new Error('achat couldn’t get its code. Try again in a moment.', {cause: error})
     })
     if (bytes.length !== size) throw new Another()
     try {

@@ -82,8 +82,8 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   const endsMore = own.answers.rooms(id).length > 0 || own.waitingIn(id).length > 0 // which only their page says
   return (
     <p className="extension-version">
-      <span>{WORDS[standing]}{there}{isSame && OFF.includes(state) ? '. It’s off' : isSame && NOT_WORKING.includes(state) ? ', but it doesn’t work' : ''}.</span>
-      {!isSame ? button('Look at this one') : <a className="chip" href={carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN)}>{carried ? 'Its extensions' : 'Your extensions'}</a>}
+      <span>{WORDS[standing]}{there}{isSame && OFF.includes(state) ? '. It’s off' : isSame && NOT_WORKING.includes(state) ? ', but it isn’t working' : ''}.</span>
+      {!isSame ? button('Look at this one') : <a className="chip" href={carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN)}>Open</a>}
       {isSame && !carried && !endsMore && <Back id={id} />}
       {problem}
     </p>

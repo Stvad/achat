@@ -57,11 +57,11 @@ it('gives exactly the code that’s asked for, and none that the server could ha
   expect(await own.load(from)).toBe('code')
   for (const odd of [{...code, state: 'plain' as const}, {...code, content: {source: 'other'}}, {...code, content: null}]) {
     kept.set(place, odd)
-    await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+    await expect(own.load(from)).rejects.toThrow('doesn’t have its code yet')
   }
   kept.set(place, code)
   await own.forget('p1')
-  await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+  await expect(own.load(from)).rejects.toThrow('doesn’t have its code yet')
 })
 
 it('leaves out entries it can’t make sense of, above all about where they may run', async () => {
@@ -120,7 +120,7 @@ describe('code that’s too long for an entry', () => {
     const own = device()
     expect(await own.load(from)).toBe(LONG)
     expect(await own.isKept(from)).toBe(true)
-    await expect(own.load({...from, hash: 'other'})).rejects.toThrow('hasn’t arrived')
+    await expect(own.load({...from, hash: 'other'})).rejects.toThrow('doesn’t have its code yet')
   })
 
   it('is there or not by the server’s own word, and isn’t fetched to find that out', async () => {
@@ -168,7 +168,7 @@ describe('code that’s too long for an entry', () => {
 
   it('is refused before anything goes out if it’s longer than achat takes', async () => {
     const {device, server, kept} = setUp()
-    await expect(device().save('p1', 'x'.repeat(50_000_001))).rejects.toThrow('This is too long: 50.1 MB, and 50 MB is the most.')
+    await expect(device().save('p1', 'x'.repeat(50_000_001))).rejects.toThrow('This is too large: 50.1 MB. The limit is 50 MB.')
     expect([server.putFile.mock.calls.length, kept.size]).toEqual([0, 0])
   })
 })

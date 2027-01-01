@@ -48,7 +48,7 @@ it('answers only once that was allowed, in the thread, and never a program, an e
   onTestFinished(achat.engine.onEvent(event => { if (event.type === 'notification') told.push(event.notification.event_id) }))
   /** Why something wasn't answered. */
   const refused: string[] = []
-  const [NOT_ALLOWED, BY_PROGRAM, UNSURE] = ['This extension may not answer by itself in this conversation, on this device.', 'This was sent by a program, and those aren’t answered.', 'It isn’t certain who wrote this message, so it isn’t answered.']
+  const [NOT_ALLOWED, BY_PROGRAM, UNSURE] = ['This extension may not reply by itself in this chat, on this device.', 'This was sent by a program, and those aren’t answered.', 'It isn’t certain who wrote this message, so it isn’t answered.']
   const warn = vi.spyOn(console, 'warn').mockImplementation((what: unknown, why: unknown) => { if (what === 'An extension’s answer wasn’t sent') refused.push((why as Error).message) })
   onTestFinished(() => warn.mockRestore())
   await ask('when do you come?')

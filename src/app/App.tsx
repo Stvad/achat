@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react'
 import {forgetCalm} from '@/chat/calm'
 import {forgetDrafts, hasDrafts} from '@/chat/drafts'
 import {forgetEverVerified} from '@/chat/everVerified'
@@ -43,6 +43,7 @@ import {canStillDraw} from './drawing'
 import {forgetExtensions, mayAnyStart} from './extensions/code'
 import {createExtensions, hasRunExtensions} from './extensions/running'
 import {takeBadEnding} from './extensions/watch'
+import {forgetLeftBeside, keepBeside} from './leftBeside'
 import {OldVersionBanner} from './OldVersionBanner'
 import {RecoveryBanner} from './RecoveryBanner'
 import {isOpenedByTap} from './openedByTap'
@@ -83,7 +84,7 @@ const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
 const Broken = () => (
   <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
-    {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
+    {hasRunExtensions() && <a className="chip" href="/?safe">Start without extensions</a>}</p>
 )
 
 /** An extension can hang long after it started, and an installed achat has no address to add `?safe` to. Asked only once this
@@ -93,7 +94,7 @@ const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
   if (!asks) return children
   return (
     <main className="gate">
-      <p>achat was stopped last time while it was open. One of your extensions may have got it stuck.</p>
+      <p>achat was stopped last time while it was open. One of your extensions may have frozen it.</p>
       <a className="chip" href="/?safe">Start without extensions</a>
       <button className="primary" onClick={() => setAsks(false)}>Start as usual</button>
     </main>
@@ -142,6 +143,8 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
   const runtime = useMemo(() => resolveAppRuntimeSync([features, shellShortcuts], {overrides: new Map()}), [])
   const extensions = useMemo(() => createExtensions({runtime, userId: session.user_id}), [runtime, session])
   useEffect(() => extensions.dispose, [extensions])
+  // Before any part of it listens for the width of the window, or what came back would cover a conversation for a moment once that gets narrow.
+  useLayoutEffect(() => keepBeside({chat, layers: extensions.layers, userId: session.user_id}), [chat, extensions, session])
   useEffect(() => {
     const endings = [followBackground(extensions.contributed, chat), extensions.connect(chat), passOnArrivals(extensions.contributed, chat, session.user_id)]
     return () => {
@@ -212,7 +215,7 @@ const RESTART_AGAIN_MS = 10 * 60_000
 /** Forgets what features keep outside the engine's databases. At once: what shows also while achat is closed. */
 const outsideEngine: AlsoForget = {
   atOnce: [forgetNotifications, forgetReminderPushes],
-  atTheEnd: [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetIgnored, forgetInBackground, forgetJoinedLate, forgetLeftRooms, forgetListCopies, forgetMarks, forgetQuickReactions, forgetReached, forgetReactions, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop],
+  atTheEnd: [forgetBecomingDirect, forgetCalm, forgetDefaultReaction, forgetPutOff, forgetDevicesQuiet, forgetDrafts, forgetEverVerified, forgetExtensions, forgetIgnored, forgetInBackground, forgetJoinedLate, forgetLeftBeside, forgetLeftRooms, forgetListCopies, forgetMarks, forgetQuickReactions, forgetReached, forgetReactions, forgetShared, forgetSkinTone, forgetTranscriptions, forgetUnstarted, forgetUploadLimit, forgetUploadNotes, forgetUploadSpeed, forgetWorkshop],
 }
 const ERASING_FAILED = 'Some messages or keys may still be on this device. Close achat everywhere, here too, and open it again, or delete this site’s data in the browser’s settings.'
 const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. Before anybody signs in again, close achat everywhere, here too, and open it again.'

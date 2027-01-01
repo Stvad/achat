@@ -1,6 +1,7 @@
 // Taps on notifications while achat is open: goes where they lead, and tells the service worker (public/sw/tap.js) what came of it. That
 // can't see it from outside. Chrome on Android calls a window visible before Android brings it up, and also if Android never does.
-import {isSomebodyThere, noteOnceDrawn, onceDrawn} from './attendance'
+import {noteOnceDrawn, onceDrawn} from './attendance'
+import {openPlacesNow} from './openPlaces'
 import {goWhereTapped, isWhereTapped, type Tapped} from './route'
 
 /** As in public/sw/tap.js, which goes by it: this page knows the question. */
@@ -9,8 +10,9 @@ const TELLS = 'achat-tells-if-seen'
  *  wakes up, because somebody opened achat by hand. */
 const UNTIL_MS = 20_000
 
-/** `mayGo` if this is the window that the tap was for. `to` is missing if it leads nowhere in particular. */
-interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped }
+/** `mayGo` if this is the window that the tap was for. `to` is missing if it leads nowhere in particular. `saysOpen` for a push instead of a tap: what it's
+ *  about has to be announced, unless it's in a conversation that's open in front of somebody. */
+interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped; saysOpen?: unknown }
 
 /** Whether that conversation is what the page shows. The address alone doesn't say that, such as while achat still starts. */
 const isShown = ({openRoom, inThread}: Tapped) => {
@@ -54,7 +56,9 @@ export const followNotificationTaps = () => {
       if (document.visibilityState === 'visible') {
         if (!hasDrawn) {
           hasDrawn = true
-          if (!isSomebodyThere()) port.postMessage('nobody') // for a push: what it's about has to be announced, though achat is on the screen
+          const open = openPlacesNow()
+          if (!open) port.postMessage('nobody')
+          else if (data.saysOpen === true) port.postMessage({open})
           port.postMessage('drawn')
           const isMissed = mine !== null && typeof to.at === 'number' && !hasFollowed(to)
           if (isMissed || !isWhereTapped(to)) {

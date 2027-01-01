@@ -9,13 +9,13 @@ import {Claim, DangerAsBefore, Named, OFF, Theirs, Whose} from './Shown'
 import {useCodes} from './useCodes'
 
 /** What another version ends, wherever somebody decides about one. */
-export const EndsThen = ({id, rooms = null}: {id: string; rooms?: OwnExtension['rooms']}) => {
+export const EndsThen = ({id, rooms = null, isBack = false}: {id: string; rooms?: OwnExtension['rooms']; /** About going back, and not about the version on the page. */ isBack?: boolean}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const waiting = own.waitingIn(id, rooms)
   return (
     <>
-      {own.answers.rooms(id).length > 0 && <p>The one you have may answer messages by itself. Other code may not, until you allow it again.</p>}
+      {own.answers.rooms(id).length > 0 && <p>The version you have may reply by itself. You’ll have to allow that again {isBack ? 'if you go back' : 'for this one'}.</p>}
       {waiting.length > 0 && <p>“<Theirs text={waiting.map(nameOf).join(', ')} />” has the version that you have now, too. That one is turned off for you with another version, or both would work there.</p>}
     </>
   )
@@ -25,7 +25,7 @@ export const WasThere = ({id, source}: {id: string; source: string}) => {
   const {own} = useExtensions()
   const hash = own.previous(id)?.hash ?? null
   const codes = useCodes(hash === null ? [] : [hash])
-  return isSameCode(codes?.get(hash ?? '') ?? '', source) && <p><b>This is the version that you had before.</b></p>
+  return isSameCode(codes?.get(hash ?? '') ?? '', source) && <p><b>You’ve had this version before.</b></p>
 }
 
 /** Another version of one that the person has, surely from the same person: what changed, and one button. It stays where it is.
@@ -55,24 +55,24 @@ export const Update = ({extension, extension: {id, name, rooms}, source, have, f
   return (
     <section>
       <Named name={name} isNext />
-      <p>{isThere ? 'You have this version.' : 'This takes the place of the version you have, at once and on all of your devices.'}{isOlder && <b> Its message is older than that of the one you have.</b>}</p>
+      <p>{isThere ? 'You have this version.' : 'This takes the place of the version you have, at once and on all of your devices.'}{isOlder && <b> This was sent before the version you have.</b>}</p>
       <WasThere id={id} source={source} />
-      {description && <Claim title="What its author says">{description}</Claim>}
+      {description && <Claim title="What the author says">{description}</Claim>}
       <Whose from={from} />
-      {besides && <Claim title="What else that message says"><Theirs text={besides} /></Claim>}
+      {besides && <Claim title="The rest of the message"><Theirs text={besides} /></Claim>}
       <Where rooms={rooms} />
-      {before?.isChanged && <p><b>You changed the one you have.</b> Your changes aren’t in this version.</p>}
+      {before?.isChanged && <p><b>You’ve changed the version you have yourself.</b> Your changes aren’t in this one, so updating drops them.</p>}
       <EndsThen id={id} />
       <ChangesOrAll before={have} now={source} />
       <div className="choices">
-        <button className="chip" onClick={onChange}>Change the code</button>
+        <button className="chip" onClick={onChange}>Edit the code</button>
         <button className="chip" onClick={onBeside}>Add it as another one</button>
       </div>
       <DangerAsBefore />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onCancel}>{isThere ? 'Close' : 'Cancel'}</button>
-        {!(isThere && !isOff) && <button className="primary" disabled={busy} onClick={onUpdate}>{isThere ? 'Turn on' : `${isOlder ? 'Use this one' : 'Update'}${isOff ? ' and turn on' : ''}`}</button>}
+        {!(isThere && !isOff) && <button className="primary" disabled={busy} onClick={onUpdate}>{isThere ? 'Turn on' : `${isOlder ? 'Use this version' : 'Update'}${isOff ? ' and turn on' : ''}`}</button>}
       </div>
     </section>
   )

@@ -36,7 +36,7 @@ it('has a long one of her own on each of her devices, without a connection too, 
   const there = extend(opened)
   const asked = await soon(() => there.own.asking() ?? Promise.reject(new Error('Nothing is asked')))
   tablet.phone.network.between = async (request, send) => isGone(request) || send(request)
-  await expect(there.own.codeAsked(asked.items[0])).rejects.toThrow('isn’t on the server any more')
+  await expect(there.own.codeAsked(asked.items[0])).rejects.toThrow('doesn’t have its code any more')
   tablet.phone.network.between = null
   expect(await there.own.codeAsked(asked.items[0])).toBe(long('1').source)
   await there.own.accept(asked, new Set([asked.items[0].id]))

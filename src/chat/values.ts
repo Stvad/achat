@@ -84,7 +84,7 @@ export const toContent = (values: Values, me: string): Raw => {
     const text = written(known)
     bytes += lengthOf(JSON.stringify([name, person, text])) + 10
     if (bytes > MOST_BYTES) {
-      if (isMine) throw new Error('Your extensions keep too much in this conversation already.')
+      if (isMine) throw new Error('Your extensions keep too much in this chat already.')
       break
     }
     // Also for a name such as `__proto__`.

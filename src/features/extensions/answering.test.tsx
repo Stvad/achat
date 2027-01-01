@@ -72,29 +72,31 @@ afterEach(async () => {
 })
 
 it('lets one answer by itself only once the person said yes to that conversation, and ends it with one press', async () => {
-  await press('Let it answer by itself…')
-  await until(() => expect(page.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('May it answer by itself?'))
-  expect(page.querySelector('[role=group] h3')!.textContent).toBe('Let “Away” answer by itself in “Lunch”?')
-  expect(page.textContent).toContain('you don’t see an answer before it’s sent')
+  await press('Let it reply by itself…')
+  await until(() => expect(page.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('May it reply by itself?'))
+  expect(page.querySelector('[role=group] h3')!.textContent).toBe('Let “Away” reply by itself in “Lunch”?')
+  expect(page.textContent).toContain('you won’t see a reply before it’s sent')
   await press('Not now')
   expect([isAllowed(), page.querySelector('[role=group]')]).toEqual([[], null])
-  await press('Let it answer by itself…')
+  await press('Let it reply by itself…')
   await press('Allow')
   expect(isAllowed()).toEqual([ROOM])
-  expect(page.textContent).toContain('Answers by itself in Lunch, on this device')
-  expect(button('Let it answer by itself…')).toBeUndefined()
-  await press('Stop this')
+  expect(page.textContent).toContain('Replies by itself in Lunch, on this device')
+  expect(button('Let it reply by itself…')).toBeUndefined()
+  await press('Stop')
   expect(isAllowed()).toEqual([])
 })
 
 it('says before that who can make it answer: many people, or anyone', async () => {
   people = 7
-  await press('Let it answer by itself…')
+  await press('Let it reply by itself…')
   await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(', and that’s 7 people'))
+  expect(page.textContent).toContain('This ends when you turn the extension off, when it gets a new version, or when people can join without an invitation.')
   await press('Not now')
   isOpen = true
-  await press('Let it answer by itself…')
-  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(', and people may be able to come in without an invitation'))
+  await press('Let it reply by itself…')
+  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(', and people may be able to join without an invitation'))
+  expect(page.textContent).toContain('This ends when you turn the extension off or when it gets a new version.')
 })
 
 it('says on an answer that an extension sent it, whose, and by which name', async () => {

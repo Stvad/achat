@@ -48,7 +48,7 @@ it('shows what a room’s extension put on keys, under its own heading, also if 
     <AppProvider chat={standIn({room: () => null})} runtime={runtime} extensions={{layers} as unknown as Extensions}><ShortcutList /></AppProvider>,
   ))
   const inSection = (name: string) => [...page.querySelectorAll(`[aria-label="${name}"] dl > div`)].map(({textContent}) => textContent)
-  expect(inSection('From extensions of this conversation')).toEqual(['TakenCtrl+F', 'Ctrl+O'])
+  expect(inSection('From this chat’s extensions')).toEqual(['TakenCtrl+F', 'Ctrl+O'])
   expect(inSection('Writing').join()).not.toContain('Taken')
   await act(async () => root.unmount())
   location.hash = ''

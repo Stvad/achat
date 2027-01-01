@@ -58,7 +58,7 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   const shown = page.querySelector('pre')!.textContent
   expect(shown).toContain(CODE)
   expect(page.textContent).toContain('This is sent to “Ann”, and nothing else. Everyone there can read it.')
-  await press('Another conversation')
+  await press('Another chat')
   await press('Open')
   expect(page.textContent).toContain('It isn’t encrypted')
   expect(sent).not.toHaveBeenCalled()
@@ -69,7 +69,7 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   expect(decodeURIComponent(location.hash)).toContain('!open:x')
 })
 
-it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is longer than achat takes', `${CODE}\n//${'x'.repeat(50_000_000)}`, 'too long: 50.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+it.each([['isn’t on this device', null, 'doesn’t have its code yet'], ['has no name', 'export default 1', 'no name'], ['is longer than achat takes', `${CODE}\n//${'x'.repeat(50_000_000)}`, 'too large: 50.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
   await show(async () => source)
   await press('Ann')
   expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
@@ -79,15 +79,15 @@ it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', '
 it('sends nothing that nobody has read, for a double tap on a conversation, and picks none for one before', async () => {
   await show(async () => CODE)
   await tap('Ann')
-  expect(button('Another conversation'), 'the sheet has only just opened').toBeUndefined()
+  expect(button('Another chat'), 'the sheet has only just opened').toBeUndefined()
   await press('Ann')
   await clock.pass(150)
   await tap('Send')
   expect(sent).not.toHaveBeenCalled()
-  await press('Another conversation')
+  await press('Another chat')
   await clock.pass(150)
   await tap('Open')
-  expect(button('Another conversation')).toBeUndefined()
+  expect(button('Another chat')).toBeUndefined()
 })
 
 it('leaves alone what lies under “Send” once it’s done, for the second half of a double tap', async () => {
@@ -112,7 +112,7 @@ it('says which of two with the same name it is, that nobody knows whether it’s
   await show(async () => CODE)
   await press('Ann')
   expect(caption()).toBe('This is sent to “Ann (!ann:x)”, and nothing else. achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.')
-  await press('Another conversation')
+  await press('Another chat')
   await press('Odd')
   expect(caption()).toContain('“OddU+202E”')
 })
@@ -148,7 +148,7 @@ it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repe
   await press('Ann')
   const [words, code] = [...page.querySelectorAll('pre')].map(({textContent}) => textContent)
   expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
-  expect(page.textContent).toContain('With this file, 3 lines')
+  expect(page.textContent).toContain('The file that goes along, 3 lines')
   await press('Send')
   expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
   expect(sent).not.toHaveBeenCalled()

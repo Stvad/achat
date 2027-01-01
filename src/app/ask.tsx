@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef} from 'react'
 import {GONE} from './actions'
 import {showQuestion, type Answer, type Question} from './Question'
-import {hasLedOn} from './route'
+import {visitNow} from './route'
 import {stayOpen} from './stayOpen'
 
 export {Answers, type Answer, type Question} from './Question'
@@ -14,11 +14,8 @@ const underWay = new Set<AbortController>()
 /** Once the login has ended, also those that are still being put together. */
 export const callOffQuestions = () => underWay.forEach(each => each.abort())
 const startHere = () => {
-  let at = location.hash
-  return () => {
-    if (hasLedOn(at, location.hash)) at = location.hash
-    return location.hash === at
-  }
+  const visit = visitNow()
+  return () => visitNow() === visit
 }
 /** For where “no” leads somewhere, too. Otherwise it's `ask`. */
 export const choose = async (asking: Asking, ofWhatAsks?: AbortSignal): Promise<Answer> => {

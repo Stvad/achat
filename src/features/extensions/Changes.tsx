@@ -5,7 +5,7 @@ import {Code, inLines, LaterOnly, Theirs} from './Shown'
 import {useChanges} from './useChanges'
 
 const TAGS = {same: 'span', gone: 'del', new: 'ins'} as const
-const SPOKEN = {same: 'Stays:', gone: 'Gone:', new: 'New:'}
+const SPOKEN = {same: 'Unchanged:', gone: 'Removed:', new: 'Added:'}
 /** Each line is a box of its own, so nothing in it can look like another line, or like achat's words between them. */
 const Lines = ({parts}: {parts: readonly Part[]}) => (
   <pre>{parts.map(({kind, lines}, i) => {
@@ -25,21 +25,21 @@ const Pieces = ({pieces, since}: {pieces: readonly Piece[]; since: string}) => {
   const rows = rowsOf(pieces)
   return (
     <figure className="changes">
-      <figcaption>What changed since {since}: {inLines(count(pieces, 'new'))} new, {inLines(count(pieces, 'gone'))} gone{rows > MOST_ON_PAGE && '. Scroll in it to see all of it'}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
-      <Scrolling rows={rows}>{pieces.map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut.toLocaleString('en')} lines stay as they are</p> : <Lines key={i} parts={piece} />))}</Scrolling>
+      <figcaption>What changed since {since}: {inLines(count(pieces, 'new'))} added, {count(pieces, 'gone').toLocaleString('en')} removed{rows > MOST_ON_PAGE && '. Scroll in it to see all of it'}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      <Scrolling rows={rows}>{pieces.map((piece, i) => ('leftOut' in piece ? <p key={i} className="quiet">{piece.leftOut.toLocaleString('en')} lines unchanged</p> : <Lines key={i} parts={piece} />))}</Scrolling>
     </figure>
   )
 }
-const Comparing = () => <p className="quiet" role="status">Looking at what changed…</p>
+const Comparing = () => <p className="quiet" role="status">Comparing…</p>
 
-const MUCH = 'Too much is different for showing only what changed'
+const MUCH = 'Too much is different to compare'
 /** What changed, or all of the code, one press apart. Nobody may say yes before there's something to read, and it mustn't change under their finger. So what
  *  isn't compared yet begins with all of it, and stays so until they press. */
 const Either = ({pieces, since, all}: {pieces: readonly Piece[] | undefined; since: string; all: ReactNode}) => {
   const [isAll, setAll] = useState(pieces === undefined)
   return (
     <>
-      {pieces ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all of its code'}</button></div> : <Comparing />}
+      {pieces ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all the code'}</button></div> : <Comparing />}
       {pieces && !isAll ? <Pieces pieces={pieces} since={since} /> : all}
     </>
   )
@@ -50,7 +50,7 @@ export const Changes = ({before, now, since = NOW, otherwise}: {before: string; 
   const pieces = useChanges(before, now)
   /** It didn't have to be waited for. */
   const [isAtOnce] = useState(pieces !== undefined)
-  if (pieces === null) return <><p>{MUCH} since {since}.</p>{otherwise}</>
+  if (pieces === null) return <><p>{MUCH} with {since}.</p>{otherwise}</>
   if (otherwise && !isAtOnce) return <Either pieces={pieces} since={since} all={otherwise} />
   return pieces ? <Pieces pieces={pieces} since={since} /> : <Comparing />
 }
@@ -58,5 +58,5 @@ export const Changes = ({before, now, since = NOW, otherwise}: {before: string; 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
 export const ChangesOrAll = ({before, now}: {before: string; now: string}) => {
   const pieces = useChanges(before, now)
-  return pieces === null ? <><p>{MUCH}, so here’s all of it.</p><Code source={now} /></> : <Either pieces={pieces} since={NOW} all={<Code source={now} />} />
+  return pieces === null ? <><p>{MUCH}, so here’s all the code.</p><Code source={now} /></> : <Either pieces={pieces} since={NOW} all={<Code source={now} />} />
 }

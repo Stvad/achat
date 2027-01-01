@@ -1,3 +1,4 @@
+import {dayOf, formatDate} from '@/app/dates'
 import type {ExtensionAbout, ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
 import {beginningOf} from '../../../shared/extension'
 
@@ -24,6 +25,13 @@ export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name:
 
 /** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
 export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
+
+/** What to call the version before: by the day of its message, unless that says nothing. The person's own changes have no day, and the one they have can be from the
+ *  same. */
+export const nameOfBefore = (before: From, now: From | undefined, at = Date.now()): string => {
+  if (before?.sentAt === undefined || before.isChanged || (now?.sentAt !== undefined && dayOf(now.sentAt) === dayOf(before.sentAt))) return 'the version you had before'
+  return `the version from ${formatDate(before.sentAt, at)}`
+}
 
 /** The same for one of a conversation, as far as the messages say: whether the writer is verified has to be asked besides. `had` is
  *  the hash of the code that they had on, and `old` the message that it was from. */

@@ -30,7 +30,7 @@ vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({
     subscribe: (listener: () => void) => (chat.listeners.add(listener), () => chat.listeners.delete(listener)),
     version: () => chat.count, ready: () => chat.rooms.length > 0, live: () => chat.live, rooms: () => chat.rooms, dispose: () => {},
-    threads: {settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
+    room: () => null, threads: {in: () => ({messages: () => []}), settled: () => chat.settled, news: (roomId: string) => (roomId === '!a:x' ? Object.entries(chat.threads).map(([threadId, notifying]) => ({threadId, notifying})) : [])},
     drafts: {...createDevice().reopen(), texts: {areKept: () => chat.textsAreKept, subscribe: () => () => {}}}, ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}},
     reading: {sharing: () => ({reading: true, typing: true})}, people: {me: '@me:x'},
     notifications: {
@@ -100,6 +100,7 @@ const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   serviceWorker: {
     ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
     getRegistration: async () => ({getNotifications: async () => shown}),
+    addEventListener: () => {}, removeEventListener: () => {},
   }, ...over,
 })
 const pushManager = {
@@ -565,10 +566,10 @@ describe('without Settings open', () => {
     expect([counts(), told]).toEqual([undefined, []])
     chat.live = true
     await now(5)
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: []}]))
     expect(counts()).toMatchObject({all: {left: 5}, threads: {$t: {left: 2}}})
     await look('visible')
-    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: null}, {isSure: true, reading: null}]))
+    await vi.waitFor(() => expect(told).toEqual([{isSure: false, reading: []}, {isSure: true, heardUntil: expect.any(Number), reading: []}]))
     // Elsewhere that would show each of them on the screen again.
     vi.stubGlobal('Notification', {permission: 'granted', prototype: {}})
     await now(1)
@@ -1081,4 +1082,16 @@ describe('signing in again after the server ended the login', () => {
     await start()
     expect(page.textContent).toContain('Your messages and keys are still here')
   })
+})
+
+it('a conversation opens with what was beside it, if there’s space', async () => {
+  const thread = '#/room/!a%3Ax/thread/%24t'
+  chat.rooms = [] // not known yet
+  localStorage.setItem('achat.beside @me:x', JSON.stringify([thread]))
+  for (const [width, address] of [[1280, thread], [1000, '#/room/!a%3Ax']] as const) {
+    vi.stubGlobal('matchMedia', (query: string) => ({matches: width >= Number(/min-width: (\d+)px/.exec(query)?.[1] ?? Infinity), addEventListener: () => {}, removeEventListener: () => {}}))
+    await open('#/room/!a%3Ax')
+    expect(location.hash).toBe(address)
+    await act(async () => root.render(null))
+  }
 })

@@ -1,4 +1,5 @@
 import type {SableCore} from './generated/sable_wasm.js'
+import {holdLifeline} from './lifeline'
 
 /** Where the search worker keeps its files, and nothing else does. It chooses the name itself. */
 const FOLDER = '.opfs-sahpool'
@@ -12,21 +13,38 @@ export const noteSearchIndex = () => {
   navigator.storage?.getDirectory?.().then(() => localStorage.setItem(ON_DISK, 'yes'), () => {})
 }
 
+/** For the page to start the worker with the index. `port` leads to the engine, and the worker ends with the engine that has the `lifeline`. */
+export interface SearchRequest {port: MessagePort; lifeline: string}
+
 /** Without the index the engine can search only unencrypted rooms, on the server. It has to be there
  *  from the start: the engine soon reads how far it got, and without that fetches all history again.
- *  A worker that didn't load is replaced, as the engine would wait for its answers and then find nothing. */
-export const attachSearchIndex = (core: Pick<SableCore, 'attachSearchPort'>, retryMs = 1000) => {
+ *  Returns what replaces a worker that didn't load, as the engine would wait for its answers and then find nothing. */
+export const attachSearchIndex = (core: Pick<SableCore, 'attachSearchPort'>, askPage: (request: SearchRequest) => void, retryMs = 1000): (() => void) => {
+  const lifeline = holdLifeline()
+  const attach = () => {
+    const {port1, port2} = new MessageChannel()
+    core.attachSearchPort(port2)
+    lifeline.then(lifeline => askPage({port: port1, lifeline}), error => console.warn('Search in encrypted rooms doesn’t work here', error))
+  }
+  attach()
+  return () => {
+    setTimeout(attach, retryMs)
+    retryMs *= 2
+  }
+}
+
+/** Only the page may start it: in WebKit a worker inside another one can outlive its page and keep the files open (docs/architecture.md). */
+export const startSearchWorker = (request: SearchRequest, onFailed: () => void): Worker => {
   const worker = new Worker(new URL('./searchWorker.ts', import.meta.url), {type: 'module'})
   worker.onerror = event => {
-    event.preventDefault() // or it counts as a crash of the engine, and the app stops
+    event.preventDefault() // or it counts as a crash of achat
     console.warn('Search in encrypted rooms doesn’t work here yet', event.message)
     worker.onerror = null
     worker.terminate()
-    setTimeout(() => attachSearchIndex(core, retryMs * 2), retryMs)
+    onFailed()
   }
-  const {port1, port2} = new MessageChannel()
-  worker.postMessage(port1, [port1])
-  core.attachSearchPort(port2)
+  worker.postMessage(request, [request.port])
+  return worker
 }
 
 class NoStorage extends Error {}

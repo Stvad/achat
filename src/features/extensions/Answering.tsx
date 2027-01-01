@@ -33,12 +33,12 @@ const Question = ({id, name, hash, roomId, isOfRoom, onDone}: {id: string; name:
   })
   if (people === undefined) return <p className="quiet">Loading…</p> // or “Allow” would move under a finger
   return (
-    <div className="asked" role="group" aria-label="May it answer by itself?">
-      <h3>Let “<Theirs text={name} />” answer by itself in “<Theirs text={room} />”?</h3>
-      <p>It then answers new messages there in your name, and you don’t see an answer before it’s sent. Only on this device, while achat is open{isOfRoom && ' and once you’ve opened this conversation'}.</p>
-      <p>In achat, everyone sees that an extension sent it. Other apps may show it like a message of yours. Usually nobody is notified.</p>
-      <p>Whoever writes there decides what it answers to{isOpen ? <b>, and people may be able to come in without an invitation</b> : people !== null && people > FEW && <b>, and that’s {people} people</b>}.</p>
-      <p className="quiet">All extensions together send at most ten answers an hour there. Turning this one off ends it, and so does a new version{!isOpen && ', or if people can come in without an invitation at some time'}.</p>
+    <div className="asked" role="group" aria-label="May it reply by itself?">
+      <h3>Let “<Theirs text={name} />” reply by itself in “<Theirs text={room} />”?</h3>
+      <p>It will reply to new messages there in your name, and you won’t see a reply before it’s sent. Only on this device, while achat is open{isOfRoom && ' and once you’ve opened this chat'}.</p>
+      <p>In achat, everyone sees that an extension sent it. Other apps may show it like a message from you. Usually nobody gets a notification.</p>
+      <p>Whoever writes there decides what it replies to{isOpen ? <b>, and people may be able to join without an invitation</b> : people !== null && people > FEW && <b>, and that’s {people} people</b>}.</p>
+      <p className="quiet">All extensions together send at most ten replies an hour there. This ends when you turn the extension off{isOpen ? ' or when it gets a new version' : ', when it gets a new version, or when people can join without an invitation'}.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
         <button className="secondary" onClick={onDone}>Not now</button>
@@ -54,8 +54,8 @@ const Allowed = ({id, roomId}: {id: string; roomId: string}) => {
   const {error, attempt} = useAttempt()
   return (
     <li className="where">
-      <span>Answers by itself in <Theirs text={room} />, on this device</span>
-      <button className="chip" onClick={() => void attempt(async () => own.answers.stop(id, roomId))}>Stop this</button>
+      <span>Replies by itself in <Theirs text={room} />, on this device</span>
+      <button className="chip" onClick={() => void attempt(async () => own.answers.stop(id, roomId))}>Stop</button>
       {error && <p className="error" role="alert">{error}</p>}
     </li>
   )
@@ -74,7 +74,7 @@ export const Answering = ({id, name, only = null, isOfRoom = false}: {id: string
   return (
     <>
       {rooms.length > 0 && <ul className="in-rooms" {...list}>{rooms.map(roomId => <Allowed key={roomId} id={id} roomId={roomId} />)}</ul>}
-      {!(only && rooms.length) && <div className="choices"><button className="chip" onClick={() => (only ? ask(only) : setChoosing(true))}>Let it answer by itself…</button></div>}
+      {!(only && rooms.length) && <div className="choices"><button className="chip" onClick={() => (only ? ask(only) : setChoosing(true))}>Let it reply by itself…</button></div>}
       {choosing && <PickRoom onPick={ask} onClose={() => setChoosing(false)} />}
     </>
   )

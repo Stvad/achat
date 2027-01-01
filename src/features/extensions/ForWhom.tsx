@@ -7,19 +7,19 @@ import {Theirs} from './Shown'
 
 /** Oneself in all of achat, oneself in one conversation, or everybody there. For the last one it goes into the conversation (`Offer`). */
 export type ForWhom = 'me' | 'one' | 'all'
-const QUESTION = 'For whom?'
-const UNNOTICED = 'Nobody else notices.'
+const QUESTION = 'Who should have it?'
+const UNNOTICED = 'Nobody else is told.'
 const ANSWERS: readonly {kind: ForWhom; label: string; more: string}[] = [
-  {kind: 'me', label: 'Only for me, in all of achat', more: UNNOTICED},
-  {kind: 'one', label: 'Only for me, in one conversation', more: UNNOTICED},
-  {kind: 'all', label: 'For everybody in a conversation', more: 'They see a line in the chat, and each of them decides for themselves. Only where your role allows it, or an admin lets everyone.'},
+  {kind: 'me', label: 'Just me, everywhere in achat', more: UNNOTICED},
+  {kind: 'one', label: 'Just me, in one chat', more: UNNOTICED},
+  {kind: 'all', label: 'Everyone in a chat', more: 'The chat gets a message, and each person decides for themselves. You need permission to change extensions there.'},
 ]
 
 type Rooms = readonly string[] | null
 /** Others do notice one that answers by itself, and only the device that it answers on knows of that. */
 export const Where = ({rooms, mayBeNoticed = false}: {rooms: Rooms; mayBeNoticed?: boolean}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">{rooms ? <>Only for you, and only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing of other conversations.</> : 'Only for you, in all of achat.'}{!mayBeNoticed && ` ${UNNOTICED}`}</p>
+  return <p className="quiet">{rooms ? <>Just for you, only in <Theirs text={rooms.map(nameOf).join(', ')} />. achat gives it nothing from your other chats.</> : 'Just for you, everywhere in achat.'}{!mayBeNoticed && ` ${UNNOTICED}`}</p>
 }
 
 /** Once it's closed, the page under it takes no second half of a double tap: “Turn on” can lie right there. */
@@ -31,7 +31,7 @@ export const PickRoom = ({onPick, onClose}: {onPick: (roomId: string) => void; o
   }
   return (
     <div className="settled" ref={place}>
-      <Sheet label="In which conversation?" wide onClose={() => {
+      <Sheet label="Which chat?" wide onClose={() => {
         settlePage()
         onClose()
       }}>{close => (
@@ -60,8 +60,8 @@ export const AskForWhom = ({answer, rooms, here, disabled, onAnswer}: {answer: F
         ))}
       </fieldset>
       {answer !== 'me' && <div className="where">
-        {!rooms ? <p>In which one?</p> : answer === 'one' ? <Where rooms={rooms} /> : <p>For everybody in <Theirs text={nameOf(rooms[0])} /></p>}
-        <button className="chip" disabled={disabled} onClick={() => setPicking(true)}>{rooms ? 'Another conversation' : 'Choose a conversation'}</button>
+        {!rooms ? <p>Which chat?</p> : answer === 'one' ? <Where rooms={rooms} /> : <p>Everyone in <Theirs text={nameOf(rooms[0])} /></p>}
+        <button className="chip" disabled={disabled} onClick={() => setPicking(true)}>{rooms ? 'Change' : 'Choose a chat'}</button>
       </div>}
       {picking && <PickRoom onPick={roomId => onAnswer(answer, [roomId])} onClose={() => setPicking(false)} />}
     </>
@@ -72,7 +72,7 @@ const Answers = ({isOn, mayBeNoticed, onAnswer}: {isOn: boolean; mayBeNoticed: b
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
     <ul className="actions">{ANSWERS.map(({kind, label, more}) => (
-      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? !mayBeNoticed && more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself first.'}</small></button></li>
+      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? !mayBeNoticed && more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself before you share it.'}</small></button></li>
     ))}</ul>
   </div>
 )
@@ -84,7 +84,7 @@ export const ChangeForWhom = ({rooms, mayBeNoticed, disabled, isOn, onChange, on
   return (
     <div className="where">
       <Where rooms={rooms} mayBeNoticed={mayBeNoticed} />
-      <button className="chip" disabled={disabled} onClick={() => setOpen('question')}>Change for whom</button>
+      <button className="chip" disabled={disabled} onClick={() => setOpen('question')}>Change</button>
       {open === 'question' && <Sheet label={QUESTION} wide onClose={() => setOpen(now => (now === 'question' ? null : now))}>{close => (
         <Answers isOn={isOn} mayBeNoticed={mayBeNoticed} onAnswer={answer => {
           close()

@@ -29,7 +29,7 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
     return brought && {...brought, trustIssue: trustIssueIn(core, message.roomId, found)}
   }
   const keyOf = ({roomId, eventId, content}: Message) => JSON.stringify([roomId, eventId, (content as {source?: unknown}).source])
-  const unclear = () => new Error('achat can’t tell any more what this message brings, so it doesn’t show it.')
+  const unclear = () => new Error('achat can’t tell any more what’s in this message, so it won’t show it.')
   return {
     in: message => {
       const {eventId, kind, attachment} = message
@@ -46,7 +46,7 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
       const said = await known.get(keyOf(message))
       if (said && (said.name !== found.name || said.hash !== found.file.hash)) throw unclear()
       const source = await files.load(found.file, following)
-      if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
+      if (readClaims(source).name !== found.name) throw new Error('The file doesn’t match its message, so achat won’t show it.')
       return {source, trustIssue: found.trustIssue}
     },
     send: async (roomId, {source, words}, following = {}) => {
