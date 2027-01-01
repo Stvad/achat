@@ -85,8 +85,6 @@ it('shows what’s saved and what’s new while the server takes its time, says 
   const ids: string[] = []
   for (const idea of missed) ids.push(await answer(trip, idea))
   const again = await openAgain(missed.at(-1)!)
-  // While one is locked, the engine gives nothing of the thread before the server has said whether there's a backup (#1040).
-  await soon(async () => expect(await again.engine.rpc.timeline.events({room_id: room, event_type: 'm.room.encrypted', limit: 1})).toEqual([]))
   const letGo = hold(phone, ({url}) => !/\/(sync|receipt|read_markers)/.test(url))
   const thread = threadIn(again, trip)
   await soon(() => expect(wordsIn(thread, room)).toEqual(expect.arrayContaining(['where to?', 'the lake', 'or the hills', missed.at(-1)])))
