@@ -45,6 +45,7 @@ const runtime = resolveFacetRuntimeSync([
   }}),
   actionsFacet.of({about: 'room', id: 'any', label: 'Any', keys: 'Mod+m', run: ({chat: given}) => done(`room ${given === chat}`)}),
   actionsFacet.of({about: 'openRoom', id: 'open', label: 'Open', keys: 'Mod+n', run: ({chat: given, threadId}) => done(`open ${given === chat} ${threadId}`)}),
+  actionsFacet.of({about: 'writing', id: 'writing', label: 'Writing', keys: 'Mod+q', run: ({chat: given, threadId}) => done(`writing ${given === chat} ${threadId}`)}),
   actionsFacet.of({about: 'openRoom', id: 'both', label: 'Both', keys: 'Mod+p', run: async ({open, show}) => {
     open(roomHref(NEXT))
     await ready.promise
@@ -552,8 +553,8 @@ it('goes on while keys are held not from a room into its thread, and anywhere wi
 it('gives what’s about the conversation the chat of its thread, and what’s about any or all of achat the whole one', async () => {
   location.hash = threadHref(ROOM, '$t')
   threadBox().focus()
-  for (const key of ['n', 'm', 'i']) await press(key, {ctrlKey: true})
-  expect(done.mock.calls.flat()).toEqual(['open false $t', 'room true', 'app true'])
+  for (const key of ['n', 'q', 'm', 'i']) await press(key, {ctrlKey: true})
+  expect(done.mock.calls.flat()).toEqual(['open false $t', 'writing false $t', 'room true', 'app true'])
 })
 
 /** The browser tells of a new address a moment later. Call it before that changes. */

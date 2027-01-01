@@ -29,6 +29,13 @@ it('mentions somebody and formats, also in a change to it, and tells who’s men
   const html = `<a href="https://matrix.to/#/${alice.getUserId()}">Alice</a>, <span data-mx-spoiler>it’s Lisbon</span>`
   await bob.sendEvent(roomId, 'm.room.message' as never, {msgtype: 'm.text', body: 'the plan', format: 'org.matrix.custom.html', formatted_body: html, 'm.mentions': {user_ids: [alice.getUserId()]}} as never)
   await soon(() => expect(JSON.stringify(chat.messages(roomId).at(-1)?.content)).toContain('data-mx-spoiler'))
+  expect(chat.changes.losesFormatting(chat.messages(roomId).at(-1)!), 'its hidden words would show').toBe(true)
+
+  const body = '1. Friday\n   - dinner\n     - for five\n\n| What | Who |\n|---|---|\n| House | **Ann** |'
+  await chat.sendText(roomId, {body})
+  await soon(() => expect(chat.messages(roomId).at(-1)).toMatchObject({body, status: 'sent'}))
+  expect(JSON.stringify(chat.messages(roomId).at(-1)!.content)).toContain('<table>')
+  expect(chat.changes.losesFormatting(chat.messages(roomId).at(-1)!), 'one’s own can be edited without a question').toBe(false)
 })
 
 /** Each thing that achat ever says of whether a room is encrypted, in order. */
