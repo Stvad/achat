@@ -697,12 +697,6 @@ const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
  *  that sound, not from the last message, or a long conversation would never make another. */
 const QUIET_MS = 60_000
-/** So long after a push an achat that's in use may not have heard of what it's about: what isn't new there by then was seen, or taken back. */
-const HEARS_MS = 10_000 // as in src/features/messagePush.ts
-const hasJustCome = ({cameAt}) => {
-  const ago = Date.now() - cameAt
-  return ago >= 0 && ago < HEARS_MS // the clock can be set back
-}
 /** How many messages a notification knows to be in it. */
 const REMEMBERED = 50
 /** How long a push waits for the storage in all, and the least for each look, however late it is. Safari gives a push 10 seconds. */
@@ -921,8 +915,9 @@ const give = async (tag, data, options) => {
 }
 
 /** The first notification with another number than it should have by what the app left, and what that is. Without those that were `done`, and
- *  those of what somebody is `reading` (a list, and one place or null from an older page): they're taken down any moment. */
-const miscounted = async ({isSure, reading}, done) => {
+ *  those of what somebody is `reading` (a list, and one place or null from an older page): they're taken down any moment. If it `isSure`, achat has heard
+ *  of all that came before `heardUntil`, or for an older page, of all. */
+const miscounted = async ({isSure, heardUntil = Infinity, reading}, done) => {
   const places = [reading ?? []].flat()
   const coming = new Set(onItsWay.keys()) // which go by what the app left, too, and mustn't be replaced
   for (const one of await self.registration.getNotifications().catch(() => [])) {
@@ -931,7 +926,8 @@ const miscounted = async ({isSure, reading}, done) => {
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     // Right after a start, the app hears of what's new in threads only one after the other.
-    const count = unreadOf(data, known, isSure && data.threadId === null && !hasJustCome(data))
+    const isHeard = !(data.cameAt >= heardUntil && data.cameAt <= Date.now()) // the clock can be set back
+    const count = unreadOf(data, known, isSure && data.threadId === null && isHeard)
     // What says too much by now isn't shown again. The app takes it down, as it does with what was read.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }

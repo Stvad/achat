@@ -604,27 +604,19 @@ describe('while somebody uses achat', () => {
     expect(phone.setAppBadge).not.toHaveBeenCalled()
   })
 
-  it('goes by achat’s number again although the clock was set back', async () => {
+  it('doesn’t go by the number of an achat that may not have heard of a message yet, unless the clock was set back', async () => {
     const phone = phoneOn({windows: [using()]})
     await phone.push({eventId: '$one', ...text('one')}, 5000)
+    const heardUntil = Date.now()
     await phone.push({eventId: '$two', ...text('two')}, 5000)
-    vi.setSystemTime(Date.now() - 3_600_000)
-    await phone.tell(GROUP, ['$one'], 1, {isSure: true})
-    await wait(2000)
-    expect(onScreen(phone)[0][1]).not.toContain('one')
-  })
-
-  it('doesn’t go by the number of an achat that may not have heard of a message yet', async () => {
-    const phone = phoneOn({windows: [using()]})
-    await phone.push({eventId: '$one', ...text('one')}, 5000)
-    await phone.push({eventId: '$two', ...text('two')}, 5000)
-    await phone.tell(GROUP, ['$one'], 1, {isSure: true})
-    await wait(2000)
-    expect(onScreen(phone)[0][1]).toMatch(/one[^]*two/)
-    await wait(10_000)
-    await phone.tell(GROUP, ['$one'], 1, {isSure: true})
-    await wait(2000)
-    expect(onScreen(phone)[0][1], 'by now it has').not.toContain('one')
+    const count = async () => {
+      await phone.tell(GROUP, ['$one'], 1, {isSure: true, heardUntil})
+      await wait(2000)
+      return onScreen(phone)[0][1]
+    }
+    expect(await count()).toMatch(/one[^]*two/)
+    vi.setSystemTime(heardUntil - 3_600_000)
+    expect(await count()).not.toContain('one')
   })
 })
 

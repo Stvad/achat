@@ -157,8 +157,8 @@ it('leaves one about a new reaction in the open chat until somebody is there', a
 describe('while somebody uses achat, and a notification can be there before achat has heard of what it’s about', () => {
   const justCame = (tag: string, data: object) => ({tag, data: {arrived: '$3', ids: ['$3'], cameAt: Date.now(), ...data}, close: () => { shown = shown.filter(one => one.tag !== tag) }})
   it.each([['a reaction', '!lake:x reactions $2', {roomId: '!lake:x'}], ['an invitation', '!new:x room', {roomId: '!new:x', threadId: null}]])('leaves that of %s until it surely has', async (_, tag, data) => {
-    shown = [justCame(tag, data)]
     const {change} = await start()
+    shown = [justCame(tag, data)]
     dispatchEvent(new Event('keydown'))
     await change({inRooms: true})
     await pass(9000)
@@ -181,9 +181,21 @@ describe('while somebody uses achat, and a notification can be there before acha
     expect(shown).toEqual([])
   })
 
-  it('doesn’t leave it for longer because the clock was set back', async () => {
+  it('goes by its list at once for what came before achat had all from the server', async () => {
     shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
+    let isLive = false
+    const {change} = await startFollowing({live: () => isLive, threads: {news: () => news}, notifications: {areRead}})
+    dispatchEvent(new Event('keydown'))
+    await pass(1000)
+    expect(shown).toHaveLength(1)
+    isLive = true
+    await change()
+    expect(shown).toEqual([])
+  })
+
+  it('doesn’t leave it for longer because the clock was set back', async () => {
     await start()
+    shown = [justCame('!lake:x reactions $2', {roomId: '!lake:x'})]
     vi.setSystemTime(Date.now() - 3_600_000)
     dispatchEvent(new Event('keydown'))
     await pass(1000)
@@ -232,7 +244,7 @@ describe('while somebody uses achat, and a notification can be there before acha
     const close = openPlace({roomId: '!lake:x', threadId: '$boat'})
     await start()
     await pass(1000)
-    expect(told).toContainEqual({countAgain: {isSure: true, reading: [{roomId: '!lake:x', threadId: '$boat'}]}})
+    expect(told).toContainEqual({countAgain: {isSure: true, heardUntil: Date.now() - 1000, reading: [{roomId: '!lake:x', threadId: '$boat'}]}})
     close()
   })
 

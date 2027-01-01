@@ -215,13 +215,13 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     screen.delete(tag)
   }
   /** What the app does once it has heard of messages, or of what was read: how many are unread in the room itself and in threads. */
-  const tell = async (roomId, heard, room, {threads = {}, isSure = false, reading} = {}) => {
+  const tell = async (roomId, heard, room, {threads = {}, isSure = false, heardUntil, reading} = {}) => {
     rooms[roomId].counts = {
       all: {left: Object.values(threads).reduce((sum, {left}) => sum + left, room), heard: [...Object.values(threads).flatMap(({heard}) => heard), ...heard]},
       room: {left: room, heard}, threads,
     }
     let done
-    listeners.message({data: {countAgain: {isSure, reading}}, waitUntil: promise => (done = promise)})
+    listeners.message({data: {countAgain: {isSure, heardUntil, reading}}, waitUntil: promise => (done = promise)})
     await vi.advanceTimersByTimeAsync(0)
     return done
   }

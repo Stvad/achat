@@ -324,19 +324,17 @@ export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> =>
 /** Whether the browser ended the service worker while it was taking this one down (public/sw/onScreen.js). */
 export const isLeaving = (data: unknown): boolean => (data as {isLeaving?: unknown} | null)?.isLeaving === true
 const roomOf = (tag: string) => tag.split(' ')[0]
-/** So long after a push, achat may not have heard of what it's about, also while somebody uses it. As in public/sw.js. */
-const HEARS_MS = 10_000
 /** What a notification is about, for `areRead` in src/chat/api.ts. */
 interface Messages {roomId: string; threadId: string | null | undefined; eventIds: readonly string[]}
 /**
  * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. What's gone doesn't come back, so for messages
  * that takes more than a number, which can be too low: they `areRead` for certain. Reactions go by what's `unreadReactions`, and with `before` only
- * where something was unread by then: the app may not have heard yet of what others announce. Without it, because somebody is there, it has after a
- * while.
+ * where something was unread by then: the app may not have heard yet of what others announce. Without it, because somebody is there, it has of what
+ * came before `heardUntil`.
  *
  * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
  */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>, heardUntil = Infinity): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
   const known = new Set(rooms.map(({id}) => id))
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
@@ -348,7 +346,7 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
   const read = there.filter(({tag}) => isRead(tag))
   const [byList, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
   const now = Date.now() // which can have been set back
-  const tooNew = before ? [] : byList.filter(({cameAt = -Infinity}) => now >= cameAt && now - cameAt < HEARS_MS)
+  const tooNew = before ? [] : byList.filter(({cameAt = -Infinity}) => cameAt >= heardUntil && cameAt <= now)
   // Not with a message that has come since.
   const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
   await Promise.all([close([...leaving, ...byList.filter(one => !tooNew.includes(one))]), ...toProve.map(async one => {
@@ -359,10 +357,10 @@ export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
-/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
- *  achat, for all that's on the screen. Not in the places that they're `reading`. Only where a browser can change a notification without showing it to everyone again. */
-export const countAgain = async (isSure: boolean, reading: readonly {roomId: string; threadId: string | null}[]): Promise<void> => {
-  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure, reading}})
+/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. Because somebody is looking at achat,
+ *  that also goes for what came before `heardUntil`, if that isn't null. Not in the places that they're `reading`. Only where a browser can change a notification without showing it to everyone again. */
+export const countAgain = async (heardUntil: number | null, reading: readonly {roomId: string; threadId: string | null}[]): Promise<void> => {
+  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure: heardUntil !== null, heardUntil: heardUntil ?? undefined, reading}})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {
