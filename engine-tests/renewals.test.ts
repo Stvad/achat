@@ -91,9 +91,11 @@ it.each([['', 0], [', also if the login server is busy just then', 1]])('goes on
   if (busy) server.busyFor = refresh => refresh !== ended && !server.busy
   server.hold = null
   answer.resolve()
+  await bob.getCrypto()!.forceDiscardSession(roomId) // so that it needs a new key, too
   await bob.sendTextMessage(roomId, 'and you?')
   await Promise.all([sent('written meanwhile'), sent('and you?')])
   await soon(() => expect(got('written meanwhile')).toBe(1))
+  await soon(async () => expect(await kept(), 'the one in use is on the device').toBe(server.newest))
   expect([server.renewals, server.refusals > 0, server.busy]).toEqual([3, true, busy])
   expect(await me.engine.rpc.session.restore()).toMatchObject({device_id: me.session.device_id})
 })
@@ -114,9 +116,11 @@ it('goes on with the login from before also if achat was ended before it used th
   await untilRenewed(2)
   server.anyHeld = null
   const achat = await start()
+  await bob.getCrypto()!.forceDiscardSession(roomId) // so that it needs a new key, too
   await bob.sendTextMessage(roomId, 'and you?')
   await Promise.all([achat.sent('written meanwhile'), achat.sent('and you?')])
   await soon(() => expect(got('written meanwhile')).toBe(1))
+  await soon(async () => expect(await kept(), 'the one in use is on the device').toBe(server.newest))
   expect([server.renewals, server.refusals]).toEqual([3, 1])
   expect(achat.me.session.device_id).toBe(before.me.session.device_id)
 })

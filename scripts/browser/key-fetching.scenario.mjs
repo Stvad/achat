@@ -2,7 +2,7 @@
 // the key itself (public/sw/fetchKey.js), changes nothing in the key store, and the notification that says “New message” then says the text.
 // In Chromium with real pushes and notifications.
 import assert from 'node:assert/strict'
-import {hold, inConversation, leaveAchat, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
+import {hold, inConversation, leaveAchat, openRoom, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
 import {getToKnow, keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 import {toThePageForSigningIn} from './matrixOrg.mjs'
 
@@ -15,13 +15,19 @@ export const prepare = async (context, about) => {
 }
 
 export const run = async world => {
-  const {page, context, browserName, app, bob, roomId, answers, gate, step} = world
+  const {page, context, browserName, app, alice, bob, roomId, answers, gate, step} = world
   if (browserName === 'chromium') await context.grantPermissions(['notifications'])
   await toThePageForSigningIn(world)
   serveWorker(answers)
   const auth = await signInWithTokens(world)
   assert.equal(new URL(page.url()).hash, '', 'the code must leave the address bar')
   assert.equal(await page.evaluate(() => localStorage.getItem('achat.oauth-pending')), null)
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'written before achat existed').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await (await openSettings(page)).getByText(alice.getUserId()).waitFor()
+  await page.goBack()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
   step('a sign-in finished on the server’s page is taken over, and lasts')
   const say = sayer(world)
   const beside = await context.newPage()
