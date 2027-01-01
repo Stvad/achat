@@ -54,8 +54,7 @@ These stay, because the record of what a scenario is about can miss something, a
 | `erasing` | That signing out, or having it erased, leaves nothing in the browser's own storage |
 | `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens. In Chromium also that two people can verify each other, and that there's no place to write once the identity of one of them has changed |
 | `recovery-new` | That somebody new can make a recovery key, which then opens everything on another device, and that it's in no request, log or storage |
-| `key-fetching` | That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it |
-| `oauth` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there |
+| `key-fetching` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there. That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it. That the keys can be deleted while the service worker asks the server |
 | `signed-out` | That being signed out by the server loses neither messages nor keys, that the microphone goes off then, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
 | `large-extensions` | That nothing of an extension that came as a file runs in a real page before somebody turns it on, and that all of its code is shown before that, however long it is |
@@ -66,7 +65,7 @@ These stay, because the record of what a scenario is about can miss something, a
 **About keys,** these stay in a browser, because they're about what the fast tests don't have: the real screens together with the real engine, a browser's own storage, and the service worker.
 - `core`, `verify` and `recovery-new` are the three ways to get one's keys: the recovery key, comparing emoji, and making a recovery key in the first place.
 - `keys-kept` sees that no key is lost when achat is closed before it's stored, with a browser's own storage.
-- `key-fetching` and those named like it are about the service worker, which reads keys and renews the login while achat is closed.
+- `key-fetching` and `key-fetching-login` are about the service worker, which reads keys and renews the login while achat is closed: with a browser's own locks and storage, when the worker is ended in the middle, and beside an achat that sleeps. What a renewal that comes late does to the login is tried without a browser, with the real engine (`renewals.test.ts`) and in any order (`scripts/login-orders.fuzz.test.mjs`).
 
 All else about keys is tried with the real engine and without a browser (`recovery*.test.ts`, `comparing-*.test.ts`, `changedIdentity.test.ts` and `keysKept.test.ts` in `engine-tests/`), and for every change. Fourteen browser scenarios went for that ([#1080](https://github.com/Stvad/achat/pull/1080)). Where one had been written for a fault, that was put back, and a fast test noticed. Two of those had been the engine's own, so there the tests ran with the engine from before the repair. Three had been written for a whole feature, and got other faults.
 
