@@ -11,6 +11,9 @@ import {brakeSyncs, type SyncState} from './syncBrake'
 // fails, it gives up the other, asks whether the server is there, and begins both again. The one for rooms then asks for
 // the first 20, then for the first 100 or as many as there are, and goes down the list, each time without having the
 // server wait. Only after that it asks to wait for news. When the server has forgotten a position, both begin anew at once.
+//
+// For a message that it can't read, it asks for keys itself if neither sync is running (notification_client.rs). There's one permit for keys: the usual sync for them
+// begins only once that's through, and until then the engine doesn't see that the one for rooms failed.
 
 const ROOMS = 'room-list'
 const KEYS = 'encryption'
@@ -44,6 +47,8 @@ const story = fc.record({
   opens: fc.array(fc.oneof(fc.integer({min: 100, max: 100_000}), fc.integer({min: 5000, max: 28_000})), {maxLength: 12}),
   /** After how long the device says that it has a connection again, whether that helps or not. */
   connects: fc.array(fc.oneof(fc.integer({min: 5, max: 3000}), fc.integer({min: 100, max: 100_000})), {maxLength: 12}),
+  /** After how long a message comes that can't be read yet. */
+  unread: fc.array(fc.oneof(fc.integer({min: 1, max: 500}), fc.integer({min: 100, max: 100_000})), {maxLength: 12}),
   /** Somebody goes from room to room, beginning when one of the times is over, such as an outage. */
   walks: fc.option(fc.record({after: fc.nat(3), every: fc.integer({min: 2000, max: 20_000}), times: fc.integer({min: 5, max: 60})})),
   /** After how long the clock changes, and by how much: it was set, or the device slept and nothing ran meanwhile. */
@@ -55,6 +60,15 @@ const story = fc.record({
 const TOLD_MS = 75_000
 /** The server takes no longer than that for each answer, there and back, or messages don't come through as they are sent. */
 const SLOW_MS = 17_000
+/** How long the two syncs wait for news, and the one for a message that can't be read. */
+const USUAL_MS = 30_000
+const SHORT_MS = 3000
+/** How long that one goes on at least. */
+const LOOKS_MS = 6000
+/** The longest that one which goes on failing is held back. */
+const HELD_MS = 15_000
+/** And how long it gets for its answer. */
+const ENDED_MS = 10_000
 /** What's said for less time isn't shown (`src/app/connection.ts`). */
 const SHOWN_MS = 5000
 /** Somebody is told only if a message wouldn't have come through for so long at a stretch, since the last right answer. It's said a
@@ -71,7 +85,7 @@ const OTHER_FAILED = new Error('the other one failed')
 const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 const fine: Mode = {kind: 'works'}
 
-fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, connects, walks, clock}) => {
+fuzz('messages arrive when the server lets them, a person is told when they donâ€™t, and not otherwise', 30, fc.asyncProperty(story, async ({phases, lastRoom, quiet, checks, opens, connects, unread, walks, clock}) => {
   vi.useFakeTimers()
   const began = performance.now()
   const wrong = new Set<string>()
@@ -129,7 +143,9 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   }, 5000)
 
   type Said = 'news' | 'nothing' | 'unreadable'
-  const serve = async (name: typeof ROOMS | typeof KEYS, reach: number, waits: boolean, position: string, signal: AbortSignal): Promise<Response> => {
+  const serve = async (name: typeof ROOMS | typeof KEYS, reach: number, waitMs: number, position: string, signal: AbortSignal): Promise<Response> => {
+    const waits = waitMs > 0
+    const isShort = waits && waitMs < USUAL_MS
     const wait = (ms: number) => new Promise<void>((resolve, reject) => {
       const timer = ms === Infinity ? undefined : setTimeout(resolve, ms)
       signal.addEventListener('abort', () => {
@@ -164,19 +180,19 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
     await wait(now.kind === 'slow' ? now.after : 20)
     if (now.kind === 'unreadable' || (now.kind === 'useless' && waits)) {
-      nonsense[name] = now.kind === 'unreadable'
+      if (!isShort) nonsense[name] = now.kind === 'unreadable'
       return say(now.kind === 'useless' ? 'nothing' : 'unreadable')
     }
     if (now.kind === 'forgets' && position) return new Response('{}', {status: 400})
     const isOpen = name === ROOMS && (now.kind !== 'slow' || now.after <= SLOW_MS)
     if (isOpen) [wasClosedFor, closedAt] = [closedFor(), null]
     try {
-      if (position && waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), 30_000)))
+      if (position && waits) await wait(Math.max(0, Math.min(news[name].next - performance.now(), waitMs)))
       if (name === ROOMS) [wasClosedFor, closedAt] = [0, performance.now()]
     } finally {
       if (isOpen) closedAt = performance.now()
     }
-    nonsense[name] = false
+    if (!isShort) nonsense[name] = false
     // The first answer always brings a position, and the newest messages.
     return say(!position || news[name].isThere() ? 'news' : 'nothing')
   }
@@ -190,6 +206,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     const query = new URL(url).searchParams
     const [name, position, reach, timeout, since] = ['of', 'pos', 'reach', 'timeout', 'since'].map(key => query.get(key)!)
     if (hasWorked('rooms', 'keys') && performance.now() > Number(since)) wrong.add('all works, and a request is held up')
+    if (Number(timeout) === SHORT_MS && performance.now() - Number(since) > HELD_MS) wrong.add('looking for a key is held up, and no rooms are asked for meanwhile')
     const isRecent = (at: number) => at > performance.now() - 60_000
     asked = [...asked.filter(isRecent), performance.now()]
     connected = connected.filter(isRecent)
@@ -197,7 +214,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     // away asks thousands of times. Somebody who goes to another room makes it two more. With a new connection both syncs get their
     // quick tries again: about eight, each of which goes down the list.
     if (asked.length > 100 + 15 * lastRoom / 100 + 2 * opened + (16 + 8 * lastRoom / 100) * connected.length) wrong.add('the server is asked again and again for nothing')
-    return serve(name as typeof ROOMS, Number(reach), timeout !== '0', position, signal)
+    return serve(name as typeof ROOMS, Number(reach), Number(timeout), position, signal)
   }, state => {
     if (state !== 'stuck') {
       if (state === 'failing' && told === 'fine') showing = setTimeout(() => { if (closedFor() < CLOSED_MS) wrong.add('messages come through, and it says that they donâ€™t') }, SHOWN_MS)
@@ -213,12 +230,15 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
   const positions = {[ROOMS]: 0, [KEYS]: 0}
   const inFlight = new Map<string, AbortController>()
   type Outcome = 'answered' | 'failed' | 'expired' | 'opened' | 'stopped'
+  const send = (name: typeof ROOMS | typeof KEYS, position: number, reach: number, waitMs: number, signal?: AbortSignal) => {
+    const lists = name === ROOMS ? {all_rooms: {ranges: [[0, reach]]}} : {}
+    return fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${position || ''}&timeout=${waitMs}&of=${name}&reach=${reach}&since=${performance.now()}`,
+      {method: 'POST', body: JSON.stringify({conn_id: name, lists}), signal}).catch(() => null)
+  }
   const ask = async (name: typeof ROOMS | typeof KEYS, reach: number, waits: boolean): Promise<Outcome> => {
     const abort = new AbortController()
     inFlight.set(name, abort)
-    const lists = name === ROOMS ? {all_rooms: {ranges: [[0, reach]]}} : {}
-    const response = await fetch(`https://x/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${positions[name] || ''}&timeout=${waits ? 30_000 : 0}&of=${name}&reach=${reach}&since=${performance.now()}`,
-      {method: 'POST', body: JSON.stringify({conn_id: name, lists}), signal: abort.signal}).catch(() => null)
+    const response = await send(name, positions[name], reach, waits ? USUAL_MS : 0, abort.signal)
     const {reason} = abort.signal as {reason?: unknown}
     if (reason) return reason === OPENED ? 'opened' : 'stopped'
     if (name === ROOMS && !response?.ok && heard !== false) wrong.add('the server didnâ€™t answer about rooms, and it says that it did')
@@ -248,10 +268,32 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
       isGrowing = true
     }
   }
+  /** Until whoever asks for keys is through. */
+  let keysAreFree = Promise.resolve()
+  let isSyncing = false
+  const lookForKey = async () => {
+    const until = performance.now() + LOOKS_MS
+    for (let position = 0; !isOver && performance.now() < until;) {
+      const began = performance.now()
+      const answer = await send(KEYS, position, 0, SHORT_MS)
+      if (performance.now() - began > HELD_MS + ENDED_MS) wrong.add('looking for a key takes very long, and no rooms are asked for meanwhile')
+      const said = answer?.ok ? await answer.json().catch(() => null) as Said | null : null
+      if (said === null || said === 'unreadable') return
+      if (said === 'news' || !position) position++ // the first answer always brings one
+    }
+  }
+  const unreadOnes = async () => {
+    for (const after of unread) {
+      await sleep(after)
+      if (!isSyncing) await (keysAreFree = lookForKey())
+    }
+  }
   const engine = async () => {
     while (!isOver) {
       const round: {end: Outcome | null} = {end: null}
-      await Promise.all([run(ROOMS, round), run(KEYS, round)])
+      isSyncing = true
+      await Promise.all([run(ROOMS, round), keysAreFree.then(() => { if (!round.end) return run(KEYS, round) })])
+      isSyncing = false
       if (round.end === 'expired') positions[ROOMS] = positions[KEYS] = 0
       else {
         const next = checks[check++ % checks.length]
@@ -292,7 +334,7 @@ fuzz('messages arrive when the server lets them, a person is told when they donâ
     }
   }
   try {
-    const all = Promise.all([engine(), visitor(), connect(), moveClock()])
+    const all = Promise.all([engine(), visitor(), connect(), unreadOnes(), moveClock()])
     await vi.advanceTimersByTimeAsync(over - began + RECOVERED_MS + SOON_MS)
     expect([...wrong].join('; ')).toBe('')
     expect([told, heard], 'after a while in which all works').toEqual(['fine', true])
