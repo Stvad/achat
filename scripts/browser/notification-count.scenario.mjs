@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {hold, plainText, pretendPush, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'a wrong number for some hours'
+export const browsers = ['chromium']
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -13,8 +14,7 @@ export const prepare = async (context, about) => {
   await context.addInitScript(() => { if (location.protocol !== 'about:') localStorage.setItem('achat.notifications', '{"wanted":true}') })
 }
 
-export const run = async ({page, context, browserName, app, homeserver, gate, alice, bob, signIn, unlock, step}) => {
-  if (browserName !== 'chromium') return step('only where pushes can be made')
+export const run = async ({page, context, app, homeserver, gate, alice, bob, signIn, unlock, step}) => {
   await context.grantPermissions(['notifications'])
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)

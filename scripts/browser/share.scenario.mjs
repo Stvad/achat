@@ -4,6 +4,7 @@ import {openRoom, signOut, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
 export const everyFewHours = 'nothing gets lost that isn’t still in the other app'
+export const browsers = ['chromium']
 
 const share = (page, texts, files = []) => page.evaluate(async ([texts, files]) => {
   await navigator.serviceWorker.ready
@@ -17,8 +18,7 @@ const share = (page, texts, files = []) => page.evaluate(async ([texts, files]) 
   setTimeout(() => form.submit()) // or the page may be gone before this has answered
 }, [texts, files])
 
-export const run = async ({page, app, browserName, bob, roomId, signIn, unlock, step, shot}) => {
-  if (browserName !== 'chromium') return step('can’t be shared to, so there’s nothing to test')
+export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {
   const screen = page.getByRole('region', {name: 'Send to'})
   const box = page.getByLabel('Message', {exact: true})
   const received = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())

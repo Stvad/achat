@@ -1,0 +1,178 @@
+A conversation with a message that can't be decrypted is there at once.
+
+Ours, for #1040. To say why a message is locked, the library asked the server whether there's a key backup, and the timeline waited for the
+answer. Now it goes by what is known: the answer that the library has kept, or else whether this device uses a backup. Sable doesn't have the
+library ask at the start. So for a message older than the device, the reason is now usually "backup is disabled" on a device without the
+backup's key, and just after a start, even if there is a backup. Only the engine's log has that, and a field that achat doesn't read. Nothing
+here decides which keys are looked for, stored or backed up. It can go once the library doesn't wait there itself.
+
+diff --git a/crates/matrix-sdk/src/encryption/backups/mod.rs b/crates/matrix-sdk/src/encryption/backups/mod.rs
+index 4ba479e..326b579 100644
+--- a/crates/matrix-sdk/src/encryption/backups/mod.rs
++++ b/crates/matrix-sdk/src/encryption/backups/mod.rs
+@@ -1536,6 +1536,34 @@ pub(crate) mod test {
+         assert!(!exists, "But now there is no backup");
+     }
+ 
++    #[async_test]
++    async fn test_the_context_of_an_utd_has_what_is_known_and_does_not_ask() {
++        let server = MatrixMockServer::new().await;
++        let client = server.client_builder().build().await;
++        let backups = client.encryption().backups();
++        let room = server.sync_joined_room(&client, ruma::room_id!("!a:b.c")).await;
++
++        {
++            let _scope = server.mock_room_keys_version().exists().never().mount_as_scoped().await;
++
++            let info = room.crypto_context_info().await;
++            assert!(!info.backup_exists_on_server, "Nobody has asked the server yet");
++
++            server.mock_add_room_keys_version().ok().expect(1).mount().await;
++            backups.create().await.expect("Failed to create a backup");
++
++            let info = room.crypto_context_info().await;
++            assert!(info.is_backup_configured);
++            assert!(info.backup_exists_on_server, "This device uses one");
++        }
++
++        server.mock_room_keys_version().none().expect(1).mount().await;
++        backups.fetch_exists_on_server().await.unwrap();
++
++        let info = room.crypto_context_info().await;
++        assert!(!info.backup_exists_on_server, "The server's own answer counts for more");
++    }
++
+     #[async_test]
+     async fn test_waiting_for_steady_state_resets_the_delay() {
+         let server = MatrixMockServer::new().await;
+diff --git a/crates/matrix-sdk/src/room/mod.rs b/crates/matrix-sdk/src/room/mod.rs
+index 66f1c48..21bae62 100644
+--- a/crates/matrix-sdk/src/room/mod.rs
++++ b/crates/matrix-sdk/src/room/mod.rs
+@@ -1207,13 +1207,16 @@ impl Room {
+             _ => true,
+         };
+ 
+-        let backup_exists_on_server =
+-            encryption.backups().exists_on_server().await.unwrap_or(false);
++        // Only what is known already: a timeline with an event that can't be
++        // decrypted waits for this, and the server can take its time.
++        let is_backup_configured = encryption.backups().state() == BackupState::Enabled;
++        let known = self.client.inner.e2ee.backup_state.backup_exists_on_server();
++        let backup_exists_on_server = known.unwrap_or(is_backup_configured);
+ 
+         CryptoContextInfo {
+             device_creation_ts: encryption.device_creation_timestamp().await,
+             this_device_is_verified,
+-            is_backup_configured: encryption.backups().state() == BackupState::Enabled,
++            is_backup_configured,
+             backup_exists_on_server,
+         }
+     }
+diff --git a/crates/matrix-sdk-ui/tests/integration/timeline/decryption.rs b/crates/matrix-sdk-ui/tests/integration/timeline/decryption.rs
+index ae4b19d..fcc6796 100644
+--- a/crates/matrix-sdk-ui/tests/integration/timeline/decryption.rs
++++ b/crates/matrix-sdk-ui/tests/integration/timeline/decryption.rs
+@@ -12,10 +12,11 @@
+ // See the License for the specific language governing permissions and
+ // limitations under the License.
+ 
+-use std::io::Write;
++use std::{io::Write, time::Duration};
+ 
+ use assert_matches::assert_matches;
+ use eyeball_im::VectorDiff;
++use futures_util::StreamExt as _;
+ use matrix_sdk::{
+     assert_next_matches_with_timeout,
+     cross_process_lock::CrossProcessLockConfig,
+@@ -24,7 +25,7 @@ use matrix_sdk::{
+     test_utils::mocks::MatrixMockServer,
+ };
+ use matrix_sdk_base::event_cache::store::{EventCacheStore, MemoryStore};
+-use matrix_sdk_test::{User, async_test, event_factory::EventFactory};
++use matrix_sdk_test::{JoinedRoomBuilder, User, async_test, event_factory::EventFactory};
+ use matrix_sdk_ui::timeline::RoomExt;
+ use ruma::{
+     event_id,
+@@ -35,6 +36,8 @@ use ruma::{
+ };
+ use stream_assert::assert_pending;
+ use tempfile::NamedTempFile;
++use tokio::time::timeout;
++use wiremock::ResponseTemplate;
+ 
+ /// The event cache can store Unable To Decrypt event
+ /// ([`TimelineEventKind::UnableToDecrypt`]). If such event is part of the
+@@ -179,6 +182,71 @@ async fn test_an_utd_from_the_event_cache_as_an_initial_item_is_decrypted() {
+     assert_pending!(updates_stream);
+ }
+ 
++/// A timeline with an event that can't be decrypted is there without waiting
++/// for the server to say whether there's a key backup, which only matters for
++/// the reason.
++#[async_test]
++async fn test_an_utd_does_not_wait_for_the_server_to_say_whether_a_backup_exists() {
++    let room_id = room_id!("!a:b.c");
++    let f = EventFactory::new().room(room_id).sender(User::Bob);
++
++    let server = MatrixMockServer::new().await;
++    let client = server.client_builder().build().await;
++
++    // The server never gets to its answer.
++    server
++        .mock_room_keys_version()
++        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(3600)))
++        .mount()
++        .await;
++
++    let locked = f.event(RoomEncryptedEventContent::new(
++        EncryptedEventScheme::MegolmV1AesSha2(
++            MegolmV1AesSha2ContentInit {
++                ciphertext: "\
++                    AwgAEpABhetEzzZzyYrxtEVUtlJnZtJcURBlQUQJ9irVeklCTs06LwgTMQj61PMUS4Vy\
++                    YOX+PD67+hhU40/8olOww+Ud0m2afjMjC3wFX+4fFfSkoWPVHEmRVucfcdSF1RSB4EmK\
++                    PIP4eo1X6x8kCIMewBvxl2sI9j4VNvDvAN7M3zkLJfFLOFHbBviI4FN7hSFHFeM739Zg\
++                    iwxEs3hIkUXEiAfrobzaMEM/zY7SDrTdyffZndgJo7CZOVhoV6vuaOhmAy4X2t4UnbuV\
++                    JGJjKfV57NAhp8W+9oT7ugwO"
++                    .to_owned(),
++                sender_key: "LvryVyoCjdONdBCi2vvoSbI34yTOx7YrCFACUEKoXnc".to_owned(),
++                device_id: "KIUVQQSDTM".into(),
++                session_id: "64H7XKokIx0ASkYDHZKlT5zd/Zccz/cQspPNdvnNULA".to_owned(),
++            }
++            .into(),
++        ),
++        None,
++    ));
++    let room = server
++        .sync_room(
++            &client,
++            JoinedRoomBuilder::new(room_id)
++                .add_timeline_event(f.text_msg("can be read").event_id(event_id!("$readable")))
++                .add_timeline_event(locked.event_id(event_id!("$locked"))),
++        )
++        .await;
++
++    let items = timeout(Duration::from_secs(5), async {
++        let timeline = room.timeline().await.unwrap();
++        // Until the event cache has given it both.
++        loop {
++            let (items, mut updates) = timeline.subscribe().await;
++            if items.iter().filter(|item| item.as_event().is_some()).count() == 2 {
++                break items;
++            }
++            updates.next().await;
++        }
++    })
++    .await
++    .expect("the timeline waited for what the server says about the backup");
++
++    let contents: Vec<_> =
++        items.iter().filter_map(|item| Some(item.as_event()?.content())).collect();
++    assert_eq!(contents[0].as_message().unwrap().body(), "can be read");
++    assert!(contents[1].is_unable_to_decrypt());
++}
++
+ /// The event cache can store Unable To Decrypt event
+ /// ([`TimelineEventKind::UnableToDecrypt`]). If such event is part of the
+ /// paginated items of the `Timeline`, they are automatically decrypted if

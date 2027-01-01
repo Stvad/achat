@@ -2,6 +2,7 @@
 import {expect, inject, it, onTestFinished} from 'vitest'
 import {pause, people, soon} from './achat.ts'
 import {answerOf} from './databases.ts'
+import {homeserver} from './homeserver.ts'
 import {plainText} from './shared.ts'
 import {createDatabases, openDatabases} from './storage.ts'
 import {createDevice} from './world.ts'
@@ -66,7 +67,7 @@ it('sends a file as a browser does: says how much is out, ends when told to, and
   const send = (size: number) => {
     const sending = new (achat as unknown as {XMLHttpRequest: typeof XMLHttpRequest}).XMLHttpRequest()
     const [told, ended] = [[] as (string | number)[], Promise.withResolvers<void>()]
-    sending.open('POST', `${inject('homeserver')}/_matrix/media/v3/upload`)
+    sending.open('POST', `${homeserver}/_matrix/media/v3/upload`)
     sending.setRequestHeader('authorization', 'Bearer nobody')
     sending.upload.onprogress = ({loaded}) => void told.push(loaded)
     sending.upload.onload = () => void told.push('out')

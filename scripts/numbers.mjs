@@ -26,7 +26,7 @@ const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 60_00
 /** How long a run of check.yml or deploy.yml took in all, and how much longer that was than its work: the jobs
  *  that had to follow each other. */
 export const timeOf = ({createdAt, jobs}) => {
-  const ran = jobs.filter(({conclusion}) => conclusion === 'SUCCESS')
+  const ran = jobs.filter(({name, conclusion}) => conclusion === 'SUCCESS' && name !== 'rounds') // nothing waits for that one
     .map(({name, startedAt, completedAt}) => ({name: name.split(' / ').at(-1), completedAt, took: minutesBetween(startedAt, completedAt)})) // a deploy calls its checks “check / fast 1/3”
   const took = name => ran.find(job => job.name === name)?.took ?? 0
   const sideBySide = ran.filter(({name}) => !['same', 'check', 'build', 'upload'].includes(name)).map(job => job.took)
