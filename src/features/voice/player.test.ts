@@ -205,3 +205,31 @@ it('takes a recording for visible as long as one of the places that show it is',
   player.setVisible('a', false, room)
   expect(player.isVisible('a')).toBe(false)
 })
+
+it('counts whoever listens as being there, until it ends or is paused', async () => {
+  vi.resetModules() // others here go on playing
+  const {isSomebodyThere, THERE_MS} = await import('@/app/attendance')
+  dispatchEvent(new Event('pointerdown'))
+  const audio = new FakeAudio()
+  const player = (await import('./player')).createPlayer(audio as unknown as HTMLAudioElement)
+  const now = vi.spyOn(Date, 'now')
+  const isThereLater = () => {
+    now.mockReturnValue(Date.now() + THERE_MS)
+    return isSomebodyThere()
+  }
+  const a = track('a', {next: () => track('b')})
+  player.toggle(a)
+  await settle()
+  const playing = isThereLater()
+  player.toggle(a)
+  const paused = isThereLater()
+  dispatchEvent(new Event('pointerdown'))
+  player.toggle(a)
+  audio.dispatchEvent(new Event('ended'))
+  await settle()
+  const next = isThereLater()
+  audio.dispatchEvent(new Event('ended'))
+  const ended = isThereLater()
+  now.mockRestore()
+  expect({playing, paused, next, ended}).toEqual({playing: true, paused: false, next: true, ended: false})
+})

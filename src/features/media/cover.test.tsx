@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {isSomebodyThere, THERE_MS} from '@/app/attendance'
 import {AppProvider} from '@/app/context'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -14,6 +15,9 @@ const file = (id: string, kind: string, spoiler: string | null) => ({
   id, eventId: `$${id}`, transactionId: null, roomId: '!r:x', kind, body: 'they-marry.jpg', caption: null, status: 'sent', content: {source: 'x'},
   attachment: {filename: 'they-marry.jpg', width: 300, height: 200, blurhash: null, durationMs: null, spoiler},
 }) as unknown as Message
+/** What would play a voice message meanwhile. */
+const player = vi.hoisted(() => ({pause: vi.fn()}))
+vi.mock('../voice/usePlayer', () => ({usePlayer: () => player}))
 let page: HTMLElement
 let root: Root
 const preview = vi.fn(async () => new Blob(['x']))
@@ -66,6 +70,28 @@ it('says of a video that was tapped that it’s loading, and whether it’s stil
   await tap()
   await tap()
   expect(page.querySelector('[role=status]')?.textContent, 'nobody has asked again yet').toBe('Loading…')
+})
+
+it('counts whoever watches a video as being there, until it’s paused, over or gone', async () => {
+  media.mockResolvedValueOnce(new Blob(['x']))
+  await show(file('1', 'm.video', null))
+  await tap()
+  player.pause.mockClear()
+  const says = (what: string) => act(async () => void page.querySelector('video')!.dispatchEvent(new Event(what)))
+  const now = vi.spyOn(Date, 'now')
+  const isThereLater = () => {
+    now.mockReturnValue(Date.now() + THERE_MS)
+    return isSomebodyThere()
+  }
+  await says('play')
+  expect(player.pause, 'a voice message isn’t heard over it').toHaveBeenCalledOnce()
+  expect(isThereLater()).toBe(true)
+  await says('pause') // also what browsers say at the end
+  expect(isThereLater()).toBe(false)
+  await says('play')
+  expect(isThereLater()).toBe(true)
+  await show(file('1', 'm.video', 'the end of the film')) // an edit hides it
+  expect(isThereLater()).toBe(false)
 })
 
 it('neither shows, loads nor names a photo that its sender hid, until someone taps it', async () => {

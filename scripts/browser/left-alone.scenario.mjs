@@ -1,4 +1,4 @@
-// A chat that's open on a computer while nobody is in front of it. What comes is announced there and on the person's phone, and stays new on both,
+// A chat that's open on a computer while nobody is in front of it, or while they're at another window. What comes is announced there and on the person's phone, and stays new on both,
 // until somebody is back.
 import assert from 'node:assert/strict'
 import {notificationsOn, openRoom, plainText, pretendPush, receiptsIn, until} from './fixture.mjs'
@@ -42,23 +42,46 @@ export const run = async world => {
   }
   await Promise.all([page.evaluate(passTime), both[0].worker.evaluate(passTime)])
   let last
-  for (const body of ['I do', 'and the oars']) {
-    last = await say(body)
-    await Promise.all(both.map(({push}) => push({roomId: id, eventId: last, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})))
-    await page.locator('.timeline').getByText(body, {exact: true}).waitFor()
+  const come = async bodies => {
+    for (const body of bodies) {
+      last = await say(body)
+      await Promise.all(both.map(({push}) => push({roomId: id, eventId: last, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body}}})))
+      await page.locator('.timeline').getByText(body, {exact: true}).waitFor()
+    }
   }
+  await come(['I do', 'and the oars'])
   const showing = () => Promise.all(both.map(async ({now}) => (await now()).filter(({roomId}) => roomId === id).length))
-  await until('a notification on both', async () => (await showing()).join() === '1,1')
-  await until('the phone to have heard of both messages', () => unreadOn(phone))
-  await new Promise(resolve => setTimeout(resolve, 3000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read, and to take a notification down for that
-  assert.deepEqual([await isRead(last), await showing(), await unreadOn(phone)], [false, [1, 1], 1])
+  const areNew = async () => {
+    await until('a notification on both', async () => (await showing()).join() === '1,1')
+    await until('the phone to have heard of both messages', () => unreadOn(phone))
+    await new Promise(resolve => setTimeout(resolve, 3000)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read, and to take a notification down for that
+    assert.deepEqual([await isRead(last), await showing(), await unreadOn(phone)], [false, [1, 1], 1])
+  }
+  await areNew()
   step('what comes while nobody is there is announced on both devices, and stays new')
 
   await page.mouse.move(200, 200)
   await page.mouse.move(300, 300)
-  await until('them to be read', () => isRead(last))
-  await until('both notifications to go', async () => (await showing()).join() === '0,0')
-  await until('the phone to have nothing new', async () => !await unreadOn(phone))
+  const areRead = async () => {
+    await until('them to be read', () => isRead(last))
+    await until('both notifications to go', async () => (await showing()).join() === '0,0')
+    await until('the phone to have nothing new', async () => !await unreadOn(phone))
+  }
+  await areRead()
   step('and counts as read on both once the mouse moves there')
+
+  // The browsers of these tests give every window the focus.
+  const giveFocus = isHere => page.evaluate(is => {
+    document.hasFocus = () => is
+    dispatchEvent(new Event(is ? 'focus' : 'blur'))
+  }, isHere)
+  await giveFocus(false)
+  await come(['who drives?', 'not me'])
+  await page.mouse.move(200, 200)
+  await page.mouse.move(300, 300)
+  await areNew()
+  await giveFocus(true)
+  await areRead()
+  step('the same at once while they’re at another window, until they turn back, also with the mouse over achat')
   await close()
 }
