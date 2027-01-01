@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
+import {packedIn, readPacked} from './packed.mjs'
 
 export const APP = 'https://achat.vlad-ccc.workers.dev'
 
@@ -48,12 +49,14 @@ export const obtainAll = async (files, urlsOf, use = () => {}) => {
 }
 
 /** What's missing from the live app, or null. */
-export const findMissing = async (app, version, downloads) => {
+export const findMissing = async (app, version, downloads, folder = 'dist') => {
   if ((await get(`${app}/version.txt?${Date.now()}`)).toString().trim() !== version) return 'the new version'
   for (const {path} of downloads) {
     const {ok, headers} = await fetch(`${app}/${path}`, {method: 'HEAD', signal: AbortSignal.timeout(20_000)})
     if (!ok || headers.get('content-type')?.startsWith('text/html')) return path
   }
+  // Only Cloudflare itself shows whether what was packed comes out again as it was.
+  for (const name of packedIn(folder)) if (!(await get(`${app}/assets/${name}`)).equals(readPacked(folder, name))) return `assets/${name}`
   return null
 }
 

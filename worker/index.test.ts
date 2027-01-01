@@ -57,6 +57,45 @@ describe('requests', () => {
     expect([missing.status, missing.headers.get('cache-control'), missing.headers.get('content-type')]).toEqual([404, 'no-store', 'text/plain; charset=utf-8'])
   })
 
+  describe('the engine, which is uploaded compressed', () => {
+    const forGood = {'cache-control': 'public, max-age=31536000, immutable', 'permissions-policy': 'camera=()', etag: '"1"'}
+    const asked: Request[] = []
+    /** Only the compressed file is there, as in a release. */
+    const files = {fetch: async (...args: Parameters<typeof fetch>) => {
+      const request = new Request(...args)
+      asked.push(request)
+      const {pathname} = new URL(request.url)
+      if (pathname !== '/assets/sable_wasm_bg-Ab_-1234.wasm.br') return new Response(null, {status: 404, headers: forGood})
+      if (request.headers.get('if-none-match') === '"1"') return new Response(null, {status: 304, headers: forGood})
+      return new Response(request.method === 'HEAD' ? null : 'compressed', {headers: {...forGood, 'content-type': 'application/octet-stream'}})
+    }}
+    const ask = (path: string, init?: RequestInit) => worker.fetch(new Request(`${APP}${path}`, init), {...env(), ASSETS: files})
+    const told = ({status, headers}: Response) => [status, ...['content-type', 'content-encoding', 'cache-control', 'permissions-policy', 'etag'].map(name => headers.get(name))]
+    const asItself = ['application/wasm', 'br', forGood['cache-control'], 'camera=()', '"1"']
+    beforeEach(() => { asked.length = 0 })
+
+    it('comes under its own address and as what it is, for the browser to unpack', async () => {
+      const answer = await ask('/assets/sable_wasm_bg-Ab_-1234.wasm?again')
+      expect([...told(answer), await answer.text()]).toEqual([200, ...asItself, 'compressed'])
+      expect(told(await ask('/assets/sable_wasm_bg-Ab_-1234.wasm', {method: 'HEAD'}))).toEqual([200, ...asItself])
+    })
+
+    it('isn’t sent again to a browser that has it', async () => {
+      const answer = await ask('/assets/sable_wasm_bg-Ab_-1234.wasm', {headers: {'if-none-match': '"1"'}})
+      expect([...told(answer), await answer.text()]).toEqual([304, ...asItself, ''])
+    })
+
+    it('isn’t there once a deploy took it away, and nobody keeps that', async () => {
+      const answer = await ask('/assets/sable_wasm_bg-gone1234.wasm')
+      expect([answer.status, answer.headers.get('cache-control'), answer.headers.get('content-encoding')]).toEqual([404, 'no-store', null])
+    })
+
+    it('is the only file that’s looked for like that', async () => {
+      for (const path of ['/assets/sable_search_worker_bg-Ab_-1234.wasm', '/assets/index-Ab_-1234.js', '/sable_wasm_bg-Ab_-1234.wasm', '/assets/x/sable_wasm_bg-Ab_-1234.wasm']) await ask(path)
+      expect(asked.filter(({url}) => url.includes('.br'))).toEqual([])
+    })
+  })
+
   it.each<[string, Request, object?]>([
     ['nothing there', new Request(`${APP}/none`), {ASSETS: {fetch: async () => new Response(null, {status: 404})}}],
     ['a file without headers', new Request(`${APP}/file`)],
