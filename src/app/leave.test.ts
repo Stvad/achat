@@ -1,7 +1,7 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import * as beside from './beside'
 import {leaveSide, leaveThreadFor, wayBack} from './leave'
-import {aroundHref, panelHref, roomHref, threadHref} from './route'
+import {aroundHref, panelHref, roomHref, THREADS, threadHref} from './route'
 
 const ROOM = '!r:x'
 const back = vi.spyOn(history, 'back').mockImplementation(() => {})
@@ -11,6 +11,7 @@ let now = 0
 vi.spyOn(performance, 'now').mockImplementation(() => now)
 beforeEach(() => {
   back.mockClear()
+  dispatchEvent(new PopStateEvent('popstate')) // or the last one would still be going back
   now += 1000
 })
 
@@ -98,8 +99,9 @@ it('stays at an older place when it leads from a thread to the list', () => {
 })
 
 it.each([
-  ['the list, if that led to the thread and it covers the conversation', panelHref(ROOM, 'list'), false, 1],
-  ['the conversation where the thread is beside that, also if the list led to it', panelHref(ROOM, 'list'), true, 0],
+  ['the list, if that led to the thread and it covers the conversation', panelHref(ROOM, THREADS), false, 1],
+  ['the conversation where the thread is beside that, also if the list led to it', panelHref(ROOM, THREADS), true, 0],
+  ['another page that led to it, such as a search', panelHref(ROOM, 'search'), true, 1],
   ['the conversation where that led to it', roomHref(ROOM), true, 1],
 ])('closing a thread leads to %s', (_, before, isBeside, times) => {
   const wide = vi.spyOn(beside, 'hasRoomBeside').mockReturnValue(isBeside)

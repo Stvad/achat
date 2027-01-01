@@ -1,5 +1,5 @@
 import {hasRoomBeside} from './beside'
-import {aroundHref, goExactly, hrefBefore, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, threadHref, type Route} from './route'
+import {aroundHref, goExactly, hrefBefore, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, THREADS, threadHref, type Route} from './route'
 import {SECOND_TAP_MS} from './settled'
 import {focusAt} from './shortcuts/focus'
 
@@ -32,10 +32,11 @@ export const wayBack = (roomId: string, threadId: string | null, around: string 
     const to = under === null ? threadHref(roomId, threadId) : panelHref(roomId, under, undefined, threadId)
     return leaveTo(aroundHref(to, around), before.roomId === roomId && before.around === around && before.threadId === threadId && before.panel === under)
   },
-  /** To the room, or, where the thread covers that, to a list of threads that led here. Not to another thread that was open beside it. */
+  /** To the room, or to the page that led here, such as a search. Not to another thread that was open beside it, nor to the list of
+   *  threads where the thread has a button of its own for that, beside the one that closes it. */
   fromThread: () => {
     const before = routeBefore()
-    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && (before.panel === null || !hasRoomBeside()))
+    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && !(before.panel === THREADS && hasRoomBeside()))
   },
 })
 

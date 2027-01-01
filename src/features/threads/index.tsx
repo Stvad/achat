@@ -3,7 +3,7 @@ import {useAction, usePlaceIn} from '@/app/actions'
 import {useChat, useChatData, useSheets, useThreadDrafts} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomActionsFacet, threadActionsFacet, type Place} from '@/app/extensionPoints'
 import {leaveSide, leaveThreadFor} from '@/app/leave'
-import {panelHref, routeNow, threadHref, useRoute, type Route} from '@/app/route'
+import {panelHref, routeNow, THREADS, threadHref, useRoute, type Route} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import {goTo} from '@/app/shortcuts'
 import {When} from '@/app/When'
@@ -35,15 +35,13 @@ const Replies = ({message: {roomId, eventId, thread}}: {message: Message}) => {
   )
 }
 
-const LIST = 'threads'
-
 const MOST = 99
 const PENCIL = <svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L6 12.3z" /></svg>
 
 const TOGGLE = 'threads'
 
 /** What shows beside the room, or over it: the list of threads, one of them, or neither. */
-const shownIn = ({threadId, panel}: Route): 'list' | 'thread' | null => (panel === LIST ? 'list' : panel === null && threadId !== null ? 'thread' : null)
+const shownIn = ({threadId, panel}: Route): 'list' | 'thread' | null => (panel === THREADS ? 'list' : panel === null && threadId !== null ? 'thread' : null)
 
 /** From a thread to the list, and from there to the conversation. Otherwise it opens the list, or the thread if
  *  only one has something new, because the message it's about can be far back. */
@@ -51,10 +49,10 @@ const toggle = ({roomId, chat: {threads}, open}: Place<'openRoom'>) => {
   const route = routeNow()
   const shown = route.roomId === roomId ? shownIn(route) : null // an extension can run it late
   if (shown === 'list') return leaveSide()
-  if (shown === 'thread') return leaveThreadFor(LIST)
+  if (shown === 'thread') return leaveThreadFor(THREADS)
   const [first, ...others] = threads.news(roomId)
   const isOne = first && !others.length && !threads.failed(roomId)
-  open(isOne ? threadHref(roomId, first.threadId) : panelHref(roomId, LIST))
+  open(isOne ? threadHref(roomId, first.threadId) : panelHref(roomId, THREADS))
 }
 
 /** The press of a button that runs `toggle`. Null if there should be none. */
@@ -118,5 +116,5 @@ export const threadsFeature = [
     applies: ({roomId, chat}) => !chat.room(roomId)?.invited, // nothing in there can be read yet
     run: toggle,
   }),
-  panelsFacet.of({fixed: true, id: LIST, title: 'Threads', fromAbout: true, beside: true, Component: ThreadList}),
+  panelsFacet.of({fixed: true, id: THREADS, title: 'Threads', fromAbout: true, beside: true, Component: ThreadList}),
 ]
