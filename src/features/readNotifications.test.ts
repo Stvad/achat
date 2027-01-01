@@ -46,6 +46,16 @@ it('takes down what was read also while it isn’t sure about a reaction, whose 
   expect(shown.map(({tag}) => tag)).toEqual(['!lake:x reactions $mine'])
 })
 
+it('leaves a reminder in the same room, which nobody has seen to yet', async () => {
+  const shownAs = (tag: string) => ({tag, data: {roomId: '!lake:x', threadId: null, arrived: '$2', ids: ['$2']}, close: () => { shown = shown.filter(one => one.tag !== tag) }})
+  shown = [shownAs('!lake:x'), shownAs('reminder:one')]
+  areRead.mockResolvedValue(true)
+  await start()
+  await see('visible')
+  await pass(60_000)
+  expect(shown.map(({tag}) => tag)).toEqual(['reminder:one'])
+})
+
 it('looks once more after it has taken one down, which could have been shown again just then', async () => {
   const [one] = shown
   areRead.mockResolvedValue(true)
