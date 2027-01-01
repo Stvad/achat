@@ -12,21 +12,45 @@ export const noteSearchIndex = () => {
   navigator.storage?.getDirectory?.().then(() => localStorage.setItem(ON_DISK, 'yes'), () => {})
 }
 
-/** Without the index the engine can search only unencrypted rooms, on the server. It has to be there
- *  from the start: the engine soon reads how far it got, and without that fetches all history again.
- *  A worker that didn't load is replaced, as the engine would wait for its answers and then find nothing. */
-export const attachSearchIndex = (core: Pick<SableCore, 'attachSearchPort'>, retryMs = 1000) => {
+/** Starts the worker with the index, and gives the engine a way to it, again whenever the worker has to be replaced: if one didn't load, the engine would
+ *  wait for its answers and then find nothing. Returns what ends it.
+ *  The page starts it, not the engine's worker: a worker inside another one sometimes outlives its page in WebKit, where nothing can reach it any more, and
+ *  keeps the files open. Then nobody can search or sign out until the browser ends. */
+export const startSearchIndex = (give: (port: MessagePort) => void, retryMs = 1000): (() => void) => {
   const worker = new Worker(new URL('./searchWorker.ts', import.meta.url), {type: 'module'})
+  let end = () => worker.terminate()
   worker.onerror = event => {
-    event.preventDefault() // or it counts as a crash of the engine, and the app stops
+    event.preventDefault() // or it counts as a crash of achat
     console.warn('Search in encrypted rooms doesn’t work here yet', event.message)
     worker.onerror = null
     worker.terminate()
-    setTimeout(() => attachSearchIndex(core, retryMs * 2), retryMs)
+    const timer = setTimeout(() => { end = startSearchIndex(give, retryMs * 2) }, retryMs)
+    end = () => clearTimeout(timer)
   }
   const {port1, port2} = new MessageChannel()
   worker.postMessage(port1, [port1])
-  core.attachSearchPort(port2)
+  give(port2)
+  return () => end()
+}
+
+/** The engine's end of that. Without the index it can search only unencrypted rooms, on the server. */
+export const createSearchPorts = () => {
+  const first = Promise.withResolvers<void>()
+  let newest: MessagePort
+  let engine: Pick<SableCore, 'attachSearchPort'> | undefined
+  return {
+    take: (port: MessagePort) => {
+      newest = port
+      engine?.attachSearchPort(port)
+      first.resolve()
+    },
+    /** Before the engine does anything: it soon reads how far the index got, and without it fetches all history again. */
+    attach: async (core: Pick<SableCore, 'attachSearchPort'>) => {
+      await first.promise
+      engine = core
+      core.attachSearchPort(newest)
+    },
+  }
 }
 
 class NoStorage extends Error {}

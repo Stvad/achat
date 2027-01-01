@@ -2,7 +2,7 @@ import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
-import {noteSearchIndex} from './searchIndex'
+import {noteSearchIndex, startSearchIndex} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
@@ -128,6 +128,7 @@ export const frameAttachment = async (file: Blob, thumbnail: AttachmentThumbnail
 export const startEngine = (): Engine => {
   noteSearchIndex()
   const worker = new Worker(new URL('./worker.ts', import.meta.url), {type: 'module'})
+  const endSearchIndex = startSearchIndex(searchPort => worker.postMessage({searchPort}, [searchPort])) // the engine waits for it
   const waiting = new Map<number, {method: string; resolve: (value: unknown) => void; reject: (error: Error) => void}>()
   const following = new Map<number, (bytes: number) => void>()
   const eventListeners = new Set<(event: CoreEvent) => void>()
@@ -170,6 +171,7 @@ export const startEngine = (): Engine => {
     removeEventListener('online', sayOnline)
     document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
+    endSearchIndex()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
   }

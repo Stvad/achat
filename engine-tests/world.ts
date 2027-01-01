@@ -190,7 +190,8 @@ export const createDevice = (bundles: Bundles) => {
       onmessage: null as ((event: {data: unknown}) => void) | null, onerror: null as ((event: {message: string}) => void) | null,
       postMessage: (data: unknown, transfer: Transferable[] = []) => {
         const copy: unknown = structuredClone(data, {transfer})
-        if (copy instanceof MessagePort) ports.add(copy)
+        const port = copy instanceof MessagePort ? copy : (copy as {searchPort?: MessagePort}).searchPort
+        if (port) ports.add(port)
         else if (!isOver) noting.asked(copy as Parameters<typeof noting.asked>[0])
         setImmediate(() => { if (!isOver) (inside.world.onmessage as (event: {data: unknown}) => void)({data: copy}) })
       },

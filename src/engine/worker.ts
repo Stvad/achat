@@ -15,8 +15,8 @@ import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
 import {askAgainIfOvertaken} from './overtaken'
 import {answerFromNewest} from './recoveryKeyAsks'
-import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
+import {createSearchPorts} from './searchIndex'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
 import {watchReceipts} from './receiptWatch'
 import {renewFromDevice, type KeepLogin} from './renewals'
@@ -90,6 +90,8 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
+const searchPorts = createSearchPorts()
+
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const engine = session.then(async saved => {
@@ -103,7 +105,7 @@ const engine = session.then(async saved => {
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
-  attachSearchIndex(core)
+  await searchPorts.attach(core)
   void deliveries.resume().catch(error => console.warn('What wasn’t delivered yet can’t be read', error))
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
@@ -177,7 +179,8 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
   }
 }
 
-self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest}>) => {
+self.onmessage = async ({data}: MessageEvent<{id: number; request: EngineRequest} | {searchPort: MessagePort}>) => {
+  if ('searchPort' in data) return searchPorts.take(data.searchPort)
   if (data.request.kind === 'inBackground') asking.get(data.request.address)?.(data.request.is) // also while the engine is still being loaded
   try {
     const {value, transfer} = await run(data.request, data.id)

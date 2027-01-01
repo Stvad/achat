@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {attachSearchIndex, deleteSearchIndex, noteSearchIndex} from './searchIndex'
+import {createSearchPorts, deleteSearchIndex, noteSearchIndex, startSearchIndex} from './searchIndex'
 
 const always = () => true
 const failure = (name: string) => Object.assign(new Error(name), {name})
@@ -88,7 +88,7 @@ it('leaves the index alone when another tab finishes erasing while the storage o
   expect(removeEntry).not.toHaveBeenCalled()
 })
 
-it('replaces a search worker that doesn’t load, waiting longer each time', async () => {
+const startWorkers = () => {
   vi.useFakeTimers()
   const workers: {onerror?: ((event: object) => void) | null; terminate: () => void; postMessage: () => void}[] = []
   vi.stubGlobal('Worker', class {
@@ -96,17 +96,52 @@ it('replaces a search worker that doesn’t load, waiting longer each time', asy
     postMessage = vi.fn()
     constructor() { workers.push(this) }
   })
-  const attachSearchPort = vi.fn()
+  return workers
+}
+
+it('replaces a search worker that doesn’t load, waiting longer each time', async () => {
+  const workers = startWorkers()
+  const give = vi.fn()
   const preventDefault = vi.fn()
-  attachSearchIndex({attachSearchPort})
+  startSearchIndex(give)
   workers[0].onerror!({message: 'no network', preventDefault})
   expect(workers[0].terminate).toHaveBeenCalled()
-  expect(preventDefault, 'or the app takes it for a crash of the engine').toHaveBeenCalled()
+  expect(preventDefault, 'or the app takes it for a crash').toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(2)
+  expect(give).toHaveBeenCalledTimes(2)
   workers[1].onerror!({message: 'no network', preventDefault})
   await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(2)
+  expect(give).toHaveBeenCalledTimes(2)
   await vi.advanceTimersByTimeAsync(1000)
-  expect(attachSearchPort).toHaveBeenCalledTimes(3)
+  expect(give).toHaveBeenCalledTimes(3)
+})
+
+it('ends the search worker that runs by then, and starts no other one', async () => {
+  const workers = startWorkers()
+  const end = startSearchIndex(vi.fn())
+  workers[0].onerror!({message: 'no network', preventDefault: vi.fn()})
+  await vi.advanceTimersByTimeAsync(1000)
+  end()
+  expect(workers[1].terminate).toHaveBeenCalled()
+
+  const endWaiting = startSearchIndex(vi.fn())
+  workers[2].onerror!({message: 'no network', preventDefault: vi.fn()})
+  endWaiting()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(workers).toHaveLength(3)
+})
+
+it('gives the engine the way to the search worker that loaded, also if that took several', async () => {
+  const [first, second, third] = ['first', 'second', 'third'] as unknown as MessagePort[]
+  const ports = createSearchPorts()
+  const attachSearchPort = vi.fn()
+  const attached = ports.attach({attachSearchPort})
+  await Promise.resolve()
+  expect(attachSearchPort).not.toHaveBeenCalled()
+  ports.take(first)
+  ports.take(second)
+  await attached
+  expect(attachSearchPort).toHaveBeenCalledExactlyOnceWith(second)
+  ports.take(third)
+  expect(attachSearchPort).toHaveBeenLastCalledWith(third)
 })
