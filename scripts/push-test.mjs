@@ -255,7 +255,7 @@ const run = async () => {
   await devtools.send('ServiceWorker.enable')
   const registrationId = await registered
   const deliver = data => devtools.send('ServiceWorker.deliverPushMessage', {origin: url, registrationId, data})
-  // Chromium's own record of what it displayed: getNotifications() sometimes leaves out one that is on screen.
+  // Chromium's own record of what it displayed: asked with getNotifications() just while it shows one, it forgets that (public/sw/onScreen.js).
   const [shown, closed] = [[], []]
   devtools.on('BackgroundService.backgroundServiceEventReceived', ({backgroundServiceEvent: {eventName, eventMetadata}}) => {
     const notification = Object.fromEntries(eventMetadata.map(({key, value}) => [key, value]))

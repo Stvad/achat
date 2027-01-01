@@ -2,6 +2,7 @@ import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
+import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
@@ -12,6 +13,7 @@ export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
 export type {QuotedPicture} from './quotedPictures'
+export type {ReminderPicture} from './reminderPictures'
 export type {SharedItem, SharedKind} from './shared'
 export type {UploadNote, UploadTry} from './uploadNotes'
 
@@ -63,12 +65,13 @@ export interface RoomSummary {
   notify: NotifyMode
   favourite: boolean
   lowPriority: boolean
+  /** When the newest message was sent, also one that came after what `preview` shows because that's `unsent`. */
   lastActivity: number
   /** What was said last, in a line. In a group it begins with who said it. */
   preview: string
   /** As `Message.read` has it of that. Null where it isn't yours, in a group, and while it's `unsent`. */
   previewRead: boolean | null
-  /** The server's id of that message, or of the last one that has none in words. */
+  /** The server's id of that message, or of the last one that has none in words. While it's `unsent`, of the newest that was sent. */
   lastEventId: string | null
   /** What `preview` shows is yours and hasn't been sent: it's on its way or waits, or it won't be until you do something. */
   unsent: 'waits' | 'failed' | null
@@ -157,8 +160,12 @@ export interface Reminder {
   at: number
   /** The message as it was when the reminder was set. Looking it up later would tell the server which one it is. */
   senderName: string
-  /** The beginning of it. Empty for one that can't be shown. */
+  /** Null in one that an earlier version of achat has set. */
+  senderId: string | null
+  /** The beginning of it. Empty for one that can't be shown, or whose sender is ignored. */
   text: string
+  /** If it's a photo or a video that was on the screen then, and its sender didn't hide it. */
+  picture: ReminderPicture | null
   trustIssue: TrustIssue | null
 }
 
@@ -172,6 +179,8 @@ export interface PersonValue {
 export interface OutgoingText {
   /** May contain basic Markdown. `@room` in it tells everyone, if this person may do that. */
   body: string
+  /** Goes without its formatted version, for one that's too long with both (`fitsInOne`). Not for words that may hide something: everybody sees those then. */
+  plain?: true
   /** Those whose words are no longer in `body` are left out. */
   mentions?: readonly Mention[]
   /** The message it answers. */
@@ -391,7 +400,8 @@ export interface OwnExtension {
   from: {id: string; name: string; isChanged: boolean; isSure: boolean; sentAt?: number} | null
   /** SHA-256 of exactly the code that the person agreed to. Empty if they said no to it before they ever agreed. */
   hash: string
-  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Empty for one of a room. */
+  /** Where its code is in the account. Random, so that the server can't recognize code that's public. Of a room's ones, only long ones have that
+   *  (`isLong` in src/chat/ownExtensions.ts). For the others it's empty: the room has the code. */
   at: string
   /** Only in these rooms. Null for everywhere. */
   rooms: readonly string[] | null
@@ -434,8 +444,18 @@ export interface OwnExtensionList {
   items: readonly OwnExtension[]
 }
 
-export interface ExtensionCode {
-  source: string
+/** As the message with the file says. `load` gives no code with another name or hash. */
+export interface ExtensionInFile {
+  name: string
+  hash: string
+}
+
+/** What's known of a version without its code. */
+export interface ExtensionAbout {
+  /** As its author calls it. Null if it has none. */
+  name: string | null
+  /** SHA-256 of its code. `load` gives no other. */
+  hash: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
   writtenBy: string
   writer: {id: string; mine: boolean}
@@ -453,6 +473,9 @@ export interface ExtensionCode {
   after: string | null
   /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
   afterId: string | null
+}
+export interface ExtensionCode extends ExtensionAbout {
+  source: string
   /** Whether the message is nothing but what achat writes when somebody puts code into a room. In any other, people can have passed on
    *  the code without knowing that it's there. */
   isAsWritten: boolean
@@ -553,8 +576,8 @@ export type Comparison =
   | {step: 'matched'; isSlow: boolean; isKeyless?: boolean}
   | {step: 'done'}
   /** Nothing was verified, unless it `failed`, which can be half-way. `keyless`: this device counts as verified, and didn't get the
-   *  keys. */
-  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless'}
+   *  keys. `unasked`: two requests crossed, and the next one couldn't be sent. */
+  | {step: 'ended'; why: 'declined' | 'different' | 'stopped' | 'failed' | 'keyless' | 'unasked'}
 
 /** What's known about who someone is. `verified`: this account compared emoji with them, and nothing has changed
  *  since. `changed`: it did, and that no longer holds. `none`: they have nothing that could be verified yet. */
@@ -633,7 +656,7 @@ export interface ChatApi {
     isCutOff(roomId: string): boolean
     /** Whether the page being loaded has to wait, because the server refused for now. */
     isHeldUp(roomId: string): boolean
-    /** Whether messages may be missing among the ones loaded, until the server was asked. Never in a room. */
+    /** Whether messages may be missing among the ones loaded, until the server was asked. In a room only after its list has started over (`Timeline.isBehind`). */
     isBehind(roomId: string): boolean
     /** Loads one page, which may contain nothing visible. */
     loadOlder(roomId: string): Promise<void>
@@ -778,6 +801,8 @@ export interface ChatApi {
   reminders: {
     /** Soonest first. Null while they can't be read, for example before the history is unlocked. */
     list(): readonly Reminder[] | null
+    /** Whether that's only what this device had last, because the server couldn't be asked since achat started. */
+    isCopy(): boolean
     /** Tells copies of the list apart that are kept elsewhere: which list, the same on all devices, and a
      *  number that goes up with every change. Null while there's no list. */
     version(): {id: string; revision: number} | null
@@ -1028,6 +1053,8 @@ export interface ChatApi {
     current(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension): Promise<ExtensionCode>
+    /** What its message says of it, without the code, which can be a large file. */
+    look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
      *  Gives what was put there. */
@@ -1040,14 +1067,26 @@ export interface ChatApi {
     list(): OwnExtensionList | null | undefined
     /** `make` gets what the account has right now, and returns what to put in its place. Null changes nothing. */
     update(make: (now: OwnExtensionList | null) => OwnExtensionList | null): Promise<void>
-    /** Rejects if exactly this code isn't there. */
+    /** Rejects if exactly this code isn't there, with `Gone` (src/chat/codeFiles.ts) if the server had it as a file and lost that. */
     load(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<string>
+    /** Whether exactly this code is there, as far as can be known without fetching it. */
+    isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. */
     save(at: string, source: string): Promise<void>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
     dropUnreadable(): Promise<void>
+  }
+  /** Messages that bring an extension as a file, because it's too long for their text (src/chat/extensionFiles.ts). */
+  extensionFiles: {
+    /** What a message says of the one that it brings. Null if it brings none. */
+    in(message: Message): Promise<ExtensionInFile | null>
+    /** Fetches its code. Rejects if that's anything else than the message says. `trustIssue` is that of the message as it was found for this, which can
+     *  be worse than what the one on the screen has. */
+    load(message: Message): Promise<{source: string; trustIssue: TrustIssue | null}>
+    /** `words` are for apps that don't know of extensions. Resolves once it's sent, or wasn't because `isCalledOff` by the time it's uploaded. */
+    send(roomId: string, extension: {source: string; words: string}, isCalledOff?: () => boolean): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
@@ -1078,8 +1117,9 @@ export interface ChatApi {
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */
     messages(text: string, options?: {roomId?: string}): Promise<SearchPage>
-    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive. */
-    index(): {reach: SearchReach; messages: number} | null
+    /** What there is to search, null until it's known. `messages` grows as older ones are read and new ones arrive.
+     *  `changes` goes up when the same words may find something else, also if there are as many as before. */
+    index(): {reach: SearchReach; messages: number; changes: number} | null
   }
   /** Groups of rooms (src/chat/spaces.ts). */
   spaces: {

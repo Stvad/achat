@@ -40,12 +40,26 @@ export const show = ({runs, leftOut, failed, ...others}) => [
   ...(failed.length ? ['The log of its part ends with what happened, by seconds. What to do now: `docs/browser-rounds.md`.'] : []),
 ].flat().join('\n\n')
 
+/** As code too. */
+export const asDetails = log => `<details><summary>What happened, by seconds</summary>\n\n~~~~text\n${log.replaceAll(/~{4,}/g, '~~~')}\n~~~~\n\n</details>`
+
+const textOf = (run, commit, logOf) => [sectionOf(run), ...[logOf(run)].filter(Boolean).map(asDetails), `On ${commit}.`].join('\n\n')
+
+/** One change hardly breaks more. Then something is wrong with the machine, or with all of achat, and an issue for each would only bury that. */
+const MANY = 15
+
 /** For scripts/test-issues.mjs: one for each scenario. What fails only with answers held back has an issue apart, or it could hide that the same begins to
- *  fail without. */
-export const findsOf = (round, commit) => [
-  ...round.failed.map(run => ({...(round.failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? {name: run.scenario} : {name: `${run.scenario} with answers held back`, mayWait: true}), text: `${sectionOf(run)}\n\nOn ${commit}.`})),
-  ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
-]
+ *  fail without. `logOf` is for where nobody else can see the log. */
+export const findsOf = (round, commit, logOf = () => null) => {
+  const names = [...new Set(round.failed.map(({scenario}) => scenario))]
+  if (names.length > MANY) return [{name: 'Browser round', text: `${round.failed.length} of ${round.runs} runs failed, so this has no issue for each: ${names.map(name => `\`${name}\``).join(', ')}. The first of them:\n\n${textOf(round.failed[0], commit, logOf)}`}]
+  return [
+    ...round.failed.map(run => ({
+      name: round.failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : `${run.scenario} with answers held back`, text: textOf(run, commit, logOf),
+    })),
+    ...[troubleOf(round)].flatMap(text => (text ? [{name: 'Browser round', text}] : [])),
+  ]
+}
 
 /** Null if there's none, or it was cut off. Then the others still count. */
 export const readReport = path => {

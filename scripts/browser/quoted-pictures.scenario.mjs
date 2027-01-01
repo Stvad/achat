@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {encryption, hold, keysInBackup, onScreen, openRoom, plainText, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 
+export const everyFewHours = 'that nothing shows of what its sender hid has fast tests (replies.test.ts, quotedPictures.test.ts)'
+
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
 const nameOf = ({url}) => url.split('/').at(-1)
 

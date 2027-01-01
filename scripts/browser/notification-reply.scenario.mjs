@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {plainText, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'that a thread’s text doesn’t get into the room (RoomView.test.tsx), and what a tap does (notification-tap.test.mjs), have fast tests'
+
 export const run = async ({page, context, browserName, app, alice, bob, signIn, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)

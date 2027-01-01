@@ -22,9 +22,33 @@ describe('leaves it to all of the code where a comparison would hide more than i
     ['nearly nothing is left', 'a\nb\nc\nsame', `${lines(20).join('\n')}\nsame`],
     ['a line is too long to find anything in', `${same}\n${'x'.repeat(401)}`, `${same}\ny`],
     ['the same in the new version', `${same}\ny`, `${same}\n${'x'.repeat(401)}`],
-    ['there’s too much', lines(2100).join('\n'), lines(2100, i => (i % 2 ? `line ${i}` : `other ${i}`)).join('\n')],
+    ['there’s too much, and nothing to go by', lines(2100, i => `line ${i % 50}`).join('\n'), lines(2100, i => `line ${i * 7 % 50}`).join('\n')],
   ])('%s', (_, before, now) => expect(compare(before, now)).toBeNull())
   it('but not for a long line that stays', () => expect(compare(`${'x'.repeat(401)}\na`, `${'x'.repeat(401)}\nb`)).not.toBeNull())
+})
+
+describe('large code', () => {
+  const ROWS = 60_000
+  const row = (i: number) => (i % 3 ? `  const value${i} = ${i}` : '}')
+  it('shows only what changed, however far apart that is', () => {
+    const changed = new Map([[1, 'first'], [ROWS / 2 + 1, 'middle'], [ROWS - 2, 'last']])
+    const parts = compare(lines(ROWS, row).join('\n'), lines(ROWS, i => changed.get(i) ?? row(i)).join('\n'))!
+    expect(parts.filter(({kind}) => kind !== 'same')).toEqual([...changed].flatMap(([i, line]) => [{kind: 'gone', lines: [row(i)]}, {kind: 'new', lines: [line]}]))
+  })
+  it('gives up on code that’s made to take long', () => {
+    // Only the last line is there once. In what's before it, that's then so of the one before, and so on.
+    const nested = (between: string) => lines(6000).flatMap((line, i, all) => (i ? [line, between, all[i - 1], between] : [line, between])).join('\n')
+    expect(compare(nested('y'), nested('z'))).toBeNull()
+  })
+  it('leaves much that’s only new to all of the code, in no time', () => {
+    const [before, now] = [lines(10), [...lines(10), ...lines(1_000_000, i => `new ${i}`)]].map(all => all.join('\n'))
+    expect([compare(before, now), compare(now, before)]).toEqual([null, null])
+  })
+  it('shows a stretch that moved in both places', () => {
+    const [start, moved, end] = [lines(5000), lines(2000, i => `moved ${i}`), lines(5000, i => `after ${i}`)]
+    const parts = compare([...moved, ...start, ...end].join('\n'), [...start, ...moved, ...end].join('\n'))!
+    expect(parts.map(({kind, lines: {length}}) => [kind, length])).toEqual([['gone', 2000], ['same', 5000], ['new', 2000], ['same', 5000]])
+  })
 })
 
 describe('what’s far from any change', () => {

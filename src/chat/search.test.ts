@@ -1,4 +1,4 @@
-import {expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createSearch} from './search'
@@ -82,4 +82,54 @@ it('takes what nearly matches when nothing does, and goes on with that', async (
   expect(second.found[0].id).toBe('$rank30')
   expect(second.more).toBeNull()
   expect(messages.mock.calls.map(([{order}]) => order)).toEqual(['recent', 'rank', 'rank'])
+})
+
+describe('when a search may find something else', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const coverage = {state: 'complete', documents: 7, rooms_pending: 0, rooms_failed: 0}
+  const open = () => {
+    const {engine, emit} = fakeEngine({search: {coverage: async () => coverage}})
+    const changed = vi.fn()
+    const ends: (() => void)[] = []
+    const search = createSearch({engine, rooms: () => [], changed, onDispose: (act: () => void) => ends.push(act)} as unknown as ChatCore)
+    return {search, changed, news: () => emit({type: 'room_list_diff', diffs: []}), learn: () => emit({type: 'search_coverage', coverage}), end: () => ends.forEach(act => act())}
+  }
+
+  it('says so a moment after each thing that came in, but not for each of many, and when the index says it', async () => {
+    const {search, changed, news, learn} = open()
+    search.index()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(search.index()).toEqual({reach: 'everything', messages: 7, changes: 1})
+    changed.mockClear()
+    news()
+    await vi.advanceTimersByTimeAsync(2900)
+    for (let n = 0; n < 5; n++) news()
+    expect(changed, 'the index may not have the first yet').not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2900)
+    expect(search.index()!.changes, 'nor the others').toBe(2)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(search.index()!.changes).toBe(3)
+    expect(changed).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(search.index()!.changes, 'once more, if the index was held up').toBe(4)
+    learn()
+    expect(search.index()!.changes).toBe(5)
+  })
+
+  it('does nothing for that while nobody has searched, nor after the end', async () => {
+    const {search, changed, news, learn, end} = open()
+    learn()
+    changed.mockClear()
+    news()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(changed).not.toHaveBeenCalled()
+    search.index()
+    await vi.advanceTimersByTimeAsync(0)
+    changed.mockClear()
+    news()
+    end()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(changed).not.toHaveBeenCalled()
+  })
 })

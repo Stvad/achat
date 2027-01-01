@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {AppProvider} from './context'
 import {happeningWordsFacet} from './extensionPoints'
 import {PATIENCE_MS} from './opening'
+import {roomHref} from './route'
 import {TOP_GAP_PX} from './steadyScroll'
 import {Timeline} from './Timeline'
 
@@ -23,6 +24,8 @@ let [markedUnread, isLive] = [false, true]
 let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
+let roomBefore: string | null
+let [isCutOff, isBehind] = [false, false]
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
   messages = now
@@ -39,8 +42,8 @@ const chat = standIn({
   messages: () => messages,
   happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
-  replaced: {before: () => null},
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
+  replaced: {before: () => roomBefore},
+  history: {hasOlder: () => false, isBehind: () => isBehind, isCutOff: () => isCutOff, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
 })
 
@@ -57,7 +60,8 @@ beforeEach(() => {
   messages = lines(0, 500)
   happenings = []
   missed = null
-  ;[markedUnread, isLive] = [false, true]
+  roomBefore = null
+  ;[markedUnread, isLive, isCutOff, isBehind] = [false, true, false, false]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -103,11 +107,7 @@ const layOut = () => {
   return {height, view, rows, topOf}
 }
 
-it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
-  vi.useFakeTimers()
-  place = Promise.withResolvers()
-  const {height, view, rows, topOf} = layOut()
-  await open()
+const readFurtherUp = async ({rows, topOf}: Pick<ReturnType<typeof layOut>, 'rows' | 'topOf'>) => {
   const scroller = page.querySelector('.timeline')!
   await act(async () => {
     scroller.scrollTop = 1000
@@ -115,19 +115,138 @@ it.each([false, true])('goes back to a place that’s found late, unless somethi
   })
   const read = rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')!
   const whereItIs = () => topOf(page.querySelector(`[data-event="${read}"]`)!)
-  const before = whereItIs()
+  return {read, whereItIs, before: whereItIs()}
+}
+
+it.each([false, true])('goes back to a place that’s found late, unless something was sent meanwhile: %s', async isSent => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {height, view, rows, topOf} = layOut()
+  await open()
+  const {read, whereItIs, before} = await readFurtherUp({rows, topOf})
 
   await load(lines(900, 960))
   expect(page.querySelector('[data-opening]')).not.toBeNull()
   await act(() => vi.advanceTimersByTimeAsync(PATIENCE_MS))
   expect(page.querySelector('[data-opening]')).toBeNull()
   // A recording goes out when a finger is lifted that was put down long before.
-  const sent = isSent ? [{...line(960), mine: true, status: 'sending'} as Message] : []
+  const sent = isSent ? [{...line(960), sentAt: Date.now(), mine: true, status: 'sending'} as Message] : []
   await load([...lines(900, 960), ...sent])
   await load([...lines(0, 960), ...sent])
   await act(async () => place.resolve(read.slice(1)))
   if (isSent) expect(topOf(rows().at(-1)!)).toBe(view - height)
   else expect(whereItIs()).toBe(before)
+})
+
+/** What happens when the connection goes just as the list has started over. `fail` is the page with their place. */
+const breaksOff = {
+  cutOff: async () => {
+    ;[missed, isLive] = [Promise.withResolvers(), false]
+    await load(messages)
+  },
+  startOver: () => load(lines(900, 960)),
+  startOverAgain: () => load(lines(1500, 1560)),
+  fail: async () => {
+    const failed = place
+    place = Promise.withResolvers()
+    await act(async () => failed.reject(new Error('There’s no connection to the server.')))
+  },
+  connect: async () => {
+    isLive = true
+    await load(messages)
+    await act(async () => void dispatchEvent(new Event('online')))
+  },
+  hear: () => act(async () => missed!.resolve(true)),
+  /** With a connection, more came at once than one answer brings. */
+  fallBehind: async () => {
+    ;[isBehind, missed] = [true, Promise.withResolvers()]
+    await load(lines(1500, 1560))
+    isBehind = false
+  },
+}
+const ORDERS: (keyof typeof breaksOff)[][] = [
+  ['cutOff', 'startOver', 'fail', 'connect', 'hear'],
+  ['startOver', 'cutOff', 'fail', 'connect', 'hear'],
+  ['startOver', 'fail', 'cutOff', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'connect', 'fail', 'hear'],
+  ['cutOff', 'startOver', 'connect', 'hear', 'fail'],
+  ['startOver', 'fail', 'cutOff', 'startOverAgain', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'fail', 'startOverAgain', 'connect', 'hear'],
+  ['cutOff', 'startOver', 'fail', 'connect', 'startOverAgain', 'hear'],
+  ['startOver', 'fail', 'fallBehind', 'hear'],
+]
+it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))('goes back to where they were reading although the connection went while that was loading: %j, and that’s found %s the first unread message', async (steps, found) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {rows, topOf} = layOut()
+  await open()
+  const {read, whereItIs, before} = await readFurtherUp({rows, topOf})
+  const unread = Promise.withResolvers<string>()
+  vi.spyOn(chat.reading, 'firstUnread').mockReturnValue(unread.promise)
+  for (const step of steps) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(6000))
+  await load(lines(0, 1560))
+  const finds = [() => unread.resolve('$500'), () => place.resolve(read.slice(1))]
+  for (const find of found === 'after' ? finds : finds.toReversed()) await act(async () => find())
+  expect(whereItIs()).toBe(before)
+})
+
+it('goes back to where they were reading although the list starts over just when that was found, with new ids for all', async () => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const laid = layOut()
+  await open()
+  const {read, whereItIs, before} = await readFurtherUp(laid)
+  firstUnreadId = '$500'
+  for (const step of ['cutOff', 'startOver', 'fail', 'connect', 'hear'] as const) await breaksOff[step]()
+  const [found, anew] = [place, (from: number, to: number) => lines(from, to).map(one => ({...one, id: `anew ${one.id}`}))]
+  place = Promise.withResolvers()
+  await act(async () => found.resolve(read.slice(1)))
+  await load(anew(1500, 1560))
+  await load(anew(0, 1560))
+  await act(async () => place.resolve(`anew ${read.slice(1)}`))
+  expect(whereItIs()).toBe(before)
+})
+
+const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
+
+it.each([['all of it was read elsewhere', null], ['the first unread one is near the end', '$955']])('doesn’t lead somebody back up who was at the end, when %s', async (_, first) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {rows, topOf} = layOut()
+  firstUnreadId = null
+  await open()
+  const onTop = () => rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')
+  for (const step of ['cutOff', 'startOver', 'fail'] as const) await breaksOff[step]()
+  firstUnreadId = first
+  for (const step of ['connect', 'hear'] as const) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  await load(lines(0, 960))
+  const before = onTop()
+  await act(async () => place.resolve('499'))
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(onTop()).toBe(before)
+})
+
+it.each<[string, (keyof typeof breaksOff)[], number]>([
+  ['and the connection is gone for a moment', ['cutOff'], 3000],
+  ['and the connection is gone for long', ['cutOff'], 60_000],
+  ['and the connection is there all the time', [], 0],
+])('goes to the first message that was missed when the list starts over once more and the place is never found, %s', async (_, steps, ms) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const laid = layOut()
+  firstUnreadId = null
+  await open()
+  await readFurtherUp(laid)
+  for (const step of ['startOver', 'fail', ...steps] as const) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(ms))
+  firstUnreadId = '$960'
+  for (const step of steps.length ? ['startOverAgain', 'connect', 'hear'] as const : ['fallBehind', 'hear'] as const) await breaksOff[step]()
+  missed = null
+  await load(lines(0, 1560))
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  isAtLine()
 })
 
 it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])('goes to the first message that was missed, %s, and not back to where they were, when one page brings both', async (_, first) => {
@@ -153,6 +272,141 @@ it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])(
   const at = topOf(rows().find(row => row.getAttribute('data-event') === first)!)
   if (first === '$500') expect(at).toBe(TOP_GAP_PX)
   else expect(at >= 0 && at < page.querySelector('.timeline')!.clientHeight, `on the screen, not at ${at}`).toBe(true)
+})
+
+it('counts as read what was there when they sent something, also when the word that this is all comes after that', async () => {
+  layOut()
+  missed = Promise.withResolvers()
+  await open()
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  expect(markRead).not.toHaveBeenCalled()
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe('$200')
+  expect(markRead).toHaveBeenCalled()
+})
+
+it.each<[string, object, boolean, string[]]>([
+  ['was on its way before they came', {sentAt: 500}, true, ['$207']],
+  ['is an extension’s answer, which leads past them', {kind: 'm.notice'}, false, []],
+])('counts only what’s on the screen as read after a message of theirs that %s', async (_, how, isThere, read) => {
+  layOut()
+  missed = Promise.withResolvers()
+  const theirs = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'sending', eventId: null, ...how} as Message
+  if (isThere) messages = [...messages, theirs]
+  await open()
+  if (!isThere) await load([...messages, theirs])
+  await act(async () => missed!.resolve(true))
+  expect(firstUnread()).toBe('$200')
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(read)
+})
+
+it.each([['an extension’s answer', {kind: 'm.notice'}, []], ['what they write', {}, ['all']]])('%s leads to the end, and says that they’re done with the rest only if it’s theirs', async (_, how, read) => {
+  vi.useFakeTimers()
+  layOut()
+  await open()
+  markRead.mockClear()
+  await load([...messages, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null, ...how} as Message])
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect([...new Set(markRead.mock.calls.map(([, upTo]) => upTo?.eventId ?? 'all'))]).toEqual(read)
+})
+
+it('what goes out while the page is hidden doesn’t say that they’re done with what came meanwhile', async () => {
+  vi.useFakeTimers()
+  layOut()
+  let state: DocumentVisibilityState = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+  const turn = (now: typeof state) => act(async () => {
+    state = now
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  firstUnreadId = null
+  await open()
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  await turn('hidden')
+  firstUnreadId = '$500'
+  await load(lines(0, 540))
+  await load([...lines(0, 540), {...line(540), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  await turn('visible')
+  await act(async () => missed!.resolve(true))
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead).not.toHaveBeenCalled()
+})
+
+const own = (): Message => ({...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null}) as Message
+it.each<[string, () => Promise<void>, () => Promise<void>]>([
+  ['it isn’t known yet where the unread ones begin', async () => {
+    const known = Promise.withResolvers<void>()
+    vi.spyOn(chat.reading, 'firstUnread').mockImplementationOnce(() => known.promise.then(() => firstUnreadId))
+    await open()
+    settleIt = known.resolve
+  }, async () => settleIt()],
+  ['there’s no connection', async () => {
+    await open()
+    isLive = false
+    await load(messages)
+  }, async () => {}],
+  ['it isn’t known yet what they missed without one', async () => {
+    await open()
+    missed = Promise.withResolvers()
+    isLive = false
+    await load(messages)
+    isLive = true
+    await load(messages)
+  }, async () => missed!.resolve(false)],
+])('what somebody sends while %s doesn’t say that they’re done with what they jumped over', async (_, before, after) => {
+  vi.useFakeTimers()
+  layOut()
+  await before()
+  markRead.mockClear()
+  await load([...messages, own()])
+  await act(after)
+  await tell('pointerdown')
+  await tell('pointerup')
+  await act(() => vi.advanceTimersByTimeAsync(700))
+  expect(markRead.mock.calls.filter(([, upTo]) => !upTo)).toEqual([])
+})
+let settleIt = () => {}
+
+it('goes to what they sent before the conversation had loaded', async () => {
+  const {rows, topOf, view, height} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), sentAt: Date.now(), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBe(view - height)
+  expect(markRead, 'nobody has seen the others yet').not.toHaveBeenCalled()
+})
+
+it('doesn’t take one from before for that, though it comes with the rest only then', async () => {
+  const {rows, topOf, view} = layOut()
+  const before = messages
+  messages = []
+  await open()
+  await load([...before, {...line(500), mine: true, status: 'sending', eventId: null} as Message])
+  expect(topOf(rows().at(-1)!)).toBeGreaterThan(view)
+})
+
+it('counts only what’s on the screen as read of what came while they were away, also when their message goes out by itself', async () => {
+  layOut()
+  firstUnreadId = null
+  const waiting = {...line(500), sentAt: Date.now() + 1000, mine: true, status: 'waiting', eventId: null} as Message
+  await open()
+  await load([...lines(0, 500), waiting])
+  markRead.mockClear()
+  missed = Promise.withResolvers()
+  isLive = false
+  await load(messages)
+  firstUnreadId = '$501'
+  await load([...lines(0, 500), ...lines(501, 541), {...waiting, status: 'sending'} as Message])
+  isLive = true
+  await load(messages)
+  await act(async () => missed!.resolve(true))
+  expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$508'])
 })
 
 it('doesn’t go on loading for ever if their own messages, which the screen was full of, are sent when the list starts over', async () => {
@@ -215,7 +469,8 @@ it('keeps the place when a message comes above it just after somebody scrolled f
   expect(first()).toBe(before)
 })
 
-it.each([null, '$200'])('leaves an open conversation unread that’s marked so elsewhere, until somebody does something in it (from %s)', async from => {
+it.each<[string | null, string]>([[null, 'does something in it'], ['$200', 'has read it from there']])('leaves an open conversation unread that’s marked so elsewhere (from %s), until somebody %s', async from => {
+  layOut()
   firstUnreadId = null
   await open()
   expect(markRead).toHaveBeenCalled()
@@ -226,7 +481,8 @@ it.each([null, '$200'])('leaves an open conversation unread that’s marked so e
   expect(markRead).not.toHaveBeenCalled()
   await touch()
   await load(lines(0, 502))
-  expect(markRead).toHaveBeenCalled()
+  if (from === null) expect(markRead).toHaveBeenCalledWith('!r')
+  else expect(markRead.mock.calls.map(([, upTo]) => upTo?.eventId)).toEqual(['$207'])
 })
 
 it('looks again for where to begin when the mark comes while it’s still looking', async () => {
@@ -239,6 +495,7 @@ it('looks again for where to begin when the mark comes while it’s still lookin
 })
 
 it('goes on reading a thread when its room is marked', async () => {
+  layOut()
   firstUnreadId = null
   vi.spyOn(chat, 'threads', 'get').mockReturnValue(standIn({threads: {here: '$t', unread: () => 0}}).threads)
   await open()
@@ -299,4 +556,23 @@ describe('while a finger or the mouse is down', () => {
     expect(rows().at(-1)!.getAttribute('data-event')).toBe('$500')
     expect(markRead).toHaveBeenCalled()
   })
+})
+
+it('leads from the start of a conversation to the room that it took the place of', async () => {
+  messages = lines(0, 3)
+  await open()
+  const start = () => page.querySelector('.edge')!
+  expect([start().textContent, start().querySelector('a')]).toEqual(['Start of the conversation', null])
+  roomBefore = '!old'
+  await load(lines(0, 3))
+  expect([start().textContent, start().querySelector('a')?.getAttribute('href')]).toEqual(['Older messages are in the room before this one', roomHref('!old')])
+})
+
+it('says that the beginning of a thread can’t be seen, where the server doesn’t show it', async () => {
+  messages = lines(0, 2)
+  await open()
+  expect(page.textContent).toContain('Start of the conversation')
+  isCutOff = true
+  await load(lines(0, 3))
+  expect(page.textContent).toContain('You can’t see how this thread began')
 })

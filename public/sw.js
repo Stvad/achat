@@ -361,6 +361,31 @@ const asset = async (event, path) => {
   return (await answerWhileItComes(answer)).clone()
 }
 
+/** What helps when achat's own script doesn't start (public/start.js). Its address never changes, so what's kept of it is only for when the server can't say. */
+const HELP = '/start.js'
+const isHelp = ({ok, headers}) => ok && !headers.get('content-type')?.startsWith('text/html') // as a page for signing in to a wifi
+let keepingHelp = Promise.resolve()
+const keepHelp = async response => {
+  const text = await response.text()
+  // One after the other, or two would write it over (rule 10).
+  await (keepingHelp = keepingHelp.then(async () => {
+    if (await keptText(HELP) === text) return
+    const cache = await caches.open(CACHE)
+    await cache.delete(HELP)
+    await cache.put(HELP, new Response(text, {headers: {'Content-Type': 'text/javascript'}}))
+  }).catch(() => {}))
+}
+const help = event => {
+  const fresh = download(event.request).then(response => {
+    if (isHelp(response)) return response
+    throw new TypeError('That isn’t what helps')
+  })
+  event.waitUntil(whileItComes(fresh.then(response => keepHelp(response.clone())).catch(() => {})))
+  const kept = async () => await keptPart(HELP) ?? fresh
+  const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(kept)
+  return answerWhileItComes(Promise.race([fresh.catch(kept), slow]))
+}
+
 // What another app shares with achat (`share_target` in the manifest). It stays on the device: it
 // waits here until the person picks a conversation for it (src/features/shareTarget/shared.ts).
 // Any website can post here too, so nothing may be sent without asking.
@@ -400,6 +425,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/extension/')) event.respondWith(extension(url.pathname))
   else if (request.mode === 'navigate') event.respondWith(page(event))
   else if (url.pathname.startsWith('/assets/')) event.respondWith(asset(event, url.pathname))
+  else if (url.pathname === HELP) event.respondWith(help(event))
 })
 
 // Push. iOS takes the subscription away from an app that receives a push without showing a
@@ -480,16 +506,42 @@ const addressFor = ({roomId, eventId, threadId, arrived}, {opensAddress}) => {
   }
 }
 
-// What it's about, only this device knows (src/features/reminderPush.ts).
+/** What the app left here about a reminder (src/features/reminderPush.ts): only this device knows it. Versions before this left it in the browser's cache. */
+const placeOfReminder = async id => {
+  const look = () => stored(openKept(), '/reminders', id)
+  // Twice: the storage may only just be waking up.
+  return await look() ?? await look() ?? await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
+}
+/** Who wrote its message and what, unless the engine has heard that it was deleted. Undefined if this device doesn't know, or not surely enough. */
+const wordsOfReminder = async (id, place, onlyCertain) => {
+  const isDeleted = self.notes.within(READ_MS, self.wasDeleted(place))
+  const said = await stored(openKept(), '/reminded', id)
+  const [who, text] = [self.words.nameOf(said?.who), self.words.oneLine(said?.text)]
+  return who && text && !(onlyCertain && said.isUnsure) && !await isDeleted ? {who, text} : undefined
+}
 const handleReminder = async ({id}) => {
-  const {roomName = 'achat', roomId, eventId} = await stored(caches.open('achat-reminders-v1'), '/reminders', id) ?? {}
-  const known = await knownOf(roomId)
-  const {room, show} = known
+  const {words} = self
+  const until = Date.now() + STORAGE_MS
+  const {roomName, roomId, eventId} = await placeOfReminder(id)
+  const known = await surelyKnownOf(roomId, until)
+  const {room, show, onlyCertain} = known
   // A reminder has the room's name whatever the person chose for messages, but not if an extension hides it. Nobody knows that once
   // notifications are off, and one can still be on its way then.
-  await self.onScreen.show(isOpen(show && leastOf('name', room.look?.show)) ? self.words.oneLine(room.look?.title) || roomName : 'achat', {
-    body: 'Reminder about a message', ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag: `reminder:${id}`, renotify: true, data: {roomId, eventId}, ...addressFor({roomId, eventId}, known),
-  })
+  const where = isOpen(show && leastOf('name', room.look?.show)) ? words.oneLine(room.look?.title) || words.oneLine(roomName) : undefined
+  // Without its place, nobody could tell whether it was deleted.
+  const said = show === 'message' && roomId && eventId ? await wordsOfReminder(id, {roomId, eventId}, onlyCertain) : undefined
+  // In a group, anyone can take the group's name.
+  const saysWho = title => !!room.person && words.nameOf(title) === said.who
+  const saying = said
+    ? {title: ['Reminder', where].filter(Boolean).join(': '), body: words.toBody([said], !saysWho(where)).body}
+    : {title: where || 'achat', body: 'Reminder about a message'}
+  const [tag, data] = [`reminder:${id}`, {roomId, eventId, ...(said && {show, onlyCertain})}]
+  const options = {body: saying.body, ...(isOpen(show) ? await lookIn(roomId) : LOOK), tag, renotify: true, data, ...addressFor({roomId, eventId}, known)}
+  const showIt = how => self.onScreen.show(saying.title, {...options, ...how})
+  const before = lastWithTag.get(tag)
+  await showIt()
+  await ifForgotten(tag, before, showIt)
+  if (said) await checkAgain(tag, data)
 }
 
 const READ_MS = 1000
@@ -633,6 +685,8 @@ const inTurn = show => (turn = Promise.race([turn, pause(2 * READ_MS + (canChang
 
 /** Goes up whenever the browser is given a notification or one is taken down, so that whoever has looked at what's there knows to look again. */
 let given = 0
+/** The same for each tag alone. */
+const lastWithTag = new Map()
 /** By tag, what the last one says until it shows. */
 const onItsWay = new Map()
 /** After a sound or a buzz for a room, what else comes in it or its threads makes none for this long. Counted from
@@ -814,6 +868,7 @@ const putRight = async (tag, race) => {
  *  one later. */
 const inOrder = async (tag, act) => {
   const number = ++given
+  lastWithTag.set(tag, number)
   const race = races.get(tag) ?? {running: 0, over: null} // not undefined, which is what a push without an id `arrived` as
   races.set(tag, race)
   race.running++
@@ -828,21 +883,30 @@ const inOrder = async (tag, act) => {
     if (!--race.running) races.delete(tag)
   }
 }
+/** Shows one anew if the browser has forgotten it, unless something came after `number`, was taken down since or is on its way. Once is enough: it takes
+ *  the place of what's on the screen by now, and that isn't forgotten. */
+const ifForgotten = async (tag, number, showAgain) => {
+  if (await self.onScreen.isForgotten(tag) && lastWithTag.get(tag) === number && !onItsWay.has(tag)) await showAgain({renotify: false, silent: true})
+}
 /** A newer one replaces the last with this tag. */
 const give = async (tag, data, options) => {
   onItsWay.set(tag, data)
   const {title, body} = sayingOf(data)
   const race = races.get(tag)
   if (race && race.over === data.arrived) race.over = null // it's wanted again, such as with less in it
+  let shownAt
+  const show = how => inOrder(tag, async () => {
+    await self.onScreen.show(title, {...options, ...how, body, tag, data})
+    shownAt = ++given // whoever looked while it was being shown may not have seen it
+    lastWithTag.set(tag, shownAt)
+    return {data, options}
+  })
   try {
-    await inOrder(tag, async () => {
-      await self.onScreen.show(title, {...options, body, tag, data})
-      given++ // whoever looked while it was being shown may not have seen it
-      return {data, options}
-    })
+    await show()
   } finally {
     if (onItsWay.get(tag) === data) onItsWay.delete(tag)
   }
+  await ifForgotten(tag, shownAt, show) // only now, or an older one that gets over this one meanwhile would stay
 }
 
 /** Whether somebody has the room or the thread of this one open. */

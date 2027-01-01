@@ -4,9 +4,11 @@ import type {TimelineItemContentView} from '@/engine/generated/protocol'
 import type {Message} from './api'
 import {createAttachments, fetchFile, toAttachment, waitForFile} from './attachments'
 import type {ChatCore} from './core'
-import {fitInside} from './measure'
+import {fitInside, measure, UNMEASURED} from './measure'
 import {heic, jpeg, uint32, unclearHeic} from './photos.testing'
 import {hasLocation} from './placeInFile'
+
+vi.mock('./measure', {spy: true})
 
 const read = (content: object) => toAttachment(content as TimelineItemContentView)
 
@@ -42,7 +44,9 @@ const setUp = (over: {upload_size?: number | null; setting?: unknown; members?: 
   }
   const core = {engine: engine as unknown as Engine, userId: '@me:x', changed: () => {}, rooms: () => [{room_id: '!r', encrypted: over.encrypted ?? true}]} as unknown as ChatCore
   const takeBack = vi.fn()
-  return {engine, takeBack, attachments: createAttachments(core, () => takeBack)}
+  const handingOver = vi.fn<NonNullable<Parameters<typeof createAttachments>[1]>>(() => takeBack)
+  const loaded = {note: vi.fn(), forReminder: async () => null}
+  return {engine, takeBack, handingOver, loaded, attachments: createAttachments(core, handingOver, loaded)}
 }
 
 it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: string}[]>, boolean, boolean?]>([
@@ -57,6 +61,12 @@ it.each<[string, number, (about: {memberships: string[]}) => Promise<{user_id: s
   const {engine, attachments} = setUp({members, encrypted})
   await attachments.send('!r', {file: file(size)})
   expect((engine.sendAttachment.mock.calls as unknown as unknown[][])[0][3]).toBe(may)
+})
+
+it.each([[true, true], [undefined, false]])('says whether it’s hidden, if that’s asked for (%s)', async (spoiler, is) => {
+  const {engine, attachments} = setUp()
+  await attachments.send('!r', {file: file(10), spoiler})
+  expect((engine.sendAttachment.mock.calls as unknown as {spoiler: boolean}[][])[0][0].spoiler).toBe(is)
 })
 
 it('waits only a moment to learn who’s there', async () => {
@@ -84,6 +94,15 @@ it('takes back what it said of a file that the engine didn’t take', async () =
   engine.sendAttachment.mockRejectedValueOnce(new Error('no room left'))
   await expect(attachments.send('!r:x', {file: file(1)})).rejects.toThrow('no room left')
   expect(takeBack).toHaveBeenCalledOnce()
+})
+
+it('says how large the picture of a film is, which goes out first and can be what keeps failing', async () => {
+  const {attachments, handingOver} = setUp()
+  vi.mocked(measure).mockResolvedValueOnce({...UNMEASURED, thumbnail: {file: new Blob(['a picture']), width: 32, height: 24}})
+  const [film, other] = [file(5_000_000), file(1)]
+  await attachments.send('!r:x', {file: film})
+  await attachments.send('!r:x', {file: other})
+  expect(handingOver.mock.calls).toEqual([['!r:x', film, 9, expect.any(Number)], ['!r:x', other, null, expect.any(Number)]])
 })
 
 it('hides a file from others until they tap it, if that’s wanted', async () => {
@@ -266,6 +285,14 @@ it('previews with the sender’s thumbnail, and falls back to the file for pictu
   expect(await preview('m.image', {source: 'full', mime: 'image/png', size: 400_000}), 'whole, because it’s small enough').toEqual(['image/png', 'full'])
   expect(await preview('m.image', {source: 'full', thumbnail: 'small', mime: 'image/gif'})).toEqual(['image/gif', 'full'])
   expect(await preview('m.video', {source: 'full', mime: 'video/mp4'})).toEqual([null])
+})
+
+it('notes what it has loaded for a message, for a reminder about it', async () => {
+  const {attachments, loaded} = setUp()
+  const photo = {kind: 'm.image', content: {source: 'mxc://x/full'}, attachment: null} as unknown as Message
+  const shown = [await attachments.preview(photo), await attachments.tiny(photo)]
+  expect(shown.every(Boolean)).toBe(true)
+  expect(loaded.note.mock.calls).toEqual(shown.map(picture => [photo, picture]))
 })
 
 it('fetches something small for a tiny picture, or nothing', async () => {

@@ -70,7 +70,7 @@ it('takes the end of a sentence for no part of a link, and asks the homeserver f
 
 it('isn’t slow with what somebody made for that', () => {
   const start = performance.now()
-  for (const filling of ['.', '%', '$', '`', 'https://matrix.to/#/!room:x/$']) linkedMessages({msgtype: 'm.text', body: `https://matrix.to/#/${ROOM}/$a${filling.repeat(8000 / filling.length)}a`}, CLAUDE, ROOM)
+  for (const filling of ['.', '%', '$', '`', 'https://matrix.to/#/!room:x/$']) linkedMessages({msgtype: 'm.text', body: `https://matrix.to/#/${ROOM}/$a${filling.repeat(20_000 / filling.length)}a`}, CLAUDE, ROOM)
   expect(performance.now() - start).toBeLessThan(500)
 })
 
@@ -89,8 +89,8 @@ it('passes on nothing that nobody sees: a deleted message, or an edit by itself'
 })
 
 it('takes only as much from all of them as from one message', async () => {
-  await world.write(OWNER, `@Claude do ${['a', 'b', 'c'].map(letter => linkTo(said(letter.repeat(5000)))).join(' ')}`)
-  expect(world.briefs[0]).toMatchObject({refers_to: ['a'.repeat(5000), `${'b'.repeat(3000)}…`, '…']})
+  await world.write(OWNER, `@Claude do ${['a', 'b', 'c'].map(letter => linkTo(said(letter.repeat(12_000)))).join(' ')}`)
+  expect(world.briefs[0]).toMatchObject({refers_to: ['a'.repeat(12_000), `${'b'.repeat(8000)}…`, '…']})
 })
 
 it('has a change wait for the code of an extension in a linked message, too', async () => {
@@ -131,8 +131,8 @@ it('passes on a picture that is answered, also one without any words', async () 
 })
 
 it('counts what it passes on in the same way as what it cuts', async () => {
-  await world.write(OWNER, `@Claude do ${['a'.repeat(4001), '🍄'.repeat(4000), 'c'.repeat(8000)].map(text => linkTo(said(text))).join(' ')}`)
-  expect((world.briefs[0].refers_to as string[]).map(text => [...text].length)).toEqual([4001, 3999 + 1, 1])
+  await world.write(OWNER, `@Claude do ${['a'.repeat(10_001), '🍄'.repeat(10_000), 'c'.repeat(8000)].map(text => linkTo(said(text))).join(' ')}`)
+  expect((world.briefs[0].refers_to as string[]).map(text => [...text].length)).toEqual([10_001, 9999 + 1, 1])
 })
 
 it('stops for the word alone in a block of code, too', async () => {

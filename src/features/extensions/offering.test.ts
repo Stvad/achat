@@ -2,6 +2,7 @@ import {expect, it, vi} from 'vitest'
 import type {RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import type {Extensions} from '@/app/context'
+import {readClaims} from '../../../shared/extension'
 import {lookIn, offer} from './offering'
 
 const ROOM = {id: '!a:x', name: 'Lunch'}
@@ -9,18 +10,21 @@ const code = (name: string, more = '') => `/** @name ${name} */${more}`
 /** A conversation with these, by id. Null for one whose code can't be read. */
 const setUp = (sources: Record<string, string | null>, {change = true, mine = false} = {}) => {
   const put = vi.fn(async (_: string, __: unknown, id = 'new') => ({id, eventId: '$sent', addedBy: '@me:x'}))
+  const found = (id: string) => {
+    const source = sources[id]
+    if (source === null) throw new Error('Its code can’t be read.')
+    return {source, name: readClaims(source).name, writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
+  }
+  const load = vi.fn(async (_: string, {id}: RoomExtension) => found(id))
   const chat = standIn({
     roomExtensions: {
       mayChange: async () => change,
       current: vi.fn(async () => Object.keys(sources).map((id): RoomExtension => ({id, eventId: `$${id}`, addedBy: '@bob:x'}))),
-      load: async (_: string, {id}: RoomExtension) => {
-        if (sources[id] === null) throw new Error('Its code can’t be read.')
-        return {source: sources[id], writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
-      },
+      look: async (_: string, {id}: RoomExtension) => found(id), load,
       put,
     },
   })
-  return {put, chat, sources, look: (source: string) => lookIn(chat, ROOM, {name: 'Links', source})}
+  return {put, load, chat, sources, look: (source: string) => lookIn(chat, ROOM, {name: 'Links', source})}
 }
 
 /** What the person has and decides. */
@@ -73,4 +77,10 @@ it('puts it in the place of that one, unless the conversation has something else
   sources.z = code('Links', 'another')
   await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('changed meanwhile')
   expect(put).toHaveBeenCalledOnce()
+})
+
+it('fetches only the code of those with its name, which can be large files', async () => {
+  const {look, load} = setUp({x: code('Other'), y: code('Links'), z: code('Another')})
+  await look(code('Links', 'better'))
+  expect(load.mock.calls.map(([, {id}]) => id)).toEqual(['y'])
 })

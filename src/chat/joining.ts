@@ -58,7 +58,15 @@ const once = <Known extends unknown[]>(find: (personId: string, ...known: Known)
 
 const NOBODY: ReadonlySet<string> = new Set()
 
-const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted, isOwnBridge: (server: string) => boolean): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
+/** What's known elsewhere in the chat. */
+interface Elsewhere {
+  /** Whether this person named that server as one of their own. */
+  isOwnBridge(server: string): boolean
+  /** Whether the list of rooms has what came while achat was closed or cut off. */
+  isLive(): boolean
+}
+
+const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed: Listed, {attempt}: Unstarted, {isOwnBridge, isLive}: Elsewhere): Record<'direct' | 'asEngine', ChatApi['joining']['direct']> => {
   /** The engine's own `invite` doesn't say that it's a direct chat, so to them it would be a group. */
   const inviteToDirect = (roomId: string, personId: string) =>
     rpc.room_state.sendEvent({room_id: roomId, event_type: 'm.room.member', state_key: personId, content: {membership: 'invite', is_direct: true}})
@@ -121,32 +129,46 @@ const createDirect = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], listed
     })
   }
   const asEngine = once(findAsEngine)
+  const findDirect = async (personId: string, stateOf: StateOf) => {
+    const shared = await sharedWith(personId, stateOf)
+    return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? null
+  }
   const direct = once(async personId => {
     const stateOf = askOnce(rpc)
-    const shared = await sharedWith(personId, stateOf)
-    return shared?.isThere ? shared.room_id : await invitationFrom(personId) ?? shared?.room_id ?? asEngine(personId, stateOf)
+    const found = await findDirect(personId, stateOf)
+    if (found !== null) return found
+    if (isLive()) return asEngine(personId, stateOf)
+    // They may have begun a chat meanwhile, or this person on another device.
+    await until(isLive, PATIENCE_MS)
+    const askAgain = askOnce(rpc)
+    return await findDirect(personId, askAgain) ?? asEngine(personId, askAgain)
   })
   const starting = (personId: string, find: () => Promise<string>) => inviting([personId], userId, knowingRooms(listed, find))
   return {direct: personId => starting(personId, () => direct(personId)), asEngine: personId => starting(personId, () => asEngine(personId, askOnce(rpc)))}
 }
 
-const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect>) => {
-  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null> =>
-    stayingDirect(address, () => rpc.rooms.join({address, via}), mayJoin).catch((error: unknown) => {
+/** `begun` gets the address of each. */
+const createJoin = (rpc: Rpc, stayingDirect: ReturnType<typeof createStaysDirect>, begun: Set<string>) => {
+  const joinIf = ({address, via}: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null> => {
+    begun.add(address)
+    return stayingDirect(address, () => rpc.rooms.join({address, via}), mayJoin).catch((error: unknown) => {
       throw error instanceof EngineError && error.errcode === 'M_FORBIDDEN' ? new Error('That room doesn’t let you in. You may need an invitation.', {cause: error}) : error
     })
+  }
   const join: ChatApi['joining']['join'] = async address => (await joinIf(address, async () => true))!
   return {join, joinIf}
 }
 
-/** Whether `rooms.leave` would leave no other room. It goes by the first claim that the engine ever heard. The events in its store
+/** Opening a room takes several answers of the server, one after the other. */
+const DECLINED_WITHIN_MS = 30_000
+/** Whether `rooms.leave` would leave another room, too. Null if the engine doesn't say. It goes by the first claim that the engine ever heard. The events in its store
  *  aren't that, because a second invitation to the same room replaces them: they say only that it has heard at all. */
-const replacesNone = async (rpc: Rpc, roomId: string): Promise<boolean> => {
+const replacesAnother = async (rpc: Rpc, roomId: string): Promise<boolean | null> => {
   const [created, opened] = await Promise.all([
-    inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], PATIENCE_MS),
-    inTime(rpc.rooms.open({room_id: roomId}), null, PATIENCE_MS),
+    inTime(rpc.room_state.eventsRaw({room_id: roomId, event_type: 'm.room.create'}), [], DECLINED_WITHIN_MS),
+    inTime(rpc.rooms.open({room_id: roomId}), null, DECLINED_WITHIN_MS),
   ])
-  return created.length > 0 && opened?.predecessor === null
+  return created.length && opened ? opened.predecessor !== null : null
 }
 
 /** A sync normally takes out at once what was declined. */
@@ -157,8 +179,11 @@ const GONE_MS = 5000
  * and takes no rights.
  *
  * But a device can miss that an invitation is gone, and then no sync takes it out any more. Only `rooms.leave` does.
+ *
+ * `joins` are the rooms that somebody began to join. The engine hears of that only later.
  */
-const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatApi['joining']['leave'] => async roomId => {
+const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms'], joins: Set<string>): ChatApi['joining']['leave'] => async roomId => {
+  joins.delete(roomId)
   const isInvited = () => rooms().some(({room_id, state}) => room_id === roomId && state === 'invited')
   const wasInvited = isInvited()
   const refusal = await rpc.members.kick({room_id: roomId, user_id: userId}).then(() => null, (error: unknown) => {
@@ -166,42 +191,46 @@ const createLeave = (rpc: Rpc, userId: string, rooms: ChatCore['rooms']): ChatAp
     throw error
   })
   if (!wasInvited || await until(() => !isInvited(), refusal ? 0 : GONE_MS)) return
-  const isSafe = await replacesNone(rpc, roomId)
-  if (!isInvited()) return // another device can have accepted a new one meanwhile
-  if (isSafe) await rpc.rooms.leave({room_id: roomId})
-  else if (refusal) throw refusal
+  const another = await Promise.race([replacesAnother(rpc, roomId), until(() => !isInvited(), DECLINED_WITHIN_MS).then(() => null)])
+  if (!isInvited() || joins.has(roomId)) return // a sync came after all, or somebody has accepted it here or elsewhere
+  const notNow = (cause: unknown) => new Error('This invitation is gone already, but achat couldn’t take it off the list. Try again in a moment.', {cause})
+  if (another === false) await rpc.rooms.leave({room_id: roomId}).catch((error: unknown) => { throw notNow(error) })
+  else if (refusal) throw another ? new Error('This invitation is gone already, but it stays in the list: it says that it takes the place of another room, and achat would leave that one, too.', {cause: refusal}) : notNow(refusal)
 }
 
-/** `isOwnBridge`: whether this person named that server as one of their own. */
-export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, isOwnBridge: (server: string) => boolean): ChatApi['joining'] & {
+export const createJoining = ({engine, engine: {rpc}, userId, rooms, listed, onDispose}: ChatCore, unstarted: Unstarted, elsewhere: Elsewhere): ChatApi['joining'] & {
   /** The chat with this person where the engine would do something by itself, such as ask to verify them. */
   asEngine(personId: string): Promise<string>
   /** The same as `join`, if `mayJoin` still says yes right before. Null if not. */
   joinIf(address: Pick<RoomAddress, 'address' | 'via'>, mayJoin: () => Promise<boolean>): Promise<string | null>
-} => ({
-  addressIn,
-  // This account is in the room, so its server knows it.
-  linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
-  ...createDirect(rpc, userId, rooms, listed, unstarted, isOwnBridge),
-  group: createGroups(rpc, userId, listed, unstarted),
-  invitation: async roomId => {
-    const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)
-    const from = invitation?.inviter
-    const member = from ? await rpc.members.member({room_id: roomId, user_id: from}).catch(() => null) : null
-    return {
-      from: from ? toPerson(member ?? {user_id: from}, userId) : null,
-      known: !!invitation?.shares_room,
-      reason: invitation?.reason ?? '',
-    }
-  },
-  look: async ({address, via}) => {
-    const room = await rpc.rooms.preview({address, via})
-    return {
-      id: room.room_id, name: room.name ?? room.canonical_alias ?? address, topic: room.topic_preview ?? '', picture: room.avatar_url,
-      people: room.num_joined_members, encrypted: room.encrypted, space: room.room_kind === 'space',
-      access: room.state === 'joined' ? 'joined' : room.join_rule === 'public' || room.state === 'invited' ? 'open' : 'maybe',
-    }
-  },
-  ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose})),
-  leave: createLeave(rpc, userId, rooms),
-})
+} => {
+  /** Since each was declined last. */
+  const joins = new Set<string>()
+  return {
+    addressIn,
+    // This account is in the room, so its server knows it.
+    linkTo: message => messageLink(message.roomId, eventIdOf(message), serverOf(userId)),
+    ...createDirect(rpc, userId, rooms, listed, unstarted, elsewhere),
+    group: createGroups(rpc, userId, listed, unstarted),
+    invitation: async roomId => {
+      const invitation = (await rpc.account.inviteTriage()).find(({room_id}) => room_id === roomId)
+      const from = invitation?.inviter
+      const member = from ? await rpc.members.member({room_id: roomId, user_id: from}).catch(() => null) : null
+      return {
+        from: from ? toPerson(member ?? {user_id: from}, userId) : null,
+        known: !!invitation?.shares_room,
+        reason: invitation?.reason ?? '',
+      }
+    },
+    look: async ({address, via}) => {
+      const room = await rpc.rooms.preview({address, via})
+      return {
+        id: room.room_id, name: room.name ?? room.canonical_alias ?? address, topic: room.topic_preview ?? '', picture: room.avatar_url,
+        people: room.num_joined_members, encrypted: room.encrypted, space: room.room_kind === 'space',
+        access: room.state === 'joined' ? 'joined' : room.join_rule === 'public' || room.state === 'invited' ? 'open' : 'maybe',
+      }
+    },
+    ...createJoin(rpc, createStaysDirect({engine, userId, rooms, listed, onDispose}), joins),
+    leave: createLeave(rpc, userId, rooms, joins),
+  }
+}

@@ -61,6 +61,18 @@ it('offers nothing from an old list when the new one can’t be had', async () =
   expect(page.textContent).toContain('can’t be shown right now')
 })
 
+it('says what gets lost before it leads to the server’s page, and looks again once somebody comes back from there', async () => {
+  const press = (words: string) => act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === words)!.click())
+  await show({hasKeys: true, page: PAGE}, [HERE, {...PHONE, signOutPage: `${PAGE}?device_id=PHONE`}])
+  expect(links()).toEqual([])
+  await press('Sign out')
+  expect(page.textContent).toContain('Messages that only it can read will be lost.')
+  expect(links()).toEqual([`${PAGE}?device_id=PHONE`])
+  list = async () => ({hasKeys: true, page: PAGE, devices: [HERE]})
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  expect([...page.querySelectorAll('.devices b')].map(({textContent}) => textContent)).toEqual(['achat'])
+})
+
 const verifiable = () => [...page.querySelectorAll('[aria-label^="Verify"]')].map(button => button.getAttribute('aria-label'))
 it('offers to verify a device again only while one asks, because its keys may never have come', async () => {
   const devices = [HERE, {...PHONE, canVerify: true}, {...PHONE, id: 'OLD', name: 'Old', canVerify: false}]
@@ -175,4 +187,29 @@ it('also says so if Settings was left with the comparison still open', async () 
   await draw(null)
   await draw(<YourDevices />)
   expect(page.textContent).toContain('The last comparison with it didn’t finish.')
+})
+
+it('compares with exactly the device that was picked, and calls it off however that’s left', async () => {
+  vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(() => {})
+  const [start, stop] = [vi.fn(async () => {}), vi.fn()]
+  const unverified = {...PHONE, verified: false, canVerify: true}
+  let now: Comparison = WAITING
+  const chat = standIn({
+    verification: {current: () => now, asked: () => null, start, stop, match: async () => {}, differ: async () => {}},
+    devices: {list: async () => ({hasKeys: true, page: null, devices: [HERE, unverified, {...unverified, id: 'NEW', name: 'New'}, {...PHONE, id: 'TV', name: 'TV', verified: null}]}), watch: () => () => {}},
+  })
+  const draw = () => act(async () => root.render(<AppProvider chat={{...chat}} runtime={resolveFacetRuntimeSync([])}><YourDevices /></AppProvider>))
+  await draw()
+  expect([...page.querySelectorAll('.devices > li')].filter(row => row.textContent!.includes('Not verified')).map(row => row.querySelector('b')!.textContent)).toEqual(['Phone', 'New'])
+  await act(async () => page.querySelector<HTMLElement>('[aria-label="Verify New"]')!.click())
+  expect([start.mock.calls, stop.mock.calls]).toEqual([[['NEW']], []])
+  const sheet = page.querySelector('dialog')!
+  expect(sheet.textContent).toContain('Waiting for “New”')
+  expect(sheet.textContent).toContain('If it’s not a device that you have with you, cancel this and sign it out.')
+  now = {step: 'ended', why: 'failed'}
+  await draw()
+  expect(sheet.textContent, 'it may be, by now').toContain('can still count as verified')
+  stop.mockClear() // for what was drawn anew
+  await act(async () => void sheet.dispatchEvent(new Event('close')))
+  expect(stop).toHaveBeenCalledOnce()
 })

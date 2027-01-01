@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {isBesideRooms, openSettings, PASSWORD, post, until} from './fixture.mjs'
 
+export const everyFewHours = 'what it says about each device, and that achat itself signs none out, has fast tests (engine-tests/devices.test.ts, YourDevices.test.tsx)'
+
 const PAGE = 'https://account.test/me/'
 const METADATA = {
   issuer: 'https://account.test/', authorization_endpoint: 'https://account.test/authorize', token_endpoint: 'https://account.test/token',

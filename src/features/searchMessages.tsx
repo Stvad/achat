@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {useChat, useChatData, useWholeChat} from '@/app/context'
 import {panelsFacet, searchSectionsFacet, actionsFacet} from '@/app/extensionPoints'
 import {messageHref, panelHref, readRoute} from '@/app/route'
@@ -29,27 +29,40 @@ const NOTHING: State = {for: '', found: [], more: null}
 const useSearch = (query: string, roomId?: string) => {
   const chat = useChat()
   const [state, setState] = useState<State>(NOTHING)
-  const indexed = useChatData(c => c.search.index()?.messages, [])
-  // Starting over would take away the further pages someone is reading.
-  const reading = state.paged && state.for === query
+  const indexed = useChatData(c => c.search.index()?.changes, [])
+  /** What further results are being loaded for. */
+  const [growing, setGrowing] = useState<string | null>(null)
+  // Starting over would take away the further pages someone is reading, or has asked for.
+  const reading = (state.paged && state.for === query) || growing === query
+  /** How many looks for these words have begun, and the last one that shows. Null while nothing may replace what shows. */
+  const looks = useRef<{begun: number; shown: number} | null>(null)
   useEffect(() => {
-    if (!query || reading) return
-    let outdated = false
+    looks.current = query && !reading ? {begun: 0, shown: 0} : null
+    return () => { looks.current = null }
+  }, [chat, query, roomId, reading])
+  useEffect(() => {
+    const its = looks.current
+    if (!its) return
     const timer = setTimeout(() => {
+      const mine = ++its.begun
+      // The next look can begin before this one is done, again and again. So only what's older than what shows is dropped.
+      const show = (next: (now: State) => State) => {
+        if (looks.current !== its || mine < its.shown) return
+        its.shown = mine
+        setState(next)
+      }
       chat.search.messages(query, {roomId}).then(
-        page => !outdated && setState({for: query, ...page}),
-        (e: Error) => !outdated && setState({for: query, found: [], more: null, error: e.message}),
+        page => show(() => ({for: query, ...page})),
+        (e: Error) => show(now => (now.for === query ? now : {for: query, found: [], more: null, error: e.message})),
       )
     }, TYPING_MS)
-    return () => {
-      outdated = true
-      clearTimeout(timer)
-    }
+    return () => clearTimeout(timer)
   }, [chat, query, roomId, indexed, reading])
   const loadMore = async () => {
     const {more: read} = state
     if (!read) return
-    const {found, more} = await read()
+    setGrowing(query)
+    const {found, more} = await read().finally(() => setGrowing(null))
     setState(now => {
       if (now.more !== read) return now // another search came between
       const known = new Set(now.found.map(({id}) => id)) // a new message moves the others down

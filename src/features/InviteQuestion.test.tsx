@@ -3,7 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {startTapping} from '@/app/settled.testing'
-import type {Person, RoomPerson} from '@/chat/api'
+import type {ChatApi, Person, RoomPerson} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Invite} from './people'
@@ -17,6 +17,7 @@ let arrive: (people: RoomPerson[]) => void
 let changed: () => void
 let there: Promise<RoomPerson[]>
 let clock: ReturnType<typeof startTapping>
+let chat: ChatApi
 beforeEach(async () => {
   clock = startTapping()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -25,7 +26,7 @@ beforeEach(async () => {
   const people = Promise.withResolvers<RoomPerson[]>()
   there = people.promise
   arrive = people.resolve
-  const chat = standIn({
+  chat = standIn({
     identities: {of: () => null}, joining: {addressIn: () => null}, roomSettings: {newcomersReadHistory: readHistory},
     people: {inRoom: () => there, watch: (_, hear) => { changed = hear; return () => {} }, find: async () => [], known: async () => [person('ann'), person('bea')], met: async () => [], invite},
   })
@@ -56,6 +57,7 @@ const press = async (words: string) => {
 it('invites only after a Yes, and whoever was asked about', async () => {
   await pick('ann')
   expect(question()!.textContent).toContain('@ann:x')
+  expect(button('Invite')!.hasAttribute('autofocus'), 'so that Enter invites').toBe(true)
   await press('Cancel')
   expect(question()).toBeNull()
   expect(invite).not.toHaveBeenCalled()
@@ -64,6 +66,7 @@ it('invites only after a Yes, and whoever was asked about', async () => {
   expect(question()).toBeNull()
   expect(invite).toHaveBeenCalledExactlyOnceWith('!r', '@bea:x')
   expect(row('bea')).toBeUndefined()
+  expect(page.querySelector('[role=status]')!.textContent).toBe('bea is invited.')
 })
 
 it('doesn’t take the second half of a double tap on somebody for the answer', async () => {
@@ -155,4 +158,13 @@ it('keeps what was typed until somebody is invited', async () => {
   await pick('ann')
   await press('Invite')
   expect(box.value).toBe('')
+})
+
+it('says nothing of a history when it’s about a space, where nobody writes', async () => {
+  await act(async () => root.render(<AppProvider key="space" chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite roomId="!r" isSpace /></AppProvider>))
+  await pick('ann')
+  expect(question()!.textContent).toContain('@ann:x')
+  expect(question()!.textContent).not.toContain('written here')
+  await press('Invite')
+  expect(invite).toHaveBeenCalledExactlyOnceWith('!r', '@ann:x')
 })

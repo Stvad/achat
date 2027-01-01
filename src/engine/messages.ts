@@ -8,6 +8,7 @@ export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
+  | {kind: 'hasMedia'; address: string}
   /** `size` is the file's alone. */
   | {kind: 'attachment'; details: AttachmentDetails; bytes: Uint8Array<ArrayBuffer>; size: number; mayFollow: boolean}
   | {kind: 'dropDelivery'; address: string}
@@ -29,6 +30,8 @@ export type EngineReply =
   | {roomsAnswered: boolean}
   | {editNews: EditNews}
   | {receipts: readonly ReceiptNews[]}
+  /** Which entry of the account's data the engine gets from a copy (listCopies.ts). */
+  | {copyOf: string}
   | {upload: UploadNews | DeliveryNews}
   /** Only the page can ask the browser. The answer is `inBackground`. */
   | {askBackground: string; isTooLong: boolean}

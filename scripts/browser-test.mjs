@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 // Drives the built app in real browsers against a throwaway Matrix server, with another
 // Matrix client on the far end, so encryption is tested for real rather than mocked.
-//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--again <report>] [--shots <dir>]
+//   node scripts/browser-test.mjs [chromium|webkit]... [--only <scenario>]... [--part 1/2] [--times <n>] [--since <commit>] [--again <report>] [--shots <dir>]
 // A scenario is a file scripts/browser/<name>.scenario.mjs that exports `run`, and `prepare` if it
 // has to change the browser before the page opens. Each gets its own people, room and page. With `channel`
 // it gets another kind of Chromium: the usual one refuses all notifications, for example. With `settings` it gets a
 // Matrix server of its own that has these, too. `failsLate` is the issue about a fault of achat that makes it fail with
-// LATE: then it's left out there, unless it's named with `--only`.
+// LATE: then it's left out there, unless it's named with `--only`. `everyFewHours` says why it's enough that it runs in each round on `main`: with
+// `--since`, a commit that was checked, it's left out unless what changed since then may touch what it's about (scripts/browser/selection.mjs).
 // With LATE=<seed> requests and answers are held back by chance, the same way for the same seed. `--times` goes on from there.
+// With TOUCHED, which code of achat's each one ran in Chromium is written into that folder (scripts/browser-touched.mjs).
 // With BROWSER_REPORT, how each run went is written to that file, and whether that's all of them. `--again` runs those three more times that failed in such a report (scripts/browser-round.mjs).
 import assert from 'node:assert/strict'
-import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
@@ -21,11 +24,14 @@ import {startHomeserver} from './homeserver.mjs'
 import {PATIENCE, setUp} from './browser/fixture.mjs'
 import {withLateness} from './browser/lateness.mjs'
 import {partOf} from './browser/parts.mjs'
+import {readChanges, usedBy, whyRare, whyRun} from './browser/selection.mjs'
 import tookBefore from './browser/times.json' with {type: 'json'}
 import {startTimeline} from './browser/timeline.mjs'
+import touched from './browser/touched.json' with {type: 'json'}
+import {startRecording} from './browser/touched.mjs'
 
-const {values: {only, part, times, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
-  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, again: {type: 'string'}, shots: {type: 'string'},
+const {values: {only, part, times, since, again, shots}, positionals} = parseArgs({allowPositionals: true, options: {
+  only: {type: 'string', multiple: true}, part: {type: 'string', default: '1/1'}, times: {type: 'string', default: '1'}, since: {type: 'string'}, again: {type: 'string'}, shots: {type: 'string'},
 }})
 const browserNames = positionals.length ? positionals : ['chromium', 'webkit']
 const all = readdirSync(new URL('browser/', import.meta.url)).flatMap(file => /^(.+)\.scenario\.mjs$/.exec(file)?.[1] ?? [])
@@ -35,7 +41,27 @@ const unknown = only?.find(name => !all.includes(name))
 if (unknown) throw new Error(`There is no scenario called ${unknown}.`)
 if (process.env.LATE && !/^\d+$/.test(process.env.LATE)) throw new Error('LATE is a number.')
 
-const usual = () => partOf((only ?? all.filter(name => !APART.includes(name)))
+/** Fails if there's no such commit here: other machines may have it, and each has to choose the same. */
+const git = (...args) => execFileSync('git', args, {encoding: 'utf8', maxBuffer: 2 ** 28})
+const neededSince = (commit, names) => {
+  const read = path => (statSync(path, {throwIfNoEntry: false})?.isFile() ? readFileSync(path, 'utf8') : null)
+  const rare = names.filter(name => whyRare(read(`scripts/browser/${name}.scenario.mjs`)))
+  const usedByScenario = new Map(rare.map(name => [name, usedBy(`scripts/browser/${name}.scenario.mjs`, read)]))
+  const everywhere = new Set(['scripts/browser-test.mjs', 'vite.config.ts'].flatMap(file => [...usedBy(file, read)]))
+  const why = whyRun({
+    rare, everywhere, uses: name => usedByScenario.get(name), touched,
+    changed: readChanges(git('diff', '--name-status', '--no-renames', '-z', commit, 'HEAD')),
+    now: Number(git('log', '-1', '--format=%ct', 'HEAD')) * 1000,
+  })
+  for (const [name, reason] of why) console.log(`browser-test: ${name} runs for this change: ${reason}`)
+  const left = rare.filter(name => !why.has(name))
+  if (left.length) console.log(`browser-test: left to the next round on main, because this change doesn’t touch what they’re about: ${left.join(', ')}`)
+  return names.filter(name => !left.includes(name))
+}
+const usualNames = all.filter(name => !APART.includes(name))
+const chosen = only ?? (since ? neededSince(since, usualNames) : usualNames)
+
+const usual = () => partOf(chosen
   .flatMap(scenario => browserNames.map(browserName => ({browserName, scenario})))
   .flatMap(which => Array.from({length: Number(times)}, (_, time) => ({...which, seed: process.env.LATE ? Number(process.env.LATE) + time : null}))), part, tookBefore)
 /** None if there's no report: then that run hasn't got as far. */
@@ -52,14 +78,12 @@ for (const method of ['log', 'debug', 'info', 'warn', 'trace']) {
 
 // A homeserver is one process that uses one processor, which a few scenarios keep busy.
 const PER_HOMESERVER = 3
-/** As the server of a bridge has to be set: it says in an invitation what the bridge says of the chat. */
-const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 const homeservers = new Set()
 /** A scenario's people have the same names each time, so it gets each server only once. */
 const withHomeserver = async (what, settings, use) => {
   let homeserver = [...homeservers].find(each => each.settings === settings && each.users < PER_HOMESERVER && !each.had.has(what))
   if (!homeserver) {
-    homeservers.add(homeserver = {settings, users: 0, had: new Set(), started: startHomeserver({...AS_A_BRIDGES, ...settings})})
+    homeservers.add(homeserver = {settings, users: 0, had: new Set(), started: startHomeserver(settings)})
     homeserver.started.catch(() => homeservers.delete(homeserver)) // or all others would get it too
   }
   homeserver.users++
@@ -105,11 +129,13 @@ const attempt = async ({browserName, scenario, seed}, homeserver, timeline) => {
   const started = performance.now()
   const {run, prepare, channel} = await import(`./browser/${scenario}.scenario.mjs`)
   const profile = mkdtempSync(join(tmpdir(), 'achat-profile-'))
+  const recording = process.env.TOUCHED && browserName === 'chromium' ? startRecording() : null
   const world = await setUp({openBrowser: openBrowser(browserName, profile, channel), browserName, scenario, homeserver: homeserver.url, shots,
-    prepare: context => prepare?.(context, {browserName})})
+    prepare: async context => { recording?.watch(context); await prepare?.(context, {browserName}) }})
   try {
     await inTime(run(world))
     assert.deepEqual(world.problems, [], `The page had problems: ${world.problems.join('; ')}`)
+    if (recording) writeFileSync(join(process.env.TOUCHED, `${scenario}.json`), JSON.stringify(await recording.read()))
     console.log(`browser-test: ${browserName} ${scenario}${seeded(seed)} passed (${((performance.now() - started) / 1000).toFixed(1)}s)`)
     return null
   } catch (error) {

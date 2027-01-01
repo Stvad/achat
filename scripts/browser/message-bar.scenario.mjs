@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'the same is in the menu'
+
 export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()

@@ -1,4 +1,4 @@
-import {hashOf} from '@/chat/hash'
+import {everyCharacterOf, hashOf} from '@/chat/hash'
 import {forgetNote, takeBadEnding} from './watch'
 
 /** The service worker answers from here (public/sw.js). */
@@ -15,7 +15,10 @@ export const keepCode = async (source: string): Promise<{hash: string; address: 
   await (await caches.open(CACHE)).put(address, new Response(source))
   return {hash, address}
 }
-export const readCode = async (address: string): Promise<string | null> => (await (await caches.open(CACHE)).match(address))?.text() ?? null
+export const readCode = async (address: string): Promise<string | null> => {
+  const kept = await (await caches.open(CACHE)).match(address)
+  return kept ? everyCharacterOf(await kept.arrayBuffer()) : null
+}
 /** The decision is what counts, so a copy that can't be deleted holds nothing up. */
 export const dropCode = (address: string | null | undefined) => {
   if (address) void caches.open(CACHE).then(cache => cache.delete(address)).catch(error => console.warn('The code of an extension couldn’t be deleted', error))
@@ -25,7 +28,10 @@ export const dropCode = (address: string | null | undefined) => {
 export const mayAnyStart = (): boolean => {
   if (new URLSearchParams(location.search).has('safe')) return false
   try {
-    return Object.keys(localStorage).some(key => key.startsWith(`${PREFIX}own `) && Object.keys((JSON.parse(localStorage.getItem(key)!) as {code: object}).code).length > 0)
+    return Object.keys(localStorage).filter(key => key.startsWith(`${PREFIX}own `)).some(key => {
+      const {code, longCode} = JSON.parse(localStorage.getItem(key)!) as {code: object; longCode?: object}
+      return Object.keys({...code, ...longCode}).length > 0
+    })
   } catch {
     return false
   }

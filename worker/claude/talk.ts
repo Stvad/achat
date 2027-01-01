@@ -7,15 +7,14 @@ import {mention, say, tellAsker, type Desk} from './desk'
 import {messageAbout} from './early'
 import {withoutInvisible} from './request'
 import {showSoFar} from './screenshots'
-import type {Run} from './runs'
-import {endsInQuestion, inWords, quote, readable} from './words'
+import {BY_A_FRIEND, type Run} from './runs'
+import {endsInQuestion, inWords, quote, withinMessage} from './words'
 
 const MINUTE = 60 * 1000
 /** Longer than any one thing that a session does without calling. */
 const SILENCE = 20 * MINUTE
 const KEY_LASTS = 3 * 24 * 60 * MINUTE
 const MAX_STEP = 200
-const MAX_SAID = 6000
 
 /** With the key, a session can write in its request's thread and read what's written there for it. Nothing else.
  *  The database has only its hash. */
@@ -35,20 +34,24 @@ export const isListening = (run: Run, now: number): boolean => isThere(run) && i
 /** The session is silent, but may call again. If it doesn't, `reportLost` says so. */
 export const mayCallAgain = (run: Run, now: number): boolean => isThere(run) && isRecent(run, now, 3 * 60 * MINUTE)
 
+/** More is no stop, and looking for one would take long. */
+const LONGEST_STOP = 1000
 /** Only one, which is Claude: a “stop” that is also for somebody else may mean something else. */
 const ADDRESSING = /\[[^\]]*\]\(\S*\)|@?claude(?:(?!\W*stop\b)\S)*/i
 
-export const isStop = (text: string, addressed: boolean): boolean =>
+export const isStop = (text: string, addressed: boolean): boolean => text.length < LONGEST_STOP &&
   (addressed ? text.replace(ADDRESSING, '') : text).replace(/[\s:,.!`]+/g, '').toLowerCase() === 'stop'
 
 /** Its change could still go in, perhaps with a pull request that we haven't heard of yet. */
 export const isPending = (run: Run): boolean => run.state === 'working'
+/** The same, and nobody has stopped it: a “stop” does something also when its session is gone. */
+export const isUnstopped = (run: Run): boolean => isPending(run) && run.stop_at === null
 
 /** Stops what `earlier` requests are still about to do, and so again when it's repeated. Returns what to
  *  say about it, or null if there's nothing to stop. */
 export const stop = async ({runs, now}: Desk, earlier: Run[]): Promise<string | null> => {
   const going = earlier.filter(run => run.state !== 'failed' && run.ended_at === null && now - startedAt(run) < KEY_LASTS)
-  const stopped = new Set([...going, ...earlier.filter(run => isPending(run) && run.stop_at === null)])
+  const stopped = new Set([...going, ...earlier.filter(isUnstopped)])
   if (!stopped.size) return null
   for (const run of stopped) await runs.askToStop(run, now)
   return [
@@ -106,7 +109,7 @@ const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean>
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
   const {id, text, midway, asked, goes_on: goesOn} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
-  const words = readable(withoutInvisible(text.length > MAX_SAID ? `${text.slice(0, MAX_SAID)}…` : text).trim())
+  const words = withinMessage(withoutInvisible(text).trim())
   const isMidway = midway === true
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)
@@ -125,8 +128,8 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
 const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number): Promise<void> => {
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
-  const theirs = 'formatted_body' in inWords(quoted) ? quoted : `The session says:\n${quoted}`
-  const body = extensionsIn(theirs).length ? `${theirs}\n${await behindIt(desk, run)}` : theirs
+  const all = extensionsIn(quoted).length ? `${quoted}\n${await behindIt(desk, run)}` : quoted
+  const body = 'formatted_body' in inWords(all) ? all : `The session says:\n${all}`
   const writers = await desk.runs.writers(run, seen)
   if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
   else await tellAsker(desk, run, `said-${id}`, body, writers)
@@ -208,8 +211,8 @@ export const reportLost = async (desk: Desk): Promise<void> => {
   for (const {id, thread_id: thread, event_id: event, sender, text, from_achat: fromAchat, is_aside: isAside} of await desk.runs.lost(desk.now - SILENCE)) {
     // Another session gets that, the next time we look.
     if (fromAchat) await desk.proposals.repairLost(Number(event.slice('repair-'.length)))
-    // Who only talked along expects nothing. The next session there gets it.
-    else if (!isAside) await say(desk, thread, `lost-${event}`, `“${line(text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
+    // Who only talked along expects nothing. The next session there gets it. But whoever could have started one may wait for this one.
+    else if (!isAside || (text.startsWith(BY_A_FRIEND) && /claude/i.test(text))) await say(desk, thread, `lost-${event}`, `“${line(isAside ? text.slice(BY_A_FRIEND.length) : text, 60)}” didn’t reach the session, which has gone silent. To have it done, ask again here with @Claude, which starts a new one.`, [sender])
     await desk.runs.giveUp(id, desk.now)
   }
 }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {hold, openSettings, until} from './fixture.mjs'
 import {anotherOwnDevice} from './newcomer.mjs'
 
+export const everyFewHours = 'that they still get to compare has a test with the real engine (comparing-devices.test.ts)'
+
 export const run = async world => {
   const {page, app, gate, signIn, unlock, step} = world
   await page.goto(app)

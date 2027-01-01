@@ -1,0 +1,45 @@
+Answers about people's keys are stored in the order in which they came.
+
+Ours. Several can be there at once, and each is compared with what is stored before it's stored itself. So the next one begins once the one
+before is through. It can go once the library does this itself.
+
+diff --git a/crates/matrix-sdk-crypto/src/identities/manager.rs b/crates/matrix-sdk-crypto/src/identities/manager.rs
+index 20d70a1..a4c7560 100644
+--- a/crates/matrix-sdk-crypto/src/identities/manager.rs
++++ b/crates/matrix-sdk-crypto/src/identities/manager.rs
+@@ -120,6 +120,11 @@ pub(crate) struct IdentityManager {
+     /// [`Self::keep_as_they_are`].
+     changing: Arc<RwLock<()>>,
+ 
++    /// Held while an answer is looked at and stored, so that answers are stored
++    /// in the order in which they came. Never wait for it with another lock
++    /// held.
++    in_turn: Arc<Mutex<()>>,
++
+     /// The current X.509 signature re-upload request, if any.
+     ///
+     /// We check whether we need to re-sign when
+@@ -177,6 +182,7 @@ impl IdentityManager {
+             failures: Default::default(),
+             keys_query_request_details: keys_query_request_details.into(),
+             changing: Default::default(),
++            in_turn: Default::default(),
+             #[cfg(feature = "experimental-x509-identity-verification")]
+             x509_signature_upload_request: Arc::new(Mutex::new(
+                 X509SignatureUploadRequest::Unknown,
+@@ -240,6 +246,7 @@ impl IdentityManager {
+         self.failures.extend(failed_servers);
+         self.failures.remove(successful_servers);
+ 
++        let in_turn = self.in_turn.lock().await;
+         let devices = self.handle_devices_from_key_query(response.device_keys.clone()).await?;
+         let (identities, cross_signing_identity) = self.handle_cross_signing_keys(response).await?;
+ 
+@@ -256,6 +263,7 @@ impl IdentityManager {
+             self.store.save_changes(changes).await?;
+             self.note_who_is_verified(&identities, &unsure).await
+         };
++        drop(in_turn);
+ 
+         // Update the sender data on any existing inbound group sessions based
+         // on the changes in this response.

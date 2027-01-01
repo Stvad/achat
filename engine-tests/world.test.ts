@@ -1,11 +1,10 @@
 // Whether what stands in for a browser is as strict as one.
 import {expect, inject, it, onTestFinished} from 'vitest'
-import {people, soon} from './achat.ts'
+import {pause, people, soon} from './achat.ts'
+import {answerOf} from './databases.ts'
 import {plainText} from './shared.ts'
 import {createDatabases, openDatabases} from './storage.ts'
 import {createDevice} from './world.ts'
-
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- to see that something doesn't happen
 
 it('hears nothing without a connection, also not from a request that was under way', async () => {
   const {bob, roomId, open, phone} = await people()
@@ -46,22 +45,53 @@ it('sends nothing any more from a page that was closed', async () => {
 it('drops what was being written when a page ends, and keeps no database open', async () => {
   const device = createDatabases()
   const [page, next] = [openDatabases(device), openDatabases(device)]
-  const answer = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
   const making = page.indexedDB.open('kept', 1)
   making.onupgradeneeded = () => making.result.createObjectStore('all')
-  const database = await answer(making)
+  const database = await answerOf(making)
   const store = database.transaction('all', 'readwrite').objectStore('all')
-  await answer(store.put('half', 'one'))
+  await answerOf(store.put('half', 'one'))
   store.put('half', 'two')
   page.end()
-  const later = await answer(next.indexedDB.open('kept'))
-  expect(await answer(later.transaction('all').objectStore('all').getAllKeys())).toEqual([])
+  const later = await answerOf(next.indexedDB.open('kept'))
+  expect(await answerOf(later.transaction('all').objectStore('all').getAllKeys())).toEqual([])
   later.close()
-  await answer(next.indexedDB.deleteDatabase('kept'))
+  await answerOf(next.indexedDB.deleteDatabase('kept'))
   expect(await device.databases()).toEqual([])
+})
+
+it('sends a file as a browser does: says how much is out, ends when told to, and breaks off without a connection', async () => {
+  const phone = createDevice({...inject('bundles'), page: 'var achat = {XMLHttpRequest}'})
+  const {achat, close} = phone.openPage()
+  onTestFinished(close)
+  const send = (size: number) => {
+    const sending = new (achat as unknown as {XMLHttpRequest: typeof XMLHttpRequest}).XMLHttpRequest()
+    const [told, ended] = [[] as (string | number)[], Promise.withResolvers<void>()]
+    sending.open('POST', `${inject('homeserver')}/_matrix/media/v3/upload`)
+    sending.setRequestHeader('authorization', 'Bearer nobody')
+    sending.upload.onprogress = ({loaded}) => void told.push(loaded)
+    sending.upload.onload = () => void told.push('out')
+    sending.onload = () => void told.push(sending.status, new TextDecoder().decode(sending.response as ArrayBuffer).includes('M_UNKNOWN_TOKEN') ? 'its words' : 'something else')
+    sending.onerror = () => void told.push('broken off')
+    sending.onabort = () => void told.push('ended')
+    sending.onloadend = () => ended.resolve()
+    sending.send(new Blob([new Uint8Array(size)]))
+    return {sending, told, ended: ended.promise}
+  }
+  const whole = send(600_000)
+  await whole.ended
+  expect(whole.told).toEqual([262_144, 524_288, 600_000, 'out', 401, 'its words'])
+
+  const asked: string[] = []
+  phone.network.between = ({method}) => {
+    asked.push(method)
+    return new Promise(() => {})
+  }
+  const [one, other] = [send(10), send(10)]
+  await soon(() => expect(asked).toHaveLength(2))
+  one.sending.abort()
+  phone.network.setOnline(false)
+  await Promise.all([one.ended, other.ended])
+  expect([one.told, other.told]).toEqual([['ended'], ['broken off']])
 })
 
 it('gives a lock to the next one when a page ends, and none to a page that has ended', async () => {

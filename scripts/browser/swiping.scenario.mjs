@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {device, openRoom, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'pixels'
+
 export const run = async ({page, app, alice, bob, signIn, step, shot, homeserver}) => {
   const jonas = await device(homeserver, `jonas-${alice.getUserIdLocalpart()}`, {register: true})
   await Promise.all([bob.setDisplayName('Mika Lund'), jonas.setDisplayName('Jonas Feld')])
@@ -66,6 +68,12 @@ export const run = async ({page, app, alice, bob, signIn, step, shot, homeserver
     await conversation.locator('.timeline').evaluate(element => { element.scrollTop = 0 })
     return conversation.getByText('Start of the conversation').isVisible()
   })
+  const [withFace, without] = await Promise.all([ids['many lines, a name, reactions and a thread'], ids['one line']].map(async id => {
+    const row = conversation.locator(`.message[data-event="${id}"]`)
+    return {faces: await row.locator('.face').count(), left: (await row.locator('.bubble').boundingBox()).x}
+  }))
+  assert.deepEqual([withFace.faces, without], [1, {faces: 0, left: withFace.left}])
+  step('of several messages by one person only the first has a face, and all of them are in line')
   for (const [name, id] of Object.entries(ids)) await look(conversation, name, id, 'wide')
   await conversation.getByRole('link', {name: /1 reply/}).click()
   const thread = page.getByRole('region', {name: 'Thread', exact: true})

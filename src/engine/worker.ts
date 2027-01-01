@@ -8,9 +8,11 @@ import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable
 import {askForNewestMembers} from './memberList'
 import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
+import {holdNewsWhileAsking} from './newsAfterAsking'
 import {createSavedSession} from './savedSession'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
+import {askAgainIfOvertaken} from './overtaken'
 import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
@@ -19,6 +21,7 @@ import {renewFromDevice, type KeepLogin} from './renewals'
 import {brakeSyncs} from './syncBrake'
 import {watchDeletions} from './refusedDeletions'
 import {rememberUploadLimit} from './uploadLimit'
+import {keepListCopies} from './listCopies'
 import {followUploads} from './uploads'
 import {keepVerificationOrder} from './verificationOrder'
 import '../../public/sw/deliveries.js'
@@ -58,9 +61,10 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
   return ownServer === server
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainAfterNewIdentity(renewing))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
-const heard = watchReceipts(watched, receipts => send({receipts}))
-self.fetch = answerOnlineAsks(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))) // the engine looks it up each time
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
+const news = holdNewsWhileAsking(brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered})))
+self.fetch = answerOnlineAsks(news.fetch) // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {
@@ -106,7 +110,8 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
   switch (request.kind) {
     case 'call':
       try {
-        return {value: JSON.parse(await core.call(request.method, JSON.stringify(request.params ?? {})))}
+        const answer = core.call(request.method, JSON.stringify(request.params ?? {}))
+        return {value: JSON.parse(await (request.method === 'encryption.request_verification' ? news.ask(answer) : answer))}
       } finally {
         if (request.method.startsWith('auth.')) ownServer = '' // it can be another one now
       }
@@ -118,6 +123,12 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
+    case 'hasMedia': {
+      // The engine answers from what it has kept. Synapse counts this as a use, and first deletes what nobody has used for long.
+      const login = await borrowLogin({besideEngine: true}).catch(() => null)
+      if (!login || login.why !== undefined) return {value: null}
+      return {value: await isDelivered(usual, `${login.homeserver}/_matrix/client/v1/media/download/${request.address.slice('mxc://'.length)}`, `Bearer ${login.token}`)}
+    }
     case 'attachment':
       deliveries.announce(request.size, request.mayFollow)
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)

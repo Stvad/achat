@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
 
 it('reads back every link it makes', () => {
   const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
@@ -137,4 +137,21 @@ it('knows which addresses lead on by themselves', () => {
   const does = (href: string) => leadsOn(readRoute(href))
   expect([messageHref('!a:x', '$m'), arrivedHref('!a:x', '$m')].map(does)).toEqual([true, true])
   expect([roomHref('!a:x'), panelHref('!a:x', 'about')].map(does)).toEqual([false, false])
+})
+
+it('opens a matrix.to link here, except where somebody asks for a new tab, and no other link', () => {
+  const link = 'https://matrix.to/#/%23hall%3Ax.org?via=x.org'
+  document.body.innerHTML = `<a href="${link}"><b>hall</b></a><a href="https://example.org/#/hall">elsewhere</a>`
+  document.body.addEventListener('click', event => event.preventDefault(), {capture: true, once: true}) // somebody has dealt with the first one
+  followMatrixLinks()
+  /** Whether the browser itself follows the link, or where achat has gone. */
+  const click = (selector: string, keys: MouseEventInit = {}) => {
+    location.hash = '#/'
+    return document.querySelector(selector)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ...keys})) || location.hash
+  }
+  expect(click('b')).toBe('#/')
+  expect(click('b')).toBe(screenHref('join', link))
+  for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) expect(click('b', {[key]: true}), key).toBe(true)
+  expect(click('a:last-child')).toBe(true)
+  document.body.innerHTML = ''
 })

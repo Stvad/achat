@@ -45,11 +45,18 @@ it('has something to say in an issue for each scenario, and for a round that wen
   expect(text).toContain('On abc.')
   expect(names(sumUp([failing], 2))).toEqual(['pins', 'pins', 'Browser round'])
   expect(names(sumUp([failing], 1, 'failure'))).toEqual(['pins', 'pins', 'Browser round'])
-  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name, mayWait}) => [name, !!mayWait]), 'apart, if it only fails with answers held back')
-    .toEqual([['pins with answers held back', true], ['core', false], ['core', false]])
+  expect(findsOf(sumUp([part(report(run('pins', 'no', 7), run('core', 'no'), run('core', 'no', 7)))], 1), 'abc').map(({name}) => name), 'apart, if it only fails with answers held back')
+    .toEqual(['pins with answers held back', 'core', 'core'])
   // What failed before a part was cut off isn't lost with it.
   expect(names(sumUp([part({isOver: false, runs: [run('pins', 'no')]})], 1))).toEqual(['pins', 'Browser round'])
   expect(names(sumUp([good], 1))).toEqual([])
+})
+
+it('has one issue for all if so many failed that no single change can be at fault', () => {
+  const many = Array.from({length: 16}, (_, i) => run(`test-${i}`, 'no browser'))
+  const finds = findsOf(sumUp([part(report(...many))], 1), 'abc', () => 'its log ~~~~~~~~ @bob')
+  expect(finds).toEqual([{name: 'Browser round', text: expect.stringMatching(/^16 of 16 runs failed.*`test-15`[^]*no browser[^]*its log ~~~ @bob\n~~~~\n/)}])
+  expect(findsOf(sumUp([part(report(...many.slice(1)))], 1), 'abc')).toHaveLength(15)
 })
 
 it('names what was left out, and doesn’t count it as passed', () => {
@@ -78,9 +85,31 @@ it('takes a report that was cut off for one that isn’t there', () => {
 it.each([
   ['a good one', report(run('core')), 0, null],
   ['one with a test that failed', report(run('pins', 'no')), 0, ['pins']],
-  ['one that wasn’t whole, and that commit gets another', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
+  ['one that wasn’t whole', {isOver: false, runs: [run('pins', 'no')]}, 1, ['pins', 'Browser round']],
 ])('ends well or not for %s', (_, first, code, names) => {
   const [parts, out] = [inFolder({'part-0.json': JSON.stringify(first)}), join(inFolder({}), 'finds.json')]
   const {status} = spawnSync(process.execPath, ['scripts/browser-round.mjs', parts, '1', 'success', out], {encoding: 'utf8', env: {...process.env, GITHUB_SHA: 'abc'}})
   expect([status, existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).map(({name}) => name) : null]).toEqual([code, names])
+})
+
+const workflow = readFileSync('.github/workflows/browser-round.yml', 'utf8')
+
+it('on GitHub starts only by hand, and has no key', () => {
+  expect(workflow).toContain('\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n')
+  expect(workflow).not.toMatch(/\bsecrets\b|environment:/)
+})
+
+it('holds answers back in one browser each time, in turns', () => {
+  const [, without] = /^ {10}- browser: \$\{\{ (.*) \}\}\n {12}how: held back$/m.exec(workflow)
+  const leftOut = run_number => new Function('github', 'endsWith', `return ${without}`)({run_number}, (text, end) => String(text).endsWith(end))
+  expect(Array.from({length: 12}, (_, i) => leftOut(i + 20))).toEqual(Array.from({length: 6}, () => ['chromium', 'webkit']).flat())
+})
+
+it('has each job wait for those whose results it asks for, or it would be skipped without a word', () => {
+  const jobs = workflow.split('\njobs:\n')[1].split(/^ {2}(?=\w+:$)/m).filter(job => /^\w+:\n/.test(job))
+  expect(jobs).toHaveLength(3)
+  for (const job of jobs) {
+    const waitsFor = /^ {4}needs: (.*)$/m.exec(job)?.[1].match(/\w+/g) ?? []
+    for (const [, asked] of job.matchAll(/\bneeds\.(\w+)/g)) expect(waitsFor, job.split(':', 1)[0]).toContain(asked)
+  }
 })

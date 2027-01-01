@@ -170,7 +170,7 @@ index 724eac617ccf1624f879bc56ff1a8b43750b68e0..31df1ff51b5e87db45a7a4e6471d4587
 +        }
 +        match olm.get_identity(&user_id, None).await? {
 +            Some(identity) if identity.has_verification_violation() => changed.push(user_id),
-+            Some(identity) if identity.was_previously_verified() => {}
++            Some(identity) if identity.was_previously_verified() || identity.is_verified() => {}
 +            _ => {
 +                others.insert(user_id);
 +            }

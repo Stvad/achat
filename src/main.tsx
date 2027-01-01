@@ -1,4 +1,5 @@
 import './styles.css' // before the app, so that each part's own stylesheet can add to it
+import './app/signs.css'
 import {createRoot} from 'react-dom/client'
 import {App} from '@/app/App'
 import {makeRoomForKeyboard} from '@/app/keyboardRoom'

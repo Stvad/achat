@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {chooseFiles, eventsIn, inConversation, openRoom, plainText, sendInThread, until} from './fixture.mjs'
 
+export const everyFewHours = 'what achat keeps for a start without a connection has random tests (sw-shell.fuzz.test.mjs)'
+
 const parts = readFileSync('dist/index.html', 'utf8').match(/\/assets\/[^"\s]+/g)
 
 export const run = async ({page, app, context, answers, problems, alice, bob, roomId, signIn, unlock, step, shot}) => {
@@ -108,6 +110,35 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await context.setOffline(false)
   step('and opens the version before when a deploy’s new one isn’t all there')
 
-  // WebKit calls it an error of the page that a script isn't there.
-  problems.splice(0, Infinity, ...problems.filter(problem => !problem.includes('/assets/index-newer.js')))
+  // The new page is here already, and its script asked for.
+  answers.delete('/')
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`)
+  await until('what helps when nothing starts to be kept', () => isKept('/start.js'))
+  const scripts = []
+  page.on('request', request => { if (/\/assets\/index-.*\.js$/.test(request.url())) scripts.push(new URL(request.url()).pathname) })
+  answers.set('/', readFileSync('dist/index.html', 'utf8').replace(own, '/assets/index-newer.js'))
+  answers.set('/assets/index-newer.js', async response => {
+    await context.setOffline(true)
+    response.destroy()
+  })
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`, {waitUntil: 'commit'})
+  await page.getByRole('link', {name: /Secret plans/}).waitFor({timeout: 40_000})
+  assert.deepEqual([scripts[0], scripts.at(-1)], ['/assets/index-newer.js', own])
+  step('also by itself when the connection goes after the new page has come, and before its script has')
+
+  await page.evaluate(async own => (await caches.open('achat-shell-v1')).delete(own), own)
+  await page.goto('about:blank')
+  await page.goto(`${app}/#/`, {waitUntil: 'commit'})
+  await page.getByText('achat didn’t start.').waitFor()
+  await shot('did-not-start')
+  answers.clear()
+  await context.setOffline(false)
+  await page.getByRole('button', {name: 'Try again'}).click()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('and says so, with a button, when the browser has lost a part of the one that’s kept')
+
+  // WebKit calls it an error of the page that a script isn't there. At the first start without a connection, nothing that helps is kept yet.
+  problems.splice(0, Infinity, ...problems.filter(problem => ![own, '/assets/index-newer.js', '/start.js'].some(path => problem.includes(path))))
 }

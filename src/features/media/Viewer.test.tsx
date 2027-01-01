@@ -6,6 +6,7 @@ import {useRoute} from '@/app/route'
 import type {Message} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {mediaFeature} from '.'
 import {pictureId, Viewer} from './Viewer'
 
 const picture = (id: string, body: string, over: Partial<Message>) => ({id, body, roomId: '!r:x', kind: 'm.image', senderName: 'Bea', sentAt: 0, caption: null, trustIssue: null, eventId: null, transactionId: null, attachment: {filename: body}, content: {}, ...over}) as Message
@@ -38,6 +39,14 @@ afterEach(async () => {
   page.remove()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('offers to forward the picture that’s open', async () => {
+  shown = [picture('7', 'lake.jpg', {eventId: '$1'})]
+  location.hash = '#/room/!r%3Ax/photo/%241'
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(mediaFeature)}><Shown /></AppProvider>))
+  await act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === 'Forward')!.click())
+  expect(decodeURIComponent(location.hash)).toBe('#/room/!r:x/forward/$1')
 })
 
 it('never shows another picture in place of one that wasn’t sent yet, which had its row before achat started again', async () => {

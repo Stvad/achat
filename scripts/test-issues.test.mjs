@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, it, onTestFinished} from 'vitest'
@@ -19,7 +19,7 @@ it('has an issue for each test, and a comment only where one is open for the sam
 it('says once what several parts of a run say about the same', () => {
   const [only, ...others] = planIssues([find('a', 'First.'), find('a', 'Second.')], [], RUN)
   expect(others).toEqual([])
-  for (const part of [RUN, 'https://github.com/x/y/blob/main/docs/fuzzing.md', 'First.', 'Second.']) expect(only.body).toContain(part)
+  for (const part of [`(${RUN}), whose page`, 'https://github.com/Stvad/achat/blob/main/docs/fuzzing.md', 'First.', 'Second.']) expect(only.body).toContain(part)
 })
 
 it('finds the issue again of a test whose name is too long for a title', () => {
@@ -39,16 +39,16 @@ it('loses no find when GitHub refuses something, and says what it refused', () =
     const written = []
     const errors = writeIssues([find('one', 'First.'), find('two', 'Second.'), find('three', 'Third.')], RUN, (args, input) => {
       if (refuses(args)) throw new Error('refused')
-      if (args[1] === 'list') return '[{"number": 9, "title": "“three”"}]'
-      written.push([args.slice(0, 3).join(' '), input?.split('\n').at(-1)])
+      if (input === undefined) return '{"number": 9, "title": "“three”"}\n{"number": 10, "title": "else"}\n'
+      written.push([args.slice(0, 1).join(' '), input.split('\n').at(-1)])
     })
-    return {written: written.filter(([what]) => what.startsWith('issue')), errors: errors.length}
+    return {written, errors: errors.length}
   }
-  const [one, two, three] = [['issue create --title', 'First.'], ['issue create --title', 'Second.'], ['issue comment 9', 'Third.']]
+  const ISSUES = 'repos/Stvad/achat/issues'
+  const [one, two, three] = [[ISSUES, 'First.'], [ISSUES, 'Second.'], [`${ISSUES}/9/comments`, 'Third.']]
   expect(tryWith(() => false)).toEqual({written: [one, two, three], errors: 0})
-  expect(tryWith(args => args[0] === 'label')).toEqual({written: [one, two, three], errors: 1})
   expect(tryWith(args => args.some(each => each.includes('“two”')))).toEqual({written: [one, three], errors: 1})
-  expect(tryWith(args => args[1] === 'list')).toEqual({written: [one, two, ['issue create --title', 'Third.']], errors: 1})
+  expect(tryWith(args => args[0].includes('?'))).toEqual({written: [one, two, [ISSUES, 'Third.']], errors: 1})
 })
 
 it('says so when a report is cut off or there is none, and keeps the others', () => {
@@ -60,18 +60,17 @@ it('does the same for the browser tests, apart from the random ones', () => {
   const calls = []
   writeIssues(readFinds({'finds.json': JSON.stringify([find('pins'), find('core')])}, KINDS.browser), RUN, (args, input) => {
     calls.push([args.join(' '), input])
-    return '[{"number": 3, "title": "Browser test fails: “core”"}]'
+    return '{"number": 3, "title": "Browser test fails: “core”"}'
   }, KINDS.browser)
-  const [label, list, pins, core] = calls
-  expect(label[0]).toContain('label create browser round')
-  expect(list[0]).toContain('--label browser round')
-  expect(pins).toEqual(['issue create --title Browser test fails: “pins” --label browser round --body-file -', expect.stringContaining('blob/main/docs/browser-rounds.md#when-it-found-something')])
-  expect(core[0]).toBe('issue comment 3 --body-file -')
+  const [list, pins, core] = calls
+  expect(list[0]).toContain('?labels=browser%20round&state=open')
+  expect(pins).toEqual(['repos/Stvad/achat/issues -f title=Browser test fails: “pins” -f labels[]=browser round', expect.stringContaining('blob/main/docs/browser-rounds.md#when-it-found-something')])
+  expect(core[0]).toBe('repos/Stvad/achat/issues/3/comments')
   expect(readFinds({}, KINDS.browser)).toMatchObject([{name: 'Browser round'}])
 })
 
-describe.each([['fuzz-nightly.yml', 'Nightly fuzz run failed'], ['browser-round.yml', 'Browser round failed']])('starting the session that looks into it (%s)', (workflow, SAYS) => {
-  const [before, job] = readFileSync(`.github/workflows/${workflow}`, 'utf8').split(/^ {2}triage:\n/m)
+describe('starting the session that looks into it', () => {
+  const [before, job] = readFileSync('.github/workflows/fuzz-nightly.yml', 'utf8').split(/^ {2}triage:\n/m)
   const [, script] = /^ {6}- run: \|\n((?: {10}.*\n)+)/m.exec(job)
 
   /** The step itself, with a stand-in for curl that notes each call. */
@@ -85,7 +84,7 @@ describe.each([['fuzz-nightly.yml', 'Nightly fuzz run failed'], ['browser-round.
   }
   const secrets = {FIRE_URL: 'https://api.anthropic.com/v1/claude_code/routines/trig_1/fire', FIRE_TOKEN: 'token'}
   /** Its options are what keeps the answer and the address out of the log, and makes it fail for a refusal. */
-  const CALL = String.raw`--silent --fail --output /dev/null --write-out The answer was %{http_code}.\n --max-time 60 --header Authorization: Bearer token --header anthropic-version: 2026-10-21 --header Content-Type: application/json --data {"text": "${SAYS}: ${RUN}"} --url ${secrets.FIRE_URL}`
+  const CALL = String.raw`--silent --fail --output /dev/null --write-out The answer was %{http_code}.\n --max-time 60 --header Authorization: Bearer token --header anthropic-version: 2026-10-21 --header Content-Type: application/json --data {"text": "Nightly fuzz run failed: ${RUN}"} --url ${secrets.FIRE_URL}`
 
   it('calls once, says nothing of its own, and fails if the call does', () => {
     expect(start(secrets)).toEqual({status: 0, stdout: '', calls: [CALL]})
@@ -122,27 +121,9 @@ describe('when that session is started', () => {
     expect(['failure', 'cancelled', 'success'].map(result => runs(job, {fuzz: {result}}))).toEqual([true, true, false])
     expect(NOT_THEN.map(how => runs(job, {fuzz: {result: 'failure'}}, how))).toEqual([false, false, false])
   })
+})
 
-  it('is once for each round of the browser tests that found something new, or what fails for hours would start one every hour', () => {
-    const job = jobIn('browser-round.yml')
-    expect(job).toContain('\n    needs: say\n')
-    expect([{new: 'yes'}, {new: ''}, {}].map(outputs => runs(job, {say: {outputs}}))).toEqual([true, false, false])
-    expect([...NOT_THEN, {ref: 'refs/heads/claude/try'}].map(how => runs(job, {say: {outputs: {new: 'yes'}}}, how))).toEqual([false, false, false, false])
-  })
-
-  it.each([
-    ['one is new', '[]', false, 'new=yes\n'], ['all are open already', '[{"number": 3, "title": "Browser test fails: “pins”"}]', false, ''],
-    ['one is new and may wait', '[]', true, ''], ['only the one about held back answers is open', '[{"number": 3, "title": "Browser test fails: “pins with answers held back”"}]', false, 'new=yes\n'],
-  ])('hears whether an issue is new: %s', (_, open, mayWait, said) => {
-    const folder = mkdtempSync(join(tmpdir(), 'achat-new-'))
-    onTestFinished(() => rmSync(folder, {recursive: true}))
-    const [finds, output] = [join(folder, 'finds'), join(folder, 'output')]
-    mkdirSync(finds)
-    writeFileSync(join(finds, 'finds.json'), JSON.stringify([{...find('pins'), mayWait}]))
-    writeFileSync(output, '')
-    // It reads what it's given, as the real one does, or that can end in a broken pipe.
-    writeFileSync(join(folder, 'gh'), `#!/bin/sh\n[ "$2" = list ] && echo '${open}'\ncat > /dev/null\n`, {mode: 0o755})
-    const {status, stderr} = spawnSync(process.execPath, ['scripts/test-issues.mjs', finds, RUN, '--browser'], {encoding: 'utf8', env: {PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: output}})
-    expect([status, stderr, readFileSync(output, 'utf8')]).toEqual([0, '', said])
-  })
+it('says for a session that did the round only where it is, and links to the same instructions', () => {
+  const [{body}] = planIssues([find('pins')], [], 'https://claude.ai/code/session_1', KINDS.browser)
+  expect(body).toMatch(/^Found by \[a round of all browser tests\]\(https:\/\/claude\.ai\/code\/session_1\)\. What to do now: \[docs\/browser-rounds\.md\]\(https:\/\/github\.com\/Stvad\/achat\/blob\/main\/docs\/browser-rounds\.md#/)
 })

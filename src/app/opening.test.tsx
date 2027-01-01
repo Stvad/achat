@@ -167,7 +167,7 @@ it('draws no line for somebody who has answered or lost their place meanwhile', 
     search = Promise.withResolvers()
     await act(async () => root.render(<Room key={end} />))
     await pass(PATIENCE_MS)
-    await act(async () => opening[end]())
+    await act(async () => (end === 'clear' ? opening.clear(true) : opening.doubt()))
     await find('$new')
     isOpen(end === 'clear')
   }
@@ -256,14 +256,49 @@ describe('when what was missed hasn’t arrived yet', () => {
     isOpen(true, '$new')
   })
 
-  it('believes somebody who went to the end when it was all there already, and only then hears that it is', async () => {
+  it.each(['went to the end', 'sent something'])('believes somebody who %s when it was all there already, and only then hears that it is', async what => {
     await draw()
     await find('$new')
     say('$new')
     await touch()
-    await act(async () => opening.vouch())
+    await act(async () => (what === 'sent something' ? opening.clear(true) : opening.vouch()))
     await arrive(true, '$new')
     isOpen(true, '$new')
+  })
+
+  it.each(['while', 'after'])('believes nobody whose message goes out %s the page was hidden before it was all there', async when => {
+    await draw()
+    await find(null)
+    await touch()
+    say('$new')
+    await draw({isAway: true, isHidden: true})
+    if (when === 'while') await act(async () => opening.clear(true))
+    await draw()
+    if (when === 'after') await act(async () => opening.clear(true))
+    await arrive(true, '$new')
+    isOpen(false, '$new')
+  })
+
+  it('goes by which messages were there, not by how many', async () => {
+    messages = ['$1', '$2', '$3'].map(eventId => ({eventId, mine: false}) as Message)
+    await draw()
+    await find(null)
+    await touch()
+    await act(async () => opening.vouch())
+    messages = ['$1', '$missed', '$3'].map(eventId => ({eventId, mine: false}) as Message)
+    await arrive(true, '$missed')
+    isOpen(false, '$missed')
+  })
+
+  it('believes nobody who did something before there was anything to see', async () => {
+    await draw()
+    say('$new')
+    await draw()
+    await act(async () => opening.vouch())
+    await find(null)
+    await touch()
+    await arrive(true, '$new')
+    isOpen(false, '$new')
   })
 
   it('takes a few for read that are on screen with the line, also for somebody who is writing', async () => {
@@ -289,9 +324,10 @@ describe('when what was missed hasn’t arrived yet', () => {
   it.each(['going to a message', 'sending one', 'losing their place'])('only draws the line after %s', async what => {
     await draw({jumping: what === 'going to a message'})
     await draw()
-    if (what === 'sending one') await act(async () => opening.clear())
+    if (what === 'sending one') await act(async () => opening.clear(true))
     if (what === 'losing their place') await act(async () => opening.doubt())
     isOpen(false)
+    say('$new')
     await arrive(true, '$new')
     isOpen(false, '$new')
     expect(goTo).not.toHaveBeenCalled()
@@ -301,7 +337,7 @@ describe('when what was missed hasn’t arrived yet', () => {
 
   it('is sure after sending a message when all that came has been read', async () => {
     await draw()
-    await act(async () => opening.clear())
+    await act(async () => opening.clear(true))
     await arrive(true, null)
     isOpen(true)
   })
@@ -367,10 +403,10 @@ describe('when what was missed hasn’t arrived yet', () => {
 })
 
 describe('when a thread falls behind while it’s open', () => {
-  const fallBehind = async () => {
+  const fallBehind = async (props?: Parameters<typeof draw>[0]) => {
     isBehind = true
     missed = Promise.withResolvers()
-    await draw()
+    await draw(props)
   }
   const catchUp = (any: boolean, first: string | null) => act(async () => {
     search = Promise.withResolvers()
@@ -417,17 +453,58 @@ describe('when a thread falls behind while it’s open', () => {
     goTo.mockClear()
     ;[atBottom.current, above] = [false, where]
     await fallBehind()
+    for (const id of ['$new', '$old']) say(id)
     await catchUp(true, '$new')
     isOpen(true, '$new')
     expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
   })
 
-  it('leaves somebody alone who has been doing something since long before', async () => {
+  it.each([['goes there also for somebody who has done something before', 'before', true], ['leaves somebody alone who does something meanwhile', 'after', false]])('%s', async (_, when, goes) => {
+    const doSomething = () => act(async () => void dispatchEvent(new Event('wheel')))
+    await draw()
+    await find(null)
+    goTo.mockClear()
+    if (when === 'before') await doSomething()
+    await fallBehind()
+    if (when === 'after') await doSomething()
+    await catchUp(true, '$new')
+    expect(goTo).toHaveBeenCalledTimes(goes ? 1 : 0)
+  })
+
+  it('stays at the line that somebody reads at when what was missed is further down', async () => {
+    await draw()
+    await find('$old')
+    goTo.mockClear()
+    ;[atBottom.current, above] = [false, -60]
+    await fallBehind()
+    for (const id of ['$old', '$new']) say(id)
+    await catchUp(true, '$new')
+    expect([goTo.mock.calls.length, opening.unreadFrom]).toEqual([0, '$new'])
+  })
+
+  it('still goes where it was on its way to if nothing was missing', async () => {
+    await draw({drawn: false})
+    await find('$old')
+    await fallBehind({drawn: false})
+    await catchUp(false, '$old')
+    expect(goTo).not.toHaveBeenCalled()
+    await draw()
+    expect(goTo).toHaveBeenCalledOnce()
+  })
+
+  it('doesn’t get in the way of a jump', async () => {
+    await draw({jumping: true})
+    await fallBehind({jumping: true})
+    await catchUp(true, '$new')
+    expect(goTo).not.toHaveBeenCalled()
+  })
+
+  it('leaves somebody alone who has scrolled up', async () => {
     await draw()
     await find('$old')
     await act(async () => void dispatchEvent(new Event('wheel')))
     goTo.mockClear()
-    above = 500
+    ;[above, atBottom.current] = [500, false]
     await fallBehind()
     await catchUp(true, '$new')
     isOpen(false, '$new')
@@ -590,10 +667,23 @@ describe('while somebody was away', () => {
     await act(async () => missed!.resolve(true))
     isOpen(false)
   })
+  it.each(['while the page is hidden', 'while cut off', 'just after that'] as const)('believes nobody whose message goes out %s, about what they missed', async when => {
+    await open()
+    const isHidden = when !== 'while cut off'
+    await leave(isHidden ? 'hidden' : 'cut off')
+    say('$new')
+    await draw({isAway: true, isHidden})
+    if (when !== 'just after that') await act(async () => opening.clear(true))
+    missed = Promise.withResolvers()
+    await comeBack()
+    if (when === 'just after that') await act(async () => opening.clear(true))
+    await act(async () => missed!.resolve(true))
+    isOpen(false)
+  })
   it('goes on counting what’s seen after sending something without a connection', async () => {
     await open()
     await leave('cut off')
-    await act(async () => opening.clear())
+    await act(async () => opening.clear(true))
     expect(opening).toMatchObject({counts: true, sure: false})
   })
   it('goes there after the connection was gone, once it’s all there', async () => {
@@ -806,9 +896,11 @@ describe('while somebody was away', () => {
       await find('$new')
       await draw()
       expect(opening).toMatchObject({unreadFrom: '$new', line: '$new', sure: true, counts: true})
-      isBehind = true // as a thread can be later, while they look
+      ;[isBehind, missed] = [true, Promise.withResolvers()] // as a thread can be later, while they look
       await draw()
-      expect(opening.counts).toBe(false)
+      expect(opening).toMatchObject({sure: false, counts: false})
+      await act(async () => void dispatchEvent(new Event('wheel')))
+      expect(opening, 'what they read then is seen, but not told').toMatchObject({sure: false, counts: true})
     })
     it('goes only by the last time once all of it is here', async () => {
       await comeBackEarly()

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {hold, openRoom, plainText, receiptsIn, until} from './fixture.mjs'
 
+export const everyFewHours = 'where a chat opens: nothing gets lost'
+
 export const run = async ({page, app, gate, context, alice, bob, signIn, unlock, step, shot}) => {
   const {room_id: roomId} = await alice.createRoom({name: 'Holiday', invite: [bob.getUserId()]})
   await bob.joinRoom(roomId)
@@ -26,10 +28,15 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
     return y >= frame.y && y < frame.y + frame.height
   }
   const back = () => page.getByRole('link', {name: 'Back to rooms'}).click()
+  /** Before achat has heard that it's read, it opens with the line about what's new again. */
+  const backOnceHeard = async () => {
+    await until('achat to hear of its receipt', () => gate.heardOf(roomId, 'm.receipt').some(content => content[read]?.['m.read']?.[alice.getUserId()]))
+    await back()
+  }
   const readAll = async () => {
     if (await below() >= 2) await page.getByRole('button', {name: 'Go to the newest message'}).click()
     await until('it all to be read', () => isRead(read))
-    await back()
+    await backOnceHeard()
   }
   await openRoom(page, /Holiday/)
   await until('the room to open', showsRoom)
@@ -65,7 +72,7 @@ export const run = async ({page, app, gate, context, alice, bob, signIn, unlock,
 
   await missing('few', 3)
   await until('them to be read', () => isRead(read))
-  await back()
+  await backOnceHeard()
   step('a few that fit on the screen are read at once')
 
   await missing('while writing', 40, () => page.getByLabel('Message', {exact: true}).click())

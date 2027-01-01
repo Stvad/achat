@@ -1,8 +1,9 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {roomHref, settingsHref} from '@/app/route'
 import {HALF_TO_HALF_MS, startTapping} from '@/app/settled.testing'
@@ -63,8 +64,7 @@ const openSent = async (here?: string) => {
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const kept = new Map<string, string>()
-  vi.stubGlobal('caches', {open: async () => ({put: async (key: string, value: Response) => void kept.set(key, await value.text()), match: async (key: string) => (kept.has(key) ? new Response(kept.get(key)) : undefined), delete: async (key: string) => kept.delete(key)})})
+  keepCodeHere()
   localStorage.clear()
   put.mockClear()
   mayChange = true
@@ -456,4 +456,77 @@ it('says that the version before was off, and leaves it off', async () => {
   await press('Back to the one you had before, which was off')
   await until(() => expect(page.textContent).toContain('That’s the one you had before.'))
   expect(extensions.own.isOn(extensions.own.list()[0])).toBe(false)
+})
+
+describe('long code that isn’t added yet', () => {
+  const LONG = `${CODE}\n//${'x'.repeat(60_000)}`
+  const settle = () => until(() => expect(page.textContent).not.toContain('One moment'))
+  const again = async () => {
+    drafts = device.reopen()
+    await open()
+    await settle()
+  }
+
+  it('is there again after achat was closed, as it was sent or as it was changed, and gone once that’s called off', async () => {
+    fillIn(makeChat(), extensions.own.list(), {source: LONG, from: {...FROM, original: LONG}})
+    await clock.pass(10)
+    expect(JSON.stringify([...drafts.saved('extension')]).length, 'what the person decided needs room there, too').toBeLessThan(200)
+    await again()
+    expect(page.querySelector('pre')!.textContent).toBe(LONG)
+    expect(page.textContent).toContain('From a message ofAnn@ann:x')
+    await press('Change the code')
+    await type(`${LONG}\n// mine`)
+    await clock.pass(10)
+    await again()
+    expect(page.querySelector('textarea')!.value).toBe(`${LONG}\n// mine`)
+    await press('Cancel')
+    await again()
+    expect([page.querySelectorAll('textarea').length, device.isEmpty()]).toEqual([0, true])
+  })
+
+  it('says so if the device has no room for it', async () => {
+    device.fill()
+    await open()
+    await press('Add an extension')
+    await type(LONG)
+    await until(() => expect(page.textContent).toContain('This code isn’t kept on this device'))
+    await type(CODE)
+    expect(page.textContent).not.toContain('isn’t kept')
+  })
+
+  it('isn’t shown at all if nobody could look through it', async () => {
+    await open()
+    await press('Add an extension')
+    await type(`${CODE}${'\u200b'.repeat(10_001)}`)
+    await press('Next')
+    expect(page.querySelector('[role=alert]')!.textContent).toContain('characters that can’t be seen')
+    expect(button('Turn on')).toBeUndefined()
+  })
+})
+
+it('says so if the device doesn’t give what was written there, which comes back with another try, or goes if the person says so', async () => {
+  const long = `${CODE}\n// ${'x'.repeat(60_000)}`
+  await open()
+  await press('Add an extension')
+  await type(long)
+  await until(() => expect(drafts.saved('extension').get('own')).toHaveProperty('long'))
+  const again = async () => {
+    drafts = device.reopen()
+    vi.spyOn(drafts.files, 'all').mockRejectedValueOnce(new Error('The storage doesn’t answer.'))
+    await open()
+    await until(() => expect(page.textContent).toContain('achat can’t read it from this device at the moment'))
+    expect(button('Add an extension'), 'or that would take the place of it').toBeUndefined()
+  }
+  await again()
+  await press('Try again')
+  await until(() => expect(page.querySelector('textarea')?.value).toBe(long))
+  await again()
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  await press('Forget it')
+  expect(drafts.saved('extension').get('own')).toHaveProperty('long')
+  confirm.mockReturnValue(true)
+  await press('Forget it')
+  expect([button('Add an extension') !== undefined, drafts.saved('extension').get('own')]).toEqual([true, undefined])
+  await until(async () => expect(await drafts.files.all('extension-code')).toEqual([]))
 })

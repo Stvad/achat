@@ -1,5 +1,6 @@
 import {expect, it} from 'vitest'
 import type {ExtensionCode, OwnExtension} from '@/chat/api'
+import {isSameCode} from '../../../shared/extension'
 import {isFromSame, isNextOf, standingOf, type Standing} from './versions'
 
 const CODE = '/** @name Quiet */\nexport default () => []\n// End\n'
@@ -21,7 +22,7 @@ it.each<[string, Partial<typeof sent>, OwnExtension['from'], string | null, Stan
   ['from oneself, when nobody knows whose they have', {senderId: '@me:x', mine: true}, null, 'other', 'unsure'],
   ['when nobody knows since when they have it', {sentAt: 11}, {...from, sentAt: undefined}, 'other', 'unsure'],
 ])('says what a message has: %s', (_, over, theirs, have, standing) => {
-  expect(standingOf(CODE, {...sent, ...over}, {from: theirs}, have)).toBe(standing)
+  expect(standingOf(have !== null && isSameCode(have, CODE), {...sent, ...over}, {from: theirs})).toBe(standing)
 })
 
 it('takes only the same sender for the same, and only when both are sure', () => {
@@ -30,13 +31,13 @@ it('takes only the same sender for the same, and only when both are sure', () =>
   expect(others.flatMap(other => [isFromSame(from, other), isFromSame(other, from)])).toEqual([false, false, false, false, false, false])
 })
 
-const old: ExtensionCode = {source: 'old', version: 'v1', isAsWritten: true, after: null, afterId: null, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null}
-const next: ExtensionCode = {...old, source: 'new', version: 'v2', after: 'v1'}
+const old: ExtensionCode = {source: 'old', name: 'x', hash: 'old', version: 'v1', isAsWritten: true, after: null, afterId: null, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null}
+const next: ExtensionCode = {...old, source: 'new', hash: 'new', version: 'v2', after: 'v1'}
 const issue = {text: 'Not sure', level: 'warning'} as const
 it('takes only what surely comes right after what they had, from the same person, for the next version', () => {
   expect(isNextOf('old', old, next)).toBe(true)
   const others: [string, Partial<ExtensionCode>, Partial<ExtensionCode>][] = [
-    ['another one before it', {}, {after: 'v0'}], ['none before it', {}, {after: null}], ['other code than what was on', {source: 'x'}, {}],
+    ['another one before it', {}, {after: 'v0'}], ['none before it', {}, {after: null}], ['other code than what was on', {hash: 'x'}, {}],
     ['somebody else', {}, {writer: {id: '@bob:x', mine: false}}], ['not encrypted', {}, {encrypted: false}], ['not encrypted before', {encrypted: false}, {}],
     ['a warning', {}, {trustIssue: issue}], ['a warning before', {trustIssue: issue}, {}], ['put there by another one', {}, {addedBy: 'Bob'}], ['who may not any more', {}, {mayStillChange: false}], ['a message that says something else', {}, {isAsWritten: false}],
   ]

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {inConversation, openRoom, plainText, pressThreads, until} from './fixture.mjs'
 
+export const everyFewHours = 'layout: a fault shows at once'
+
 const TYPING_IN = 'dev.achat.typing_in'
 
 export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
@@ -108,11 +110,13 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await until('the focus in the text box', () => box.evaluate(element => element === document.activeElement))
   step('keys reach both, and Escape closes the page only from there')
 
-  const icon = conversation.getByRole('button', {name: /^(Close threads|Threads)/})
-  const clickIcon = () => pressThreads(page, /^(Close threads|Threads)/)
+  const ICON = /^(Close threads|All threads|Threads)/
+  const icon = conversation.getByRole('button', {name: ICON})
+  const clickIcon = () => pressThreads(page, ICON)
+  const toList = thread.getByRole('button', {name: 'All threads'})
   const isShown = async where => {
     for (const one of [threads, thread, about]) await one.waitFor({state: one === where ? 'visible' : 'detached'})
-    assert.equal((await icon.getAttribute('aria-label')).startsWith('Close threads'), [threads, thread].includes(where))
+    assert.equal((await icon.getAttribute('aria-label')).split(',')[0], where === threads ? 'Close threads' : where === thread ? 'All threads' : 'Threads')
   }
   await clickIcon()
   await isShown(threads)
@@ -127,8 +131,31 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await isShown(thread)
   await threadBox.fill('half a thought')
   await clickIcon()
+  await isShown(threads)
+  await clickIcon()
   await isShown(null)
-  step('the icon opens the threads and closes them, also from a thread that the list led to')
+  step('the icon leads from a thread to the list, which it opens and closes')
+
+  await clickIcon()
+  await threads.getByRole('link', {name: /Who brings the boat/}).click()
+  await isShown(thread)
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  await isShown(null)
+  step('the × closes a thread, also if the list led to it')
+
+  await conversation.locator('.thread-replies').click()
+  await isShown(thread)
+  await shot('thread')
+  const [closing, leading, title] = await Promise.all([thread.getByRole('button', {name: 'Back to the conversation'}), toList, thread.getByRole('heading')].map(place))
+  assert.ok(closing.x + closing.width <= leading.x && leading.x + leading.width <= title.x, 'it’s beside the button that closes the thread')
+  await toList.focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter') // must not open what has the focus now
+  await until('the focus in the list', () => threads.evaluate(element => element.contains(document.activeElement)))
+  await isShown(threads)
+  await page.goBack()
+  await isShown(null)
+  step('so does the button in a thread that the conversation led to, and going back from there leads to the conversation')
 
   const keys = 'ControlOrMeta+Shift+T'
   await box.focus()
@@ -143,6 +170,9 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await threadBox.focus()
   assert.equal(await threadBox.inputValue(), 'half a thought')
   await page.keyboard.press(keys)
+  await isShown(threads)
+  await until('the focus in the list', () => threads.evaluate(element => element.contains(document.activeElement)))
+  await page.keyboard.press(keys)
   await isShown(null)
   await until('the focus in the text box of the conversation', () => box.evaluate(element => element === document.activeElement))
   step('so do its keys, from the conversation and from a thread’s text box, which keeps what was written')
@@ -155,5 +185,14 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   assert.equal((await place(about)).width, 390)
   await about.getByRole('button', {name: 'Back to the conversation'}).click()
   await about.waitFor({state: 'detached'})
-  step('on a narrower screen it covers the conversation, as before')
+  await conversation.locator('.thread-replies').click()
+  await thread.getByText('I do').waitFor()
+  await shot('thread-phone')
+  await toList.click()
+  await threads.getByRole('link', {name: /Who brings the boat/}).click()
+  await toList.click()
+  await threads.getByRole('button', {name: 'Back to the conversation'}).click()
+  await threads.waitFor({state: 'detached'})
+  assert.equal(await page.evaluate(() => location.hash), `#/room/${encodeURIComponent(id)}`)
+  step('on a narrower screen it covers the conversation, as before, and a thread leads to the list there too')
 }

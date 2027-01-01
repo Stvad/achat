@@ -17,13 +17,6 @@ RustBackupManager.maxBackupLoopStartDelayMillis = 0
 const silent = {trace() {}, debug() {}, info() {}, warn() {}, error() {}, getChild: () => silent}
 /** CI machines are slow, and every scenario loads the whole engine. With `LATE`, answers are held back as well. */
 export const PATIENCE = process.env.CI || process.env.LATE ? 4 : 1
-/** An extension as they were before all actions were in one list. */
-export const OLD_EXTENSION = `/** @name From before */
-export default ({messageActionsFacet, roomStatusFacet, change, React: {createElement: h}}) => [
-  roomStatusFacet.of({id: 'before/status', Component: () => h('p', null, 'Still here')}),
-  messageActionsFacet.of({id: 'before/thanks', label: 'Say thanks', applies: message => !message.mine, run: ({roomId}, {chat}) => chat.sendText(roomId, {body: 'Thanks!'})}),
-  change(messageActionsFacet, 'copy', () => null),
-]`
 export const PASSWORD = 'test-password'
 
 /** What can't get better by waiting: a check that asserts something, two of what there should be one of, and a page that's gone. */
@@ -104,9 +97,9 @@ export const untilHeard = (client, what, check, ms) => {
 }
 
 /** Waits until `client` knows somebody's device. What it sends before that isn't encrypted for the device, so it could never be read there. */
-export const untilKnowsDevice = async (client, id, deviceId) => {
+export const untilKnowsDevice = async (client, id, deviceId, ms) => {
   const known = () => devicesKnownTo(client, id)
-  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId)).catch(async error => {
+  await untilHeard(client, `the app of ${client.getUserId()} to hear of this device`, async () => (await known()).includes(deviceId), ms).catch(async error => {
     const keys = await client.downloadKeysForUsers([id]).then(({device_keys: of}) => Object.keys(of?.[id] ?? {}), ({message}) => message)
     throw new Error(`${error.message}: ${deviceId}. It has ${await known()} and is ${client.getSyncState()}. The server has keys of ${keys}.`)
   })
@@ -162,17 +155,30 @@ export const serveApp = async homeserver => {
  *  Here only for files. */
 const asCloudflare = (response, status) => response.writeHead(status, {'content-type': 'text/plain; charset=UTF-8', server: 'cloudflare'}).end(`error code: ${status}`)
 
+/** What a sync says of a room in events of that type, wherever it has them. */
+const contentsIn = (value, roomId, type, isInRoom = false) => {
+  if (typeof value !== 'object' || value === null) return []
+  if (isInRoom && value.type === type) return [value.content]
+  return Object.entries(value).flatMap(([key, inside]) => contentsIn(inside, roomId, type, isInRoom || key === roomId))
+}
+
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
   const [note, late] = [noteHere(), lateHere()]
   const port = await freePort()
   const keysTold = new Map()
-  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToRefuse: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, uploadsHeldFrom: 0, givesNoAddresses: false, downloadsHeld: null, configHeld: null,
+  /** By login and position: what a sync brought, until achat asks for what comes after it. */
+  const brought = new Map()
+  /** By login: all that came after. */
+  const heard = new Map()
+  const gate = {url: `http://localhost:${port}`, token: '', pagesAsked: 0, pushersSet: 0, keyUploads: 0, sendsToForbid: 0, held: null, sendsHeld: null, uploadsHeld: null, downloadsHeld: null,
     /** Syncs end after a second, so that a connection comes free (see `holdSecondPage`). */
     hasShortSyncs: false,
     /** Answers already on their way wait too, so the page hears nothing at all. */
     syncsHeld: null, stop: () => server.close(),
+    /** How many have begun to wait for that, on their way to the server or back. */
+    syncsStopped: 0,
     /** The engine looks at what's around each new message, one after the other, before it says that it's new. */
     lookupsHeld: null,
     /** The requests that have no answer yet. */
@@ -185,6 +191,9 @@ export const startGate = async homeserver => {
     tokens: [],
     /** The ids of all devices that the server has told a login the keys of. */
     toldOf: token => keysTold.get(token) ?? new Set(),
+    /** What achat has taken in of a room from its syncs, by the type of event. It asks for what comes after a sync only once it has that one.
+     *  Nothing with `changeSync` or `renamed`. */
+    heardOf: (roomId, type, token = gate.tokens[0]) => (heard.get(token) ?? []).flatMap(sync => contentsIn(sync, roomId, type)),
     /** Sees each request with its body first. It may answer with `{status, json}` itself, or say 'lose':
      *  then the server does what was asked, and its answer never arrives. With 'cut' the server never hears of it. With `{before}` the answer waits for that, and with `{token}`
      *  the server gets that one instead of the page's. */
@@ -206,6 +215,11 @@ export const startGate = async homeserver => {
     if (own && !gate.tokens.includes(own)) gate.tokens.push(own)
     const who = own ? `device ${gate.tokens.indexOf(own) + 1}` : 'nobody'
     const say = noteRequest(note, who, incoming, response)
+    const holdSync = async () => {
+      if (!gate.syncsHeld || !/\/sync\?/.test(incoming.url)) return
+      gate.syncsStopped++
+      await gate.syncsHeld
+    }
     if (incoming.method !== 'OPTIONS') {
       gate.unanswered.add(incoming)
       response.once('close', () => gate.unanswered.delete(incoming))
@@ -214,27 +228,22 @@ export const startGate = async homeserver => {
     if (response.destroyed) return // the page gave up meanwhile
     if (/\/pushers\/set/.test(incoming.url)) gate.pushersSet++
     if (incoming.method === 'PUT' && /\/room_keys\/keys/.test(incoming.url)) gate.keyUploads++
-    if (gate.sendsToRefuse > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
-      gate.sendsToRefuse--
-      incoming.resume()
-      return response.writeHead(429, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
-        .end(JSON.stringify({errcode: 'M_LIMIT_EXCEEDED', error: 'Too Many Requests', retry_after_ms: 200}))
-    }
     if (gate.sendsToForbid > 0 && incoming.method === 'PUT' && /\/send\//.test(incoming.url)) {
       gate.sendsToForbid--
       incoming.resume()
       return response.writeHead(403, {'content-type': 'application/json', 'access-control-allow-origin': '*'})
         .end(JSON.stringify({errcode: 'M_FORBIDDEN', error: 'Not allowed'}))
     }
-    // As an older server, which knows a file's address only once it has the file.
-    if (gate.givesNoAddresses && /\/media\/v1\/create$/.test(incoming.url) && incoming.method === 'POST') {
-      return response.writeHead(404, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify({errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request'}))
-    }
     if (/\/send\//.test(incoming.url)) await gate.sendsHeld
-    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST' && Number(incoming.headers['content-length']) >= gate.uploadsHeldFrom) await gate.uploadsHeld
+    if (/\/media\/.*upload/.test(incoming.url) && incoming.method === 'POST') await gate.uploadsHeld
     if (/\/media\/.*(download|thumbnail)/.test(incoming.url)) await gate.downloadsHeld
-    if (/\/media\/.*config/.test(incoming.url)) await gate.configHeld
-    if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+    const after = /\/sync\?/.test(incoming.url) && `${token} ${new URL(incoming.url, homeserver).searchParams.get('pos')}`
+    if (brought.has(after)) {
+      if (!heard.has(token)) heard.set(token, [])
+      heard.get(token).push(brought.get(after))
+      brought.delete(after)
+    }
+    await holdSync()
     if (/\/context\//.test(incoming.url)) await gate.lookupsHeld
     const historyOf = /\/rooms\/([^/]+)\/messages\?/.exec(incoming.url)?.[1]
     if (historyOf && (!gate.heldRooms.length || gate.heldRooms.includes(decodeURIComponent(historyOf)))) {
@@ -251,7 +260,6 @@ export const startGate = async homeserver => {
     const told = body !== null && await gate.meddle?.({method: incoming.method, path: incoming.url, body: String(body), token, ended})
     if (told) say(`is for the scenario: ${typeof told === 'string' ? told : Object.keys(told).join(', ')}`)
     if (told === 'cut') return response.destroy()
-    if (told?.status === 504 && isMedia) return asCloudflare(response, 504)
     if (told?.status) return response.writeHead(told.status, {'content-type': 'application/json', 'access-control-allow-origin': '*'}).end(JSON.stringify(told.json ?? {}))
     if (gate.renamed.length) {
       await passRenamed(gate, homeserver, incoming, body, response)
@@ -261,7 +269,7 @@ export const startGate = async homeserver => {
     if (gate.hasShortSyncs && to.pathname.endsWith('/sync') && to.searchParams.get('timeout') > 1000) to.searchParams.set('timeout', '1000')
     const outgoing = forward(to, {method: incoming.method, headers: {...incoming.headers, ...(told?.token && {authorization: `Bearer ${told.token}`})}}, async answer => {
       await late(who, 'answer', incoming.method, incoming.url)
-      if (/\/sync\?/.test(incoming.url)) await gate.syncsHeld
+      await holdSync()
       await told?.before?.()
       if (told === 'lose') return answer.resume().on('end', () => response.destroy())
       if (isMedia && [502, 504].includes(answer.statusCode)) return answer.resume().on('end', () => asCloudflare(response, answer.statusCode))
@@ -274,12 +282,19 @@ export const startGate = async homeserver => {
         return response.writeHead(200, {...answer.headers, 'content-length': changed.length}).end(changed)
       }
       response.writeHead(answer.statusCode, answer.headers)
+      const parts = []
+      if (/\/(keys\/query$|sync\?)/.test(incoming.url) && answer.statusCode === 200) answer.on('data', part => parts.push(part))
       if (/\/keys\/query$/.test(incoming.url) && answer.statusCode === 200) {
-        const parts = []
-        answer.on('data', part => parts.push(part))
         response.once('finish', () => {
           const ids = Object.values(JSON.parse(Buffer.concat(parts)).device_keys ?? {}).flatMap(Object.keys)
           keysTold.set(token, new Set([...gate.toldOf(token), ...ids]))
+        })
+      }
+      if (/\/sync\?/.test(incoming.url) && answer.statusCode === 200) {
+        // Before the page has it, or its next request could be quicker.
+        answer.once('end', () => {
+          const sync = JSON.parse(Buffer.concat(parts))
+          brought.set(`${token} ${sync.pos}`, sync)
         })
       }
       answer.pipe(response)
@@ -385,13 +400,14 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   return client
 }
 
-export const plainText = (client, roomId, body) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
-  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body}),
+/** Straight to the server, so it takes no longer with LATE. */
+export const plainText = (client, roomId, body, more = {}) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
+  method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body, ...more}),
 })
 
 /** `before` is the message before it in the thread, which apps that know no threads show it as an answer to. */
-export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body,
-  'm.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+export const inThread = (threadId, before = threadId) => ({'m.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
+export const sendInThread = (client, roomId, threadId, body, before = threadId) => client.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body, ...inThread(threadId, before)})
 
 /** What a client has of a room, threads included. */
 export const eventsIn = (client, roomId) => [...client.getRoom(roomId).getLiveTimeline().getEvents(), ...client.getRoom(roomId).getThreads().flatMap(({events}) => events)]
@@ -400,7 +416,7 @@ const threadsPressedAt = new WeakMap()
 /** The icon in a conversation's header. A test can press it again so soon that achat takes that for the second half of a double tap. */
 export const pressThreads = async (page, name) => {
   await until('the icon to take another press', () => Date.now() - (threadsPressedAt.get(page) ?? 0) > 500)
-  await page.getByRole('button', {name, exact: true}).click()
+  await page.locator('.conversation').getByRole('button', {name, exact: true}).click()
   threadsPressedAt.set(page, Date.now())
 }
 
@@ -467,11 +483,12 @@ export const uploadEncrypted = async (client, bytes) => {
   return {v: 'v2', url, key: await crypto.subtle.exportKey('jwk', secret), iv: base64(iv), hashes: {sha256: base64(await crypto.subtle.digest('SHA-256', encrypted))}}
 }
 
-/** The other way round, from what a message has as its `file`. */
-export const decrypted = async (client, {url, key, iv}) => {
-  const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
+/** The other way round, from what a message has as its `file`. Null if the server doesn't have it, for which it waits that long. */
+export const decrypted = async (client, {url, key, iv}, waitMs = 20_000) => {
+  const answer = await fetch(`${client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true)}&timeout_ms=${waitMs}`, {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})
+  if (!answer.ok) return null
   const secret = await crypto.subtle.importKey('jwk', key, {name: 'AES-CTR'}, false, ['decrypt'])
-  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, bytes))
+  return Buffer.from(await crypto.subtle.decrypt({name: 'AES-CTR', counter: Buffer.from(iv, 'base64'), length: 64}, secret, await answer.arrayBuffer()))
 }
 
 export const encryption = {type: 'm.room.encryption', state_key: '', content: {algorithm: 'm.megolm.v1.aes-sha2'}}
@@ -527,6 +544,20 @@ const leavePreviewsEmpty = () => {
   }
 }
 
+/** On a Mac, WebKit keeps the files that a page stores outside of the profile, for each address. A port that comes up again would bring the search
+ *  index of an earlier run with it. */
+const forgetEarlierFiles = async (browserName, context, app) => {
+  if (browserName !== 'webkit' || process.platform !== 'darwin') return
+  const page = await context.newPage()
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: ''})) // or achat would start
+  await page.goto(app)
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory()
+    for (const name of await Array.fromAsync(root.keys())) await root.removeEntry(name, {recursive: true})
+  })
+  await page.close()
+}
+
 /**
  * Everything one scenario needs. `alice` is the person in the browser, on her other device; `bob`
  * is the friend. They share the encrypted room "Secret plans", where Bob has already written
@@ -538,12 +569,15 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const gate = await startGate(homeserver)
   const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const note = noteHere()
+  const openPhone = () => openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const openAgain = async () => {
-    const opened = await openBrowser({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
+    const opened = await openPhone()
     await watchContext(note, opened)
     return opened
   }
-  const context = await openAgain()
+  const context = await openPhone()
+  await forgetEarlierFiles(browserName, context, app)
+  await watchContext(note, context)
   // Those that a scenario opens for somebody else.
   let others = 0
   context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
@@ -655,6 +689,20 @@ export const isBesideRooms = (page, screen) => until('it to have its place besid
   const [list, beside] = await Promise.all([page.locator('nav').boundingBox(), page.getByRole('region', {name: screen, exact: true}).boundingBox()])
   return list && beside && beside.x >= list.x + list.width && beside.width > list.width
 })
+
+/** How many files in the browser's file storage have a message's word in them. The search index is there. */
+export const indexFilesWith = (page, word) => page.evaluate(async wanted => {
+  const root = await navigator.storage.getDirectory?.().catch(() => null)
+  const texts = []
+  const read = async folder => {
+    for await (const entry of folder.values()) {
+      if (entry.kind === 'directory') await read(entry)
+      else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
+    }
+  }
+  if (root) await read(root)
+  return texts.filter(text => text.includes(wanted)).length
+}, word)
 
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()

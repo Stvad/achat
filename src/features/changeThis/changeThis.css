@@ -19,7 +19,7 @@
 .change-this-ask fieldset label { display: flex; align-items: center; gap: .7rem; min-height: 44px; color: var(--ink); font-size: 1rem; }
 .change-this-ask input[type=radio] { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--accent); }
 .change-this-ask small { display: block; }
-.change-this-ask figure { display: grid; gap: .4rem; min-width: 0; color: var(--quiet); font-size: .85rem; }
+.change-this-ask figure { display: grid; gap: .4rem; min-width: 0; color: var(--note); font-size: .85rem; }
 .change-this-ask pre { padding: .75rem; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); font: .8rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .change-this-ask .answers button { width: auto; min-height: 44px; }
 .change-this-ask .answers .primary { padding: 0 1.25rem; background: var(--accent); text-align: center; }

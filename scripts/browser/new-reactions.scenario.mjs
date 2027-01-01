@@ -1,6 +1,8 @@
-// Reactions to your messages that you haven't seen: what the room list says of them, and the way to them in the conversation.
+// The way to a reaction that you haven't seen, and that one on the screen is seen. What the room list says of them, and until when, is in engine-tests/newReactions.test.ts.
 import assert from 'node:assert/strict'
-import {onScreen, openRoom, plainText, receiptsIn, sendInThread, until} from './fixture.mjs'
+import {onScreen, openRoom, plainText, sendInThread, until} from './fixture.mjs'
+
+export const everyFewHours = 'an extra that nobody depends on for hours'
 
 const LATER = 40
 
@@ -34,17 +36,8 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
   assert.equal(await page.getByLabel('New reaction').count(), 0)
 
   await react(lake, mine, '❤️')
-  await row(/Lake house.*Anna reacted ❤️ to “See you at 8”/s).waitFor()
-  await heart(/Lake house/).waitFor()
-  assert.equal(await row(/Lake house/).locator('.badge').count(), 0, 'it’s no message')
-  await react(secret, sealed, '🎉')
-  await row(/Secret plans.*reacted 🎉 to “nobody knows”/s).waitFor()
-  await shot('list')
   await say(bob, 'Bring a jacket')
-  await row(/Lake house.*Bring a jacket/s).getByLabel('1 unread').waitFor()
-  await heart(/Lake house/).waitFor()
-  await shot('list-with-a-newer-message')
-  step('the room list says who reacted with what to which message, from any app, until something newer is said')
+  await heart(/Lake house.*Bring a jacket/s).waitFor()
 
   await openRoom(page, /Lake house/)
   await onScreen(page.locator('.message', {hasText: 'Bring a jacket'}))
@@ -68,29 +61,18 @@ export const run = async ({page, app, homeserver, alice, bob, roomId: secret, si
   step('a button leads to the message, and back')
 
   await back()
-  await until('no heart', async () => await heart(/Lake house/).count() === 0)
   await react(lake, reply, '👍')
-  await row(/Lake house.*reacted 👍 to “Carol does”/s).waitFor()
+  await heart(/Lake house/).waitFor()
   await openRoom(page, /Lake house/)
   await toReaction.click()
   await onScreen(page.locator('.message.mine', {hasText: 'Carol does'}))
-  assert.ok((await page.url()).includes(encodeURIComponent(root)) || (await page.url()).includes(root), 'in the thread')
+  assert.ok(decodeURIComponent(page.url()).includes(root), 'in the thread')
   await until('it to count as seen', async () => await toReaction.count() === 0)
   step('also to one in a thread')
 
   await page.goto(`${app}/#/`)
-  await row(/Lake house/).waitFor()
-  await page.goto('about:blank')
-  await react(lake, mine, '👏')
-  await page.goto(app)
-  await row(/Lake house.*reacted 👏 to “See you at 8”/s).waitFor()
-  const read = await say(bob, 'Good night')
-  await heart(/Lake house.*Good night/s).waitFor()
-  await matrix(alice, 'POST', `rooms/${encodeURIComponent(lake)}/receipt/m.read/${encodeURIComponent(read)}`, {})
-  await until('no heart', async () => await heart(/Lake house/).count() === 0)
-  assert.ok((await receiptsIn(alice, lake))[read])
-  step('one that came while achat was closed is there too, and gone once the room was read on another device')
-
+  await react(secret, sealed, '🎉')
+  await heart(/Secret plans/).waitFor()
   await openRoom(page, /Secret plans/)
   const last = page.locator('.message', {hasText: 'nobody knows'})
   await onScreen(last)

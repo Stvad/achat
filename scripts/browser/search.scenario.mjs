@@ -1,8 +1,8 @@
 // Finding messages, in all conversations and in one, encrypted ones included.
 import assert from 'node:assert/strict'
-import {encryption, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
+import {encryption, indexFilesWith, keysInBackup, onScreen, openRoom, post, signOut, until} from './fixture.mjs'
 
-export const failsLate = 'https://github.com/Stvad/achat/issues/881'
+export const everyFewHours = 'that signing out erases the index is in `core`, and that a hidden photo isn’t named has fast tests (search.test.ts)'
 
 export const run = async ({page, app, refuseOnce, refusing, gate, browserName, alice, bob, roomId, signIn, unlock, step, shot}) => {
   const {room_id: other} = await bob.createRoom({name: 'Lake house', invite: [alice.getUserId()], initial_state: [encryption]})
@@ -10,8 +10,6 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await until('Bob to see Alice', () => bob.getRoom(other)?.getJoinedMemberCount() === 2)
   await bob.sendTextMessage(other, 'The canoe needs a new paddle')
   const {event_id: meeting} = await bob.sendTextMessage(other, 'We meet at noon')
-  await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
-    'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
   const {room_id: busy} = await bob.createRoom({name: 'Busy room', invite: [alice.getUserId()], initial_state: [encryption]})
   await alice.joinRoom(busy)
   await until('Bob to see Alice there', () => bob.getRoom(busy)?.getJoinedMemberCount() === 2)
@@ -94,6 +92,10 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   step('what was found is always in sight, and only the list scrolls')
 
   await search.fill('jetty')
+  await found.getByText('No message with that.').waitFor()
+  // Only now, because the engine can lose an edit that it reads in the moment in which its key comes: https://github.com/Stvad/achat/issues/1023
+  await bob.sendMessage(other, {msgtype: 'm.text', body: '* We meet at the jetty', 'm.new_content': {msgtype: 'm.text', body: 'We meet at the jetty'},
+    'm.relates_to': {rel_type: 'm.replace', event_id: meeting}})
   await found.getByRole('link', {name: /We meet at the jetty/}).click()
   await onScreen(message('We meet at the jetty'))
   await page.goBack()
@@ -106,10 +108,11 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   step('so does one for a message that was edited since, found by several words and the start of the last')
 
   await search.fill('regretted')
-  await found.getByRole('link', {name: /regretted/}).waitFor()
+  const address = await found.getByRole('link', {name: /regretted/}).getAttribute('href')
   await bob.redactEvent(busy, regretted)
   await until('the server to have deleted it', async () => !Object.keys((await alice.fetchRoomEvent(busy, regretted)).content).length)
-  await found.getByRole('link', {name: /regretted/}).click()
+  // As a tap on it does, right before the open search takes it out.
+  await page.evaluate(to => { location.hash = to }, address)
   await page.getByText('Couldn’t find that message.').waitFor()
   await page.locator('.unread-line').waitFor()
   await page.getByText('Couldn’t find that message.').waitFor({state: 'detached'})
@@ -142,19 +145,14 @@ export const run = async ({page, app, refuseOnce, refusing, gate, browserName, a
   await found.getByRole('link', {name: /who has a canoe/}).waitFor()
   step('finds messages in one conversation, shows them in it, and back leads to the results')
 
-  // Counts files in the browser's file storage that have a message's words in them.
-  const filesWith = word => page.evaluate(async wanted => {
-    const root = await navigator.storage.getDirectory?.().catch(() => null)
-    const texts = []
-    const read = async folder => {
-      for await (const entry of folder.values()) {
-        if (entry.kind === 'directory') await read(entry)
-        else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
-      }
-    }
-    if (root) await read(root)
-    return texts.filter(text => text.includes(wanted)).length
-  }, word)
+  const spoiler = 'page.codeberg.everypizza.msc4193.spoiler'
+  await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.image', body: 'they-marry.png', url: 'mxc://localhost/none', [spoiler]: true, info: {w: 400, h: 300, mimetype: 'image/png'}})
+  await page.getByLabel('Search in this conversation').fill('marry')
+  await found.getByRole('link', {name: /: Hidden photo/}).waitFor()
+  assert.equal(await found.getByText('they-marry').count(), 0)
+  step('a hidden photo is found by its name, without giving that away')
+
+  const filesWith = word => indexFilesWith(page, word)
   if (!(await filesWith('paddle'))) {
     assert.equal(browserName, 'webkit', 'the index must be on disk, or signing out isn’t tested')
     return step('this browser keeps no index on disk in a test, so there is none to delete')

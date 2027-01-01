@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict'
 import {encryption, openRoom, PASSWORD, post, until, verify} from './fixture.mjs'
 
+export const everyFewHours = 'that nothing goes out before somebody decides has a fast test with the real engine (engine-tests/changedIdentity.test.ts), and so has what becomes of the words (unsent.test.tsx, Replaced.test.tsx)'
+
 export const run = async ({page, app, gate, alice, bob, friend, roomId, signIn, unlock, step, shot}) => {
   await page.goto(app)
   await signIn()
@@ -39,9 +41,10 @@ export const run = async ({page, app, gate, alice, bob, friend, roomId, signIn, 
 
   const answer = Promise.withResolvers()
   const [asked, sent] = [[], []]
-  gate.meddle = ({method, path}) => {
+  gate.meddle = ({method, path, body}) => {
     if (method === 'PUT' && /\/send\/m\.room\.encrypted\//.test(path)) sent.push(path)
-    if (!/\/keys\/query/.test(path)) return
+    // Not one about herself, which can still come after she has unlocked.
+    if (!/\/keys\/query/.test(path) || !body.includes(bob.getUserId())) return
     asked.push(path)
     return {before: () => answer.promise}
   }

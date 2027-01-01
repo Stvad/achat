@@ -27,7 +27,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs'],
+    files: ['**/*.{test,testing}.{ts,tsx,mjs}', '**/*.scenario.mjs', 'scripts/browser/asleep.mjs', 'engine-tests/**/*.ts'],
     plugins: {tests: {rules: {...noWaiting.rules, ...wholeChat.rules}}},
     rules: {'tests/no-waiting': 'error', 'tests/whole-chat': 'error'},
     linterOptions: {reportUnusedDisableDirectives: 'error'},
@@ -36,6 +36,12 @@ export default tseslint.config(
   {files: ['**/*.{js,mjs}'], languageOptions: {globals: {...globals.node, ...globals.browser}}},
   {files: ['public/sw.js', 'public/sw/*.js'], languageOptions: {globals: globals.serviceworker}},
 
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.{test,testing}.{ts,tsx}', 'src/engine/**', 'src/chat/sealed.ts'],
+    rules: {'no-restricted-syntax': ['error', {selector: "MemberExpression[property.name='setSealedData']", message: 'Use `saveSealed` (src/chat/sealed.ts), which saves nothing that can’t be encrypted.'}]},
+  },
+
   // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {
     // Features are written against the same surface extensions will get. If one needs
@@ -43,8 +49,8 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.{test,testing}.{ts,tsx}'],
     rules: only(
-      '^(?!react$|mediabunny$|highlight\\.js/|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/(extension|workshop)$|@/chat/(api|withoutKeys|words)$|@/app/(actions|arrangeRooms|carefulJump|context|dates|extensionPoints|gestures|leave|route|save|sentMark|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting|useSuggestions)$|@/facets/)',
-      'Features may import only react, mediabunny, highlight.js, emoji data, each other, @/chat/api, @/chat/withoutKeys, @/chat/words, @/facets, and actions, arrangeRooms, carefulJump, context, dates, extensionPoints, gestures, leave, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Instead, Picture, pictureText, QuoteWarning, RoomPicker, sentMark, SettingsSection, Sheet, TrustSign, When, settled, useLasting and useSuggestions from @/app, and shared/extension and shared/workshop.',
+      '^(?!react$|mediabunny$|highlight\\.js/|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/(codeFile|extension|workshop)$|@/chat/(api|withoutKeys|words)$|@/app/(actions|arrangeRooms|carefulJump|context|dates|extensionPoints|gestures|leave|route|save|sentMark|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting|useSuggestions)$|@/facets/)',
+      'Features may import only react, mediabunny, highlight.js, emoji data, each other, @/chat/api, @/chat/withoutKeys, @/chat/words, @/facets, and actions, arrangeRooms, carefulJump, context, dates, extensionPoints, gestures, leave, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Instead, Picture, pictureText, QuoteWarning, RoomPicker, sentMark, SettingsSection, Sheet, TrustSign, When, settled, useLasting and useSuggestions from @/app, and shared/codeFile, shared/extension and shared/workshop.',
     ),
   },
   {

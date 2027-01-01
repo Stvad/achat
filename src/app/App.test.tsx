@@ -243,17 +243,19 @@ describe('notifications about reactions', () => {
     expect([reactions.asked, box()?.checked]).toEqual([[], true])
   })
 
-  it('keep a message’s notification while nobody knows whether what’s new is one', async () => {
+  it('stay while nobody knows whether what’s new is one, and a message’s own goes only with its proof', async () => {
     reactions.isSettled = false
     wantNotifications()
-    shown = notices(['!a:x room'], () => { shown = [] })
+    chat.unproven.add('!a:x $unproven')
+    shown = notices(['!a:x room', '!a:x $unproven', '!a:x reactions $mine'], tag => { shown = shown.filter(one => one.tag !== tag) })
+    const tags = () => shown.map(({tag}) => tag)
     chat.rooms = [{id: '!a:x', name: 'Dinner', unread: 0}]
     await open()
-    expect(shown).toHaveLength(1)
+    expect(tags()).toEqual(['!a:x $unproven', '!a:x reactions $mine'])
     reactions.isSettled = true
     await changeRooms([...chat.rooms])
     await settle()
-    expect(shown).toEqual([])
+    expect(tags()).toEqual(['!a:x $unproven'])
   })
 
   it('end with the last device that has notifications on', async () => {
@@ -409,6 +411,43 @@ describe('when syncing gets into trouble', () => {
       await settle()
       expect(localStorage.getItem('achat.erasing')).toBeNull()
     }, 5000)
+  })
+
+  describe('with extensions, whose code stays in the page', () => {
+    const [OWN, OF_ACHAT] = ['achat.extension own @me:x', 'achat-extensions-v1']
+    const reload = vi.fn()
+    beforeEach(() => { vi.spyOn(location, 'reload').mockImplementation(reload.mockReset()) })
+    afterEach(() => {
+      extensions.haveRun = false
+      account.signedIn = true
+    })
+
+    it.each([[true, 1], [false, 0]])('deletes their code and what was decided about them, and goes on in a new page if one ran here: %s', async (haveRun, times) => {
+      await open('#/screen/settings')
+      extensions.haveRun = haveRun
+      const drop = vi.fn(async (name: string) => name !== '')
+      vi.stubGlobal('caches', {delete: drop, has: async () => false, open: async () => ({match: async () => undefined, keys: async () => []})})
+      vi.stubGlobal('confirm', () => true)
+      vi.stubGlobal('indexedDB', {databases: async () => []})
+      localStorage.setItem(OWN, '{}')
+      const before = engines.length
+      await press('Sign out')
+      await vi.waitFor(async () => {
+        await settle()
+        expect(reload.mock.calls.length + engines.length - before, 'a new page, or the next to sign in').toBe(1)
+      }, 5000)
+      expect([localStorage.getItem(OWN), drop.mock.calls.flat().includes(OF_ACHAT), reload.mock.calls.length]).toEqual([null, true, times])
+    })
+
+    it('lets nobody sign in on such a page, however it got there', async () => {
+      await open()
+      extensions.haveRun = true
+      ;[account.signedIn, account.wasSignedOut] = [false, false]
+      await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 5000)
+      account.wasSignedOut = true
+      expect(page.textContent).not.toContain('Server')
+    })
   })
 
   it('says so over everything else when text isn’t kept', async () => {
@@ -666,6 +705,11 @@ describe('without Settings open', () => {
   })
 })
 
+it('has a screen for the recovery key', async () => {
+  await open('#/screen/recovery')
+  expect(page.textContent).toContain('Make a new recovery key')
+})
+
 describe('Settings', () => {
   it('ends with the account and what the app is', async () => {
     await open('#/screen/settings')
@@ -766,6 +810,17 @@ describe('erasing this device in a browser whose storage process ends over it, s
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching('may still be on this device')), 8000)
     expect(reload).toHaveBeenCalledTimes(wanted ? 1 : 0)
     expect(localStorage.getItem('achat.erasing')).toBe('1')
+  })
+
+  it('forgets the last uploads, how fast they went, and how large a file the server takes', async () => {
+    channelsDie()
+    const uploads = ['achat.uploads', 'achat.upload-speeds']
+    for (const key of ['achat.erasing', ...uploads]) localStorage.setItem(key, '[1]')
+    const forget = vi.spyOn(caches, 'delete')
+    await start()
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 3000)
+    expect(uploads.map(key => localStorage.getItem(key))).toEqual([null, null])
+    expect(forget).toHaveBeenCalledWith('achat-upload-limit')
   })
 
   it('says that all is erased when only the empty place of the login can’t be deleted', async () => {

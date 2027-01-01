@@ -1,4 +1,5 @@
 import type {Engine} from '@/engine/engine'
+import {askForJoinedRooms} from '@/engine/joinedRooms'
 import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protocol'
 import type {ChatApi, Happening, Message, RoomSummary, ThreadSummary} from './api'
 import {createAnswers} from './answers'
@@ -33,6 +34,7 @@ import {createProvenRead} from './provenRead'
 import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
+import {createExtensionFiles} from './extensionFiles'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
@@ -51,6 +53,7 @@ import {answerTo, createReplies} from './replies'
 import {createMarks, isShown, toRoom} from './rooms'
 import {createSentAs} from './sentAs'
 import {createReplaced} from './replaced'
+import {createLoadedPictures} from './reminderPictures'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
 import {createOwnProfile} from './ownProfile'
@@ -62,6 +65,7 @@ import {createThreadNews, createThreadsSince} from './threadNews'
 import {withStart} from './threadStart'
 import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type ThreadIn} from './threads'
 import {createUnreadReactions} from './unreadReactions'
+import {createUnsentRooms} from './unsentRooms'
 import {createUnstarted} from './unstarted'
 import {createValues} from './values'
 import {createVerification} from './verification'
@@ -136,6 +140,13 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     isListed = true
     if (isReady()) resolveListed()
     roomsChanged()
+    for (const [roomId, room] of open) {
+      if (!reached.isOutdated(roomId)) continue
+      reached.learn(roomId, null, room.items)
+      const threads = `${roomId} `
+      open.forEach((thread, place) => { if (place.startsWith(`${threads}$`)) reached.learn(roomId, place.slice(threads.length), thread.items) })
+      void changed(roomId) // also if nothing was read: before, nobody could say
+    }
   })
   roomList.started.catch(error => {
     console.error('The room list didn’t load', error)
@@ -266,6 +277,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // Null means the engine doesn't know yet.
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
+  const loadedPictures = createLoadedPictures()
   const replies = createReplies(core, {
     isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
     read: (roomId, item) => readerOf(roomId).own(item),
@@ -287,6 +299,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const joinedLate = createJoinedLate(core, {ownBridges: () => invitations.servers(), changed: roomsChanged})
   const reached = createReached(core, {itemsIn: roomId => open.get(roomId)?.items ?? [], lastOf: lastSaid.messageOf, changed: roomsChanged})
   const unreadReactions = createUnreadReactions(core, roomsChanged)
+  const unsentRooms = createUnsentRooms(core, roomsChanged)
   const drafts = createDrafts(session.userId)
   const edits = createNewestEdits(core, drafts, hasChanged)
   const moderating = createModerating(core)
@@ -360,12 +373,12 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
   }
   const summaryOf = (room: RoomListItemView) => {
-    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, summary(room))))) // first, because `messageOf` goes by it
+    const said = reached.addTo(room, lastSaid.addTo(room, newReactions.addTo(room, unreadReactions.addTo(room, unsentRooms.addTo(room, summary(room)))))) // first, because `messageOf` goes by it
     const message = lastSaid.messageOf(room)
     return joinedLate.addTo(room, addTo(room, news.addTo(said, message && !message.own ? message.eventId : null)))
   }
-  const unstarted = createUnstarted(core, roomsChanged)
-  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, server => !!invitations.servers()?.includes(server))
+  const unstarted = createUnstarted(core, () => askForJoinedRooms(engine, session), roomsChanged)
+  const {asEngine, joinIf, ...joining} = createJoining(core, unstarted, {isOwnBridge: server => !!invitations.servers()?.includes(server), isLive: live.isLive})
   const subscribe = (listener: () => void) => {
     listeners.add(listener)
     return () => void listeners.delete(listener)
@@ -389,10 +402,10 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
-    attachments: createAttachments(core, uploads.handOver),
+    attachments: createAttachments(core, uploads.handOver, loadedPictures),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
@@ -407,7 +420,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     },
     uploads: {...uploads.api, ...deliveries.api, of: message => deliveries.api.of(message) ?? uploads.api.of(message)},
     reactions: createReactions(core, ownReactions),
-    reminders: createReminders(core),
+    reminders: createReminders(core, loadedPictures),
     changes: {
       ...changes,
       delete: async message => {
@@ -434,6 +447,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),
+    extensionFiles: createExtensionFiles(core),
     arrivals: createArrivals(core),
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),

@@ -27,6 +27,7 @@ jobs:
       issues: read
     outputs:
       same: ${{ steps.same.outputs.same }}
+      live: ${{ steps.live.outputs.commit }}
     steps:
       # The rule as it is live, or a change could say this of itself. The commit before may not have passed either.
       - id: live
@@ -56,6 +57,8 @@ jobs:
     concurrency:
       group: deploy-check
     uses: ./.github/workflows/check.yml
+    with:
+      since: ${{ needs.same.outputs.live }}
 
   # On a machine of its own, because tests can do anything where they run, and nobody may have read them.
   # So it needn't wait for them. `upload` does.

@@ -1,6 +1,8 @@
-// Reading a thread by itself, and answering in it.
+// Reading a thread by itself, and answering in it, as far as it takes a page. What goes where, and how much the room says there is, is in engine-tests/threads.test.ts.
 import assert from 'node:assert/strict'
 import {chooseFiles, chooseLocation, eventsIn, hold, menuOf, onScreen, openRoom, plainText, pressLong, receiptsIn, sendInThread, until, untilAllSent} from './fixture.mjs'
+
+export const everyFewHours = 'that it’s sent into the thread has fast tests (engineChat.test.ts), and a fault in how it looks shows at once'
 
 const LONG = 70
 
@@ -80,18 +82,10 @@ export const run = async ({page, app, context, gate, alice, bob, roomId, signIn,
   await onScreen(rowIn(thread, 'somewhere with noodles'))
   assert.equal(await thread.count(), 1, 'the quoted message is here, so there’s no need to leave')
   await shot('quote')
-  step('answering one message in a thread quotes it and stays there')
-
-  await (await pressLong(page, rowIn(thread, 'dumplings please').locator('.bubble'))).getByRole('button', {name: 'Edit'}).click()
-  await box.fill('dumplings, please!')
-  await send.click()
-  await rowIn(thread, 'dumplings, please!').getByText(/^edited/).waitFor()
-  await (await pressLong(page, rowIn(thread, 'at seven?').locator('.bubble'))).getByRole('button', {name: '👍'}).click()
-  await rowIn(thread, 'at seven?').getByRole('button', {name: '👍 1'}).waitFor()
   assert.equal(await (await pressLong(page, rowIn(thread, 'at seven?').locator('.bubble'))).getByRole('button', {name: 'Reply in a thread'}).count(), 0)
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({state: 'detached'})
-  step('editing and reacting work there too')
+  step('answering one message in a thread quotes it and stays there')
 
   await chooseFiles(page, 'public/icon-192.png')
   await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send'}).click()

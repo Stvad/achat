@@ -132,12 +132,15 @@ const lookUp = async (id: string) => {
 const strangers = {known: async () => [], met: async () => [], lookUp}
 
 it('leads to the chat with the person who was chosen', async () => {
+  location.hash = '#/'
   location.hash = '#/screen/new'
+  const before = history.length
   const {page, box, button} = await open('new', {people: strangers, joining: {addressIn, direct: async id => `!with ${id}`}})
   await type(box(), KIM.id)
   expect(page.querySelector('.name')!.textContent).toBe('Kim')
   await act(async () => button()!.click())
   expect(location.hash).toBe(roomHref(`!with ${KIM.id}`))
+  expect(history.length, 'in place of the screen, so back leads to the list').toBe(before)
 })
 
 it('looks for the address as it was corrected, after a link that led to nobody', async () => {
@@ -161,4 +164,36 @@ it('says why a group couldn’t be made, and keeps its name and who should be in
   expect(group).toHaveBeenCalledExactlyOnceWith({name: 'Film night', people: [QUIET], encrypted: true})
   expect(page.querySelector('[role=alert]')!.textContent).toBe('Their server doesn’t answer.')
   expect([name.value, named(page, `${QUIET} is in it. Leave out`)]).toEqual(['Film night', expect.anything()])
+})
+
+it('neither picks somebody nor makes the group when Enter is pressed while it’s being filled in', async () => {
+  const group = vi.fn<ChatApi['joining']['group']>(async () => '!made')
+  const {page} = await open('new-group', {people: strangers, joining: {addressIn, group}})
+  const [name, box] = page.querySelectorAll('input')
+  await type(name, 'Film night')
+  await type(box, KIM.id)
+  const isLetThrough = (input: Element) => input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}))
+  expect([isLetThrough(name!), isLetThrough(box!)], 'or a browser would send the form').toEqual([false, false])
+  expect(page.querySelector('.picked')).toBeNull()
+  expect(group).not.toHaveBeenCalled()
+})
+
+it('shows the room that a link is about, and joins it only after a tap', async () => {
+  location.hash = '#/screen/join'
+  const link = 'https://matrix.to/#/%23hall%3Aexample.org'
+  const look = async () => ({id: '!hall', name: 'Open house', topic: 'Come in', picture: null, people: 2, encrypted: false, space: false, access: 'open' as const})
+  const join = vi.fn<ChatApi['joining']['join']>(async () => '!hall')
+  const {page} = await open('join', {joining: {addressIn, look, join}}, link)
+  for (const words of ['Open house', 'Come in', '2 people · not encrypted']) expect(page.textContent).toContain(words)
+  expect(join).not.toHaveBeenCalled()
+  await act(async () => named(page, 'Join')!.click())
+  expect(join).toHaveBeenCalledExactlyOnceWith(addressIn(link))
+  expect(location.hash).toBe(roomHref('!hall'))
+})
+
+it('leads from a link to a space that somebody is in to the list, because there’s no conversation', async () => {
+  location.hash = '#/screen/join'
+  const look = async () => ({id: '!village', name: 'Village', topic: '', picture: null, people: 1, encrypted: false, space: true, access: 'joined' as const})
+  await open('join', {joining: {addressIn, look}}, 'https://matrix.to/#/!village')
+  expect(location.hash).toBe('#/')
 })

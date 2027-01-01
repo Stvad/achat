@@ -21,8 +21,9 @@ let page: HTMLElement
 let answers: ((page: SearchPage) => void)[]
 /** For the next pages. */
 let further: ((page: SearchPage) => void)[]
-let messages = 1
+let changes = 1
 let known = true
+let failing = false
 let version = 0
 const listeners = new Set<() => void>()
 const chat = standIn({
@@ -32,8 +33,8 @@ const chat = standIn({
   },
   version: () => version,
   search: {
-    index: () => (known ? {reach: 'everything', messages} : null),
-    messages: () => new Promise<SearchPage>(answer => answers.push(answer)),
+    index: () => (known ? {reach: 'everything', messages: 1, changes} : null),
+    messages: () => (failing ? Promise.reject(new Error('The index is gone.')) : new Promise<SearchPage>(answer => answers.push(answer))),
   },
 })
 
@@ -47,7 +48,7 @@ const answer = (at: number, ...bodies: string[]) => act(async () => answers[at](
 const moreResults = () => act(async () => page.querySelector<HTMLButtonElement>('button.chip')!.click())
 const indexMore = async () => {
   await act(async () => {
-    messages++
+    changes++
     version++
     listeners.forEach(listener => listener())
   })
@@ -60,6 +61,7 @@ beforeEach(() => {
   answers = []
   further = []
   known = true
+  failing = false
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
 })
@@ -78,7 +80,7 @@ it('shows the answer to the last search, whichever comes back last', async () =>
   expect(page.textContent).not.toContain('from ann')
 })
 
-it('looks again when more messages can be searched, but not under someone reading further pages', async () => {
+it('looks again when there may be something else, although there are as many messages as before, but not under someone reading further pages', async () => {
   await search('lake')
   await answer(0, 'the lake')
   await indexMore()
@@ -90,6 +92,48 @@ it('looks again when more messages can be searched, but not under someone readin
   await indexMore()
   expect(answers).toHaveLength(2)
   expect([...page.querySelectorAll('.words')].map(words => words.textContent)).toEqual(['an older lake', 'the lake', 'the oldest lake'])
+})
+
+it('shows each answer while newer ones are still awaited, but none after a newer one', async () => {
+  await search('lake')
+  await indexMore()
+  await indexMore()
+  await answer(0, 'the lake')
+  expect(page.textContent).toContain('the lake')
+  await answer(2, 'the newest lake')
+  await answer(1, 'a newer lake')
+  expect(page.textContent).toContain('the newest lake')
+})
+
+it('shows the further results that somebody asked for, whatever comes in meanwhile', async () => {
+  await search('lake')
+  await answer(0, 'the lake')
+  await indexMore() // asks, and has no answer yet
+  await moreResults()
+  await answer(1, 'a newer lake')
+  await indexMore()
+  await act(async () => further[0](pageOf('the oldest lake')))
+  expect([...page.querySelectorAll('.words')].map(words => words.textContent)).toEqual(['the lake', 'the oldest lake'])
+})
+
+it('goes on looking if further results couldn’t be loaded', async () => {
+  await search('lake')
+  await act(async () => answers[0]({...pageOf('the lake'), more: () => Promise.reject(new Error('The server doesn’t answer.'))}))
+  await moreResults()
+  expect(page.textContent).toContain('The server doesn’t answer.')
+  await settle()
+  await answer(1, 'a newer lake')
+  expect(page.textContent).toContain('a newer lake')
+})
+
+it('keeps what was found if looking again fails', async () => {
+  await search('lake')
+  await answer(0, 'the lake')
+  failing = true
+  await indexMore()
+  expect(page.textContent).toContain('the lake')
+  await search('sea')
+  expect(page.textContent).toContain('The index is gone.')
 })
 
 it('doesn’t claim that nothing is there while the index hasn’t answered', async () => {

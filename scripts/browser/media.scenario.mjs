@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import {mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join} from 'node:path'
-import {chooseFiles, hold, openRoom, until} from './fixture.mjs'
+import {chooseFiles, hold, openRoom, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 import {jpeg as fromParis, png, pngText} from '../../src/chat/photos.testing.ts'
+
+export const everyFewHours = 'that a photo goes without its place, and hidden if it was, has fast tests (attachments.test.ts)'
 
 const decrypted = async (client, {url, key, iv}) => {
   const bytes = await (await fetch(client.mxcUrlToHttp(url, undefined, undefined, undefined, false, true, true), {headers: {Authorization: `Bearer ${client.getAccessToken()}`}})).arrayBuffer()
@@ -212,6 +214,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   const without = await sendFromParis(false)
   assert.ok(without.includes('2026:12:25 10:11:12') && !without.equals(Buffer.from(fromParis)), 'only the place goes')
   assert.ok((await sendFromParis(true)).equals(Buffer.from(fromParis)), 'the photo must go as it is when someone wants that')
+  await until('achat to hear of the choice', () => gate.heardOf(roomId, 'dev.achat.photo_location').at(-1)?.keep === true)
   await page.reload()
   await chooseFiles(page, [jpeg('later.jpg', Buffer.from(fromParis))])
   await until('the choice to be remembered', () => place.isChecked())
@@ -347,6 +350,26 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await video.click()
   await until('it to play', () => page.locator('video.frame').evaluate(element => element.currentTime > 0.1).catch(() => false))
   step('a video shows its first frame, and plays')
+
+  const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
+  await bob.sendEvent(roomId, 'm.room.message', {
+    msgtype: 'm.image', body: 'they-marry.png', file: await uploadEncrypted(bob, await sky(page, 120)), [HIDDEN]: true, [`${HIDDEN}.reason`]: 'the end of the film', info: {w: 400, h: 300, mimetype: 'image/png'},
+  })
+  const cover = page.getByRole('button', {name: 'Show the hidden photo: the end of the film'})
+  const sizeOf = async what => (({width, height}) => [width, height])(await what.boundingBox())
+  await cover.waitFor()
+  const covered = await sizeOf(cover)
+  await cover.click()
+  const uncovered = page.getByRole('button', {name: 'Open they-marry.png'})
+  await until('the photo', () => uncovered.locator('img').evaluate(image => image.naturalWidth > 0).catch(() => false))
+  assert.deepEqual(await sizeOf(uncovered), covered, 'nothing moves')
+  await (await pressLong(page, uncovered)).getByRole('button', {name: 'Forward'}).click()
+  await page.locator('.pick', {hasText: 'Secret plans'}).click()
+  await page.getByRole('dialog', {name: 'Send files'}).getByRole('button', {name: 'Send', exact: true}).click()
+  const hers = await until('Bob to get it', () => bob.getRoom(roomId).getLiveTimeline().getEvents()
+    .filter(event => event.getSender() !== bob.getUserId()).map(event => event.getContent()).find(({body}) => body === 'they-marry.png'))
+  assert.equal(hers[HIDDEN], true, 'still hidden')
+  step('a hidden photo has its place before it’s shown, and is still hidden for whoever gets it from here')
 
   // As on a computer whose browser can show PDFs. Most of those in the tests can't, and download what they're given. WebKit on a Mac shows it.
   await page.evaluate(() => {

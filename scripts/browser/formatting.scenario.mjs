@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {toHtml} from '../../shared/markdown.ts'
 import {menuOf, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'how it looks: what Markdown becomes has fast tests'
+
 const NOTES = `# Weekend
 Bring **warm** clothes. *Really.*
 
