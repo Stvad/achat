@@ -4,7 +4,7 @@ import {describe, expect, it} from 'vitest'
 import {jpeg as fromParis} from '../src/chat/photos.testing.ts'
 import {soon} from './achat.ts'
 import {fileOf, sendingFiles} from './sendingFiles.ts'
-import {decrypted, type EncryptedFile} from './shared.ts'
+import {decrypted, type EncryptedFile, eventsIn, uploadEncrypted} from './shared.ts'
 import {isUpload, refusal} from './network.ts'
 
 describe('without a connection', () => {
@@ -165,4 +165,38 @@ describe('the file first', () => {
     expect(chat.uploads.notes()).toMatchObject([{end: 'cancelled', tries: 1}, {end: null, tries: 1, last: [{status: 413}]}])
     expect(got('regret.bin')).toBe(0)
   })
+})
+
+// The place by which a file is kept is the only thing that says where it was to go, and the whole room would see it otherwise.
+it('a file that was picked in a thread belongs to that thread after a restart, and goes out there', async () => {
+  const {start, bob, roomId} = await sendingFiles()
+  const before = await start()
+  const {event_id: root} = await bob.sendTextMessage(roomId, 'who has the map?')
+  await before.sent('who has the map?')
+  const {drafts} = before.chat.threads.in(roomId, root)
+  expect(await drafts.files.keep('staging', roomId, drafts.files.newId(), fileOf('map.bin', 100))).toBe(true)
+  await before.stop()
+
+  const {chat} = await start()
+  const thread = chat.threads.in(roomId, root)
+  const [kept, ...others] = await thread.drafts.files.all('staging')
+  expect([kept?.place, others]).toEqual([roomId, []])
+  expect((await chat.drafts.files.all('staging')).map(({place}) => place), 'not in the room itself').not.toContain(roomId)
+  await thread.attachments.send(roomId, {file: kept!.pieces[0] as File})
+  await soon(() => expect(eventsIn(bob, roomId).find(event => event.getContent().body === 'map.bin')?.getWireContent()['m.relates_to']).toMatchObject({rel_type: 'm.thread', event_id: root}))
+})
+
+it('a photo that its sender hid is known to be hidden, and one that’s sent hidden is for whoever gets it', async () => {
+  const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
+  const {start, contents, bob, roomId} = await sendingFiles()
+  const photo = (body: string, more: object) => uploadEncrypted(bob, fromParis).then(file => bob.sendEvent(roomId, 'm.room.message' as never, {msgtype: 'm.image', body, file, info: {w: 4, h: 3, mimetype: 'image/jpeg'}, ...more} as never))
+  const {chat, sent} = await start()
+  await photo('they-marry.jpg', {[HIDDEN]: true, [`${HIDDEN}.reason`]: 'the end of the film'})
+  await photo('lake.jpg', {})
+  const spoilerOf = async (body: string) => (await sent(body)).content.spoiler
+  expect([await spoilerOf('they-marry.jpg'), await spoilerOf('lake.jpg')]).toEqual(['the end of the film', null])
+  for (const [name, spoiler] of [['kiss.jpg', true], ['boat.jpg', false]] as const) await chat.attachments.send(roomId, {file: new File([fromParis as Uint8Array<ArrayBuffer>], name, {type: 'image/jpeg'}), spoiler})
+  const at = (name: string) => contents().find(({body}) => body === name)
+  await soon(() => expect(at('boat.jpg')).toBeDefined())
+  expect([at('kiss.jpg')?.[HIDDEN], !!at('boat.jpg')?.[HIDDEN]]).toEqual([true, false])
 })
