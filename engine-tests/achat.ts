@@ -26,7 +26,8 @@ export const watchEngines = () => {
 /** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
 
-const PATIENCE_MS = 30_000
+/** A request that waits for news ends after 30 seconds at the latest, also if the server forgot to answer it. */
+const PATIENCE_MS = 35_000
 /** Waits for what comes by itself, once the server and the engine are through with it. Most of it is there in a moment. After that it looks less
  *  and less often, because many checks ask the server. */
 export const soon = async <T>(check: () => T | Promise<T>): Promise<T> => {
