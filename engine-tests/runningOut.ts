@@ -3,6 +3,7 @@ import {onTestFinished} from 'vitest'
 // @ts-expect-error A script without types.
 import * as auth from '../scripts/browser/authServer.mjs'
 import {soon, tokensOnServer} from './achat.ts'
+import {answerOf} from './databases.ts'
 import {homeserver} from './homeserver.ts'
 import {PASSWORD, post} from './shared.ts'
 import {together} from './together.ts'
@@ -16,6 +17,13 @@ interface AuthServer {
   hold: Promise<void> | null
   /** The next renewal is done, and nobody hears of it. */
   loseNext: boolean
+  /** Requests with a login that's good wait for that, and the server doesn't know yet that it's used. */
+  anyHeld: Promise<void> | null
+  /** The refresh token that was given out last. */
+  newest: string
+  /** For these refresh tokens the server answers 502, and counts that in `busy`. */
+  busyFor: ((refresh: string) => boolean) | null
+  busy: number
   triedInVain: Set<number>
   expireAll(): void
 }
@@ -46,7 +54,16 @@ export const withTokens = async () => {
   await engine.rpc.auth.adoptOauthSession({homeserver, redirect_uri: 'https://achat.test/', client_id: CLIENT, user_id, device_id, access_token: json.access_token, refresh_token: json.refresh_token})
   await engine.stop()
   page.close()
-  return {...all, server,
+  /** The refresh token that's on the device. */
+  const kept = async () => {
+    const database = await answerOf(phone.databases.open('achat-session'))
+    const stored = await answerOf<Uint8Array>(database.transaction('session').objectStore('session').get('current'))
+    database.close()
+    return /"refresh_token":"([^"]+)"/.exec(new TextDecoder().decode(stored))![1]!
+  }
+  return {...all, server, kept,
+    /** Somebody has given up a renewal with this refresh token, and it reaches the server only now. */
+    renewLate: (refresh: string) => ask('/oauth2/token', String(new URLSearchParams({grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT}))),
     /** Until the server has renewed it that many times since the start. */
     untilRenewed: (times: number) => soon(() => { if (server.renewals < times) throw new Error(`It was renewed ${server.renewals} times`) })}
 }

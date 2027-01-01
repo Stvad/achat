@@ -71,3 +71,52 @@ it.each(['is lost on the way', 'comes after achat was ended'])('keeps its login 
   expect([server.renewals, server.refusals], 'renewed once more with the one from before').toEqual([2, 0])
   expect(achat.me.session.device_id).toBe(before.me.session.device_id)
 })
+
+// A service worker that was ended, or an achat that was closed, can have asked for a renewal that reaches the server late. That ends the login which came after it, as
+// long as nobody has used that. Then the one before works again (public/sw/login.js).
+it.each([['', 0], [', also if the login server is busy just then', 1]])('goes on with the login from before if a renewal that came late has ended the one it has just got%s', async (_, busy) => {
+  const {start, got, bob, roomId, server, kept, renewLate, untilRenewed} = await withTokens()
+  const {say, sent, me} = await start()
+  await bob.sendTextMessage(roomId, 'before it ran out')
+  await sent('before it ran out')
+  const had = await kept()
+  const answer = Promise.withResolvers<void>()
+  server.hold = answer.promise
+  server.expireAll()
+  await say('written meanwhile')
+  await untilRenewed(1)
+  const ended = server.newest
+  void renewLate(had)
+  await untilRenewed(2)
+  if (busy) server.busyFor = refresh => refresh !== ended && !server.busy
+  server.hold = null
+  answer.resolve()
+  await bob.sendTextMessage(roomId, 'and you?')
+  await Promise.all([sent('written meanwhile'), sent('and you?')])
+  await soon(() => expect(got('written meanwhile')).toBe(1))
+  expect([server.renewals, server.refusals > 0, server.busy]).toEqual([3, true, busy])
+  expect(await me.engine.rpc.session.restore()).toMatchObject({device_id: me.session.device_id})
+})
+
+it('goes on with the login from before also if achat was ended before it used the one that it had just saved', async () => {
+  const {start, got, bob, roomId, server, kept, renewLate, untilRenewed} = await withTokens()
+  const before = await start()
+  await bob.sendTextMessage(roomId, 'before it ran out')
+  await before.sent('before it ran out')
+  const had = await kept()
+  server.anyHeld = new Promise(() => {})
+  server.expireAll()
+  await before.say('written meanwhile')
+  await untilRenewed(1)
+  await soon(async () => expect(await kept()).toBe(server.newest))
+  before.cutOff()
+  void renewLate(had)
+  await untilRenewed(2)
+  server.anyHeld = null
+  const achat = await start()
+  await bob.sendTextMessage(roomId, 'and you?')
+  await Promise.all([achat.sent('written meanwhile'), achat.sent('and you?')])
+  await soon(() => expect(got('written meanwhile')).toBe(1))
+  expect([server.renewals, server.refusals]).toEqual([3, 1])
+  expect(achat.me.session.device_id).toBe(before.me.session.device_id)
+})
