@@ -1,9 +1,10 @@
 import type {ChatApi} from '@/chat/api'
 import {hasNews} from '../arrangeRooms'
 import {actionsFacet, type AppAction, type Place} from '../extensionPoints'
+import {hasRoomBeside} from '../beside'
 import {hasJustLeft, leaveScreen, wayBack} from '../leave'
-import {hrefBehind, roomHref, routeNow, settingsHref} from '../route'
-import {conversationAt, focusAt, focusBehind, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, lastRowInSight, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
+import {roomHref, routeNow, settingsHref} from '../route'
+import {conversationAt, focusAt, focusBack, focusedRow, focusRow, focusSection, GO_TO_NEWEST, isPageBeside, lastRowInSight, letGoOfRows, pageUnder, roomLinks, rowsIn, textBoxIn} from './focus'
 
 /** How many of the first conversations have keys. */
 export const MOST_PLACES = 9
@@ -69,9 +70,10 @@ const leave = () => {
   const {roomId, around, threadId, panel, screen} = from
   if (screen !== null) leaveScreen(true)
   else if (roomId !== null) {
-    const isInFront = hrefBehind() !== null
-    const to = panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(pageUnder())
-    ;(isInFront ? focusBehind : focusAt)(to, from)
+    const [under, isChatInSight] = [pageUnder(), panel !== null && hasRoomBeside()]
+    const to = panel === null ? wayBack(roomId, threadId, around).fromThread() : wayBack(roomId, threadId, around).fromPanel(under)
+    const isPageNext = to.panel !== null && to.panel === under
+    ;(isChatInSight && !isPageNext ? focusBack : focusAt)(to, from)
   }
 }
 

@@ -14,7 +14,7 @@ import {panelsFacet} from './extensionPoints'
 import type {Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {keepBeside} from './leftBeside'
-import {panelHref, readRoute, roomHref, roomListHref, routeNow, threadHref, useRoute} from './route'
+import {aroundHref, panelHref, readRoute, roomHref, roomListHref, routeNow, threadHref, useRoute} from './route'
 import {RoomView} from './RoomView'
 import {passTime, stopClock} from './settled.testing'
 import {Shortcuts} from './shortcuts'
@@ -34,7 +34,8 @@ const line = (name: string, more: Partial<Message> = {}) => ({
 }) as unknown as Message
 const lines = (from: number, to: number) => Array.from({length: to - from}, (_, i) => line(`${from + i}`))
 const QUOTING = line('495', {replyTo: {id: '$480', state: 'known', senderName: 'Ada', text: 'line 480', trustIssue: null, picture: null}})
-const NEWEST = [...lines(400, 495), QUOTING, ...lines(496, 500)]
+const QUOTING_OLD = line('494', {replyTo: {id: '$20', state: 'known', senderName: 'Ada', text: 'line 20', trustIssue: null, picture: null}})
+const NEWEST = [...lines(400, 494), QUOTING_OLD, QUOTING, ...lines(496, 500)]
 /** Far back, and what's around it. */
 const AROUND_OLD = lines(0, 40)
 const IN_THREAD = [line('450'), ...Array.from({length: 30}, (_, i) => line(`reply-${i}`, {threadId: '$450'}))]
@@ -45,6 +46,8 @@ const GARDEN = {id: ROOM, name: 'Garden', topic: '', picture: null, personId: nu
 const [ROOMS, NONE, NOTHING_SAVED, NO_PLACES] = [[GARDEN], [], new Map(), new Set()]
 const INDEX = {reach: 'everything', messages: 1, changes: 1}
 const views = new Map<string, ChatApi>()
+/** Until then, nobody knows where a message is. */
+let server = Promise.resolve()
 const listWith = (messages: readonly Message[], eventId: string) => messages.find(message => message.eventId === eventId)
 const threadOf = async (_: string, eventId: string) => (eventId.startsWith('$reply') ? '$450' : null)
 const viewAt = (threadId: string | null, around: string | null): ChatApi => {
@@ -54,6 +57,7 @@ const viewAt = (threadId: string | null, around: string | null): ChatApi => {
     ready: () => true, subscribe: () => () => {}, version: () => 0, live: () => true, messages: () => messages, happenings: () => NONE, rooms: () => ROOMS,
     room: () => GARDEN,
     history: {hasOlder: () => false, hasNewer: () => false, isBehind: () => false, isCutOff: () => false, isHeldUp: () => false, loadBackTo: async (_, eventId) => listWith(messages, eventId)!.id, find: async (_, eventId) => {
+      await server
       if (listWith(messages, eventId)) return {id: listWith(messages, eventId)!.id, around}
       return listWith(NEWEST, eventId) ? {id: listWith(NEWEST, eventId)!.id, around: null} : {id: listWith(AROUND_OLD, eventId)!.id, around: eventId}
     }},
@@ -119,6 +123,7 @@ beforeEach(async () => {
   Element.prototype.scrollIntoView = vi.fn()
   localStorage.clear()
   views.clear()
+  server = Promise.resolve()
   window_.isWide = true
   addresses = createAddresses() // `restoreAllMocks` ends it
   addresses.start(roomListHref)
@@ -258,6 +263,44 @@ it('a double click that closes the search leaves the thread that comes into its 
   await click('.thread .back')
   await settle()
   expect(location.hash).toBe(room)
+})
+
+it('a quote of an old message is a step of its own, and leaves the search there', async () => {
+  const panel = await openSearch()
+  await act(async () => one('[data-event="$494"] .quote')!.click())
+  await settle()
+  expect([isInSight(OLD), addresses.all().slice(-2), one('[data-panel=search]') === panel]).toEqual([true, [search, aroundHref(search, OLD)], true])
+  await back()
+  expect(location.hash).toBe(search)
+})
+
+it('a result shows although somebody has opened another page beside it meanwhile, and that page moves nothing', async () => {
+  await openSearch()
+  const {promise, resolve} = Promise.withResolvers<void>()
+  server = promise
+  await press(result(OLD))
+  await open(panelHref(ROOM, 'about'))
+  resolve()
+  await settle()
+  expect([isInSight(OLD), routeNow().panel]).toEqual([true, 'about'])
+  await open(room)
+  await openSearch()
+  await press(result('$440'))
+  await open(panelHref(ROOM, 'about'))
+  expect([isInSight('$440'), routeNow().at]).toEqual([true, null])
+})
+
+it('going back from a result in a thread leads to where the conversation is now, not to where an earlier search began', async () => {
+  await scrollTo('$450')
+  await openSearch()
+  await press(result('$440'))
+  await act(async () => one('[data-panel=search] .back')!.click())
+  await settle()
+  await scrollTo('$470')
+  await openSearch()
+  await press(result('$reply-3'))
+  await back()
+  expect([location.hash, first()]).toEqual([search, '$470'])
 })
 
 it('a quote leaves the search there, and a photo over all that does, too', async () => {

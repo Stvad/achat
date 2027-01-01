@@ -13,7 +13,7 @@ import {plainName, TrustSign} from './TrustSign'
 import {arrivedIn, goInstead, isToWrite, leadsOn, messageIn, panelHref, readRoute, roomListHref, saysWhere, threadHref, useBehind, type Route} from './route'
 import {dropSecondTap, useSettled} from './settled'
 import {closeSheets} from './Sheet'
-import {focusAt, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
+import {focusAt, forgetUse, leaveRoomBox, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
@@ -100,6 +100,7 @@ export const RoomView = ({roomId, ...address}: {roomId: string} & Omit<Route, 'r
   const isInstead = shown.threadId !== null && (!beside || shown.isThreadInstead)
   useAnswerUntilLeft(chat, roomId, null, !isInstead)
   useAnswerUntilLeft(chat, roomId, shown.threadId, shown.threadId !== null)
+  useEffect(() => { if (shown.isThreadInstead) forgetUse() }, [shown.isThreadInstead, shown.threadId])
   const isPassing = leadsOn(address)
   if (!room) return <p className="quiet pad">You’re not in this room, or it hasn’t loaded yet. <a href={roomListHref}>All rooms</a></p>
   const aboutFrom = (thread: string | null) => (about && !room.invited ? panelHref(roomId, about.id, undefined, thread) : undefined)

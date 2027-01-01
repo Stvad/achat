@@ -1,5 +1,5 @@
 import {hasRoomBeside} from './beside'
-import {aroundHref, changedHref, goExactly, hasBeside, hrefBefore, hrefBehind, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, THREADS, threadHref, withoutThreadInstead, type Route} from './route'
+import {aroundHref, changedHref, closedHere, goExactly, hasBeside, hrefBefore, hrefBehind, hrefNow, panelHref, readRoute, roomHref, roomListHref, routeBefore, routeNow, THREADS, threadHref, withoutThreadInstead, type Route} from './route'
 import {SECOND_TAP_MS} from './settled'
 import {focusAt} from './shortcuts/focus'
 
@@ -8,9 +8,9 @@ let isGoingBack = false
 for (const type of ['popstate', 'hashchange']) addEventListener(type, () => { isGoingBack = false })
 
 /** Goes there in place of where someone is, or one step back if that's the same. Answers with where that leads. */
-export const leaveTo = (to: string, isBefore = hrefBefore() === to): Route => {
+export const leaveTo = (to: string, isBefore = hrefBefore() === to, closed?: string): Route => {
   const before = routeBefore()
-  if (!isBefore) goExactly(to)
+  if (!isBefore) goExactly(to, closed)
   else if (!isGoingBack) {
     isGoingBack = true
     history.back()
@@ -32,14 +32,14 @@ export const wayBack = (roomId: string, threadId: string | null, around: string 
     const behind = hasRoomBeside() ? hrefBehind() : null
     if (behind !== null && (under === null || readRoute(behind).panel === under)) return leaveTo(behind)
     const to = under === null ? threadHref(roomId, threadId) : panelHref(roomId, under, undefined, threadId)
-    return leaveTo(aroundHref(to, around), before.roomId === roomId && before.around === around && before.threadId === threadId && before.panel === under)
+    return leaveTo(aroundHref(to, around), before.roomId === roomId && before.around === around && before.threadId === threadId && before.panel === under, now.panel ?? undefined)
   },
-  /** To the room, or to the page that led here, such as a search. Not to another thread that was open beside it, nor to the list of
+  /** To the room, or to the page that led here, such as a search, unless somebody has closed that since. Not to another thread that was open beside it, nor to the list of
    *  threads where the thread has a button of its own for that, beside the one that closes it. */
   fromThread: () => {
     if (routeNow().isThreadInstead) return leaveTo(withoutThreadInstead(hrefNow())) // and the page that led to it stays
     const before = routeBefore()
-    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && !(before.panel === THREADS && hasRoomBeside()))
+    return leaveTo(aroundHref(roomHref(roomId), around), before.roomId === roomId && before.around === around && before.threadId === null && !(before.panel === THREADS && hasRoomBeside()) && (before.panel === null || before.panel !== closedHere()))
   },
 })
 

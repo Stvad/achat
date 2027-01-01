@@ -248,9 +248,8 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await areBeside(thread)
   await shot('result-in-thread-without-search')
   await thread.getByRole('button', {name: 'Back to the conversation'}).click()
-  await page.getByRole('region', {name: 'Thread', exact: true}).waitFor({state: 'detached'})
-  if (await search.isVisible()) await search.getByRole('button', {name: 'Back to the conversation'}).click()
   await isShown(null)
+  assert.ok(!await search.isVisible(), 'the search was closed before')
   step('results show in the conversation or in the place of it, and the search stays beside them')
 
   await openAbout()

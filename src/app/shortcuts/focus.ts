@@ -18,6 +18,11 @@ const isInSightOf = (section: HTMLElement) => (choice: HTMLElement) => {
   const [{top, bottom}, around] = [choice.getBoundingClientRect(), section.getBoundingClientRect()]
   return top >= (section.querySelector(':scope > .bar')?.getBoundingClientRect().bottom ?? around.top) && bottom <= around.bottom
 }
+/** A list that someone comes back to is where they left it, and its first button can be far above. */
+const firstChoice = (section: HTMLElement) => {
+  const choices = [...section.querySelectorAll<HTMLElement>(FIRST_CHOICE)]
+  return choices.find(isInSightOf(section)) ?? choices[0] ?? section.querySelector<HTMLElement>('.back')
+}
 /** For a panel or screen: the focus goes to the first thing in sight to write in or choose, if keys opened it. For a thread: to its
  *  text box, if keys closed what covered it. A page that came back with its conversation doesn't get it, and gives back what it takes itself
  *  as it's drawn, such as a search. */
@@ -32,15 +37,13 @@ export const useKeyboardFocus = (isCovered = false) => {
     if (before instanceof HTMLElement) before.focus({preventScroll: true})
   }, [before])
   useEffect(() => {
-    if (wasCovered.current && !isCovered && takeFocus()) textBoxIn(section.current)?.focus()
+    if (wasCovered.current && !isCovered && takeFocus()) (section.current!.matches(CONVERSATION) ? textBoxIn(section.current) : firstChoice(section.current!))?.focus()
     wasCovered.current = isCovered
   }, [isCovered])
   useEffect(() => {
     const element = section.current!
     if (element.matches(CONVERSATION) || hasComeBack() || !takeFocus() || element.contains(document.activeElement)) return
-    const choices = [...element.querySelectorAll<HTMLElement>(FIRST_CHOICE)]
-    // A list that someone comes back to is where they left it, and its first button can be far above.
-    ;(choices.find(isInSightOf(element)) ?? choices[0] ?? element.querySelector<HTMLElement>('.back'))?.focus()
+    firstChoice(element)?.focus()
   }, [])
   return section
 }
@@ -70,6 +73,9 @@ export const noteUse = ({target, type}: Event) => {
   // Not by the focus alone: a page can take that itself.
   if (target.closest(type === 'pointerdown' ? '.room > .panel' : '.thread')) takeLeftBeside()
 }
+
+/** Once another conversation is in the place of that one: what's typed without a cursor mustn't go there, also when it's back. */
+export const forgetUse = () => { lastUsed = null }
 
 /** The conversation with the focus, or else the one that was used last. A thread can be open beside its room. Before either was used, it's
  *  the thread, unless that only came back with the room. */
@@ -167,15 +173,20 @@ export const focusAt = (to: Route, from: Route) => {
   expectFocus(now => leadsOn(to) || (now.roomId === to.roomId && (now.threadId === to.threadId || (to.threadId === null && hasComeBack()))))
   if (to.panel !== null || to.roomId === null || to.roomId !== from.roomId) return
   // One that was there already isn't drawn anew.
-  const box = to.threadId === null || to.threadId === from.threadId ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
+  const isDrawn = to.threadId === null || (to.threadId === from.threadId && to.threadId === document.querySelector<HTMLElement>('.room')?.dataset.thread)
+  const box = isDrawn ? textBoxIn(document.querySelector(to.threadId === null ? '.conversation:not([inert])' : '.thread')) : null
   if (!box || box.closest('[inert]')) return // `useKeyboardFocus` has it once that's lifted
   takeFocus()
   box.focus()
 }
 
-/** As `focusAt`, once something that was in front is closed, such as a photo: nothing opens then, so the cursor goes back to the conversation or the
- *  thread where that was opened. */
-export const focusBehind = (to: Route, from: Route) => focusAt({...to, panel: null, threadId: to.panel === null || to.isThreadInstead ? from.threadId : null}, from)
+/** As `focusAt`, once a page or a photo is closed that leaves the conversation in sight: the cursor goes back to where somebody was before, in the
+ *  conversation or in the thread beside it. Or words for the one would go to the other. */
+export const focusBack = (to: Route, from: Route) => {
+  const isThreadInSight = to.threadId !== null && (to.panel === null || to.isThreadInstead)
+  const wasInRoom = !to.isThreadInstead && lastUsed?.isConnected && lastUsed.matches('.conversation')
+  focusAt({...to, panel: null, threadId: isThreadInSight && !wasInRoom ? to.threadId : null}, from)
+}
 
 /** Whether a thread has the cursor as soon as it opens beside its room. Not if it came back with the room, nor where that would bring up a phone's
  *  keyboard, nor if a page beside it led there, such as a search: somebody may go on in that. */
@@ -183,7 +194,7 @@ export const isThreadForWriting = () => hasRoomBeside() && !isOnlyTouched() && !
 /** Call it once a notification has led to a thread. It can have been open beside the room already, with the cursor in the room's text box, and what's
  *  written next would go to everybody. */
 export const leaveRoomBox = () => {
-  lastUsed = null // or letters that are typed without a cursor would go there
+  forgetUse()
   const [box, at] = [textBoxIn(document.querySelector('.thread')), document.activeElement]
   if (box && isThreadForWriting()) box.focus({preventScroll: true})
   else if (at instanceof HTMLElement && at.closest('.conversation')) at.blur()
@@ -195,5 +206,5 @@ export const goTo = (href: string) => {
   // What's typed before the next conversation is there must not get into this one.
   if (to.roomId !== from.roomId) textBoxIn(conversationAt(document.activeElement))?.blur()
   location.hash = href
-  focusAt(to, from)
+  focusAt(to.panel === null ? to : routeNow(), from) // a page can have opened over the thread
 }

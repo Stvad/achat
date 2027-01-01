@@ -139,6 +139,50 @@ it('closing the search stays at the result, and going back brings the search bac
   expect(now(), 'the newest messages aren’t at a result').toBe(search)
 })
 
+it('closing a thread that a result led to doesn’t bring back the search that was closed before', () => {
+  addresses.open(search)
+  addresses.open(inThread('$t', '$m'))
+  close()
+  expect(now()).toBe(thread)
+  close()
+  expect(now()).toBe(lake)
+  addresses.open(search)
+  addresses.open(thread)
+  close()
+  expect(now(), 'though one that the thread only took the place of comes back').toBe(search)
+})
+
+it('a notification for a thread that’s in sight leaves the search beside it', () => {
+  const result = inThread('$t', '$m')
+  addresses.open(search)
+  addresses.open(result)
+  goWhereTapped({openRoom: LAKE, arrived: '$new', inThread: '$t'})
+  expect(now()).toBe(arrivedHref(LAKE, '$new', '$t'))
+  goInstead(thread)
+  expect([now(), addresses.all()]).toEqual([result, [roomListHref, lake, search, result]])
+})
+
+it('what’s open there stays as it is when a page shows something else, and nothing of it is for another conversation', () => {
+  const [photos, files] = ['photos', 'files'].map(kind => atResult(panelHref(LAKE, 'shared', kind), '$m'))
+  addresses.open(files!)
+  goInstead(panelHref(LAKE, 'shared', 'photos'))
+  expect(now()).toBe(photos)
+  addresses.open(inThread('$t', '$m'))
+  addresses.open(panelHref(LAKE, 'about', undefined, '$u'))
+  expect(now(), 'another thread, which the page is about').toBe(panelHref(LAKE, 'about', undefined, '$u'))
+  addresses.open(panelHref('!work:x', 'photo', '$1'))
+  expect(hrefBehind()).toBeNull()
+})
+
+it('once there’s no space for it any more, closing a photo leads to the conversation', () => {
+  addresses.open(search)
+  addresses.open(panelHref(LAKE, 'photo', '$1'))
+  window_.isWide = false
+  expect(hrefBehind()).toBeNull()
+  goInstead(lake)
+  expect(now()).toBe(lake)
+})
+
 it('a link to where somebody is already takes no second step', () => {
   addresses.open(atResult(search, '$m'))
   const steps = addresses.all()

@@ -185,6 +185,8 @@ interface Place {
   cameBack?: boolean
   /** Where somebody was before something opened in front of all that (`isInFront`), if anything was beside the conversation. It's still there. */
   behind?: Behind
+  /** The page that somebody closed here, if that didn't lead one step back. Then the entry before can still have it. */
+  closed?: string
 }
 interface Behind { href: string; cameBack: boolean }
 if (history.state === null) history.replaceState({} satisfies Place, '')
@@ -252,17 +254,22 @@ export const takeLeftBeside = () => {
 /** Where the browser's back button leads from here. */
 export const hrefBefore = (): string => placeNow().before ?? ''
 export const routeBefore = (): Route => readRoute(hrefBefore())
-/** What's behind a photo and the like, and stays there. Null if nothing is in front of anything. */
-export const hrefBehind = (): string | null => placeNow().behind?.href ?? null
+export const closedHere = (): string | null => placeNow().closed ?? null
+/** What's behind a photo and the like, and stays there. Null if nothing is in front of anything, or there's no space for it any more. */
+export const hrefBehind = (): string | null => {
+  const {behind} = placeNow()
+  return behind && hasBeside(readRoute(behind.href)) ? behind.href : null
+}
 /** Where the conversation is and what's beside it, also while something is in front of all that. */
 export const hrefShown = (): string => hrefBehind() ?? hrefNow()
-/** Whoever goes from something in front to the conversation itself finds beside it what was there. */
+/** Whoever goes from something in front to the conversation itself finds beside it what was there. To a thread that's in sight there, it's no step. */
 const withBehind = (to: string): string => {
   const [next, behind] = [readRoute(to), hrefBehind()]
-  const isToRoom = behind !== null && next.roomId === readRoute(behind).roomId && (next.threadId ?? next.panel) === null && hasBeside(readRoute(behind))
-  return isToRoom ? changedHref(besideHref(behind), {around: next.around}) : to
+  if (behind === null || next.panel !== null || next.roomId !== readRoute(behind).roomId) return to
+  if (next.threadId === null) return changedHref(besideHref(behind), {around: next.around})
+  return next.at === null && isThreadInSight(readRoute(behind), next.threadId) ? behind : to
 }
-const replaceFrom = (from: string, href: string) => {
+const replaceFrom = (from: string, href: string, closed?: string) => {
   const asked = withBehind(href)
   const to = withLeftBeside(from, asked)
   const {behind, ...place} = placeNow()
@@ -271,7 +278,7 @@ const replaceFrom = (from: string, href: string) => {
   // Whoever follows a link from there has used it.
   const cameBack = to !== asked || (shown.cameBack && isSameBeside(shown.href, to) && readRoute(to).at === null)
   const nextBehind = behindOf(now, to)
-  history.replaceState({...place, cameBack, ...(nextBehind && {behind: nextBehind})} satisfies Place, '', to)
+  history.replaceState({...place, cameBack, ...(nextBehind && {behind: nextBehind}), ...(closed !== undefined && {closed})} satisfies Place, '', to)
   dispatchEvent(new HashChangeEvent('hashchange'))
 }
 const byItself = (go: () => void) => {
@@ -282,7 +289,7 @@ const byItself = (go: () => void) => {
 /** Nobody asked for it. */
 export const goByItself = (href: string) => byItself(() => replaceFrom(hrefNow(), href))
 /** As `goInstead`, but to the newest messages also where that opens over an older place. */
-export const goExactly = (href: string) => replaceFrom(leadsOn(routeNow()) ? hrefBefore() : hrefNow(), href) // one that leads on is no place to come from
+export const goExactly = (href: string, closed?: string) => replaceFrom(leadsOn(routeNow()) ? hrefBefore() : hrefNow(), href, closed) // one that leads on is no place to come from
 /** As with a link, but nothing else stays than what the address says. */
 export const openExactly = (href: string) => {
   history.pushState({before: hrefNow()} satisfies Place, '', href)
@@ -315,9 +322,10 @@ export const goWhereTapped = (tapped: Tapped) => {
   const [to, threadId] = [tappedHref(tapped), threadOf(tapped)]
   if (to === null) return
   // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
-  const isThere = threadId !== undefined && typeof tapped.atMessage !== 'string' && (hrefNow() === threadHref(tapped.openRoom as string, threadId)
-    || (threadId === null && hasBeside(routeNow()) && hrefNow() === besideHref(hrefNow()) && routeNow().roomId === tapped.openRoom))
-  if (leadsOn(routeNow()) || isThere) goExactly(to)
+  const now = routeNow()
+  const isInSight = hasBeside(now) && now.roomId === tapped.openRoom && (threadId === null ? hrefNow() === besideHref(hrefNow()) : threadId !== undefined && isThreadInSight(now, threadId))
+  const isThere = threadId !== undefined && typeof tapped.atMessage !== 'string' && (isInSight || hrefNow() === threadHref(tapped.openRoom as string, threadId))
+  if (leadsOn(now) || isThere) goExactly(to)
   else location.hash = to
 }
 /** Whether the address is that place, or where it has led on to. */

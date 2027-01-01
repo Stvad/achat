@@ -140,7 +140,7 @@ export const useJump = () => {
     const isThere = from === to || (isBeside && !stays) || (replace && stays && hrefBefore() === to)
     const fromHere = replace ? stays && around === shown.around && (threadId === null || isThreadInSight(shown, threadId)) : roomId === room && (threadId === here || isBeside)
     const view = viewIn(wholeChat, roomId, threadId, around)
-    if (isOfMany && shown.at === null) viewOf(wholeChat).jumps.origins.delete(roomId)
+    if (replace && stays && shown.at === null) viewOf(wholeChat).jumps.origins.delete(roomId)
     view.jumps.ask({roomId, eventId, hasMoved: !isThere, fromHere, isOfMany})
     if (from === to || (isBeside && !stays)) return
     if (replace && stays) leaveTo(to) // one that was there already needs no second step
@@ -164,7 +164,7 @@ export const useStepsBack = (roomId: string) => {
       const {origins} = viewOf(wholeChat).jumps
       if (now.at !== null) {
         // Or it's what a link asked for just now.
-        if (jumps.read(roomId)?.eventId !== now.at) jumps.ask({roomId, eventId: now.at, isOfMany: !now.isThreadInstead, fromHere: was.around === now.around && !now.isThreadInstead})
+        if (jumps.read(roomId)?.eventId !== now.at) jumps.ask({roomId, eventId: now.at, hasMoved: true, isOfMany: !now.isThreadInstead, fromHere: was.around === now.around && !now.isThreadInstead})
         return
       }
       const origin = origins.get(roomId)
