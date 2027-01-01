@@ -71,12 +71,21 @@ it('tells of a beginning only where whoever made the chat comes into it next', (
   expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'left', 'ann')])).toEqual(['left'])
 })
 
-it('asks about encryption only where there’d be a line, and only about the first', () => {
-  const confirms = vi.fn(() => false)
-  expect(kinds([encrypted('1'), encrypted('2'), named('3', 'Lake')], confirms)).toEqual(['named'])
-  expect(confirms.mock.calls).toEqual([[expect.objectContaining({id: '1'})]])
+it('asks about encryption only where there’d be a line, one at a time, until one is confirmed', () => {
+  const items = [encrypted('1'), encrypted('2'), encrypted('3'), named('4', 'Lake')]
+  const answers = new Map<string, boolean>()
+  const confirms = vi.fn(({id}: {id: string}) => answers.get(id) ?? null)
+  const now = () => {
+    confirms.mockClear()
+    return [read(items, confirms).map(({id}) => id), confirms.mock.calls.map(([{id}]) => id)]
+  }
+  expect(now()).toEqual([['4'], ['1']])
+  answers.set('1', false)
+  expect(now()).toEqual([['4'], ['1', '2']])
+  answers.set('2', true)
+  expect(now()).toEqual([['2', '4'], ['1', '2']])
   confirms.mockClear()
-  expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'joined', 'ann'), encrypted('2', {}, 'ann'), item('3', by('ann')), encrypted('4')], confirms)).toEqual([])
+  expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'joined', 'ann'), encrypted('2', {}, 'ann'), item('3', by('ann'))], confirms)).toEqual([])
   expect(confirms).not.toHaveBeenCalled()
 })
 

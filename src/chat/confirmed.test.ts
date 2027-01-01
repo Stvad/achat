@@ -18,10 +18,10 @@ it.each([
   [{source: JSON.stringify({type: TYPE}), encrypted: false}, true], [{source: JSON.stringify({type: TYPE}), encrypted: true}, false], [{source: '{"type":"m.room.encrypted"}', encrypted: false}, false],
 ])('asks once, and says so once it’s known: %j', async (answer, isIt) => {
   const {eventSource, changed, confirms} = setUp(async () => answer)
-  expect([confirms(), confirms()]).toEqual([false, false])
+  expect([confirms(), confirms()]).toEqual([null, null])
   await vi.advanceTimersByTimeAsync(0)
   expect(confirms()).toBe(isIt)
-  expect(changed.mock.calls).toEqual(isIt ? [['!r:x']] : [])
+  expect(changed.mock.calls).toEqual([['!r:x']])
   expect(eventSource).toHaveBeenCalledOnce()
 })
 

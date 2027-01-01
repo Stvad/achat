@@ -75,26 +75,29 @@ const founderIn = (items: readonly Loaded[], i: number): string | null => {
 }
 
 /** Reads from what a room has loaded what happened there besides messages. `shown` are the ids of those that are shown.
- *  `confirms` says whether encryption was turned on with this one, as the engine's list doesn't. Only the first can be it.
+ *  `confirms` says whether encryption was turned on with this one, as the engine's list doesn't. Null while that isn't known: then none after it is asked about.
  *  Gives the same list back where nothing changed, so that nothing is drawn again for it. */
 export const createHappenings = (me: string) => {
   let previous: readonly Happening[] = []
   let known = '[]'
-  return (items: readonly Loaded[], shown: ReadonlySet<string>, confirms: (item: Loaded) => boolean): readonly Happening[] => {
+  return (items: readonly Loaded[], shown: ReadonlySet<string>, confirms: (item: Loaded) => boolean | null): readonly Happening[] => {
     const found: {item: Loaded; what: What; after: string | null}[] = []
     let after: string | null = null
     /** Whoever made the chat, for as long as they're alone in setting it up: then nothing has changed for anybody. */
     let founder: string | null = null
-    let hasTurnedOn = false
+    let encryption: boolean | null = false
     for (const [i, item] of items.entries()) {
       founder = founderIn(items, i) ?? founder
       if (item.sender && (item.sender !== founder || item.row === 'message')) founder = null
       if (shown.has(item.id)) after = item.id
       const what = whatHappened(item)
-      const isRepeated = what?.kind === 'encrypted' && hasTurnedOn
-      hasTurnedOn ||= what?.kind === 'encrypted'
-      if (!what || isRepeated || (founder && what.kind !== 'called')) continue
-      if (what.kind !== 'encrypted' || confirms(item)) found.push({item, what, after})
+      if (!what || (founder && what.kind !== 'called')) continue
+      if (what.kind === 'encrypted') {
+        if (encryption !== false) continue
+        encryption = confirms(item)
+        if (!encryption) continue
+      }
+      found.push({item, what, after})
     }
     if (!found.length && !previous.length) return previous
     const nameFor = namesIn(items)
