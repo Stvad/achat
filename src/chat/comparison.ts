@@ -103,7 +103,6 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
     compare: (of: F) => {
       if (!of.begins || of.hasBegun) return
       of.hasBegun = true
-      if (of.now.step === 'waiting' && of.now.isSlow) flows.show(of, {step: 'waiting', asked: true}) // it has answered
       encryption.startSasVerification({user_id: of.userId, flow_id: of.id!}).catch(flows.failed(of))
     },
     whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {

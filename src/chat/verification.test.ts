@@ -842,6 +842,23 @@ it.each([['codes, too', {phase: 'choose', can_compare: true}], ['only emoji', {p
   expect(late.verification.current()).toEqual({step: 'waiting', asked: true})
 })
 
+it('leaves the emoji on the screen when the engine says late, or twice, that the other side has answered', async () => {
+  const {verification, hear} = await device(HOLDS)
+  await verification.start('PHONE')
+  await hear('mine1', EMOJI)
+  await hear('mine1', {phase: 'waiting'})
+  expect(verification.current()).toMatchObject({step: 'compare'})
+})
+
+it('goes on offering to ask again when the request was called off before it took long', async () => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const {verification, hear} = await device(NEEDS)
+  await verification.join()
+  await hear('mine1', CALLED_OFF)
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(verification.current()).toEqual({step: 'waiting', asked: false})
+})
+
 it('begins nothing that somebody has left before the engine answered', async () => {
   const {verification, calls, encryption, hear} = await device(HOLDS)
   const answer = slowly(encryption)
