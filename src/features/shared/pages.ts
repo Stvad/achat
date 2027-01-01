@@ -45,7 +45,7 @@ export const useShared = (roomId: string, kind: SharedKind): Page | null => {
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
   const retry = useCallback(() => setRound(n => n + 1), [])
-  const indexed = useChatData(c => c.search.index()?.messages, [])
+  const indexed = useChatData(c => c.search.index()?.changes, [])
   const whole = useWholeChat()
   const messages = useSyncExternalStore(whole.subscribe, () => whole.messages(roomId))
   useEffect(() => {
