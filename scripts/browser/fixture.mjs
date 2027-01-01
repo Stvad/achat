@@ -338,6 +338,10 @@ export const press = async button => {
   await button.click()
 }
 
+/** achat takes a press within 0.4 s of the one before, and less than 40 px from it, for the second half of a double tap, and does nothing (`dropSecondTap` in
+ *  src/app/settled.tsx). Nothing on the page says so, and how far apart two buttons are depends on the letters that a computer has. So wait as a person does. */
+export const untilNextPress = pressedAt => until('the next press not to be the second half of a double tap', () => Date.now() - pressedAt > 500)
+
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
   await page.getByLabel('Server', {exact: true}).fill(server)
@@ -409,6 +413,13 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   })
   waitForNewRooms(client)
   return client
+}
+
+/** For somebody who only joins and writes, by plain HTTP: a whole client with keys takes a second or two. */
+export const account = async (homeserver, user) => {
+  const answer = await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
+  const {user_id: id, access_token: token} = await answer.json()
+  return {baseUrl: homeserver, getUserId: () => id, getAccessToken: () => token}
 }
 
 /** Straight to the server, so it takes no longer with LATE. */

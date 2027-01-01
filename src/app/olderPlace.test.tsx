@@ -140,6 +140,14 @@ it('a jump changes the address to the place where the message is, and back to th
   expect([shown(), isOld()]).toEqual([['8', '9'], false])
 })
 
+it('a link to an old message leaves no step behind, so that going back leads to where the link was', async () => {
+  await open('#/')
+  const entries = history.length
+  await act(() => jump(ROOM, '$2', {replace: true}))
+  await vi.waitFor(() => act(async () => expect(isOld()).toBe(true)))
+  expect([location.hash, history.length]).toEqual([old('$2'), entries])
+})
+
 it('loads more at both ends only once it’s at the message', async () => {
   const found = Promise.withResolvers<{id: string; around: string | null}>()
   find = () => found.promise

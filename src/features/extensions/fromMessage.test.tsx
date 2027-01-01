@@ -5,10 +5,10 @@ import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
-import {roomHref, settingsHref} from '@/app/route'
+import {panelHref, roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {Identity, Message, TrustIssue} from '@/chat/api'
+import type {Fetching, Identity, Message, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -29,7 +29,7 @@ let encrypted: boolean
 let trust: Identity['trust'] | null
 let isOffline = false
 /** What a message with a file brings. */
-let file: {name: string; hash: string; load: () => Promise<string>; trustIssue?: TrustIssue | null} | null = null
+let file: {name: string; hash: string; load: (following: Fetching) => Promise<string>; trustIssue?: TrustIssue | null} | null = null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 /** Until what it does is done: a button can't be pressed meanwhile. */
@@ -70,15 +70,16 @@ const type = (code: string) => act(async () => {
 })
 const GARDEN = {id: '!g:x', name: 'Garden club', encrypted: true, invited: false}
 const mayChange = vi.fn(async () => true)
+const put = vi.fn(async () => ({id: 'x', eventId: '$2', addedBy: '@me:x'}))
 const showMessage = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
-    roomExtensions: {mayChange, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}}), look: async () => ({name: readClaims(CODE).name, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
+    roomExtensions: {mayChange, put, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}}), look: async () => ({name: readClaims(CODE).name, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
     rooms: () => [GARDEN], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
     extensionFiles: {in: async ({eventId}: Message) => {
       if (isOffline) throw new Error('offline')
       return eventId === '$file' && file ? {name: file.name, hash: file.hash} : null
-    }, load: async () => ({source: await file!.load(), trustIssue: file!.trustIssue ?? null})},
+    }, load: async (_: Message, following: Fetching) => ({source: await file!.load(following), trustIssue: file!.trustIssue ?? null})},
   })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body, ...over} as Message
   const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
@@ -450,6 +451,11 @@ describe('a new version', () => {
       expect(page.textContent).toContain('It takes the place of the one with this name that’s there')
       expect(page.querySelector('ins')!.textContent).toContain('[0]')
       for (const words of ['All of its code', 'This code can do everything that you can do in achat']) expect(page.textContent).toContain(words)
+      expect(put, 'nothing is sent before they say so').not.toHaveBeenCalled()
+      await press('Update')
+      expect(put).toHaveBeenCalledExactlyOnceWith(GARDEN.id, {name: 'Quiet', source: `${NEWER}\n`}, 'x', [expect.objectContaining({id: 'x', eventId: '$1'})], expect.anything())
+      expect(extensions.own.ofRooms.on()).toEqual([expect.objectContaining({roomId: GARDEN.id, id: 'x', eventId: '$2'})])
+      expect(location.hash).toBe(panelHref(GARDEN.id, 'extensions'))
     })
   })
 })
@@ -457,7 +463,7 @@ describe('a new version', () => {
 describe('code in a file', () => {
   const words = () => page.querySelector('.extension-version')?.textContent ?? null
   const inFile = {kind: 'm.file', eventId: '$file', caption: '│ Here it is\n@ann:x asked for this extension.', senderName: 'Ann', senderId: '@ann:x', sentAt: 10} as const
-  const brings = async (code: string, load = async () => code) => { file = {name: 'Quiet', hash: await hashOf(code), load} }
+  const brings = async (code: string, load: (following: Fetching) => Promise<string> = async () => code) => { file = {name: 'Quiet', hash: await hashOf(code), load} }
   const draw = async (over: Partial<Message> = {}) => {
     await act(async () => root.render(null))
     await showMessage('quiet.js', {...inFile, ...over})
@@ -509,6 +515,21 @@ describe('code in a file', () => {
     expect([words(), location.hash]).toEqual(['Look at this extensionIts code isn’t on the server any more.', ''])
     await press('Look at this extension')
     expect(location.hash).toContain('extensions')
+  })
+
+  it('can be called off while it’s on its way, and leads nowhere then', async () => {
+    let following: Fetching | undefined
+    await brings(CODE, given => {
+      following = given
+      return new Promise(() => {})
+    })
+    await draw()
+    passTime(SECOND_TAP_MS)
+    await act(async () => button('Look at this extension')!.click())
+    await act(async () => following!.onProgress!(12_000_000, 48_000_000))
+    expect(words()).toBe('One moment…12 MB of 48 MBCancel')
+    await press('Cancel')
+    expect([words(), following!.signal!.aborted, location.hash]).toEqual(['Look at this extensionYou called that off.', true, ''])
   })
 
   it('takes nobody away who has gone elsewhere by the time it’s there', async () => {

@@ -14,9 +14,9 @@ const state = (id: string, event_type: string, over: object = {}, doer = 'bea') 
 const named = (id: string, name: string | null, previous: string | null = 'Before', doer = 'bea') => state(id, 'm.room.name', {change: {kind: 'room_name', name, previous}}, doer)
 const encrypted = (id: string, over: object = {}, doer = 'bea') => state(id, 'm.room.encryption', {content: {algorithm: 'm.megolm.v1.aes-sha2'}, ...over}, doer)
 
-const read = (items: readonly TimelineItemView[], isEncrypted = true) =>
-  createHappenings(ME)(items, new Set(items.filter(({row, thread_root}) => row === 'message' && !thread_root).map(({id}) => id)), isEncrypted)
-const kinds = (items: readonly TimelineItemView[], isEncrypted = true) => read(items, isEncrypted).map(({kind}) => kind)
+const read = (items: readonly TimelineItemView[], confirms: Parameters<ReturnType<typeof createHappenings>>[2] = () => true) =>
+  createHappenings(ME)(items, new Set(items.filter(({row, thread_root}) => row === 'message' && !thread_root).map(({id}) => id)), confirms)
+const kinds = (items: readonly TimelineItemView[], confirms?: Parameters<typeof read>[1]) => read(items, confirms).map(({kind}) => kind)
 
 it('tells who came, who went and who was made to go', () => {
   const all = ['joined', 'invitation_accepted', 'left', 'kicked', 'banned', 'kicked_and_banned'].map((change, i) => member(`${i}`, change, 'bea', change.includes('k') || change === 'banned' ? 'ann' : 'bea'))
@@ -36,7 +36,7 @@ it('says nothing of invitations, new names and pictures of people, or the topic'
 })
 
 it('says who called, also while a chat is being set up', () => {
-  const setUp = [state('0', 'm.room.create', {}, 'ann'), named('1', 'Lake', null, 'ann'), event('2', {kind: 'call_invite'}, by('ann')), member('3', 'invited', 'bea', 'ann')]
+  const setUp = [state('0', 'm.room.create', {}, 'ann'), member('j', 'joined', 'ann'), named('1', 'Lake', null, 'ann'), event('2', {kind: 'call_invite'}, by('ann')), member('3', 'invited', 'bea', 'ann')]
   expect(read(setUp).map(({kind, person}) => [kind, person.name])).toEqual([['called', 'ann']])
 })
 
@@ -50,7 +50,7 @@ it('tells a new name of the chat, and when it’s taken away', () => {
 
 it('says that encryption was turned on only if that’s so', () => {
   expect(kinds([encrypted('1')])).toEqual(['encrypted'])
-  expect(kinds([encrypted('1')], false), 'the engine says it isn’t').toEqual([])
+  expect(kinds([encrypted('1')], () => false), 'the engine says it isn’t').toEqual([])
   expect(kinds([encrypted('1', {content: {}})]), 'with nothing that encrypts').toEqual([])
   expect(kinds([encrypted('1', {content: 'yes'})])).toEqual([])
   expect(kinds([encrypted('1', {state_key: 'x'})]), 'which means nothing').toEqual([])
@@ -63,6 +63,30 @@ it('leaves out how the chat was set up, until somebody else is there or somethin
   expect(kinds([...setUp, member('5', 'invitation_accepted'), named('6', 'Sea', 'Lake', 'ann')])).toEqual(['joined', 'named'])
   expect(kinds([...setUp, item('5', by('ann')), named('6', 'Sea', 'Lake', 'ann')])).toEqual(['named'])
   expect(kinds(setUp.slice(1)), 'from the middle of a chat nobody can tell').toEqual(['joined', 'encrypted', 'named'])
+})
+
+it('tells of a beginning only where whoever made the chat comes into it next', () => {
+  expect(kinds([state('0', 'm.room.create', {}, 'ann'), named('1', 'Lake', null, 'ann')])).toEqual(['named'])
+  expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'joined', 'bea'), named('2', 'Lake', null, 'ann')])).toEqual(['joined', 'named'])
+  expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'left', 'ann')])).toEqual(['left'])
+})
+
+it('asks about encryption only where there’d be a line, one at a time, until one is confirmed', () => {
+  const items = [encrypted('1'), encrypted('2'), encrypted('3'), named('4', 'Lake')]
+  const answers = new Map<string, boolean>()
+  const confirms = vi.fn(({id}: {id: string}) => answers.get(id) ?? null)
+  const now = () => {
+    confirms.mockClear()
+    return [read(items, confirms).map(({id}) => id), confirms.mock.calls.map(([{id}]) => id)]
+  }
+  expect(now()).toEqual([['4'], ['1']])
+  answers.set('1', false)
+  expect(now()).toEqual([['4'], ['1', '2']])
+  answers.set('2', true)
+  expect(now()).toEqual([['2', '4'], ['1', '2']])
+  confirms.mockClear()
+  expect(kinds([state('0', 'm.room.create', {}, 'ann'), member('1', 'joined', 'ann'), encrypted('2', {}, 'ann'), item('3', by('ann'))], confirms)).toEqual([])
+  expect(confirms).not.toHaveBeenCalled()
 })
 
 it('says after which message it was, of those that are shown', () => {
@@ -108,9 +132,9 @@ it('makes one short line of any name, which can’t end the quotes around it', (
 it('gives the same list as long as nothing changes', () => {
   const happenings = createHappenings(ME)
   const [first, message] = [member('1', 'joined'), item('2')]
-  const before = happenings([first, message], new Set(['2']), true)
-  expect(happenings([first, {...message, read_by: ['@x:x']}], new Set(['2']), true)).toBe(before)
-  expect(happenings([first, message, member('3', 'left')], new Set(['2']), true)).not.toBe(before)
+  const before = happenings([first, message], new Set(['2']), () => true)
+  expect(happenings([first, {...message, read_by: ['@x:x']}], new Set(['2']), () => true)).toBe(before)
+  expect(happenings([first, message, member('3', 'left')], new Set(['2']), () => true)).not.toBe(before)
 })
 
 it('isn’t among the messages, nor unread, nor in a thread', async () => {

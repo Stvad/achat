@@ -3,7 +3,11 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider, useJumpTarget} from '@/app/context'
 import {actionsFacet, messageExtrasFacet, panelsFacet, roomLinesFacet} from '@/app/extensionPoints'
+import {MessageList} from '@/app/MessageList'
+import {roomHref} from '@/app/route'
 import {startTapping} from '@/app/settled.testing'
+import {Shortcuts} from '@/app/shortcuts'
+import {focusRow} from '@/app/shortcuts/focus'
 import type {Message, Quote} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -185,4 +189,23 @@ it.each([
   const actions = resolveFacetRuntimeSync(pinsFeature).read(actionsFacet)
   const offered = (eventId: string) => actions.flatMap(action => (action.about === 'message' && action.applies?.({message: {roomId: ROOM, eventId} as Message, chat} as never) ? [action.label] : []))
   expect([offered('$other'), offered('$pinned')]).toEqual([forOthers, forPinned])
+})
+
+it('P pins the message that has the focus, and unpins it', async () => {
+  location.hash = roomHref(ROOM)
+  const pinned = new Set<string | null>()
+  const message = {id: '1', eventId: '$lamp', roomId: ROOM, senderId: '@b:x', senderName: 'Bea', sentAt: 1, body: 'and a lamp', status: 'sent', content: {}} as Message
+  const pins = {
+    canPin: ({eventId}: Message) => !pinned.has(eventId), mayChange: () => true, isPinned: ({eventId}: Pick<Message, 'eventId'>) => pinned.has(eventId),
+    pin: async ({eventId}: Message) => void pinned.add(eventId), unpin: async ({eventId}: Message) => void pinned.delete(eventId),
+  }
+  const chat = standIn({pins, rooms: () => [], room: () => null, messages: () => [message], happenings: () => [], replaced: {before: () => null}, identities: {others: () => null}, joining: {addressIn: () => null}})
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><section className="conversation"><div className="timeline"><ol><MessageList roomId={ROOM} messages={[message]} /></ol></div></section><Shortcuts /></AppProvider>))
+  const row = page.querySelector<HTMLElement>('.message')!
+  const press = async () => {
+    focusRow(row)
+    await act(async () => void row.dispatchEvent(Object.defineProperty(new KeyboardEvent('keydown', {key: 'p', code: 'KeyP', bubbles: true, cancelable: true}), 'isTrusted', {value: true})))
+    return [...pinned]
+  }
+  expect([await press(), await press()]).toEqual([['$lamp'], []])
 })

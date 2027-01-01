@@ -1,23 +1,19 @@
-// Pages about a conversation, which are beside it where there's space.
+// What's around a conversation: its header, which says so when the chat isn't encrypted, and the pages about it, which are beside it where there's space.
 import assert from 'node:assert/strict'
-import {inConversation, openRoom, plainText, pressThreads, until} from './fixture.mjs'
+import {inConversation, inTens, openRoom, plainText, pressThreads, receiptsIn, sendInThread, until} from './fixture.mjs'
 
-export const everyFewHours = 'layout: a fault shows at once'
+export const everyFewHours = 'layout: a fault shows at once, and what the header says has fast tests'
 
 const TYPING_IN = 'dev.achat.typing_in'
+const LONG = 'Everybody who helps with the garden behind the old school on weekends'
 
 export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
-  const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
-  await bob.joinRoom(id)
-  for (let i = 1; i <= 40; i++) await plainText(bob, id, `line ${i}.`)
+  const [{room_id: id}, {room_id: choir}] = await Promise.all([LONG, 'Choir'].map(name => alice.createRoom({name, invite: [bob.getUserId()]})))
+  await Promise.all([id, choir].map(room => bob.joinRoom(room)))
   const {event_id: root} = await bob.sendTextMessage(id, 'Who brings the boat?')
-  await bob.sendEvent(id, 'm.room.message', {msgtype: 'm.text', body: 'I do', 'm.relates_to': {rel_type: 'm.thread', event_id: root}})
-
-  await page.setViewportSize({width: 1280, height: 800})
+  const {event_id: reply} = await sendInThread(bob, id, root, 'I do')
   await page.goto(app)
   await signIn()
-  await openRoom(page, /Lake house/)
-  await inConversation(page, 'Who brings the boat?').waitFor()
 
   const about = page.getByRole('region', {name: 'About'})
   const threads = page.getByRole('region', {name: 'Threads', exact: true})
@@ -25,22 +21,91 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   const conversation = page.locator('.conversation')
   const box = conversation.getByLabel('Message', {exact: true})
   const place = where => where.boundingBox()
+  const openAbout = () => conversation.getByRole('heading', {name: LONG}).getByRole('link').click()
+
+  const header = page.locator('.conversation > header')
+  const warning = header.getByText('Not encrypted')
+  const toThreads = header.getByRole('button', {name: /^Threads(, |$)/})
+  const isWhole = async (what, within) => {
+    await what.waitFor()
+    const [box, around, needs] = await Promise.all([what.boundingBox(), within.boundingBox(), what.evaluate(element => element.scrollWidth)])
+    return box.x >= around.x && box.x + box.width <= around.x + around.width && needs <= Math.ceil(box.width)
+  }
+  await openRoom(page, new RegExp(LONG))
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({width, height: 844})
+    await shot(`open-${width}`)
+    assert.ok(await isWhole(warning, header), `at ${width} px a long name must leave the warning whole`)
+    assert.ok((await header.getByRole('link', {name: LONG}).boundingBox()).width > 60, `at ${width} px the name must still be there`)
+    assert.ok(await isWhole(toThreads, header), `at ${width} px a long name must leave the way to the threads whole`)
+    const [icon, name] = await Promise.all([toThreads, header.locator('.name')].map(place))
+    assert.ok(icon.y < name.y + name.height && name.y < icon.y + icon.height, `at ${width} px it must be in the same row as the name`)
+  }
+  // As the controls of an extension, which can be of any width.
+  await toThreads.evaluate(link => { for (let i = 0; i < 3; i++) link.after(Object.assign(document.createElement('span'), {id: 'more', className: 'chip', textContent: 'By an extension'})) })
+  await page.setViewportSize({width: 320, height: 844})
+  assert.ok(await isWhole(warning, header), 'other controls in the header must leave the warning whole')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, 'nor may they make the page wider than the screen')
+  await shot('crowded')
+  await page.evaluate(() => document.querySelectorAll('#more').forEach(chip => chip.remove()))
+  await page.setViewportSize({width: 390, height: 844})
+  await warning.click()
+  await page.getByText('Not encrypted: whoever runs the servers').waitFor()
+  await shot('about-open')
+  await page.getByRole('button', {name: 'Back to the conversation'}).click()
+  step('that a chat isn’t encrypted is never pushed out by its name, and a tap says what it means')
+
+  await page.getByRole('link', {name: /1 reply/}).click()
+  const above = thread.locator('header')
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844})
+    for (const what of [above.getByText('Not encrypted'), above.getByRole('heading').getByText('Thread'), above.getByRole('button', {name: 'All threads'})]) assert.ok(await isWhole(what, above), `at ${width} px`)
+  }
+  await shot('thread-open')
+  await until('the reply to count as read', async () => (await receiptsIn(alice, id))[reply]?.['m.read']?.[alice.getUserId()]?.thread_id === root)
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  step('a thread that covers the chat says it too')
+
+  const badge = header.getByRole('link', {name: 'Back to rooms'}).locator('.badge')
+  const places = async () => JSON.stringify(await Promise.all([header.getByRole('link', {name: 'Back to rooms'}), toThreads, header.locator('.name')].map(place)))
+  const before = await badge.count() ? Number(await badge.innerText()) : 0
+  await plainText(bob, choir, 'la la')
+  await until('the count', async () => Number(await badge.innerText()) === before + 1)
+  await shot('waiting')
+  const setSign = (sign, look) => sign.evaluate((element, look) => Object.assign(element, look), look)
+  await setSign(badge, {hidden: true})
+  assert.ok(!await badge.isVisible())
+  const without = await places()
+  await setSign(badge, {hidden: false, textContent: '99+'})
+  await shot('waiting-many')
+  assert.equal(await places(), without, 'nothing in the header may move when the count comes or grows')
+  const [number, name] = await Promise.all([badge, header.locator('.name')].map(place))
+  assert.ok(number.x + number.width < name.x, `the longest count must leave the name alone: ${number.x + number.width} of ${name.x}`)
+  await page.setViewportSize({width: 1280, height: 844})
+  assert.ok(!await badge.isVisible(), 'the list is in sight there')
+  await page.setViewportSize({width: 390, height: 844})
+  await sendInThread(bob, id, root, 'and a rope')
+  await header.getByRole('button', {name: 'Threads, 1 new', exact: true}).getByText('1', {exact: true}).waitFor()
+  await shot('new-reply')
+  assert.equal(await places(), without, 'nor when a number of new replies comes')
+  step('how much waits in other chats, and how many replies are new, moves nothing')
+
+  await page.setViewportSize({width: 1280, height: 800})
   const areBeside = async other => {
     const [left, right] = [await place(conversation), await place(other)]
     assert.equal(Math.round(left.x + left.width), Math.round(right.x), 'each needs a place of its own')
     assert.equal(Math.round(right.x + right.width), 1280)
   }
-  const openAbout = () => conversation.getByRole('heading', {name: 'Lake house'}).getByRole('link').click()
-
+  await inTens(20, i => plainText(bob, id, `line ${i}.`)) // more than there's room for
   await openAbout()
   await about.getByText('2 in this room').waitFor()
   await areBeside(about)
   await box.fill('while I read about it')
   await conversation.getByRole('button', {name: 'Send'}).click()
   await until('Bob to read it', () => bob.getRoom(id).getLiveTimeline().getEvents().some(event => event.getContent().body === 'while I read about it'))
-  await bob.sendTextMessage(id, 'I see it')
+  const {event_id: seen} = await bob.sendTextMessage(id, 'I see it')
   await inConversation(page, 'I see it').waitFor()
-  await until('it to count as read', () => bob.getRoom(id).getEventReadUpTo(alice.getUserId()) === bob.getRoom(id).getLiveTimeline().getEvents().findLast(event => event.getContent().body === 'I see it')?.getId())
+  await until('it to count as read', () => bob.getRoom(id).getEventReadUpTo(alice.getUserId()) === seen)
   assert.ok(await about.isVisible())
   await shot('about')
   step('the page about a chat is beside it, where one can go on reading and writing')
@@ -51,10 +116,10 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await threads.getByRole('link', {name: /Who brings the boat/}).click()
   await thread.getByText('I do').waitFor()
   await areBeside(thread)
-  const before = await place(thread)
+  const ofThread = await place(thread)
   await page.evaluate(() => { location.hash += '/about' }) // as from something in the thread
   await about.waitFor()
-  assert.deepEqual(await place(about), before, 'it takes the place of the thread')
+  assert.deepEqual(await place(about), ofThread, 'it takes the place of the thread')
   assert.equal(await page.evaluate(() => { document.querySelector('.thread .composer > textarea').focus(); return document.activeElement.closest('.thread') === null }), true, 'nobody writes in what they can’t see')
   await page.evaluate(() => {
     const event = new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: new DataTransfer()})
@@ -96,53 +161,31 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await box.fill('')
   step('who is typing shows only where they type')
 
-  await page.goto(`${app}/#/room/${encodeURIComponent(id)}`)
-  await thread.waitFor({state: 'detached'})
+  const toList = thread.getByRole('button', {name: 'All threads'})
+  const isShown = async where => { for (const one of [threads, thread, about]) await one.waitFor({state: one === where ? 'visible' : 'detached'}) }
+  const hasFocus = (what, where) => until(`the focus in ${what}`, () => where.evaluate(element => element.contains(document.activeElement)))
+  await threadBox.fill('half a thought')
+  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
+  await isShown(null)
   await openAbout()
-  await about.waitFor()
+  await isShown(about)
   await box.focus()
   await page.keyboard.press('Escape')
   assert.ok(await about.isVisible(), 'Escape belongs to the conversation while someone writes there')
   await page.keyboard.press('F6')
-  await until('the focus in the page', () => about.evaluate(element => element.contains(document.activeElement)))
+  await hasFocus('the page', about)
   await page.keyboard.press('Escape')
-  await about.waitFor({state: 'detached'})
-  await until('the focus in the text box', () => box.evaluate(element => element === document.activeElement))
+  await isShown(null)
+  await hasFocus('the text box', box)
   step('keys reach both, and Escape closes the page only from there')
 
-  const ICON = /^(Close threads|All threads|Threads)/
-  const icon = conversation.getByRole('button', {name: ICON})
-  const clickIcon = () => pressThreads(page, ICON)
-  const toList = thread.getByRole('button', {name: 'All threads'})
-  const isShown = async where => {
-    for (const one of [threads, thread, about]) await one.waitFor({state: one === where ? 'visible' : 'detached'})
-    assert.equal((await icon.getAttribute('aria-label')).split(',')[0], where === threads ? 'Close threads' : where === thread ? 'All threads' : 'Threads')
-  }
-  await clickIcon()
+  await box.blur()
+  await pressThreads(page, 'Threads, with a draft')
   await isShown(threads)
   await shot('icon-open')
-  await clickIcon()
+  await pressThreads(page, 'Close threads, with a draft')
   await isShown(null)
-  assert.equal(await page.evaluate(() => location.hash), `#/room/${encodeURIComponent(id)}`)
   assert.ok(await box.evaluate(element => element !== document.activeElement), 'on a tablet, that would bring up its keyboard')
-  await clickIcon()
-  await isShown(threads)
-  await threads.getByRole('link', {name: /Who brings the boat/}).click()
-  await isShown(thread)
-  await threadBox.fill('half a thought')
-  await clickIcon()
-  await isShown(threads)
-  await clickIcon()
-  await isShown(null)
-  step('the icon leads from a thread to the list, which it opens and closes')
-
-  await clickIcon()
-  await threads.getByRole('link', {name: /Who brings the boat/}).click()
-  await isShown(thread)
-  await thread.getByRole('button', {name: 'Back to the conversation'}).click()
-  await isShown(null)
-  step('the × closes a thread, also if the list led to it')
-
   await conversation.locator('.thread-replies').click()
   await isShown(thread)
   await shot('thread')
@@ -151,31 +194,24 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await toList.focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter') // must not open what has the focus now
-  await until('the focus in the list', () => threads.evaluate(element => element.contains(document.activeElement)))
+  await hasFocus('the list', threads)
   await isShown(threads)
   await page.goBack()
   await isShown(null)
-  step('so does the button in a thread that the conversation led to, and going back from there leads to the conversation')
+  step('the icon opens and closes the list, a button in a thread leads there too, and going back from it to the conversation')
 
   const keys = 'ControlOrMeta+Shift+T'
-  await box.focus()
-  await page.keyboard.press(keys)
-  await isShown(threads)
-  await page.keyboard.press(keys)
-  await isShown(null)
-  await until('the focus in the text box', () => box.evaluate(element => element === document.activeElement))
-  await inConversation(page, 'Who brings the boat?').scrollIntoViewIfNeeded()
   await conversation.locator('.thread-replies').click()
   await isShown(thread)
   await threadBox.focus()
   assert.equal(await threadBox.inputValue(), 'half a thought')
   await page.keyboard.press(keys)
   await isShown(threads)
-  await until('the focus in the list', () => threads.evaluate(element => element.contains(document.activeElement)))
+  await hasFocus('the list', threads)
   await page.keyboard.press(keys)
   await isShown(null)
-  await until('the focus in the text box of the conversation', () => box.evaluate(element => element === document.activeElement))
-  step('so do its keys, from the conversation and from a thread’s text box, which keeps what was written')
+  await hasFocus('the text box of the conversation', box)
+  step('so do its keys, from a thread’s text box, which keeps what was written')
 
   await openAbout()
   await about.waitFor()

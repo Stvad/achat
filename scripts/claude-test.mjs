@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {createHash, createHmac, createVerify, generateKeyPairSync} from 'node:crypto'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -158,11 +158,18 @@ const run = async () => {
   // The hook as it runs in the cloud session, which has the brief in its first prompt.
   const state = mkdtempSync(join(tmpdir(), 'achat-session-'))
   cleanups.push(() => rmSync(state, {recursive: true, force: true}))
+  const underWay = new Set()
+  const endAll = () => underWay.forEach(child => child.kill())
+  cleanups.push(endAll)
   const inSession = (args, input = {}) => new Promise(done => {
     const child = spawn('node', ['scripts/cloud-hook.mjs', ...args], {env: {...process.env, ACHAT_URL: worker.url, ACHAT_STATE: state, ACHAT_PAUSE_MS: '100'}})
     let answer = ''
     child.stdout.on('data', chunk => (answer += chunk))
-    child.on('close', () => done(answer))
+    underWay.add(child)
+    child.on('close', () => {
+      underWay.delete(child)
+      done(answer)
+    })
     child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input))
   })
   const lookUp = id => matrix(owner, 'GET', `${inRoom}/event/${encodeURIComponent(id)}`)
@@ -346,8 +353,12 @@ const run = async () => {
   const made = join(state, 'cake.js')
   writeFileSync(made, cake('y'))
   assert.match(await inSession(['extension', made]), /goes along/)
-  void inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Here is a cake.'}) // it waits for what comes next
+  const ending = inSession([], {hook_event_name: 'Stop', last_assistant_message: 'Here is a cake.'})
   const answer = await until('the extension', async () => (await said()).find(({content}) => content.msgtype === 'm.file'))
+  await until('the hook to know that its words are there', () => !readdirSync(state).some(name => name.startsWith('unsaid-')))
+  // It would go on asking for more, and each time the Worker writes. Taking out the passkey, at the end, fails if both are at the same moment.
+  endAll()
+  await ending
   assert.deepEqual([answer.content.info.size, answer.content['dev.achat.extension.file']], [Buffer.byteLength(cake('y')), {hash: hashOf(cake('y')), name: 'Cake'}])
   assert.match(answer.content.body, /^│ Here is a cake\.\n/)
   const back = await fetch(`${homeserver.url}/_matrix/client/v1/media/download/${answer.content.url.slice('mxc://'.length)}`, {headers: {authorization: `Bearer ${owner}`}})

@@ -216,6 +216,7 @@ it('asks right there whether it takes the place of one with its name, and stays 
   expect(answer('Only for me, in one conversation').checked).toBe(true)
   await choose('Another one beside it')
   expect(page.textContent).not.toContain('This takes the place of')
+  expect(answer('A new version of the one you have').checked, 'and they can still go back to that').toBe(false)
   await press('Turn on')
   await until(() => expect(extensions.own.list()).toHaveLength(2))
 })
@@ -327,6 +328,10 @@ it('moves one that’s there into a conversation and leads there, unless the per
     await press('Lunch')
     const offer = () => [...page.querySelectorAll<HTMLButtonElement>('dialog button')].find(({textContent}) => textContent === 'Offer it')!
     await until(() => expect(offer().disabled).toBe(false))
+    await press('Another conversation')
+    expect(offer(), 'back in the list').toBeUndefined()
+    await press('Lunch')
+    await until(() => expect(offer().disabled).toBe(false))
     await clock.pass(1000)
     await clock.tap(offer())
   }
@@ -388,6 +393,19 @@ it('goes back to the version before once, also with a double tap or a held key',
   expect(button('Back to the one you had before')).toBeUndefined()
   expect(back).toHaveBeenCalledOnce()
   expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE)
+})
+
+it('turns nothing on with the second half of a double tap on “To the end”, which “Turn on” comes under', async () => {
+  const add = vi.spyOn(extensions.own, 'put')
+  await openSent()
+  page.querySelector<HTMLElement>('.decision')!.scrollIntoView = () => {}
+  await press('To the end')
+  await clock.pass(HALF_TO_HALF_MS)
+  await clock.tap(button('Turn on'))
+  expect(add).not.toHaveBeenCalled()
+  await clock.pass(1)
+  await clock.tap(button('Turn on'))
+  expect(add).toHaveBeenCalledOnce()
 })
 
 it('has every warning in the part with the button, where “To the end” leads', async () => {
