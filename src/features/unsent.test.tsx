@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider, composersOf} from '@/app/context'
 import {noticesFacet, roomStatusFacet} from '@/app/extensionPoints'
 import type {ChatApi, LostUpload, Message} from '@/chat/api'
@@ -85,14 +86,12 @@ it('says that an upload keeps breaking off or failing, and can let it go', async
   const stuck = (over: object) => ({uploads: {stuck: () => ({message: film, status: null, holdsUp: true, ...over})}})
   const {outbox} = await show([film], {}, null, stuck({}))
   expect(words()).toBe('“hike.mp4” wasn’t sent yet: The upload keeps breaking off. achat goes on trying while it’s open. A better connection or a smaller file may help. What you wrote after it waits.')
-  vi.stubGlobal('confirm', () => true)
   await press('Don’t send')
+  expect(await answer('Delete it')).toBe('Delete “hike.mp4” without sending it?\nYou can’t get it back.')
   expect(outbox.drop).toHaveBeenCalledWith(film)
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
   const {outbox: other} = await show([film], {}, null, stuck({message: message('hike.mp4', 'sending')}))
   await press('Don’t send')
-  expect(ask, 'also about one that seems to be on its way').toHaveBeenCalledOnce()
+  await answer('Cancel') // also about one that seems to be on its way
   expect(other.drop).not.toHaveBeenCalled()
   await show([film], {}, null, stuck({status: 502, holdsUp: false}))
   expect(words()).toBe('“hike.mp4” wasn’t sent yet: The server can’t take it right now (error 502). achat goes on trying while it’s open.')
@@ -117,13 +116,12 @@ describe('a file that never got there although its message is out', () => {
 
   it('is deleted only after asking', async () => {
     const giveUp = vi.fn(async () => {})
-    const ask = vi.fn(() => false)
-    vi.stubGlobal('confirm', ask)
     await show([], {}, null, {uploads: {lost: () => [lost()], giveUp}})
     await press('Delete')
+    expect(await answer('Cancel')).toMatch(/^Delete “hike.mp4” for everyone\?/)
     expect(giveUp).not.toHaveBeenCalled()
-    ask.mockReturnValue(true)
     await press('Delete')
+    await answer('Delete for everyone')
     expect(giveUp).toHaveBeenCalledWith(lost())
   })
 
@@ -156,13 +154,11 @@ it('tries again or gives up the one it names, and says when that doesn’t work'
   const {outbox} = await show([failed, message('b', 'failed')], {drop: vi.fn(async () => { throw new Error('Too late, it has just been sent.') })})
   await press('Try again')
   expect(outbox.retry).toHaveBeenCalledWith(failed)
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
   await press('Don’t send')
-  expect(ask).toHaveBeenCalledOnce()
-  expect(outbox.drop, 'after a No').not.toHaveBeenCalled()
-  ask.mockReturnValue(true)
+  await answer('Cancel')
+  expect(outbox.drop).not.toHaveBeenCalled()
   await press('Don’t send')
+  await answer('Delete it')
   expect(outbox.drop).toHaveBeenCalledWith(failed)
   expect(page.querySelector('[role=alert]')?.textContent).toBe('Too late, it has just been sent.')
   await show([message('b', 'failed')])

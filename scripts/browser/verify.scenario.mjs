@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {ClientEvent} from 'matrix-js-sdk'
 import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
-import {eventsIn, isBesideRooms, openRoom, openSettings, PASSWORD, until, untilHeard} from './fixture.mjs'
+import {answer, eventsIn, isBesideRooms, openRoom, openSettings, PASSWORD, until, untilHeard} from './fixture.mjs'
 import {anotherOwnDevice, emojiOn, ownDevice, seesAsVerified} from './newcomer.mjs'
 
 /** With Bob, who uses Element's library. In Chromium alone: nothing in here is up to the browser. */
@@ -69,8 +69,8 @@ const withSomebodyElse = async ({page, app, alice, bob, friend, roomId, step, sh
 
   await page.goto(`${app}/#/room/${encodeURIComponent(invited.roomId)}`)
   await page.getByText(/^Is this still /).waitFor()
-  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Write anyway'}).click()
+  await answer(page, 'Write anyway')
   await box.waitFor()
   assert.equal(await box.inputValue(), 'still here')
   assert.equal(await page.getByRole('link', {name: /erified/}).count(), 0)

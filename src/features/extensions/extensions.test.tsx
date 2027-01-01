@@ -1,6 +1,7 @@
 import {act, type ComponentType} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {answer, asked} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
@@ -989,23 +990,20 @@ describe('offering for everyone', () => {
   })
   it('asks before it opens to everyone, and not before it closes', async () => {
     everyone = {isOn: false, mayDecide: true}
-    const asked = vi.fn(() => false)
-    vi.stubGlobal('confirm', asked)
     await openAgain()
     await tap()
-    expect(asked).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('remove them for everyone'))
+    expect(await answer('Cancel')).toContain('remove them for everyone')
     expect(setForEveryone).not.toHaveBeenCalled()
     expect(box()!.checked).toBe(false)
-    asked.mockReturnValue(true)
     await tap()
+    await answer('Let everyone')
     expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, true)
     expect(box()!.checked).toBe(true)
     expect(page.textContent).toContain('They may also replace and remove')
     await tap()
     expect(page.textContent).toContain('Only people whose role allows it')
     expect(setForEveryone).toHaveBeenLastCalledWith(ROOM, false)
-    expect(asked).toHaveBeenCalledTimes(2)
-    expect(box()!.checked).toBe(false)
+    expect([asked(), box()!.checked]).toEqual([null, false])
   })
   it('shows what counts now, also after another admin has changed it, and one’s own choice until that has come back', async () => {
     const hears = async (isOn: boolean) => {
@@ -1101,12 +1099,11 @@ describe('what leads to extensions, and what the pages say while there’s somet
     mayChange = true
     await act(async () => root.render(null))
     await showPanel()
-    const asked = vi.fn(() => false)
-    vi.stubGlobal('confirm', asked)
     await press('Remove for everyone')
-    expect([asked.mock.calls, remove.mock.calls]).toEqual([[['Remove this extension from the conversation, for everyone?']], []])
-    asked.mockReturnValue(true)
+    expect(await answer('Cancel')).toMatch(/^Remove .* from the conversation\?\nIt stops for everyone who has it on\.$/)
+    expect(remove).not.toHaveBeenCalled()
     await press('Remove for everyone')
+    await answer('Remove for everyone')
     expect(remove).toHaveBeenCalledExactlyOnceWith(ROOM, 'b')
   })
 

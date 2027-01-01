@@ -11,6 +11,8 @@ import {EDIT, rewrite} from './messageActions'
 import {Formatted} from './text/Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
+const ask = vi.hoisted(() => vi.fn(async () => false))
+vi.mock('@/app/ask', () => ({ask}))
 vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => ({threadId: null})}))
 
 // A message of mine, maybe from another app, that is edited and sent as it is: others see the same as before,
@@ -57,9 +59,8 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const [html, body] = [pieces.map(piece => piece.html).join(' '), pieces.map(piece => piece.body).join(' ')]
   const message = {kind: 'm.text', body: kind === 'caption' ? 'photo.jpg' : body, ...(kind === 'caption' && {caption: body}), content: {html}} as unknown as Message
   const compose = vi.fn<(mode: ComposerMode) => void>()
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
-  rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
+  ask.mockClear()
+  void rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
   expect(ask.mock.calls.length, 'asks only if something would be lost').toBe(pieces.every(({isKept}) => isKept) ? 0 : 1)
   if (!compose.mock.lastCall) return
   const {text = '', mentions} = compose.mock.lastCall[0]
@@ -80,9 +81,8 @@ fuzz('asks nothing about a text of achat’s own, and sends it as it was', 200, 
   const html = toOutgoing({body}).formatted
   const message = {kind: 'm.text', body, content: {html}} as unknown as Message
   const compose = vi.fn<(mode: ComposerMode) => void>()
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
-  rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
+  ask.mockClear()
+  void rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
   expect(ask).not.toHaveBeenCalled()
   const {text = '', mentions} = compose.mock.lastCall![0]
   expect([text, toOutgoing({body: text, mentions}).formatted]).toEqual([body, html])

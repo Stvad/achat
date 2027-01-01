@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useState} from 'react'
+import {useAsk, type Question} from '@/app/ask'
 import {useChat, useChatData} from '@/app/context'
 import {Picture} from '@/app/Picture'
 import {RoomPicker} from '@/app/RoomPicker'
@@ -18,11 +19,9 @@ const enter = async ({id, via, space, access}: SpaceRoom, {joining}: ChatApi): P
   const joined = access === 'joined' ? id : await joining.join({address: id, via: [...via]})
   return space ? screenHref(SPACE, joined) : roomHref(joined)
 }
-const takeOut = async (room: SpaceRoom, space: Space, {spaces}: ChatApi): Promise<void> => {
-  if (confirm(`Take “${room.name}” out of “${space.name}”? The room itself stays, with everyone in it.`)) await spaces.remove(space.id, room.id)
-}
+const whetherToTakeOut = (room: SpaceRoom, space: Space): Question => ({title: `Take “${room.name}” out of “${space.name}”?`, about: ['The room itself stays, with everyone in it.'], yes: 'Take it out'})
+const whetherToLeave = (space: Space): Question => ({title: `Leave the space “${space.name}”?`, about: ['You stay in its rooms. To come back you may need a new invitation.'], yes: 'Leave the space', isForGood: true})
 const leaveSpace = async (space: Space, {joining}: ChatApi): Promise<void> => {
-  if (!confirm(`Leave the space “${space.name}”? You stay in its rooms. To come back you may need a new invitation.`)) return
   await joining.leave(space.id)
   location.hash = roomListHref
 }
@@ -49,10 +48,13 @@ const Rooms = ({space, mayChange}: {space: Space; mayChange: boolean}) => {
     const there = await enter(room, chat)
     if (location.hash === here) location.hash = there
   })
-  const remove = (room: SpaceRoom) => attempt(async () => {
-    await takeOut(room, space, chat)
-    await again()
-  })
+  const ask = useAsk()
+  const remove = async (room: SpaceRoom) => {
+    if (await ask(whetherToTakeOut(room, space))) await attempt(async () => {
+      await chat.spaces.remove(id, room.id)
+      await again()
+    })
+  }
   return (
     <section aria-label="Rooms">
       <h3>Rooms</h3>
@@ -102,6 +104,8 @@ const About = ({space}: {space: Space}) => {
   const chat = useChat()
   const {editing, edit} = useEditing(space.id)
   const {busy, error, attempt} = useAttempt()
+  const ask = useAsk()
+  const leave = async () => { if (await ask(whetherToLeave(space))) await attempt(() => leaveSpace(space, chat)) }
   const {id} = space
   const {found: allowed, failed, again} = useAsked(useCallback(() => chat.spaces.allowed(id), [chat, id]))
   if (editing) return <Edit room={space} isSpace {...editing} />
@@ -120,7 +124,7 @@ const About = ({space}: {space: Space}) => {
       <Rooms space={space} mayChange={!!allowed?.rooms} />
       <People id={id} />
       <Problem text={error} />
-      <button className="leave" disabled={busy} onClick={() => void attempt(() => leaveSpace(space, chat))}>Leave this space</button>
+      <button className="leave" disabled={busy} onClick={() => void leave()}>Leave this space</button>
     </div>
   )
 }

@@ -60,6 +60,12 @@ export const saysWhere = ({panel, threadId}: Pick<Route, 'panel' | 'threadId'>) 
 /** Whether an address goes on to another one by itself, as those above do. */
 export const leadsOn = (route: Pick<Route, 'panel' | 'argument'>) => messageIn(route) !== null || arrivedIn(route) !== null || isToWrite(route)
 
+/** Whether somebody is still where they were, though the address is another: it has only led on. */
+export const hasLedOn = (from: string, to: string): boolean => {
+  const [before, now] = [from, to].map(readRoute)
+  return leadsOn(before) && now.roomId === before.roomId
+}
+
 export interface Route {
   /** Set only when there's no room. */
   screen: string | null

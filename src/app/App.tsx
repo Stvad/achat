@@ -35,6 +35,7 @@ import {forgetShared, hasShared} from '@/features/shareTarget/shared'
 import {forgetTranscriptions} from '@/features/transcription/useTranscription'
 import {passOnArrivals} from './arrivals'
 import {followBackground} from './background'
+import {callOffQuestions, useAsk} from './ask'
 import {Boundary, Contributions} from './Boundary'
 import {AppProvider, RoomProvider, useChatData, useFacet} from './context'
 import {listHeaderFacet, noticesFacet, overlaysFacet, screensFacet} from './extensionPoints'
@@ -73,10 +74,10 @@ const ListHeaderControls = () => <Contributions items={useFacet(listHeaderFacet)
 const Notices = () => <Contributions items={useFacet(noticesFacet)} props={{}} />
 const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
   'nothing-encrypted': '',
-  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, cancel, and make a new one under “Recovery” in Settings first.',
-  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, cancel.',
-  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Cancel, keep achat open with a connection for a while, and try again.',
-  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, cancel, and open “Recovery” in Settings first.',
+  recoverable: 'Your messages come back when you sign in again and enter your recovery key. If you don’t have it, don’t sign out yet: first make a new one under “Recovery” in Settings.',
+  'needs-old-key': 'Your messages come back only with your recovery key, when you sign in again. If you don’t have it, don’t sign out.',
+  'not-uploaded': 'Some keys aren’t in your backup yet. Without them you can never read those messages again. Don’t sign out yet: keep achat open with a connection for a while, and try again.',
+  'only-here': 'Some keys may exist only here. Without them you can never read those messages again. To keep them, don’t sign out yet, and open “Recovery” in Settings first.',
 }
 
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
@@ -102,33 +103,12 @@ const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
 /** For a question whether to erase this device, which has only one place for everybody's keys. */
 const alsoOthers = async (engine: Engine, own: SessionInfo): Promise<string> => {
   const all = await otherLogins(engine, own)
-  if (!all) return ' If someone else was signed in here before, their messages and keys are deleted too.'
+  if (!all) return 'If someone else was signed in here before, their messages and keys are deleted too.'
   const others = all.filter(id => id !== own.user_id)
   return [
-    all.includes(own.user_id) && ' So are those of an earlier login of yours on this device.',
-    others.length && ` ${others.join(' and ')} ${others.length > 1 ? 'were' : 'was'} signed in here before, and their messages and keys are deleted too. A recovery key brings those messages back, except any whose keys are only on this device.`,
-  ].filter(Boolean).join('')
-}
-
-/** Asks what takes a moment to put together: once, however often it's pressed, and not any more if what asked is gone. */
-const useQuestion = () => {
-  const [isThere, isAsking] = [useRef(true), useRef(false)]
-  useEffect(() => {
-    isThere.current = true
-    return () => { isThere.current = false }
-  }, [isThere])
-  return async (question: () => Promise<string>): Promise<boolean> => {
-    if (isAsking.current) return false
-    isAsking.current = true
-    const asked = stayOpen()
-    try {
-      const text = await question()
-      return isThere.current && confirm(text)
-    } finally {
-      isAsking.current = false
-      asked()
-    }
-  }
+    all.includes(own.user_id) && 'The messages and keys of an earlier login of yours on this device are deleted too.',
+    others.length && `${others.join(' and ')} ${others.length > 1 ? 'were' : 'was'} signed in here before, and their messages and keys are deleted too. A recovery key brings those messages back, except any whose keys are only on this device.`,
+  ].filter(Boolean).join(' ')
 }
 
 /** There the app on the home screen has storage of its own, so whoever signs in before would have to do it all again. */
@@ -137,9 +117,12 @@ const HomeScreenFirst = () => (
 )
 
 const Rejected = ({engine, account, onSignIn, onErase}: {engine: Engine; account: SessionInfo; onSignIn: () => void; onErase: () => void}) => {
-  const ask = useQuestion()
-  const askToErase = () => ask(async () =>
-    `Delete the messages and keys on this device? Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.${await alsoOthers(engine, account)}`)
+  const ask = useAsk()
+  const askToErase = () => ask(async () => ({
+    title: 'Erase the messages and keys on this device?',
+    about: ['Keys that aren’t in your backup are lost for good, and so is what you haven’t sent.', await alsoOthers(engine, account)],
+    yes: 'Erase them', isForGood: true,
+  }))
   return (
     <main className="gate">
       <p>The server says this device was signed out. Your messages and keys are still here.</p>
@@ -166,15 +149,20 @@ const Shell = ({engine, session, onSignOut}: {engine: Engine; session: SessionIn
       chat.dispose()
     }
   }, [extensions, chat, session])
-  const ask = useQuestion()
+  const ask = useAsk()
+  useEffect(() => callOffQuestions, [])
   const askToSignOut = () => ask(async () => {
     const [messages, others, unsent] = await Promise.all([afterSignOut(engine, session.user_id), alsoOthers(engine, session), hasUnsentHere() || hasDrafts().then(has => has || hasShared())])
-    return [
-      `Sign out and delete this device’s messages and keys?${others}`,
-      BECOMES_OF_MESSAGES[messages],
-      unsent && 'What you started writing and haven’t sent is deleted too.',
-      engine.hasUndelivered() && 'A file you sent isn’t on the server yet. If you sign out now, it won’t get there, and the others can’t open it.',
-    ].filter(Boolean).join('\n\n')
+    return {
+      title: 'Sign out and delete this device’s messages and keys?',
+      about: [
+        others,
+        BECOMES_OF_MESSAGES[messages],
+        unsent && 'What you started writing and haven’t sent is deleted too.',
+        engine.hasUndelivered() && 'A file you sent isn’t on the server yet. If you sign out now, it won’t get there, and the others can’t open it.',
+      ],
+      yes: 'Sign out', isForGood: true,
+    }
   })
   const {layers} = extensions
   const isWide = useSyncExternalStore(layers.subscribe, () => layers.read(screensFacet, null).find(({id}) => id === screen)?.wide === true)
@@ -232,6 +220,7 @@ const CLOSE_FIRST = 'Your messages, keys and login are erased from this device. 
 const sayErasingFailed = async (show: (phase: Phase) => void, failure: unknown) => {
   const message = failure instanceof NothingLeft ? CLOSE_FIRST : ERASING_FAILED
   show({kind: 'failed', message})
+  // eslint-disable-next-line no-restricted-globals -- nothing of ours can be shown there
   if (!(await canStillDraw()) && confirm(`${message}\n\nTry again now?`)) location.reload()
 }
 
@@ -239,6 +228,7 @@ const LOADED_AGAIN = 'achat.could-not-draw'
 /** For a page that can't draw. By itself only once, or that could go on forever. The page's name says so to the next one,
  *  because Safari keeps `sessionStorage` in the process that has ended. */
 const mayLoadAgain = () => {
+  // eslint-disable-next-line no-restricted-globals -- nothing of ours can be shown there
   const may = window.name !== LOADED_AGAIN || confirm('achat can’t show anything any more. Load it again?')
   window.name = LOADED_AGAIN
   return may

@@ -10,7 +10,7 @@ Each layer may use only those above it in this list. ESLint enforces it (`eslint
 | `src/chat` | The chat vocabulary: rooms, messages, sending. One file for each part of it. | `src/engine` |
 | `src/facets` | Combines contributions from features. | nothing |
 | `src/app` | The shell: room list, timeline, composer, extension points. | `src/chat/api`, `src/facets`; the sign-in and recovery screens also use `src/engine` |
-| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
+| `src/features` | Everything that plugs in: how each kind of message looks, composer buttons, notifications. | the packages `mediabunny` and `highlight.js`, `src/chat/api`, `src/chat/hash`, `src/chat/withoutKeys`, `src/chat/words`, and `actions`, `arrangeRooms`, `ask`, `attendance`, `context`, `dates`, `extensionPoints`, `gestures`, `leave`, `openPlaces`, `route`, `save`, `shortcuts`, `stayOpen`, `Boundary`, `Instead`, `Picture`, `pictureText`, `QuoteWarning`, `RoomPicker`, `sentMark`, `SettingsSection`, `Sheet`, `ActionSheet`, `TrustSign`, `When`, `settled`, `useLasting` and `useSuggestions` in `src/app`, `shared/codeFile`, `shared/extension` and `shared/workshop` |
 
 `src/app/App.tsx` is the composition root and the only file that sees all of them.
 
@@ -129,9 +129,21 @@ What it does (`run`) gets more: `open` goes to an address and `show` opens a she
 
 Menus, swiping, tapping twice, keys, ⌘K and buttons are ways to reach it. All go through `runAction` (`src/app/actions.ts`), which checks again that it applies. A button elsewhere, such as "Leave this room", finds its action by the id (`useAction`), and doesn't keep it or call its function directly, or it would miss what somebody changed about it.
 
-What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. `applies` is asked while messages are drawn, so it gets nothing that does something. The rest of what one can say, such as its place in a menu, other words for ⌘K, or where to leave it out, is explained at `ActionOn` in `src/app/extensionPoints.ts`. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
+What an action asks before it deletes something belongs into its `run`, or one of the ways would go around it. It asks with `ask` (below). `applies` is asked while messages are drawn, so it gets nothing that does something. The rest of what one can say, such as its place in a menu, other words for ⌘K, or where to leave it out, is explained at `ActionOn` in `src/app/extensionPoints.ts`. [Decision 18](decisions/0018-everything-can-be-changed.md#one-list-of-actions) has the reasons.
 
 An action can put the text box in a mode (`ComposerMode`), such as editing: it can bring its own text, `composerModesFacet` says how it's sent, and the person's draft comes back afterwards.
+
+### Questions
+
+Everything that achat asks before it does something comes as a sheet: `if (await ask({title, about, yes})) …` (`src/app/ask.tsx`), and never with the browser's `confirm`, which stops the whole page. Lint says so. Only a page that can't draw any more still uses that (`App.tsx`).
+
+- **The button says what it does**, in the words of the title. With `isForGood` it has the colour for what can't be undone, and “Cancel” has the focus. Somebody's id is on a line of its own (`id`), because anyone can take any name (`src/features/whom.ts`).
+- **Anything can change while it's open.** Given a function, `ask` puts the question together anew after a yes, and the sheet stays open until that's done. If it says something else by then, it asks again, and if it gives null, the person hears that it isn't possible any more. So what's done is what the question said.
+- **It's a no** once the person is at another address, their login ends, or the same is being asked already. In a component, use `useAsk`: then it also goes with what asked, such as a warning that has settled by itself.
+- **“No” can lead somewhere, too** (`choose`), and then closing the sheet does nothing.
+- **In tests**, `answer` and `answering` (`src/app/ask.testing.ts`, and `answer` in `scripts/browser/fixture.mjs`) press the button by its words, so a test fails if the question is another one.
+
+An extension of one's own could press such a button, as it could replace `confirm` before: code that means harm can do all that the page can (decision 18, “Sandbox”).
 
 ## Extensions that a room carries
 

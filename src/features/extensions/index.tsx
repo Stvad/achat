@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import {useAsk} from '@/app/ask'
 import {useChat, useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref} from '@/app/route'
@@ -8,6 +9,7 @@ import {checkSize, inMB, LARGE, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
+import {plainly} from '../whom'
 import {Changes, ChangesOrAll} from './Changes'
 import {inTime, SOON_MS} from './inTime'
 import {AllThatCame, Taking} from './Taking'
@@ -48,6 +50,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const [failure, setProblem] = useState<Error | null>(null)
   const problem = useStill(failure)
   const {busy, error, attempt} = useAttempt()
+  const ask = useAsk()
   const transfer = useTransfer()
   /** `most` is what they've been told, because by now there can be another version. */
   const load = async (most: number) => {
@@ -95,9 +98,13 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     // The copy is gone, so this is what turning it on again would be about.
     if (shown) setShown({...shown, approved: null, swapped: await extensions.isSwapped(roomId, extension, shown.code.source, shown.code.version)})
   })
+  const remove = async () => {
+    const question = {title: `Remove ${name ? `“${plainly(name)}”` : 'this extension'} from the conversation?`, about: ['It stops for everyone who has it on.'], yes: 'Remove for everyone', isForGood: true}
+    if (await ask(question)) await attempt(() => chat.roomExtensions.remove(roomId, extension.id))
+  }
   const makeOwn = () => {
     const {writtenBy, writer, encrypted, trustIssue} = shown!.code
-    fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!}, here: roomId, insteadOf: {roomId, id: extension.id}})
+    void fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!, isOnlyHere: shown!.isLost}, here: roomId, insteadOf: {roomId, id: extension.id}})
   }
   return (
     <section>
@@ -142,8 +149,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       </div>}
       {mayChange && <div className="choices">
         <button className="chip" onClick={() => onReplace()}>New version</button>
-        <button className="chip" disabled={busy} onClick={() => confirm('Remove this extension from the conversation, for everyone?')
-          && void attempt(() => chat.roomExtensions.remove(roomId, extension.id))}>Remove for everyone</button>
+        <button className="chip" disabled={busy} onClick={() => void remove()}>Remove for everyone</button>
       </div>}
       {isOn && <OnlyHere />}
     </section>
