@@ -1,6 +1,7 @@
 import {act, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider, composersOf, RoomProvider} from '@/app/context'
 import {actionsFacet, change, panelsFacet, plusMenuFacet, roomStatusFacet, screensFacet, shortcutKeysFacet, type Action, type MessageAction, type RoomAction} from '@/app/extensionPoints'
 import {createGuard} from '@/app/extensions/guard'
@@ -48,7 +49,6 @@ let root: Root
 beforeEach(() => {
   stopClock()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('confirm', () => true)
   done.mockClear()
   location.hash = roomHref(ROOM)
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -202,6 +202,7 @@ it('with keys that someone gave to what’s about a conversation, for the one on
   const event = new KeyboardEvent('keydown', {key: 'j', code: 'KeyJ', ctrlKey: true, bubbles: true, cancelable: true})
   Object.defineProperty(event, 'isTrusted', {value: true})
   await act(async () => void document.body.dispatchEvent(event))
+  await answer('Leave')
   expect(done.mock.calls.flat()).toEqual(['before', 'left'])
 })
 
@@ -223,12 +224,14 @@ it('from the menu of a conversation', async () => {
   await showList()
   await press('Options for Lake')
   await press('Go')
+  await answer('Leave')
   expect(done.mock.calls.flat()).toEqual(['before', 'left'])
 })
 
 it('with a button of its own', async () => {
   await show(<About roomId={ROOM} argument={null} onClose={() => {}} />)
   await press('Leave this room')
+  await answer('Leave')
   expect(done.mock.calls.flat()).toEqual(['before', 'left'])
 })
 

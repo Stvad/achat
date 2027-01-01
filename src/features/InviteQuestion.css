@@ -4,6 +4,3 @@
 /* A name can be as long as somebody likes, and must not hide the sign beside it. */
 .invite-question .about h3 > span:first-child { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .invite-question .about div { display: grid; gap: .6rem; }
-.invite-question .answers button { text-align: center; }
-.invite-question .answers .secondary { border: 1px solid var(--line); }
-.invite-question .answers .primary { background: var(--accent); }

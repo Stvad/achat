@@ -9,13 +9,14 @@ import type {OAuthCallback} from '@/engine/oauth'
 import {fuzz} from '@/fuzz.testing'
 import {App} from './App'
 import {Browser, type Page, type Runner} from './browser.testing'
+import type {Answer, Question} from './Question'
 import {settingsHref} from './route'
 
 // Several tabs of the real app, with the engine's worker and the browser replaced. Whatever the
 // person, the browser and the server do, and in whatever order, a login that nobody asked to erase
 // stays, one that somebody did ask to erase goes, and only one engine works at a time.
 
-const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>}))
+const outside = vi.hoisted(() => ({forget: async () => {}, stayOpen: () => () => {}, mayInterrupt: (): boolean => true, canStillDraw: async () => true, unsent: [] as (() => Promise<null>)[], deleteIndex: (async () => {}) as (wanted: () => boolean) => Promise<void>, showQuestion: (async () => null) as (question: Question, at: {signal?: AbortSignal}) => Promise<Answer>}))
 vi.mock('@/features', () => ({features: []}))
 vi.mock('@/features/messagePush', () => ({forgetNotifications: () => outside.forget(), forgetKept: async () => {}, lookAtKept: async () => ({match: async () => undefined})}))
 vi.mock('@/features/transcription/useTranscription', () => ({forgetTranscriptions: async () => {}}))
@@ -24,6 +25,7 @@ vi.mock('@/chat/engineChat', () => ({
   createEngineChat: () => ({subscribe: () => () => {}, version: () => 0, ready: () => true, dispose: () => {}, drafts: createDevice().reopen(), ownExtensions: {list: () => null}, arrivals: {watch: () => () => {}}}),
 }))
 vi.mock('./stayOpen', () => ({stayOpen: () => outside.stayOpen(), mayInterrupt: () => outside.mayInterrupt(), hasUnsentHere: () => false, forgetUnsentHere: () => {}, unsentHere: {now: () => outside.unsent, subscribe: () => () => {}}}))
+vi.mock('./Question', () => ({showQuestion: (...given: Parameters<typeof outside.showQuestion>) => outside.showQuestion(...given), callOffQuestions: () => {}, Answers: () => null}))
 vi.mock('./drawing', () => ({canStillDraw: () => outside.canStillDraw()}))
 vi.mock('./RoomList', () => ({RoomList: () => null}))
 vi.mock('./RecoveryBanner', () => ({RecoveryBanner: () => null}))
@@ -125,12 +127,6 @@ class World {
       deleted: (name, content) => {
         for (const {login} of [content as Saved | Saved[]].flat()) if (!this.unwanted.has(login)) this.wrong(`${name} of login ${login} was deleted, and nobody asked for that`)
       },
-      confirm: (page, question) => {
-        this.questions++
-        if (!this.agrees) return false
-        this.confirmed.set(page, {question, login: this.loginIn(page)})
-        return true
-      },
       // Its engine then ends in the middle of what it was writing, which may be the only copy of a new token.
       robbedAwake: page => {
         if (this.engines.some(engine => engine.page === page && !engine.ended)) this.wrong('A tab that was awake was not asked for its place')
@@ -145,6 +141,17 @@ class World {
     outside.forget = wait
     // Each tab has its own.
     const staying: Page[] = []
+    // The answer takes time, and meanwhile anything can happen.
+    outside.showQuestion = ({title, about = []}, {signal}) => new Promise(resolve => {
+      const page = this.browser.current!
+      this.questions++
+      signal?.addEventListener('abort', () => resolve(null))
+      this.browser.later(page, () => {
+        if (signal?.aborted) return
+        if (this.agrees) this.confirmed.set(page, {question: [title, ...about].join(' '), login: this.loginIn(page)})
+        resolve(this.agrees ? 'yes' : 'no')
+      })
+    })
     outside.stayOpen = () => {
       const page = this.browser.current!
       staying.push(page)
@@ -567,7 +574,7 @@ it('asks nothing any more once the person went on to sign in instead', () => inW
 
 it('erases what was signed out and no later login, although there was no room for the note, whenever this tab wakes up', async () => {
   let later = 0
-  for (let when = 0; when < 30; when++) await inWorld(async world => {
+  for (let when = 0; when < 45; when++) await inWorld(async world => {
     const {page, button} = (await visit(world, 0))!
     world.browser.fill()
     await world.click(page, button)

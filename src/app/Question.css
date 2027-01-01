@@ -1,0 +1,10 @@
+.question { display: grid; gap: .75rem; padding: 1rem 1rem .5rem; overflow-wrap: anywhere; }
+.question h3, .question p { margin: 0; }
+.question h3 { font-size: 1.15rem; }
+.question > [id] { display: grid; gap: .6rem; }
+.question > [id]:empty { display: none; }
+.question > .answers { margin-top: .5rem; }
+.sheet .to-question button { padding: .4rem .75rem; text-align: center; }
+.sheet .to-question .secondary { border: 1px solid var(--line); }
+.sheet .to-question .primary { background: var(--accent); }
+.sheet .to-question .primary.destructive { background: var(--error); color: var(--bg); }

@@ -2,6 +2,7 @@
 import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import type {Following} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {MOST_IN_FILE} from '../../../shared/codeFile'
@@ -55,22 +56,17 @@ describe('the field for code', () => {
     await act(async () => input.dispatchEvent(new Event('change', {bubbles: true})))
     await vi.waitFor(() => act(async () => {}))
   }
-  const agrees = vi.fn(() => true)
-  beforeEach(() => {
-    changed.mockClear()
-    agrees.mockReset().mockReturnValue(true)
-    vi.stubGlobal('confirm', agrees)
-  })
+  beforeEach(() => void changed.mockClear())
 
   it('puts nothing in the place of what somebody wrote unless they say so', async () => {
     await draw(<Field start="mine" />)
-    agrees.mockReturnValue(false)
     await take(new File(['theirs'], 'x.js'))
-    await vi.waitFor(() => expect(agrees).toHaveBeenCalledOnce())
+    expect(await answer('Cancel')).toMatch(/^Take “x.js” instead\?/)
     expect(changed).not.toHaveBeenCalled()
     await draw(<Field key="long" start={LONG} />)
     await press('Begin anew')
-    expect([agrees.mock.calls.length, changed.mock.calls]).toEqual([2, []])
+    await answer('Cancel')
+    expect(changed).not.toHaveBeenCalled()
   })
 
   it('takes a file, with every character', async () => {
@@ -86,6 +82,7 @@ describe('the field for code', () => {
     await vi.waitFor(() => expect(page.querySelector('textarea')).toBeNull())
     expect(page.querySelector('pre')!.textContent === LONG).toBe(true)
     await press('Begin anew')
+    expect(await answer('Begin anew')).toMatch(/^Begin anew, without this code\?/)
     expect([changed.mock.lastCall, page.querySelector('textarea')!.value]).toEqual([[''], ''])
   })
 

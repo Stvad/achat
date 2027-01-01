@@ -74,8 +74,8 @@ export const messageActionsFeature = [
   actionsFacet.of({
     about: 'message', id: 'delete', label: 'Delete for everyone', destructive: true, keys: 'Delete', applies: ({message, chat}) => chat.changes.canDelete(message),
     run: async ({message, chat}) => {
-      const {name, id} = whom({name: message.senderName, id: message.senderId})
-      const question = message.mine ? {title: 'Delete this message for everyone?'} : {title: `Delete the message from ${name} for everyone?`, id}
+      const author = message.mine ? null : whom({name: message.senderName, id: message.senderId})
+      const question = {title: author ? `Delete the message from ${author.name} for everyone?` : 'Delete this message for everyone?', id: author?.id}
       if (await ask(() => (chat.changes.canDelete(message) ? {...question, yes: 'Delete for everyone', isForGood: true} : null))) await chat.changes.delete(message)
     },
   }),

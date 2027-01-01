@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {expect, it, onTestFinished, vi} from 'vitest'
+import {expect, it, vi} from 'vitest'
+import {answering} from '@/app/ask.testing'
 import {AppProvider, useSheets} from '@/app/context'
 import {actionsFacet, overlaysFacet, type MessageAction} from '@/app/extensionPoints'
 import type {Message} from '@/chat/api'
@@ -37,21 +38,22 @@ it('says when the server wouldn’t delete a message, and in which chat if that�
   expect(listeners.size).toBe(0)
 })
 
-it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the message from Bea (@bea:x) for everyone?']])('deletes only after asking (one’s own: %s)', async (mine, question) => {
+it.each([[true, 'Delete this message for everyone?'], [false, 'Delete the message from Bea for everyone?\n@bea:x']])('deletes only after asking (one’s own: %s)', async (mine, question) => {
   const deleted = vi.fn(async () => {})
-  const chat = standIn({changes: {delete: deleted}})
+  let may = true
+  const chat = standIn({changes: {delete: deleted, canDelete: () => may}})
   const message = {mine, senderName: 'Bea', senderId: '@bea:x'} as Message
   const action = resolveFacetRuntimeSync([messageActionsFeature]).read(actionsFacet).find((each): each is MessageAction => each.id === 'delete')!
-  const press = async (answer: boolean) => {
-    const confirm = vi.fn(() => answer)
-    vi.stubGlobal('confirm', confirm)
-    onTestFinished(() => void vi.unstubAllGlobals())
-    await action.run({message, chat} as Parameters<typeof action.run>[0])
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(question)
-  }
-  await press(false)
+  const press = async (words: string, meanwhile = () => {}) => expect((await answering(words, () => {
+    const running = action.run({message, chat} as Parameters<typeof action.run>[0])
+    queueMicrotask(meanwhile)
+    return running
+  })).question).toBe(question)
+  await press('Cancel')
+  await expect(press('Delete for everyone', () => { may = false }), 'somebody took the right to it away meanwhile').rejects.toThrow('isn’t possible any more')
   expect(deleted).not.toHaveBeenCalled()
-  await press(true)
+  may = true
+  await press('Delete for everyone')
   expect(deleted).toHaveBeenCalledExactlyOnceWith(message)
 })
 
@@ -60,15 +62,9 @@ it('asks before “Edit” would show words that are hidden as a spoiler, and be
   const message = {mine: true, kind: 'm.text', body: 'the butler did it', caption: null, content: {html: '<span data-mx-spoiler>the butler did it</span>'}} as unknown as Message
   const chat = standIn({changes: {losesFormatting}})
   const compose = vi.fn()
-  const press = async (answer: boolean) => {
-    const confirm = vi.fn(() => answer)
-    vi.stubGlobal('confirm', confirm)
-    onTestFinished(() => void vi.unstubAllGlobals())
-    await action.run({message, chat, compose} as unknown as Parameters<typeof action.run>[0])
-    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/spoiler/))
-  }
-  await press(false)
+  const press = async (words: string) => expect((await answering(words, () => action.run({message, chat, compose} as unknown as Parameters<typeof action.run>[0]))).question).toMatch(/spoiler/)
+  await press('Cancel')
   expect(compose).not.toHaveBeenCalled()
-  await press(true)
+  await press('Edit anyway')
   expect(compose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({id: 'edit', message, text: 'the butler did it'}))
 })
