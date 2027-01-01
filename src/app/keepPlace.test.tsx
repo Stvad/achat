@@ -18,6 +18,9 @@ let lost: Place | null
 let hasGone: boolean
 let root: Root
 let stay: () => void
+/** Before the connection went. */
+let wasAtEnd: boolean
+const goOn = vi.fn()
 const atBottom = {current: false}
 const goToBottom = vi.fn(() => {
   lost = null
@@ -26,7 +29,7 @@ const goToBottom = vi.fn(() => {
 const Room = ({drawn = true, jumping = false}) => {
   const scroller = useRef<HTMLDivElement>(null)
   const [late, setLate] = useState<Place | null>(null)
-  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, atBottom, goTo, goToBottom}, {late, setLate, drawBackTo, doubt, jumping})
+  stay = useKeepPlace('!r', scroller, [], {lost, isLost: () => lost !== null && !hasGone, isStopped: () => wasAtEnd, atBottom, goTo, goToBottom, goOn}, {late, setLate, drawBackTo, doubt, jumping})
   return <div ref={scroller}>{drawn && <p data-id="7" />}</div>
 }
 const draw = (props: Parameters<typeof Room>[0] = {}) => act(async () => root.render(<Room {...props} />))
@@ -42,7 +45,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   vi.clearAllMocks()
-  isHeldUp = hasGone = false
+  isHeldUp = hasGone = wasAtEnd = false
   atBottom.current = false
   search = Promise.withResolvers()
   lost = {eventId: '$7', top: 120}
@@ -237,6 +240,14 @@ it('looks again each time that fails, and no longer than somebody would want to 
   await pass(LATE_MS)
   await getConnected()
   expect(loadBackTo).toHaveBeenCalledTimes(3)
+})
+
+it('doesn’t look any longer for somebody who was at the end, and goes on to what they missed', async () => {
+  wasAtEnd = true
+  await draw()
+  await fail()
+  await getConnected()
+  expect(loadBackTo).toHaveBeenCalledOnce()
 })
 
 it('doesn’t look again for somebody who has done something', async () => {

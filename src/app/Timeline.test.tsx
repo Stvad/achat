@@ -25,7 +25,7 @@ let firstUnreadId: string | null
 const markRead = vi.fn<ChatApi['reading']['markRead']>(async () => {})
 let place = Promise.withResolvers<string>()
 let roomBefore: string | null
-let isCutOff = false
+let [isCutOff, isBehind] = [false, false]
 const listeners = new Set<() => void>()
 const load = (now: Message[]) => act(async () => {
   messages = now
@@ -43,7 +43,7 @@ const chat = standIn({
   happenings: () => happenings,
   room: () => ({unread: 0, markedUnread}),
   replaced: {before: () => roomBefore},
-  history: {hasOlder: () => false, isBehind: () => false, isCutOff: () => isCutOff, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
+  history: {hasOlder: () => false, isBehind: () => isBehind, isCutOff: () => isCutOff, isHeldUp: () => false, hasNewer: () => false, loadBackTo: () => place.promise},
   reading: {position: async () => `${Math.random()}`, firstUnread: async () => firstUnreadId, missed: () => missed && missed.promise, markRead},
 })
 
@@ -61,7 +61,7 @@ beforeEach(() => {
   happenings = []
   missed = null
   roomBefore = null
-  ;[markedUnread, isLive, isCutOff] = [false, true, false]
+  ;[markedUnread, isLive, isCutOff, isBehind] = [false, true, false, false]
   firstUnreadId = '$200'
   markRead.mockClear()
   page = document.body.appendChild(document.createElement('div'))
@@ -178,6 +178,53 @@ it.each(ORDERS.flatMap(steps => [[steps, 'after'], [steps, 'before']] as const))
   const finds = [() => unread.resolve('$500'), () => place.resolve(read.slice(1))]
   for (const find of found === 'after' ? finds : finds.toReversed()) await act(async () => find())
   expect(whereItIs()).toBe(before)
+})
+
+const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)
+
+it.each([['all of it was read elsewhere', null], ['the first unread one is near the end', '$955']])('doesn’t lead somebody back up who was at the end, when %s', async (_, first) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const {rows, topOf} = layOut()
+  firstUnreadId = null
+  await open()
+  const onTop = () => rows().find(row => topOf(row) >= 0)!.getAttribute('data-event')
+  for (const step of ['cutOff', 'startOver', 'fail'] as const) await breaksOff[step]()
+  firstUnreadId = first
+  for (const step of ['connect', 'hear'] as const) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  await load(lines(0, 960))
+  const before = onTop()
+  await act(async () => place.resolve('499'))
+  await act(() => vi.advanceTimersByTimeAsync(1000))
+  expect(onTop()).toBe(before)
+})
+
+it.each<[string, (keyof typeof breaksOff)[], number, string?]>([
+  ['and the connection is gone for a moment', ['cutOff'], 3000],
+  ['and the connection is gone for long', ['cutOff'], 60_000],
+  ['and where the second list was is found', ['cutOff'], 0, '1550'],
+  ['and it’s there all the time', [], 0],
+])('goes to the first message that was missed when the list starts over once more before the place is found, %s', async (_, steps, ms, second) => {
+  vi.useFakeTimers()
+  place = Promise.withResolvers()
+  const laid = layOut()
+  firstUnreadId = null
+  await open()
+  await readFurtherUp(laid)
+  for (const step of ['startOver', 'fail', ...steps] as const) await breaksOff[step]()
+  await act(() => vi.advanceTimersByTimeAsync(ms))
+  firstUnreadId = '$960'
+  if (!steps.length) [isBehind, missed] = [true, Promise.withResolvers()]
+  await load(lines(1500, 1560))
+  isBehind = false
+  if (steps.length) await breaksOff.connect()
+  await breaksOff.hear()
+  missed = null
+  await load(lines(0, 1560))
+  if (second) await act(async () => place.resolve(second))
+  await act(() => vi.advanceTimersByTimeAsync(20_000))
+  isAtLine()
 })
 
 it.each([['far up', '$500'], ['so near the end that all of them fit', '$555']])('goes to the first message that was missed, %s, and not back to where they were, when one page brings both', async (_, first) => {
