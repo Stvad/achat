@@ -161,12 +161,12 @@ it('names each person once until somebody else writes', async () => {
 describe('several messages that are more than a phone shows', () => {
   const FIVE = ['1', '2', '3', '4', '5']
 
-  it('shows the newest whole and as much as fits of those before, and says how many there are only if one is missing', async () => {
+  it('shows the newest whole and as much as fits of those before', async () => {
     const {push, now} = device({platform: 'Android'})
     await push({sender: ANN, ...text('Where?')})
     await push(text(FIVE.join('\n')))
     await push(text('6\n7\n8\n9'))
-    expect(now(GROUP)).toEqual(['Dinner', lines('Ann: Where?', from('Bob', ...FIVE, '6', '7', '8', '9'))])
+    expect(now(GROUP)).toEqual(['Dinner (3)', lines('Ann: Where?', from('Bob', ...FIVE, '6', '7', '8', '9'))])
     await push({sender: ANN, ...text('There\nor here?')})
     expect(now(GROUP)).toEqual(['Dinner (4)', lines(from('Bob', '1', '2', '3', '4…', '6', '7', '8', '9'), from('Ann', 'There', 'or here?'))])
   })
@@ -230,13 +230,13 @@ describe('several messages that are more than a phone shows', () => {
     await push(text('1\n\n2\n\n3'))
     expect(now(GROUP)[1]).toBe(from('Bob', '1', EMPTY, '2', EMPTY, '3'))
     await push(text('4\n\n5\n\n6\n\n7'))
-    expect(now(GROUP)).toEqual(['Dinner', from('Bob', '1', '2', '3', '4', '5', '6', '7')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', '1', '2', '3', '4', '5', '6', '7')])
   })
 
   it('sets messages apart, too, where paragraphs are, or one would seem to end in the middle', async () => {
     const {push, now} = device({platform: 'Android'})
     for (const body of ['Hi!', 'Are you coming?\n\nWe could go together.']) await push(text(body))
-    expect(now(GROUP)).toEqual(['Dinner', from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.')])
+    expect(now(GROUP)).toEqual(['Dinner (2)', from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.')])
     await push({sender: ANN, ...text('Yes')})
     expect(now(GROUP)[1]).toBe(lines(from('Bob', 'Hi!', EMPTY, 'Are you coming?', EMPTY, 'We could go together.', EMPTY), 'Ann: Yes'))
     await push(text('Good\nThen\nlet’s'))
@@ -1034,11 +1034,18 @@ describe('the number of messages in the title', () => {
     expect([now(GROUP)[0], now(GROUP, '$one')[0]]).toEqual(['Dinner (3)', 'Thread in Dinner (2)'])
   })
 
-  it('is there on Android only if one is missing, because there all can be seen once it’s opened up', async () => {
-    const {push, now} = device({platform: 'Android', decryptMessage: async ({content}) => content})
+  it('is there on every device, also if all of them can be seen once it’s opened up', async () => {
+    for (const given of [{platform: 'Android'}, {platform: 'macOS'}, {isSafari: true}]) {
+      const {push, history} = device(given)
+      await say(push, 'one', 'two')
+      expect(history.at(-1)).toMatchObject({title: 'Dinner (2)', body: from('Bob', 'one', 'two')})
+    }
+  })
+
+  it('leaves out what counts as no message', async () => {
+    const {push, now} = device({decryptMessage: async ({content}) => content})
     await say(push, 'one', 'two')
-    expect(now(GROUP)[0]).toBe('Dinner')
-    // Which count as none. Six is all it keeps.
+    // Six is all it keeps.
     for (const sender of [ANN, BOB, ANN, BOB, ANN]) await push({sender, event: {type: 'm.room.encrypted', content: {type: 'm.call.answer', content: {}}}})
     expect(now(GROUP)[0]).toBe('Dinner (2)')
     await push({roomId: CHAT, event: {type: 'm.room.encrypted', content: {type: 'm.call.invite', content: {}}}})

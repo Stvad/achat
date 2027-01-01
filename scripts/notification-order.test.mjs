@@ -27,7 +27,7 @@ it('leaves none behind when one is shown again with another number just before i
   await phone.push({eventId: '$one', ...text('one')})
   await phone.push({eventId: '$two', ...text('two')})
   await wait(15_000)
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   const corrected = phone.tell(GROUP, ['$one', '$two'], 1, {isSure: true})
   await wait(50)
   const read = phone.read([room(0)])
@@ -102,7 +102,7 @@ it.each([true, false])('leaves a message that is being shown for long while the 
   const read = phone.read([room(0)])
   await wait(10_000)
   await Promise.all([second, read])
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   expect(phone.shown.get(TAG)).toBe(phone.screen.get(TAG))
 })
 
@@ -401,7 +401,7 @@ it('takes down only what was tapped, not a message that came before achat was up
   void phone.tap(TAG, undefined, after(1000))
   await phone.push({eventId: '$two', ...text('two')})
   await wait(10_000)
-  expect(onScreen(phone)).toEqual([['Dinner', expect.stringContaining('two')]])
+  expect(onScreen(phone)).toEqual([['Dinner (2)', expect.stringContaining('two')]])
   const close = vi.fn()
   await phone.tap('', {tag: '', data: null, close})
   expect(close).toHaveBeenCalledOnce()
@@ -467,7 +467,7 @@ it('goes by the database that the page and the service worker share, until someb
 })
 
 describe('while the browser says that achat is on the screen', () => {
-  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
+  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]], ['isn’t there after all', {pretends: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner (2)', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
     const windows = []
     const phone = phoneOn({windows})
     await phone.push({eventId: '$one', ...text('one')}, 5000)
