@@ -11,6 +11,7 @@
 
 `pnpm test:engine [name]` runs `engine-tests/`: achat's chat layer (`src/chat`), what runs extensions, and its worker with the engine, both unchanged, against a real homeserver, with Bob's app on the other side. Most take one to three seconds.
 
+- Requests reach the homeserver through a file, not over the network (`watched.ts`), and any other server is refused at once.
 - `people()` gives Alice, Bob and their room, as in the browser scenarios. `newRoom()` makes another.
 - `open()` starts achat on a device of hers. `stop()` closes it as a person does, `cutOff()` as when the system ends it in the middle of anything. Then `open()` again is a restart: what's stored stays.
 - `phone.network.setOnline(false)` takes the connection away, also from requests under way. `phone.network.between` sees each request that goes out, and can hold it back, change it or answer it.
@@ -23,7 +24,6 @@
 - The first notification of a new message comes some 6 seconds late without `unlock()`: the engine has no key for what Bob wrote before, and first tries to read that.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
-- Requests reach the homeserver through a file, not over the network (`watched.ts`), and any other server is refused at once.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.
