@@ -4,6 +4,7 @@
 import {addToDirectChats} from './directChats'
 import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
+import {takeOutFinishedUploads} from './finishedUploads'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
 import {sayWhoMayHaveChanged} from './firstNews'
 import {askForNewestMembers} from './memberList'
@@ -91,8 +92,9 @@ const loadEngine = async () => {
 
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
+const readyToSend = place.then(() => takeOutFinishedUploads(indexedDB))
 const engine = session.then(async saved => {
-  await loading
+  await Promise.all([loading, readyToSend])
   setPanicHandler((message: string) => send({crashed: message}))
   const core = new SableCore(
     STORE_ID,
