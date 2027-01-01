@@ -1,7 +1,7 @@
 // Pictures and videos: choosing, pasting and dropping them, captions, the space they take, looking at them.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {chooseFiles, hold, openRoom, sky, until, uploadEncrypted} from './fixture.mjs'
+import {chooseFiles, hold, openRoom, sky, until, untilNextPress, uploadEncrypted} from './fixture.mjs'
 
 export const everyFewHours = 'that a photo goes without its place, and hidden if it was, has fast tests (attachments.test.ts)'
 
@@ -196,7 +196,8 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   await bobsName.waitFor()
   await shot('tagging')
   await bobsName.click() // the sheet may not cut the list off
-  assert.match(await staging.getByLabel('Caption').inputValue(), /^up on the hill with [^@].* $/)
+  const pickedAt = Date.now()
+  assert.match(await staging.getByLabel('Caption').inputValue(), /^up on the hill with .*bob.* $/)
   await staging.getByLabel('Caption').press('Enter')
   const tagged = await until('Bob to get it', () => received('m.image').find(({filename}) => filename === 'paste.jpg'))
   assert.match(tagged.body, /^up on the hill with /)
@@ -222,6 +223,7 @@ export const run = async ({page, browserName, app, gate, bob, roomId, signIn, un
   const open = await sendFile('plan.pdf', plan, 'text/html')
   await open.waitFor()
   await shot('file-to-open')
+  await untilNextPress(pickedAt) // the button can come where the name was
   // Listens as soon as there's a tab: a download can be over before the click is.
   const outcome = page.waitForEvent('popup').then(tab => Promise.any([tab.waitForEvent('download'), tab.waitForURL(/^blob:/).then(() => null)]))
   const [given] = await Promise.all([outcome, open.click()])
