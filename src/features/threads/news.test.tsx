@@ -105,6 +105,7 @@ it.each([
   ['how many are new', {unread: 3}, '3 new'],
   ['no number if some may be steps', {unread: 3, mayBeFewer: true}, 'New'],
   ['nothing if nothing is', {unread: 0}, undefined],
+  ['that something in it wasn’t sent', {unread: 0, failed: true}, 'Not sent'],
 ])('the message that a thread is about says %s', async (_, news, badge) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const {Component: Replies} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
@@ -113,7 +114,21 @@ it.each([
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))
-  expect(page.querySelector('.badge')?.textContent).toBe(badge)
+  expect(page.querySelector('.badge, .unsent-sign')?.textContent).toBe(badge)
+  await act(async () => root.unmount())
+})
+
+it('the message that a thread is about shows who wrote there, and what came last', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const {Component: Replies} = runtime.read(messageExtrasFacet).find(({id}) => id === 'thread-replies')!
+  const thread: ThreadSummary = {
+    replies: 4, lastAt: 1, unread: 0, mayBeFewer: false, failed: false, people: [{id: '@bea:x', name: 'Bea', picture: null}, {id: '@cem:x', name: 'Cem', picture: null}],
+    last: {senderName: 'Bea', mine: false, trustIssue: null, words: 'or dumplings'},
+  }
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  await act(async () => root.render(<AppProvider chat={standIn()} runtime={runtime}><Replies message={{roomId: ROOM, eventId: '$a', thread} as Message} /></AppProvider>))
+  expect([page.querySelector<HTMLElement>('.thread-people')?.title, page.querySelector('.thread-last')?.textContent]).toEqual(['Bea, Cem', 'Bea or dumplings'])
   await act(async () => root.unmount())
 })
 
