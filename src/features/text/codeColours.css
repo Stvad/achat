@@ -1,0 +1,15 @@
+/* Mixed with the colour of words, because a theme can bring a light ground on a dark screen, or the other way round. */
+.text pre code {
+  --mixed: var(--ink) 40%;
+  --code-string: color-mix(in oklab, var(--mixed), light-dark(#2f8f3a, #6fc47a));
+  --code-removed: color-mix(in oklab, var(--mixed), light-dark(#d0403a, #f08a7c));
+}
+.code-comment { color: var(--quiet); font-style: italic; }
+.code-keyword { color: color-mix(in oklab, var(--mixed), light-dark(#a03fd0, #c98af0)); }
+.code-string, .code-added { color: var(--code-string); }
+.code-number { color: color-mix(in oklab, var(--mixed), light-dark(#c8641a, #f0a05a)); }
+.code-name { color: color-mix(in oklab, var(--mixed), light-dark(#2474d8, #6fb0f5)); }
+.code-type { color: color-mix(in oklab, var(--mixed), light-dark(#0f8f95, #4cc4c8)); }
+.code-removed { color: var(--code-removed); }
+.code-added { background: color-mix(in srgb, var(--code-string) 14%, transparent); }
+.code-removed { background: color-mix(in srgb, var(--code-removed) 14%, transparent); }

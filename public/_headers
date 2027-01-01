@@ -27,3 +27,7 @@
 # This one makes videos smaller. It gets the file from the page, and needs nothing from anywhere.
 /assets/smallerWorker-*
   Content-Security-Policy: connect-src 'none'
+
+# This one finds the colours of code in messages with other people's code, and needs nothing from anywhere either.
+/assets/colourWorker-*
+  Content-Security-Policy: connect-src 'none'

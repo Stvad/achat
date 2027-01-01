@@ -3,6 +3,7 @@ import {acceptInvitationsFeature} from './acceptInvitations'
 import {bridgedChatsFeature} from './bridgedChats'
 import {captionsFeature} from './captions'
 import {changeThisFeature} from './changeThis'
+import {codeColoursFeature} from './codeColours'
 import {devicesFeature} from './devices'
 import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
@@ -54,6 +55,7 @@ import {voiceFeature} from './voice'
  *  same message the later one wins, so the fallback comes first. */
 export const features: AppExtension[] = [
   textFeature,
+  codeColoursFeature,
   acceptInvitationsFeature,
   bridgedChatsFeature,
   captionsFeature,

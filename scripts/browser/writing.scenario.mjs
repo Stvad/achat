@@ -1,6 +1,7 @@
 // Writing with a finger, and how text looks: a phone's keyboard that stays, headings, lists and tables on a phone and a big screen, and the time in the
 // last line. What's sent and may show has fast tests.
 import assert from 'node:assert/strict'
+import {toHtml} from '../../shared/markdown.ts'
 import {inTens, menuOf, openRoom, plainText, until} from './fixture.mjs'
 
 export const everyFewHours = 'the focus, a phone’s keyboard and how text looks: who is mentioned (Composer.test.tsx), what of others’ formatting may show (Formatted.test.tsx) and the warning before hidden words show (messageActions.fuzz.test.tsx) have fast tests'
@@ -31,6 +32,16 @@ No.`
 const DAYS = `| Mo | Tue | Wed | Thu | Fri | Sat | Sun |
 |---|---|---|---|---|---|---|
 | kitchen | bathroom | stairs | windows | nobody | garden | nobody |`
+
+const CODE = `\`\`\`js
+// Who brings what
+const cakes = new Map([['Ann', 2], ['Bob', 0]])
+
+export const missing = async (names) => {
+  const none = names.filter(name => !cakes.get(name))
+  return \`Ask \${none.join(' and ')}\`
+}
+\`\`\``
 
 export const run = async ({context, page, app, alice, bob, signIn, step, shot}) => {
   await bob.setDisplayName('Bob Stone')
@@ -154,6 +165,21 @@ export const run = async ({context, page, app, alice, bob, signIn, step, shot}) 
   await notes.locator('blockquote').scrollIntoViewIfNeeded()
   await shot('wide')
   step('headings, nested lists, tables, code and lines show, and only what’s too wide scrolls sideways')
+
+  await page.setViewportSize({width: 390, height: 844})
+  await plainText(bob, id, CODE, {format: 'org.matrix.custom.html', formatted_body: toHtml(CODE)})
+  await box.fill(CODE)
+  await send.click()
+  for (const block of [page.locator('.message:not(.mine) pre', {hasText: 'cakes'}), page.locator('.message.mine[data-status=sent] pre', {hasText: 'cakes'})]) {
+    await block.locator('.code-comment', {hasText: 'Who brings what'}).waitFor()
+    assert.equal(await block.locator('.code-keyword').first().innerText(), 'const')
+    assert.equal((await block.innerText()).trim(), CODE.split('\n').slice(1, -1).join('\n'), 'every character is still there')
+  }
+  await shot('code')
+  await page.emulateMedia({colorScheme: 'dark'})
+  await shot('code-dark')
+  await page.emulateMedia({colorScheme: null})
+  step('code that says its language has colours')
 
   await page.setViewportSize({width: 1000, height: 780}) // the list beside the conversation
   const room = page.locator('.rooms > li', {hasText: 'Lake house'})

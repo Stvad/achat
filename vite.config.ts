@@ -34,6 +34,7 @@ const licenses: Plugin = {
     const source = ['LICENSE', 'THIRD_PARTY_LICENSES'].map(name => readFileSync(`node_modules/parakeet.wgsl/${name}`, 'utf8')).join('\n\n')
     this.emitFile({type: 'asset', fileName: 'licenses/parakeet.wgsl.txt', source})
     this.emitFile({type: 'asset', fileName: 'licenses/mediabunny.txt', source: `Mediabunny, unchanged, from https://github.com/Vanilagy/mediabunny\n\n${readFileSync('node_modules/mediabunny/LICENSE', 'utf8')}`})
+    this.emitFile({type: 'asset', fileName: 'licenses/highlight.js.txt', source: `highlight.js, unchanged, from https://github.com/highlightjs/highlight.js\n\n${readFileSync('node_modules/highlight.js/LICENSE', 'utf8')}`})
   },
 }
 
