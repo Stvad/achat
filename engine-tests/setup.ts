@@ -12,7 +12,7 @@ declare module 'vitest' {
 const AS_A_BRIDGES = {room_prejoin_state: {additional_event_types: ['m.bridge']}}
 
 export default async (project: TestProject) => {
-  const [{url, socket, stop}, bundles] = await Promise.all([startHomeserver(AS_A_BRIDGES), makeBundles()])
+  const [{url, socket, stop}, bundles] = await Promise.all([startHomeserver(AS_A_BRIDGES, {hasFile: true}), makeBundles()])
   project.provide('homeserver', url)
   project.provide('socket', socket)
   project.provide('bundles', bundles)

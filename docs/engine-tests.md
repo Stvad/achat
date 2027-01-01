@@ -23,6 +23,7 @@
 - The first notification of a new message comes some 6 seconds late without `unlock()`: the engine has no key for what Bob wrote before, and first tries to read that.
 - Wait with `soon` for whatever comes by itself.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
+- Requests reach the homeserver through a file, not over the network (`watched.ts`), and any other server is refused at once.
 - A test that fails lists what happened in it, by seconds: each request, and what each sync brought.
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.

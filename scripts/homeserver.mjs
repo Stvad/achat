@@ -72,11 +72,11 @@ const SOCKET = 'server.sock'
 const MEDIA = 'media'
 const unlimited = {per_second: 1000, burst_count: 1000}
 const RESOURCES = [{names: ['client', 'media']}]
-const settings = (port, dir) => ({
+const settings = (port, socket) => ({
   server_name: 'localhost',
   listeners: [
     {port, type: 'http', bind_addresses: ['127.0.0.1'], resources: RESOURCES},
-    {path: join(dir, SOCKET), type: 'http', resources: RESOURCES},
+    ...(socket ? [{path: socket, type: 'http', resources: RESOURCES}] : []),
   ],
   database: {name: 'sqlite3', args: {database: DATABASE}},
   media_store_path: MEDIA,
@@ -125,15 +125,17 @@ ${code}`, ...args], {cwd: dir, stdio: 'pipe'})
 
 const CONFIG = 'homeserver.yaml'
 
-/** `socket` is a file that leads to the same server as `url`. There, a request has to say itself whom it's from, as from a proxy (`X-Forwarded-For`). `more` is added to its settings. `from` is a folder that `save` made: it begins with a copy of what's in there. */
-export const startHomeserver = async (more = {}, {from} = {}) => {
+/** `more` is added to its settings. `from` is a folder that `save` made: it begins with a copy of what's in there.
+ *  With `hasFile`, `socket` is a file that leads to the same server as `url`. There, a request has to say itself whom it's from, as from a proxy (`X-Forwarded-For`). */
+export const startHomeserver = async (more = {}, {from, hasFile = false} = {}) => {
   install()
   const dir = mkdtempSync(join(tmpdir(), 'achat-synapse-'))
   const port = await freePort()
+  const socket = hasFile ? join(dir, SOCKET) : null
   if (from) cpSync(from, dir, {recursive: true})
   const before = from && {signing_key: JSON.parse(readFileSync(join(from, CONFIG), 'utf8')).signing_key}
   // JSON is YAML too.
-  writeFileSync(join(dir, CONFIG), JSON.stringify({...settings(port, dir), ...before, ...more}))
+  writeFileSync(join(dir, CONFIG), JSON.stringify({...settings(port, socket), ...before, ...more}))
   writeFileSync(join(dir, 'log.yaml'), JSON.stringify(LOG))
   const server = runInFolder(join(process.cwd(), VENV, 'bin/python'), dir, 'from synapse.app.homeserver import main; main()', ['--config-path', CONFIG])
   let log = ''
@@ -154,7 +156,7 @@ export const startHomeserver = async (more = {}, {from} = {}) => {
   let ended = false
   server.once('exit', () => { ended = true })
   for (const deadline = Date.now() + 60_000; Date.now() < deadline && !ended;) {
-    if (await isReady()) return {url, socket: join(dir, SOCKET), stop, save}
+    if (await isReady()) return {url, socket, stop, save}
     await new Promise(resolve => setTimeout(resolve, 100))
   }
   stop()
