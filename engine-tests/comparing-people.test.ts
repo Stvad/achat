@@ -6,7 +6,7 @@ import {expect, it} from 'vitest'
 import {replaceIdentity} from './accounts.ts'
 import {type Achat, deviceOf, pause, people, soon} from './achat.ts'
 import {bothSayTheyMatch, DONE, emojiIn, hasKeysOf, nowOf, requestsTo, seesEmojiOf, takeUp, untilIt, untilTheySeeTheSame} from './comparing.ts'
-import {deafen} from './network.ts'
+import {deafen, isSend} from './network.ts'
 import {device, encryption, until, verify} from './shared.ts'
 
 const aliceWithKeys = async () => {
@@ -28,11 +28,16 @@ const directChat = async (alice: MatrixClient, bob: MatrixClient) => {
 const timesIn = (client: MatrixClient, roomId: string, body: string) => client.getRoom(roomId)!.getLiveTimeline().getEvents().filter(event => event.getContent().body === body).length
 
 it('verifies nobody without the account’s own keys', async () => {
-  const {bob, open} = await people()
+  const {bob, open, phone} = await people()
   const {verifyPerson} = (await open()).chat
+  const sent: string[] = []
+  phone.network.between = (request, send) => {
+    if (isSend(request) || /\/(createRoom|invite)$/.test(request.url)) sent.push(request.url)
+    return send(request)
+  }
   await soon(() => expect(verifyPerson.canVerify()).toBe(false))
   await expect(verifyPerson.start(bob.getUserId()!)).rejects.toThrow('doesn’t have your account’s keys')
-  expect(bob.getRooms()).toHaveLength(1)
+  expect(sent, 'Bob hears nothing of it').toEqual([])
 })
 
 it('verifies each other in a chat of the two, once both have said that the emoji match', async () => {
@@ -51,6 +56,29 @@ it('verifies each other in a chat of the two, once both have said that the emoji
   expect(await trust()).toBe('verified')
   const trusts = (client: MatrixClient, id: string) => soon(async () => expect((await client.getCrypto()!.getUserVerificationStatus(id)).isCrossSigningVerified()).toBe(true))
   await Promise.all([trusts(bob, aliceId), trusts(alice, bobId)])
+})
+
+it('goes on when the other one accepts before the server has said that it has the question', async () => {
+  const {alice, bob, achat: {chat: {verifyPerson}}, bobId, phone, trust} = await aliceWithKeys()
+  const asked = requestsTo(bob)
+  const room = await directChat(alice, bob)
+  const isSaid = Promise.withResolvers<void>()
+  phone.network.between = async (request, send) => {
+    const answer = await send(request)
+    if (isSend(request) && decodeURIComponent(request.url).includes(room)) await isSaid.promise
+    return answer
+  }
+  const starting = verifyPerson.start(bobId)
+  const question = await asked.nth(0)
+  await question.accept()
+  await pause(1000) // in which achat could hear of that
+  isSaid.resolve()
+  await starting
+  const his = await emojiIn(question)
+  await seesEmojiOf(verifyPerson, his)
+  await Promise.all([verifyPerson.match(), his.confirm()])
+  await untilIt(verifyPerson, DONE)
+  expect(await trust()).toBe('verified')
 })
 
 it('says that a chat is with somebody verified only while nobody else is in it, also after starting again', async () => {
