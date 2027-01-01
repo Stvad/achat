@@ -84,9 +84,9 @@ it('runs each task of a part, builds first for those that need it, and fails if 
     const needsBuild = tasks.some(([name]) => name === 'test:push')
     expect(check(part ? ['--part', part] : [])).toEqual({status: 0, says: 'check: PASS', calls: [...asked(tasks), ...(needsBuild ? ['run build'] : [])].sort()})
   }
-  expect(check(['--part', '3/3'], 'test')).toMatchObject({status: 1, says: 'check: FAIL (test)'})
-  expect(check(['--part', '1/3'], 'build')).toMatchObject({status: 1, says: 'check: FAIL (build)'})
-  expect(check(['--part', '4/3']).status).toBe(1)
+  expect(check(['--part', '6/6'], 'test')).toMatchObject({status: 1, says: 'check: FAIL (test)'})
+  expect(check(['--part', '4/6'], 'build')).toMatchObject({status: 1, says: 'check: FAIL (build)'})
+  expect(check(['--part', '7/6']).status).toBe(1)
 })
 
 it('gives the small machines only what they can finish: GitHub ends their jobs after 15 minutes, whatever limit stands there', () => {
@@ -129,14 +129,12 @@ it('gives pull requests and drafts sixteen machines at most, in turns, and never
   const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
     return runs.flatMap(run => machinesOf(job).map((matrix, i) =>
-      new Function('github', 'matrix', 'strategy', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}').replace('strategy.job-index', "strategy['job-index']")}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, {'job-index': i}, (text, end) => String(text).endsWith(end))))
+      new Function('github', 'matrix', 'strategy', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}').replace('strategy.job-index', "strategy['job-index']")}\``)({event_name, run_id: run}, matrix, {'job-index': i})))
   })
   const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), [jobCalled('fast'), jobCalled('browser')]]
-  expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(13) // its own don't wait for each other
+  expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(16) // its own don't wait for each other
   expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(16)
-  // Two in a row do without the browsers at the same time, as drafts are.
-  for (const run of runs) expect(new Set(groupsIn('pull_request', [run, run + 1], draftJobs)).size, `runs ${run} and ${run + 1}`).toBe(6)
-  for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(13 * runs.length)
+  for (const event of ['push', 'workflow_dispatch']) expect(new Set(groupsIn(event, runs, checking)).size).toBe(16 * runs.length)
 })
 
 it('checks a draft with the same commands, only without browsers, and never as a check that counts', () => {

@@ -29,7 +29,7 @@
 - The first notification of a new message comes some 6 seconds late without `unlock()`: the engine has no key for what Bob wrote before, and first tries to read that.
 - Wait with `soon` for whatever comes by itself, and with `untilItHears()` before somebody adds a device that achat has to learn of.
 - What the engine tells depends on what's open: `chat.messages(room)` opens a room, as its screen does.
-- A new or changed one has to hold up in a crowd. In its pull request, GitHub runs its file again and again on three machines, ten at a time, for about a minute each. Here that's `pnpm test:engine:again origin/main`, for what's committed. When one fails now and then, find out why: the list of what happened is in the log.
+- A new or changed one has to hold up in a crowd. In its pull request, GitHub runs its file again and again on six machines, ten at a time, for about a minute each. Here that's `pnpm test:engine:again origin/main`, for what's committed. When one fails now and then, find out why: the list of what happened is in the log.
 - A test that fails lists what happened in it, by seconds: each request, also one that's held back, what each sync brought, and what achat asked the engine about messages and was told.
 
 `world.ts` makes the page's part and the worker one script each, as they are, and gives each a small world with what a browser would: storage, locks, timers, network, uploads (`uploading.ts`). `world.test.ts` checks that this is as strict as a browser where tests rely on it.
