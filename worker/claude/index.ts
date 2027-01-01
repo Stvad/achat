@@ -181,7 +181,7 @@ export const extensionHandedIn = async (env: ClaudeEnv, request: Request): Promi
   if (!key || !isHash(hash) || !request.body || !Number.isSafeInteger(size) || size < 1 || size > MOST_IN_FILE) return {status: 400}
   try {
     const body = await handIn(desk, key, request.body, size, hash)
-    return body ? {status: 200, body} : {status: 401}
+    return body === 'enough' ? {status: 429} : body ? {status: 200, body} : {status: 401}
   } catch (error) {
     console.error('Claude couldn’t hand on an extension', error)
     return {status: error instanceof TooLarge ? 413 : 502}

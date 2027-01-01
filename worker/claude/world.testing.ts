@@ -158,6 +158,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     /** The homeserver can't say which edits a message has. */
     failsRelations: false,
     failsPosts: false,
+    whileUploading: null as (() => Promise<unknown>) | null,
     /** Or none as large as what comes. */
     takesNoFile: false,
     pushRules: {override: [], underride: []} as Record<string, Record<string, unknown>[]>,
@@ -276,7 +277,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     const [, address] = /^client\/v1\/media\/download\/(.+)$/.exec(path) ?? []
     if (address) return address in world.media ? new Response(world.media[address], {headers: {'content-type': 'text/html'}}) : json({errcode: 'M_NOT_FOUND'}, 404)
     if (path.endsWith('/upload') && world.takesNoFile) return json({errcode: 'M_TOO_LARGE'}, 413)
-    if (path.endsWith('/upload') && init.body instanceof ReadableStream) return new Response(init.body).bytes().then(file => {
+    if (path.endsWith('/upload') && init.body instanceof ReadableStream) return new Response(init.body).bytes().then(async file => {
+      await world.whileUploading?.()
       const address = `x/file${Object.keys(world.media).length}`
       world.media[address] = file
       return json({content_uri: `mxc://${address}`})

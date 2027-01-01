@@ -189,14 +189,18 @@ export const extension = async (desk: Desk, {key, extension: id}: Record<string,
   return file && {file, hash: found!.hash!}
 }
 
+/** Of one session. Each can be large, and the homeserver keeps it. */
+const MOST_HANDED_IN = 20
 /** An extension that a session hands in, for its last words. It goes on to the homeserver as it arrives, and nothing of it stays here. Gives the number by which
- *  they bring it. Null if the key is wrong or too old, or the session was told to stop. */
-export const handIn = async (desk: Desk, key: string, code: ReadableStream<Uint8Array>, size: number, hash: string): Promise<{id: number} | null> => {
+ *  they bring it. Null if the key is wrong or too old, or the session was told to stop, also meanwhile. */
+export const handIn = async (desk: Desk, key: string, code: ReadableStream<Uint8Array>, size: number, hash: string): Promise<{id: number} | 'enough' | null> => {
   const run = await runOf(desk, key)
   if (!run || run.stop_at !== null) return null
+  if (await desk.runs.handedIn(run) >= MOST_HANDED_IN) return 'enough'
   await desk.runs.heard(run, desk.now) // it can't say anything else meanwhile
   const url = await desk.matrix.upload(code, 'application/octet-stream', size)
-  return {id: await desk.runs.addHandedIn(run, {url, hash})}
+  const now = await runOf(desk, key) // that can take minutes
+  return now && now.stop_at === null ? {id: await desk.runs.addHandedIn(run, {url, hash})} : null
 }
 
 /** Whether somebody would go on waiting for a session that leaves: it hasn't said its last words on what it had to do. What came of a change that's

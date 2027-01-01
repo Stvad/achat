@@ -55,6 +55,21 @@ describe('an extension that a session answers with', () => {
     expect([refused, world.media]).toEqual([[401, 400, 400, 400, 400, 401], {}])
   })
 
+  it('isn’t posted if somebody says stop while it’s uploaded', async () => {
+    const thread = await begin()
+    world.whileUploading = () => world.write(OWNER, 'stop', inThread(thread))
+    expect(await world.handIn(CODE)).toBe(401)
+    expect(world.rows('SELECT * FROM claude_pictures')).toEqual([])
+  })
+
+  it('is one of twenty at most that a session hands in', async () => {
+    await begin()
+    const all = []
+    for (let i = 0; i < 21; i++) all.push(typeof await world.handIn(`${CODE}${i}`))
+    await say(await world.handIn(CODE))
+    expect([all.filter(each => each === 'object').length, await world.handIn(CODE)]).toEqual([20, 429])
+  })
+
   it('isn’t made up by what a session says: then only its words are posted, and that it’s missing', async () => {
     await begin()
     const good = await world.handIn(CODE) as {id: number}
@@ -137,7 +152,7 @@ describe('an extension that somebody sends', () => {
   it('goes to the session by its number, and counts as somebody else’s words', async () => {
     world.media['x/cake'] = new TextEncoder().encode(CODE)
     await world.write(OWNER, WORDS, file())
-    expect(world.briefs[0]).toMatchObject({request: WORDS, extensions: [1]})
+    expect(world.briefs[0]).toMatchObject({request: `(an extension, as a file: number 1)\n${WORDS}`, extensions: [1]})
     expect(world.briefs[0]).not.toHaveProperty('pictures')
     expect(world.last().body).not.toContain('can’t open')
     expect(becauseOf()).toContain('somebody else’s words')
@@ -147,7 +162,7 @@ describe('an extension that somebody sends', () => {
   it('reaches a session at work too, with words that say so', async () => {
     const thread = await begin()
     await world.write(OWNER, 'take this one', {...file(), ...inThread(thread)})
-    expect(await world.session()).toMatchObject({follow_ups: [{text: 'take this one\n(an extension, as a file: number 1)', extensions: [1]}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: '(an extension, as a file: number 1)\ntake this one', extensions: [1]}]})
     expect(becauseOf()).toContain('somebody else’s words')
   })
 
@@ -176,12 +191,40 @@ describe('an extension that somebody sends', () => {
     const thread = world.put(FRIEND, file({body: 'Mine is nicer', url: 'mxc://x/theirs'}))
     await world.write(OWNER, '@Claude candles on it', {...file(), ...inThread(thread)})
     const [brief] = world.briefs as {extensions: number[]; refers_to: string[]}[]
-    const theirs = Number(/number (\d+)\)$/.exec(brief.refers_to.join())![1])
-    expect(brief.refers_to).toEqual([`(by somebody else) Mine is nicer\n(an extension, as a file: number ${theirs})`])
+    const theirs = Number(/number (\d+)\)/.exec(brief.refers_to.join())![1])
+    expect(brief.refers_to).toEqual([`(by somebody else) (an extension, as a file: number ${theirs})\nMine is nicer`])
     expect([brief.extensions.length, brief.extensions.includes(theirs)]).toEqual([2, true])
     const answered = world.put(FRIEND, {...file({body: 'Or this', url: 'mxc://x/other'}), ...inThread(thread)})
     await world.write(OWNER, 'and this?', {'m.relates_to': {...inThread(thread)['m.relates_to'], is_falling_back: false, 'm.in_reply_to': {event_id: answered}}})
-    expect(await world.session()).toMatchObject({follow_ups: [{text: 'and this?', refers_to: [expect.stringMatching(/Or this\n\(an extension, as a file: number \d+\)$/)]}]})
+    expect(await world.session()).toMatchObject({follow_ups: [{text: 'and this?', refers_to: [expect.stringMatching(/^\(by somebody else\) \(an extension, as a file: number \d+\)\nOr this$/)]}]})
+  })
+
+  const numberIn = (text: string) => Number(/^(?:\(by somebody else\) )?\(an extension, as a file: number (\d+)\)/.exec(text)?.[1])
+
+  it('can be told from a friend’s in each later request, too, where only what the person wrote is still there', async () => {
+    const thread = world.put(FRIEND, file({body: 'Mine is nicer', url: 'mxc://x/theirs'}))
+    await world.write(OWNER, '@Claude candles on it', {...file(), ...inThread(thread)})
+    const mine = numberIn(world.briefs[0].request as string)
+    await world.session({state: 'leaving'})
+    await world.write(OWNER, '@Claude and a cherry', inThread(thread))
+    const [earlier] = world.briefs[1].earlier_requests_in_this_thread as {request: string; extensions: number[]}[]
+    expect([earlier.extensions.length, numberIn(earlier.request)]).toEqual([2, mine])
+  })
+
+  it('has its number also where a long text loses its end', async () => {
+    const thread = world.put(FRIEND, file({body: '<'.repeat(12_000), url: 'mxc://x/theirs'}))
+    await world.write(OWNER, '@Claude candles on it', inThread(thread))
+    const [text] = world.briefs[0].refers_to as string[]
+    expect([text.length < 12_000, [numberIn(text)]]).toEqual([true, world.briefs[0].extensions])
+  })
+
+  it('has its number also in a message that apps may show in different ways', async () => {
+    const other = world.put(FRIEND, file({body: 'Mine', url: 'mxc://x/theirs', format: 'org.matrix.custom.html', formatted_body: '<span data-mx-spoiler>Mine</span>'}))
+    await world.write(OWNER, `@Claude something like https://matrix.to/#/!room:x/${other}`, file())
+    const [text] = world.briefs[0].refers_to as string[]
+    expect(text).toContain('apps may show in different ways')
+    expect(numberIn(text)).toBeGreaterThan(0)
+    expect(numberIn(text)).not.toBe(numberIn(world.briefs[0].request as string))
   })
 
   it('counts as somebody else’s words also if it was sent without a word right before another file, and then for the next request, too', async () => {

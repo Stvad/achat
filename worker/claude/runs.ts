@@ -288,6 +288,9 @@ export const connectRuns = (db: Database) => {
       return numbersOf(eventId)
     },
     numbersOf,
+    /** How many a session has handed in. */
+    handedIn: async ({id}: Run): Promise<number> =>
+      (await first<{count: number}>(`SELECT count(*) AS count FROM claude_pictures WHERE event_id = ${HANDED_IN('?1')} OR event_id LIKE 'said ' || ?1 || ' %'`, id))!.count,
     /** What a session hands in, until its words bring it. Gives its number. */
     addHandedIn: async ({id, thread_id: thread}: Run, {url, hash}: Passed): Promise<number> =>
       (await first<{id: number}>(`INSERT INTO claude_pictures (thread_id, event_id, url, hash) VALUES (?, ${HANDED_IN('?')}, ?, ?) RETURNING id`, thread, id, url, hash))!.id,

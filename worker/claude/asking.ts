@@ -115,21 +115,27 @@ const ifThere = (error: unknown) => {
   if (error instanceof Refusal) return null // somebody can link to anything
   throw error
 }
-/** What a message says, and the addresses of the extensions that it has as files. */
+/** What a message says, and the addresses of the extensions that it has as files. `mark` says whose words these are. */
 interface Told {
+  mark?: string
   text: string
   brings: readonly string[]
+  /** Apps may show it in different ways. */
+  isUnclear?: boolean
 }
-const worded = (told: readonly Told[], numbers: ReadonlyMap<string, number>): string[] =>
-  told.map(({text, brings}) => inLines(text, codeIn(brings.flatMap(url => numbers.get(url) ?? [])))).filter(Boolean)
+/** The numbers of its files come before its words: a long text loses its end on the way. */
+const worded = (told: readonly Told[], numbers: ReadonlyMap<string, number>): string[] => told.map(({mark = '', text, brings}) => {
+  const all = inLines(codeIn(brings.flatMap(url => numbers.get(url) ?? [])), text)
+  return all && mark + all
+}).filter(Boolean)
 const extensionsOf = (messages: readonly MatrixEvent[]) => messages.flatMap(({content}) => extensionOf(content)?.url ?? [])
 /** Of the texts of all that one links to, only as much as of one message: the session gets only so much in all. */
 const withinOne = (told: Told[]): Told[] => {
   let left = MOST_READ
-  return told.map(({text, brings}) => {
+  return told.map(({text, ...rest}) => {
     const beginning = beginningOf(text, left)
     left -= [...beginning].length
-    return {text: beginning.length < text.length ? `${beginning}…` : text, brings}
+    return {text: beginning.length < text.length ? `${beginning}…` : text, ...rest}
   })
 }
 
@@ -143,16 +149,16 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
     .map(found => found.filter(other => other !== null).filter(isShown))
   const messages = [...linked, ...answered]
   // Claude's own say the same in both versions, the addresses of links included.
-  const textIn = (message: MatrixEvent): Told | null => {
+  const textIn = (message: MatrixEvent): Told => {
     const {type, sender, content} = message
     if (type !== 'm.room.message') return {text: '', brings: []}
     const text = sender === settings.claude ? ownTextOf(content) : seenText(content, settings.claude)
     // Whoever asks can point at anything, and must not pass for having said it.
-    const [mark, brings] = [[...unmarked, settings.claude].includes(sender) ? '' : BY_ANOTHER, extensionsOf([message])]
-    return text === null ? null : {text: text || brings.length ? (mark + markSpoken(message, text)).trimEnd() : '', brings}
+    const mark = [...unmarked, settings.claude].includes(sender) ? '' : BY_ANOTHER
+    return {mark, text: text === null ? UNSURE : text && markSpoken(message, text), brings: extensionsOf([message]), isUnclear: text === null}
   }
-  const answeredTexts = answered.map(textIn).filter(text => text !== null)
-  const texts = [...withinOne(linked.map(message => textIn(message) ?? {text: UNSURE, brings: []})), ...answeredTexts]
+  const answeredTexts = answered.map(textIn)
+  const texts = [...withinOne(linked.map(textIn)), ...answeredTexts]
   // Claude's own messages quote pull requests, so what came into the thread they're in counts as well. And
   // about one that nobody asked for here, there's no telling whose words are in it.
   const own = messages.filter(({sender}) => sender === settings.claude)
@@ -170,7 +176,7 @@ const read = async ({matrix, runs, settings}: Desk, event: MatrixEvent, thread: 
   const bringsLink = byPeople.some(({content}) => hasLink(content, settings.claude)) || before.some(({look_because: because}) => because === A_LINK)
   const bringsPicture = pictures.length > 0 || before.some(({look_because: because}) => because === A_PICTURE)
   return {
-    texts, isClear: answeredTexts.length === answered.length, passed: [...pictures.map(url => ({url, hash: null})), ...extensions], said: picturesIn(pictures.length), brings: extensionsOf([...others, event]), note, missing,
+    texts, isClear: !answeredTexts.some(({isUnclear}) => isUnclear), passed: [...pictures.map(url => ({url, hash: null})), ...extensions], said: picturesIn(pictures.length), brings: extensionsOf([...others, event]), note, missing,
     lookBecause: bringsOthersWords ? OTHERS_WORDS : bringsLink ? A_LINK : bringsPicture ? A_PICTURE : missing ? NOT_ALL : null,
   }
 }
@@ -361,11 +367,11 @@ export const ask = async (desk: Desk, event: MatrixEvent, asked: Request): Promi
 
   // Before claiming, because a failure after that can't be tried again: a session may have started.
   const together = question ? await withOthers(desk, event, {...request, addressed: true}) : {request, others}
-  const {texts, isClear, passed, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
+  const {texts, isClear, passed, brings, lookBecause, note, missing} = await read(desk, event, thread, together.request.refersTo, together.others)
   if (text === null || !isClear) return refuse(UNCLEAR)
   const numbers = await runs.addFiles(thread, event.id, passed)
   const claimed = await runs.claim({
-    event_id: event.id, thread_id: thread, asker: event.sender, request: inLines(markSpoken(event, text), missing), asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
+    event_id: event.id, thread_id: thread, asker: event.sender, request: worded([{text: inLines(markSpoken(event, text), missing), brings}], numbers)[0] ?? '', asked_at: event.sentAt, look_because: owner ? lookBecause : OTHERS_WORDS,
   }, question, settings.dailyLimit, now)
   if (!claimed) {
     if (await runs.byEvent(event.id)) return // the same message, a moment ago

@@ -186,7 +186,7 @@ const startOf = code => {
 }
 /** Our Worker won't take it however often it's tried. */
 class Refused extends Error {}
-const WHY = {401: 'this session may not say anything in the chat any more', 413: 'the chat’s server takes no file that large'}
+const WHY = {401: 'this session may not say anything in the chat any more', 413: 'the chat’s server takes no file that large', 429: 'this session has handed over as many as it may'}
 /** Sent from the file, and the key from the input, where no other program sees it. */
 const handIn = (key, code) => {
   const headers = {'content-type': 'text/javascript', expect: '', 'achat-size': code.length, 'achat-hash': createHash('sha256').update(code).digest('hex')}
