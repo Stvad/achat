@@ -30,7 +30,7 @@ export const soon = async <T>(check: () => T | Promise<T>): Promise<T> => {
   const timer = setTimeout(() => over.reject(why), PATIENCE_MS)
   try {
     for (let wait = 10; ; wait = Math.min(100, wait * 1.5)) {
-      const looked = await Promise.race([Promise.try(check).then(value => ({value}), (error: unknown) => ({error})), over.promise, crashed.promise])
+      const looked = await Promise.race([(async () => ({value: await check()}))().catch((error: unknown) => ({error})), over.promise, crashed.promise])
       if ('value' in looked) return looked.value
       why = looked.error
       await Promise.race([pause(wait), over.promise, crashed.promise])
