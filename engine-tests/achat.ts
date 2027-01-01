@@ -20,6 +20,9 @@ afterEach(() => {
 /** Waits for what comes by itself, once the server and the engine are through with it. */
 export const soon = <T>(check: () => T | Promise<T>): Promise<T> => Promise.race([vi.waitFor(check, {timeout: 30_000, interval: 20}), crashed.promise])
 
+/** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
+export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
+
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
   const [homeserver, bundles] = [inject('homeserver'), inject('bundles')]
@@ -48,7 +51,7 @@ export const deviceOf = (user: string) => {
       })
     }
     return {
-      me, engine, chat, recovery: achat.recovery, page: {achat, run}, skip, untilServerKnowsIt,
+      me, engine, chat, recovery: achat.recovery, page: {achat, run}, skip, untilServerKnowsIt, untilItHears: phone.untilItHears,
       unlockWith: async (key: string) => {
         await untilServerKnowsIt()
         return achat.recovery.unlockWithRecoveryKey(me, key)
@@ -67,19 +70,24 @@ export const deviceOf = (user: string) => {
   }
   return {phone, open}
 }
-
 /** achat, open on somebody's device. */
 export type Started = Awaited<ReturnType<ReturnType<typeof deviceOf>['open']>>
-/** Only what the first one sends after that is encrypted for the device of the second. */
+/** Only what the first one sends after that is encrypted for the device of the second. Open that one after `untilItHears` of the first. */
 export const untilItKnows = async ({engine}: Started, other: Started) => {
   const {user_id, device_id} = other.me.session
   await other.untilServerKnowsIt()
   await soon(async () => expect((await engine.rpc.encryption.userSecurity({user_id})).devices.map(device => device.device_id)).toContain(device_id))
 }
 
+/** Opens the room, and waits until it says that. */
+export const reads = async ({chat, untilItHas}: Pick<Started, 'chat' | 'untilItHas'>, roomId: string, text: string) => {
+  await untilItHas(roomId)
+  await soon(() => expect(chat.messages(roomId).map(({body}) => body)).toContain(text))
+}
+
 let tests = 0
 /** A name that nobody else on the server has. */
-const newName = () => `${process.pid}-${++tests}`
+export const newName = () => `${process.pid}-${++tests}`
 /** As in the browser scenarios: Alice with another device, Bob, and their encrypted room "Secret plans", where he has written "written before achat existed". */
 export const people = async () => {
   const homeserver = inject('homeserver')

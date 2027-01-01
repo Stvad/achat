@@ -1,0 +1,123 @@
+// A recovery key whose making stopped in the middle must not be a dead end.
+import {expect, it} from 'vitest'
+import {isUpload, keysOf, newAccount, newcomer, stateOf, untilOffered} from './accounts.ts'
+import {soon} from './achat.ts'
+import {deafen} from './network.ts'
+import {PASSWORD} from './shared.ts'
+
+it.each(['the server fails', 'the system ends achat'])('goes on with the same identity when %s after that was made', async how => {
+  const {phone, open, achat} = await newAccount()
+  const isStuck = Promise.withResolvers<void>()
+  phone.network.between = async (request, send) => {
+    if (request.method !== 'POST' || !/\/room_keys\/version$/.test(request.url)) return send(request)
+    isStuck.resolve()
+    return how === 'the server fails' ? Response.json({}, {status: 500}) : new Promise(() => {})
+  }
+  const making = achat.recovery.createRecoveryKey(achat.me)
+  let again = achat
+  if (how === 'the server fails') await expect(making).rejects.toThrow()
+  else {
+    await isStuck.promise
+    achat.cutOff()
+    again = await open()
+  }
+  phone.network.between = null
+  const {identity, backup} = await keysOf(again)
+  expect([identity, backup]).toEqual([expect.any(String), undefined])
+  const state = stateOf(again)
+  await soon(() => expect(state()).toBe('unfinished'))
+  await again.recovery.confirmKeySaved(again.me, await again.recovery.createRecoveryKey(again.me))
+  expect(await keysOf(again)).toEqual({identity, backup: expect.any(String), recoveryKey: expect.any(String)})
+  await soon(() => expect(state()).toBe('ready'))
+})
+
+it.each([['which it hasn’t heard', 'ready', 'replaceRecoveryKey'], ['which it learns at its next start', 'unfinished', 'createRecoveryKey']] as const)(
+  'makes a backup again after another app turned it off and so deleted it, %s', async (_, expected, act) => {
+    const {phone, open, element: openElement, achat: first} = await newAccount()
+    let achat = first
+    await achat.recovery.confirmKeySaved(achat.me, await achat.recovery.createRecoveryKey(achat.me))
+    const {identity} = await keysOf(achat)
+    const element = await openElement()
+    if (expected === 'ready') deafen(phone)
+    else await achat.stop()
+    await element.getCrypto()!.disableKeyStorage()
+    if (expected !== 'ready') achat = await open()
+    expect(await keysOf(achat)).toEqual({identity, backup: undefined, recoveryKey: undefined})
+    const state = stateOf(achat)
+    await soon(() => expect(state()).toBe(expected))
+    await achat.recovery.confirmKeySaved(achat.me, await achat.recovery[act](achat.me)) // what the screen offers then
+    expect(await keysOf(achat)).toEqual({identity, backup: expect.any(String), recoveryKey: expect.any(String)})
+  })
+
+it('gets out of a set-up that nobody has the keys of, because the server took them and its answer got lost, by starting over', async () => {
+  const {phone, device, element, achat, state} = await newAccount()
+  const {recovery, me} = achat
+  phone.network.between = async (request, send) => {
+    const answer = await send(request)
+    if (isUpload(request)) throw new TypeError('Failed to fetch')
+    return answer
+  }
+  await expect(recovery.createRecoveryKey(me)).rejects.toThrow()
+  await soon(() => expect(state()).toBe('stranded'))
+  phone.network.between = null
+  const orphan = await keysOf(achat)
+  expect(orphan.identity).toBeDefined()
+  expect(await recovery.startOver(me)).toEqual({step: 'password'})
+  await expect(recovery.finishStartingOver(me, 'wrong')).rejects.toThrow('That password isn’t right')
+  expect(await keysOf(achat)).toEqual(orphan)
+  // The engine asks for the account's keys because of a new device, and hears the answer, which still has the old ones, once it has made new ones.
+  const [isHeld, newKeysMade] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  phone.network.between = async (request, send) => {
+    if (request.url.endsWith('/keys/signatures/upload')) newKeysMade.resolve()
+    const answer = await send(request)
+    if (request.url.endsWith('/keys/query')) {
+      isHeld.resolve()
+      await newKeysMade.promise
+    }
+    return answer
+  }
+  await element()
+  await isHeld.promise
+  const key = await recovery.finishStartingOver(me, PASSWORD)
+  phone.network.between = null
+  await recovery.confirmKeySaved(me, key)
+  expect((await keysOf(achat)).identity).not.toBe(orphan.identity)
+  const fresh = await device().open()
+  expect(await fresh.unlockWith(key)).toBe('opened')
+})
+
+// The server can accept both, and the last one counts. What the devices store after that gets into each other's way, so that sometimes neither key works.
+it('calls a key saved only if it opens the account, when two devices made one at the same moment, and then there’s still a way on', async () => {
+  const hal = await newcomer()
+  const [both, arrived] = [Promise.withResolvers<void>(), new Set<string>()]
+  const pair = await Promise.all([hal.device(), hal.device()].map(async ({phone, open}, i) => {
+    const achat = await open()
+    await untilOffered(achat)
+    phone.network.between = async (request, send) => {
+      if (isUpload(request)) {
+        if (arrived.add(`${i}`).size === 2) both.resolve()
+        await both.promise
+      }
+      return send(request)
+    }
+    return achat
+  }))
+  const made = await Promise.all(pair.map(async ({recovery, me}) => {
+    const key = await recovery.createRecoveryKey(me).catch(() => null)
+    return {key, isSaved: false}
+  }))
+  for (const [i, one] of made.entries()) if (one.key) one.isSaved = await pair[i]!.recovery.confirmKeySaved(pair[i]!.me, one.key).then(() => true, () => false)
+  expect(arrived.size, 'or this tests nothing').toBe(2)
+  const {unlockWith} = await hal.device().open()
+  const saved = made.filter(({isSaved}) => isSaved)
+  expect(saved.length).toBeLessThan(2)
+  for (const {key} of saved) expect(await unlockWith(key!)).toBe('opened')
+  if (saved.length) return
+  const [last] = pair
+  const key = await last!.recovery.createRecoveryKey(last!.me).catch(async () => {
+    const outcome = await last!.recovery.startOver(last!.me)
+    return outcome.step === 'done' ? outcome.recovery_key : last!.recovery.finishStartingOver(last!.me, PASSWORD)
+  })
+  await last!.recovery.confirmKeySaved(last!.me, key)
+  expect(await unlockWith(key)).toBe('opened')
+})

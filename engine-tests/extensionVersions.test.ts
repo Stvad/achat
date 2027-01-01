@@ -12,7 +12,9 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   const {alice, bob, friend, friendsRecoveryKey, newRoom, open} = await people()
   const {id: garden} = await newRoom('Garden club')
   await Promise.all([verify(bob, alice), verify(alice, bob)])
-  const [junes, robins] = await Promise.all([open(), deviceOf(friend).open()])
+  const junes = await open()
+  await junes.untilItHears()
+  const robins = await deviceOf(friend).open()
   await Promise.all([junes.unlock(), robins.unlockWith(friendsRecoveryKey)])
   const [june, robin] = [extend(junes), extend(robins)]
   await june.enter(garden)
