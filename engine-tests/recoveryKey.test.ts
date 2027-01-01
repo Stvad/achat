@@ -4,7 +4,7 @@ import {decodeRecoveryKey} from '../src/engine/recoveryKey.ts'
 import {approved, isUpload, keysOf, newAccount, newcomer} from './accounts.ts'
 import {people, type Phone, reads, soon, type Started} from './achat.ts'
 import {answerOf} from './databases.ts'
-import {encryption, seesAsVerified, untilHeard} from './shared.ts'
+import {accountData, encryption, seesAsVerified, untilHeard} from './shared.ts'
 import {withholdAccountDataKey} from './storage.ts'
 
 const DOESNT_FIT = 'doesn’t match this account'
@@ -118,42 +118,77 @@ it('makes another key for the same account, which opens all that the old one did
   await reads(laptop, roomId, 'written before achat existed')
 })
 
-it('keeps the reminders when it can’t read their key just while it makes a recovery key, which isn’t called saved then, and the next one opens them', async () => {
-  const {roomId, open, another} = await people()
+const KEPT = ['written before achat existed']
+/** The recovery keys, by id, that open the engine's own key. */
+const openers = async (user: Parameters<typeof accountData>[0]) => Object.keys((await accountData(user, 'dev.zirco.msc4483.account_data.key') as {encrypted: object}).encrypted)
+/** A phone with a reminder, which couldn't read the key of its reminders just while it made a recovery key. So that one doesn't open them. */
+const withIncompleteKey = async () => {
+  const {alice, roomId, phone, open, another} = await people()
   const achat = await open()
   await achat.unlock()
-  await reads(achat, roomId, 'written before achat existed')
-  await remindOf(achat, roomId, 'written before achat existed')
-  const {recovery, me, chat} = achat
+  await reads(achat, roomId, KEPT[0]!)
+  await remindOf(achat, roomId, KEPT[0]!)
   const withheld = withholdAccountDataKey()
-  const incomplete = await recovery.replaceRecoveryKey(me)
+  const incomplete = await achat.recovery.replaceRecoveryKey(achat.me)
   expect(withheld.missed()).toBeGreaterThan(0)
+  expect(await openers(alice), 'only the one before').toHaveLength(1)
+  return {alice, phone, open, another, achat, withheld, incomplete}
+}
+
+it('keeps the reminders when it can’t read their key just while it makes a recovery key, which isn’t called saved then, and the next one opens them', async () => {
+  const {another, achat, withheld, incomplete} = await withIncompleteKey()
+  const {recovery, me, chat} = achat
   await expect(chat.reminders.dropUnreadable(), 'not knowing isn’t the same as lost').rejects.toThrow('couldn’t be read just now')
   withheld.end()
   await expect(recovery.confirmKeySaved(me, incomplete)).rejects.toThrow('go back and make another')
   await chat.reminders.dropUnreadable() // as the screen would, if it took the key for saved
-  await soon(() => expect(remindersOf(achat)()).toEqual(['written before achat existed']))
+  await soon(() => expect(remindersOf(achat)()).toEqual(KEPT))
   const key = await recovery.replaceRecoveryKey(me)
   await recovery.confirmKeySaved(me, key)
   await achat.stop()
   const laptop = await another().open()
   expect(await laptop.unlockWith(key)).toBe('opened')
-  await soon(() => expect(remindersOf(laptop)()).toEqual(['written before achat existed']))
+  await soon(() => expect(remindersOf(laptop)()).toEqual(KEPT))
 })
 
-it('shows the reminders again by itself once it can read their key', async () => {
-  const {roomId, open} = await people()
-  const first = await open()
-  await first.unlock()
-  await reads(first, roomId, 'written before achat existed')
-  await remindOf(first, roomId, 'written before achat existed')
+it('makes no second key for reminders on a device where a recovery key is entered that doesn’t open the one there is, and shows them once it does', async () => {
+  const {alice, open, another, achat, withheld, incomplete} = await withIncompleteKey()
+  withheld.end()
+  await achat.stop()
+  const before = await openers(alice)
+  const laptop = await another().open()
+  expect(await laptop.unlockWith(incomplete), 'it opens the messages').toBe('opened')
+  expect(await openers(alice)).toEqual(before)
+  const hasKey = async () => (await laptop.engine.rpc.encryption.status()).account_data_key
+  expect([await hasKey(), remindersOf(laptop)()], 'so Settings still asks for it').toEqual([false, undefined])
+  const phone = await open()
+  expect(await phone.unlockWith(incomplete)).toBe('opened')
+  expect(await openers(alice), 'the phone puts its own there').toHaveLength(2)
+  await soon(() => expect(remindersOf(phone)()).toEqual(KEPT))
+  await laptop.unlockWith(incomplete)
+  await soon(() => expect(remindersOf(laptop)()).toEqual(KEPT))
+})
+
+it('goes on saying that a recovery key isn’t saved when it’s entered here and still doesn’t open the reminders', async () => {
+  const {phone, achat, withheld, incomplete} = await withIncompleteKey()
+  const isNoted = () => phone.localStorage.getItem(UNSAVED) !== null
+  expect(await achat.unlockWith(incomplete)).toBe('opened')
+  expect(isNoted()).toBe(true)
+  withheld.end()
+  expect(await achat.unlockWith(incomplete)).toBe('opened')
+  expect(isNoted(), 'now it does').toBe(false)
+})
+
+it('shows the reminders by itself once it can read their key', async () => {
+  const {achat: first, open, withheld} = await withIncompleteKey()
   await first.stop()
-  const withheld = withholdAccountDataKey()
+  const warned = vi.spyOn(console, 'warn')
   const achat = await open()
   expect(remindersOf(achat)()).toBeUndefined()
-  await soon(() => expect(withheld.missed()).toBeGreaterThan(0))
+  // The list itself has asked, and not only the engine for its status.
+  await soon(() => expect(warned.mock.calls.flat().join()).toContain('dev.achat.reminders couldn’t be read'))
   withheld.end()
-  await soon(() => expect(remindersOf(achat)()).toEqual(['written before achat existed']))
+  await soon(() => expect(remindersOf(achat)()).toEqual(KEPT))
 })
 
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'

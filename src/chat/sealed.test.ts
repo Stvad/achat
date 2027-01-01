@@ -19,9 +19,10 @@ it('says that the key couldn’t be read, and not that it’s missing', async ()
 })
 
 it.each([
-  ['rate_limited', null], ['unavailable', {status: null, errcode: null}], ['unavailable', {status: 502, errcode: null}],
-])('leaves every other error as it is: %s %o', async (code, http) => {
-  const error = new EngineError('account.set_sealed_data', JSON.stringify({code, ...(http && {report: {frames: [], http}})}))
+  ['rate_limited', undefined], ['unavailable', {http: {status: null, errcode: null}}], ['unavailable', {http: {status: 502, errcode: null}}],
+  ['unavailable', {http: null}], // the login couldn't be renewed, for example
+])('leaves every other error as it is: %s %o', async (code, report) => {
+  const error = new EngineError('account.set_sealed_data', JSON.stringify({code, ...(report && {report: {frames: [{message: 'why'}], ...report}})}))
   await expect(save(async () => { throw error })).rejects.toBe(error)
   await expect(askSealed({sealedData: async () => { throw error }} as never, 'dev.achat.list')).rejects.toBe(error)
 })

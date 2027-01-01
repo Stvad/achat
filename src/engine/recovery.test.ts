@@ -497,6 +497,21 @@ it('forgets that a key wasn’t saved once they unlock with one, but not after a
   expect(isKeyUnsaved(ME)).toBe(false)
 })
 
+it.each([['unlocks this device', unlockWithRecoveryKey], ['turns on the backup', turnOnBackup]] as const)('goes on calling a recovery key unsaved that %s and doesn’t open the reminders', async (_, act) => {
+  const account = newAccount()
+  const key = await account.setUpElsewhere()
+  const {me} = account.device()
+  const {data} = me.engine.rpc.account
+  let isThere = false
+  me.engine.rpc.account.data = (async (of: {event_type: string}) => of.event_type === 'dev.zirco.msc4483.account_data.key' && !isThere ? {encrypted: {another: {}}} : data(of)) as typeof data
+  noteUnsavedKey(ME)
+  await act(me, key)
+  expect(isKeyUnsaved(ME)).toBe(true)
+  isThere = true
+  await act(me, key)
+  expect(isKeyUnsaved(ME)).toBe(false)
+})
+
 it('keeps the note about an unsaved key to the person it’s about', () => {
   noteUnsavedKey('@you:x')
   expect(isKeyUnsaved(ME)).toBe(false)

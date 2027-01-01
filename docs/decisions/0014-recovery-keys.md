@@ -55,7 +55,7 @@ Where this device still holds everything, it only makes a new recovery key. Othe
 
 ## Reminders
 
-They are encrypted with a key of the engine's own, which the recovery key opens. A new recovery key opens the same one, and counts as saved only if it does. The engine makes another only if neither the new recovery key nor the device has one. If it can’t read the one on the device just then, it makes none, and that recovery key doesn’t count as saved: achat asks for one more, and the reminders stay. After starting over on a device that couldn't read them, nobody can. Then achat gives up the old list, or it would ask for a recovery key for ever.
+They are encrypted with a key of the engine's own, which the recovery key opens. A new recovery key opens the same one, and counts as saved only if it does. The engine makes another only if neither the new recovery key nor the device has one. If it can’t read the one on the device just then, it makes none, and that recovery key doesn’t count as saved: achat asks for one more, and the reminders stay. Entering a recovery key that doesn’t open the one there is, as after a reset in another app, makes none either. That device then gets it from another one, or from a recovery key made there. After starting over on a device that couldn't read them, nobody can. Then achat gives up the old list, or it would ask for a recovery key for ever.
 
 ## Not done
 
