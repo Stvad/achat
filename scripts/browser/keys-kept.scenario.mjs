@@ -24,7 +24,8 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   await beside.goto(`${app}/icon-192.png`)
   await beside.addScriptTag({url: `${app}/sw/decrypt.js`})
   const wrong = []
-  /** For each time that the engine asked from a position, what it had stored by then. */
+  /** For each time that the engine asked from a position, what it had stored by then. How many there are depends on how quick all is, so
+   *  what's waited for is that it asked where that matters. */
   const checks = []
   let [isBroken, tries] = [false, 0]
   gate.meddle = async ({method, path, body}) => {
@@ -70,9 +71,10 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   isBroken = true
   for (let opened = 0; opened < 2; opened++) {
     tries = 0
+    const had = checks.length
     await page.goto(app)
     await page.getByRole('link', {name: /Secret plans/}).waitFor()
-    await until('it to have tried for a while', () => tries >= 4, 20_000)
+    await until('it to have tried for a while, also from a position', () => tries >= 4 && checks.length > had, 20_000)
     await page.goto('about:blank')
     if (!opened) await say('more comes meanwhile')
   }
@@ -80,10 +82,11 @@ export const run = async ({page, context, app, gate, homeserver, alice, bob, roo
   assert.deepEqual(before.filter(one => !after.includes(one)), [], 'the server still has them all, whatever else has come')
   assert.ok(after.length > before.length)
   isBroken = false
+  const had = checks.length
   await page.goto(app)
   await untilKey(beside, 'the key', message, {mayBeUnsure: true})
+  await until('the engine to have asked from a position, now that it gets through', () => checks.length > had, 20_000)
   await Promise.all(checks)
-  assert.ok(checks.length > 5, 'the engine asks from a position')
   assert.deepEqual(wrong, [])
   assert.ok(await beside.evaluate(storedPosition) > 0, 'what the engine has stored is a position of the server’s')
   step('a key that couldn’t be fetched yet stays on the server')
