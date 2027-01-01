@@ -1,7 +1,7 @@
 // An extension that a conversation carries: one person adds it, the other is asked, and it acts only there. What the pages about it say is in
 // src/features/extensions, and which decisions count in src/app/extensions/own.test.ts.
 import {expect, it} from 'vitest'
-import {deviceOf, pause, people, soon, untilItKnows} from './achat.ts'
+import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {encryption} from './shared.ts'
 
@@ -106,6 +106,14 @@ it('has what the conversation carries now, also when the engine still has its st
     await isOut.promise
     return answer
   }
+  const {room_state} = achat.engine.rpc
+  const ask = room_state.eventsRaw
+  const answers: Promise<unknown>[] = []
+  room_state.eventsRaw = params => {
+    const answer = ask(params)
+    if (params.event_type === 'dev.achat.room.extension') answers.push(answer)
+    return answer
+  }
   void again.enter(room)
   await isAsked.promise
   await soon(() => expect(achat.chat.messages(room), 'open, so it tells of what comes').not.toEqual([]))
@@ -113,7 +121,7 @@ it('has what the conversation carries now, also when the engine still has its st
   await bob.sendTextMessage(room, 'no more cake')
   await soon(() => expect(achat.chat.messages(room).at(-1)?.body).toBe('no more cake'))
   isOut.resolve()
-  await pause(500) // the answer is there, and what achat makes of it
+  await answers[0] // and achat, which asked, has it before this
   await soon(() => expect([achat.chat.roomExtensions.list(room), again.linksIn(room, 'bring cake')]).toEqual([[], []]))
 })
 
