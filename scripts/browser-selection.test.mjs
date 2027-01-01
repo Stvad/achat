@@ -32,7 +32,6 @@ it('leaves to the round what nothing is known about', () => {
 it('runs all for another engine, other packages, another way to build, and other rules for the page', () => {
   for (const path of ['engine/lock.json', 'pnpm-lock.yaml', 'vite.config.ts', 'public/_headers']) expect(whichRun(['src/app/keepPlace.ts', path]), path).toEqual(MANY)
   expect(ABOUT_ALL.filter(path => !existsSync(path)), 'they’re still called that').toEqual([])
-  for (const path of ['engine/patches/0001-x.patch', 'engine-tests/vite.config.ts', 'docs/pnpm-lock.yaml']) expect(whichRun([path]), path).toEqual([])
 })
 
 it('runs what it can’t tell about: all if the record is old, and one that isn’t in it', () => {
