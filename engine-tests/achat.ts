@@ -4,6 +4,8 @@ import {homeserver} from './homeserver.ts'
 import {encryption, PASSWORD, post, setUpPeople, untilHeard, untilKnowsDevice} from './shared.ts'
 import {createDevice} from './world.ts'
 
+/** What has run in this process, which goes on with one file after another. */
+export const filesHere = new Set<string>()
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
 let crashed = Promise.withResolvers<never>()
 /** For each file, by `watched.ts`. Done here, it would be only for the first one in a process. */
