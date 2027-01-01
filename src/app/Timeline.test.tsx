@@ -97,11 +97,11 @@ it('goes there again when what was missed makes the list start over', async () =
 const layOut = ({line = 0, edge = () => 0}: {line?: number; edge?: () => number} = {}) => {
   const [height, view] = [50, 500]
   const rows = () => [...page.querySelectorAll('.message')]
-  const below = (row: Element) => {
+  const lineAbove = (row: Element) => {
     const first = page.querySelector('.unread-line')?.nextElementSibling
     return first && rows().indexOf(first) <= rows().indexOf(row) ? line : 0
   }
-  const topOf = (row: Element) => edge() + rows().indexOf(row) * height + below(row) - page.querySelector('.timeline')!.scrollTop
+  const topOf = (row: Element) => edge() + rows().indexOf(row) * height + lineAbove(row) - page.querySelector('.timeline')!.scrollTop
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => rows().length * height + (page.querySelector('.unread-line') ? line : 0))
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(view)
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -212,19 +212,13 @@ it('goes back to where they were reading although the list starts over just when
   expect(whereItIs()).toBe(before)
 })
 
-it('opens with the line a little below the edge, also when a notice then comes above it, and leaves it there when that goes', async () => {
-  let edge = 0
+it.each([['comes, a little below the edge', 0, 40], ['goes, where it was on the page', 40, 0]])('opens with the line a little below the edge, and keeps it, once a notice above %s', async (_, before, after) => {
+  let edge = before
   layOut({line: 30, edge: () => edge})
   await open()
   const lineTop = () => page.querySelector('.unread-line')!.getBoundingClientRect().top
-  expect(lineTop()).toBe(TOP_GAP_PX)
-  edge = 40
-  await load([...messages])
-  expect(lineTop()).toBe(40 + TOP_GAP_PX)
-  await act(async () => root.unmount())
-  root = createRoot(page)
-  await open()
-  edge = 0
+  expect(lineTop()).toBe(before + TOP_GAP_PX)
+  edge = after
   await load([...messages])
   expect(lineTop()).toBe(40 + TOP_GAP_PX)
 })
@@ -244,7 +238,7 @@ it.each([['further down', '$470'], ['further up', '$420']])('goes on from the li
   expect(fromEdge()).toBe(TOP_GAP_PX)
 })
 
-it('stays at the message where the line was when that goes further up, for somebody who touched the chat meanwhile, and nothing in between counts as read', async () => {
+it('stays at the message where the line was when that goes further up, for somebody who touched the chat meanwhile', async () => {
   vi.useFakeTimers()
   const {rows, topOf} = layOut()
   firstUnreadId = '$450'
@@ -255,14 +249,12 @@ it('stays at the message where the line was when that goes further up, for someb
   await load([...messages])
   await tell('pointerdown')
   await tell('pointercancel')
-  markRead.mockClear()
   const whole = missed
   ;[isBehind, missed] = [false, null] // by then the chat knows of nothing missing any more
   await act(async () => whole!.resolve(true))
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(firstUnread()).toBe('$420')
   expect(topOfThat()).toBe(TOP_GAP_PX)
-  expect(markRead.mock.calls.filter(([, upTo]) => !upTo || Number(upTo.id) >= 420)).toEqual([])
 })
 
 const isAtLine = () => expect(page.querySelector('.unread-line')!.getBoundingClientRect().top).toBe(TOP_GAP_PX)

@@ -248,8 +248,8 @@ export const useSteadyScroll = (scroller: RefObject<HTMLDivElement | null>, cont
     if (isBackThere) stop.current = []
     const gap = typeof where === 'number' ? -Infinity : TOP_GAP_PX // a place may have begun above the edge
     const element = heldFor(row)
-    const below = topOf(element) - topOf(row)
-    goal.current = {element, top: top + below, gap: gap + below, height: el.clientHeight, last: lastRow(el)}
+    const offset = topOf(element) - topOf(row)
+    goal.current = {element, top: top + offset, gap: gap + offset, height: el.clientHeight, last: lastRow(el)}
     settle()
   }, [scroller, settle, letGo])
   const goToBottom = useCallback(() => {
