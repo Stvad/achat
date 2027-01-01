@@ -2,12 +2,9 @@
 import {expect, it, vi} from 'vitest'
 import {delayFor, lateHere, withLateness} from './browser/lateness.mjs'
 
-// A faked clock doesn't reach this one by itself, and the delays would be real.
-vi.mock('node:timers/promises', () => ({setTimeout: ms => new Promise(resolve => { setTimeout(resolve, ms) })}))
-
 const noted = async (seed, ask) => {
   const notes = []
-  vi.useFakeTimers()
+  vi.useFakeTimers({fakeNodeBuiltins: true})
   try {
     const done = withLateness(seed, (_, text) => notes.push(text), async () => {
       const late = lateHere()

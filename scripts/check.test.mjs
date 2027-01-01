@@ -2,8 +2,9 @@
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename, join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
+import {BySize} from '../vitest.config.ts'
 import {ALL, PARTS} from './check.mjs'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
@@ -42,6 +43,24 @@ it('has all but the browser tests in one part or another, and of what’s split 
     const pieces = tasks.map(([, ...args]) => args.join(' ')).sort()
     expect(pieces, name).toEqual(tasks.length === 1 ? [''] : tasks.map((_, i) => `--shard ${i + 1}/${tasks.length}`))
   }
+})
+
+it('has each file of the unit tests in one of their pieces', () => {
+  const list = (...args) => spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', ...args], {encoding: 'utf8'}).stdout.trim().split('\n').sort()
+  const all = list()
+  expect(all).toContain('scripts/check.test.mjs')
+  expect(Object.values(PARTS).flat().filter(([name]) => name === 'test').flatMap(([, ...args]) => list(...args)).sort()).toEqual(all)
+})
+
+it('deals them out by size, in whatever order a machine finds them', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-sizes-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  const files = Object.entries({a: 50, b: 7, c: 40, d: 7, e: 30}).map(([name, size]) => {
+    writeFileSync(join(folder, name), 'x'.repeat(size))
+    return {moduleId: join(folder, name)}
+  })
+  const half = async (index, given) => (await new BySize({config: {shard: {index, count: 2}}}).shard(given)).map(({moduleId}) => basename(moduleId)).join('')
+  for (const given of [files, files.toReversed()]) expect([await half(1, given), await half(2, given)]).toEqual(['aed', 'cb'])
 })
 
 it('runs each task of a part, builds first for those that need it, and fails if one does', () => {

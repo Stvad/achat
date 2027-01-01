@@ -103,7 +103,9 @@ Between four and six it's too close to tell. Five leaves four machines free of p
 
 **The rounds of all browser tests don't use these machines** ([browser-rounds.md](../browser-rounds.md)). For half a day on 2026-12-31 they did, one after another while `main` moved, and in the same replay that made the slowest tenth of the deploys take longer: 27 minutes instead of 17 with two machines for the round, 21 with one. The owner decided on that day that a scheduled Claude session does them on its own machine. In a trial that took 49 minutes.
 
-Two things were tried and brought nothing: more unit tests at once on a machine, and installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk, which saved four.
+Installing WebKit's libraries (25 of the 35 to 60 seconds before its tests begin) with less writing to the disk was tried, and saved only four.
+
+**The unit tests, on 1 January 2027.** Much of their time was waiting: tests looked only every 50 ms whether something had come, and two sat out real delays. They also went to the two machines by a hash of their names, with nearly all long ones on one. Now they look every 5 ms, take turns by size, and use all four processors instead of three (six took longer again). The slower half, alone on its machine, takes 119 and 137 seconds, where it was 156 and 181 in the same round of measurements.
 
 ## Only the browser tests that a change needs
 

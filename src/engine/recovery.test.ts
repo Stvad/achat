@@ -10,6 +10,7 @@ const ME = '@me:x'
 afterEach(() => {
   localStorage.clear()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 const newAccount = () => {
@@ -118,7 +119,6 @@ describe('a new recovery key for a new account', () => {
 
   describe('while the server doesn’t have this device’s own keys yet', () => {
     beforeEach(() => void vi.useFakeTimers())
-    afterEach(() => void vi.useRealTimers())
     /** `after` as many looks, the server has them. */
     const newDevice = (account: Account, after: number) => {
       let looks = 0
@@ -393,7 +393,6 @@ describe('unlocking where the key doesn’t open the backup', () => {
     const {account, key} = await withBackupFromElsewhere()
     const {me} = account.device(async call => { if (call === 'store answered') account.backup = {} })
     await expect(turnOnBackup(me, key)).rejects.toThrow('isn’t on yet')
-    vi.useRealTimers()
   })
 
   it('gets to a key that opens the backup, although two devices turned it on at once', async () => {
@@ -415,7 +414,6 @@ describe('unlocking where the key doesn’t open the backup', () => {
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0))
     await vi.runAllTimersAsync()
     await Promise.all(both)
-    vi.useRealTimers()
     expect(account.opens(key)).toBe(true)
   })
 
@@ -428,7 +426,6 @@ describe('unlocking where the key doesn’t open the backup', () => {
     await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0))
     await vi.runAllTimersAsync()
     await done
-    vi.useRealTimers()
     expect(account.backup).not.toBe(theirs)
     expect(account.opens(key)).toBe(true)
     expect(isKeyUnsaved(ME)).toBe(false)
@@ -453,7 +450,6 @@ describe('unlocking where the key doesn’t open the backup', () => {
     await vi.waitFor(() => expect(how === 'its answer got lost' || vi.getTimerCount() > 0).toBe(true))
     await vi.runAllTimersAsync()
     await failing
-    vi.useRealTimers()
     expect(account.opens(key)).toBe(false)
     expect(isKeyUnsaved(ME)).toBe(true)
   })
