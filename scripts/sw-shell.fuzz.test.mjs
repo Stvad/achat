@@ -99,8 +99,9 @@ const setUp = () => {
     if (pathOf(request) === '/start.js') {
       if (!world.isOnline) throw new TypeError('offline')
       if (world.helpFate === 'hangs') return never()
+      if (world.helpFate === 'takes long') await turns(20)
       if (world.helpFate === 'is an error') return new Response('sorry', {status: 503})
-      if (world.helpFate) return new Response('<html>Welcome', {headers: {'content-type': 'text/html'}})
+      if (world.helpFate?.startsWith('is a page')) return new Response('<html>Welcome', {headers: {'content-type': 'text/html'}})
       return new Response(`help ${servedVersion}`, {headers: {'content-type': 'text/javascript'}})
     }
     engineOf.set(servedVersion, servedEngine)
@@ -165,7 +166,19 @@ const setUp = () => {
   }
   const answerTo = (path, mode = 'cors', patience = 40) => {
     let answer
-    worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => (answer = promise), waitUntil: () => {}})
+    /** As in a browser: once nothing holds the event any more, it's over. */
+    let holds = 1
+    const hold = promise => {
+      if (!holds) {
+        world.heldTooLate = true
+        throw new DOMException('The event is over', 'InvalidStateError')
+      }
+      holds++
+      const letGo = () => { holds-- }
+      promise.then(letGo, letGo)
+    }
+    worker.fetch({request: {method: 'GET', url: `https://achat.example${path}`, mode}, respondWith: promise => hold(answer = promise), waitUntil: hold})
+    holds--
     // Somebody gives up on what never comes.
     return Promise.race([answer, turns(patience).then(() => { throw new Error('it hangs') })])
   }
@@ -768,6 +781,15 @@ describe('has what says that achat didn’t start, public/start.js,', () => {
     await turns(10)
     Object.assign(phone.world, {helpFate: null, isOnline: false})
     expect(await help(phone)).toBe('help 1')
+  })
+  it('and keeps a new one that takes long, although the page has the last one by then', async () => {
+    const phone = await phoneWithHelp()
+    phone.world.helpFate = 'takes long'
+    expect(await help(phone)).toBe('help 1')
+    await turns(40)
+    expect(phone.world.heldTooLate, 'or the browser can stop it while it’s being kept').toBeUndefined()
+    phone.world.isOnline = false
+    expect(await help(phone)).toBe('help 2')
   })
   it('and waits for none that never comes, or no newer service worker could take over', async () => {
     const phone = setUp()

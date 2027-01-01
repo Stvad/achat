@@ -377,10 +377,10 @@ const keepHelp = async response => {
 }
 const help = event => {
   const fresh = download(event.request).then(response => {
-    if (!isHelp(response)) throw new TypeError('That isn’t what helps')
-    event.waitUntil(whileItComes(keepHelp(response.clone()).catch(() => {})))
-    return response
+    if (isHelp(response)) return response
+    throw new TypeError('That isn’t what helps')
   })
+  event.waitUntil(whileItComes(fresh.then(response => keepHelp(response.clone())).catch(() => {})))
   const kept = async () => await keptPart(HELP) ?? fresh
   const slow = new Promise(resolve => setTimeout(resolve, NETWORK_WAIT_MS)).then(kept)
   return answerWhileItComes(Promise.race([fresh.catch(kept), slow]))
