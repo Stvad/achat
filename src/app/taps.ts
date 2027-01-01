@@ -10,7 +10,7 @@ const TELLS = 'achat-tells-if-seen'
 const UNTIL_MS = 20_000
 
 /** `mayGo` if this is the window that the tap was for. `to` is missing if it leads nowhere in particular. */
-interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped; at?: unknown }
+interface Question extends Tapped { isSeen?: unknown; mayGo?: unknown; to?: Tapped }
 
 /** Whether that conversation is what the page shows. The address alone doesn't say that, such as while achat still starts. */
 const isShown = ({openRoom, inThread}: Tapped) => {
@@ -21,6 +21,18 @@ const isShown = ({openRoom, inThread}: Tapped) => {
 export const followNotificationTaps = () => {
   /** Of several quick taps, the last one says where to go. */
   let newest = 0
+  /** When this page began, and with which address. */
+  const [beganAt, beganWith] = [Date.now(), location.hash]
+  let followed: unknown
+  /** The service worker says twice where a tap leads, in case the page misses the first. The address can't tell whether it did: it may have shown that
+   *  room before. A window that the tap opened began with the address, until another tap leads elsewhere. */
+  const hasFollowed = (to: Tapped) => typeof to.at === 'number' && (to.at === followed || (followed === undefined && beganAt >= to.at && to.address === `/${beganWith}`))
+  /** Once for each tap: a second time would take the cursor from somebody who has begun to write. */
+  const follow = (to: Tapped) => {
+    if (hasFollowed(to)) return
+    followed = to.at
+    goWhereTapped(to)
+  }
   navigator.serviceWorker?.addEventListener('message', ({data, ports: [port]}: MessageEvent<Question | null>) => {
     if (typeof data !== 'object' || !data) return
     const until = (typeof data.at === 'number' ? data.at : Date.now()) + UNTIL_MS
@@ -30,7 +42,7 @@ export const followNotificationTaps = () => {
       if (typeof data.openRoom !== 'string') return
       newest++
       noteOnceDrawn()
-      return goWhereTapped(data)
+      return follow(data)
     }
     const {to = {}, mayGo} = data
     const mine = mayGo === true ? ++newest : null
@@ -44,9 +56,10 @@ export const followNotificationTaps = () => {
           hasDrawn = true
           if (!isSomebodyThere()) port.postMessage('nobody') // for a push: what it's about has to be announced, though achat is on the screen
           port.postMessage('drawn')
-          if (!isWhereTapped(to)) {
+          const isMissed = mine !== null && typeof to.at === 'number' && !hasFollowed(to)
+          if (isMissed || !isWhereTapped(to)) {
             port.postMessage('elsewhere')
-            if (mine === newest) goWhereTapped(to)
+            if (mine === newest) follow(to)
           }
         }
         if (isWhereTapped(to)) {

@@ -79,11 +79,14 @@ let page: HTMLElement
 let root: Root | null
 /** achat's window: null while it's closed. `comesUp` is false for one that the browser doesn't bring to the front, and one that `isDeaf` misses where a tap leads. */
 let window_: {visibilityState: DocumentVisibilityState; comesUp: boolean; isDeaf: boolean} | null
-const hears = new EventTarget()
+/** What the page that's open hears. */
+let hears: EventTarget
 const openAchat = (href: string) => {
   history.pushState(null, '', href)
   dispatchEvent(new HashChangeEvent('hashchange'))
   window_ = {visibilityState: 'visible', comesUp: true, isDeaf: false}
+  hears = new EventTarget()
+  followNotificationTaps() // as src/main.tsx does for each page: it notes with which address that began
   root = createRoot(page = document.body.appendChild(document.createElement('div')))
   flushSync(() => root!.render(<App />))
 }
@@ -196,8 +199,7 @@ const typeAndSend = async () => {
 const isGone = () => vi.waitFor(() => expect([...shown.keys()]).toEqual([]), 5000)
 
 beforeAll(() => {
-  vi.stubGlobal('navigator', Object.create(navigator, {serviceWorker: {value: hears}, locks: {value: {request: () => new Promise(() => {})}}}))
-  followNotificationTaps() // once, as in src/main.tsx. A page that's closed has nothing on the screen, so it says nothing
+  vi.stubGlobal('navigator', Object.create(navigator, {serviceWorker: {get: () => hears}, locks: {value: {request: () => new Promise(() => {})}}}))
 })
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -233,7 +235,8 @@ const STATES: [string, () => void][] = [
   ['with another chat on the screen', () => openAchat(roomHref(WORK))],
   ['with the room on the screen', () => openAchat(roomHref(LAKE))],
   ['with the thread on the screen', () => openAchat(threadHref(LAKE, ROOT))],
-  ['with the page not hearing where it leads', () => { openAchat(roomHref(WORK)); window_!.isDeaf = true }],
+  ['with the cursor in the room beside the thread', () => { openAchat(threadHref(LAKE, ROOT)); if (beside.is) boxIn('.conversation').focus() }],
+  ...[roomHref(WORK), roomHref(LAKE), threadHref(LAKE, ROOT)].map((href): [string, () => void] => [`with the page not hearing where it leads, at ${href}`, () => { openAchat(href); window_!.isDeaf = true }]),
 ]
 describe.each([['beside its room', true], ['over its room', false]])('a tap leads to the chat, and “Reply” to its text box, with a thread %s', (_, isBeside) => {
   it.each(STATES)('%s', async (_, be) => {
@@ -279,7 +282,7 @@ const tapOnPhone = ({navigate}: Shown) => {
   if (!window_) return openAchat(hash)
   location.hash = hash
 }
-it.each(STATES.slice(0, -1))('on an iPhone or iPad the address of each leads there as well, %s', async (_, be) => {
+it.each(STATES.slice(0, -3))('on an iPhone or iPad the address of each leads there as well, %s', async (_, be) => {
   kept['/show'] = {...remembered(), opensAddress: true}
   beside.is = false
   for (const [push_, where] of [

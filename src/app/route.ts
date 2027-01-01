@@ -44,9 +44,9 @@ const MESSAGE = 'message'
 export const messageHref = (roomId: string, eventId: string) => panelHref(roomId, MESSAGE, eventId)
 export const messageIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === MESSAGE ? argument : null)
 /** Opens the room or thread that a new message arrived in, where reading goes on, not at that message. Like the
- *  one above, it leads on to there. */
+ *  one above, it leads on to there. `threadId` is null if it isn't known that the message is in a thread. */
 const ARRIVED = 'arrived'
-export const arrivedHref = (roomId: string, eventId: string) => panelHref(roomId, ARRIVED, eventId)
+export const arrivedHref = (roomId: string, eventId: string, threadId: string | null = null) => panelHref(roomId, ARRIVED, eventId, threadId)
 export const arrivedIn = ({panel, argument}: Pick<Route, 'panel' | 'argument'>) => (panel === ARRIVED ? argument : null)
 /** The same with the cursor in the text box there, for answering. `threadId` is undefined if it isn't known where the message is. */
 const WRITE = 'write'
@@ -132,19 +132,27 @@ const subscribe = (listener: () => void) => {
   addEventListener('hashchange', listener)
   return () => removeEventListener('hashchange', listener)
 }
-/** Where a tapped notification leads, as the service worker says it (`leadTo` in public/sw.js). */
-export interface Tapped { openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown }
-export const goWhereTapped = ({openRoom: roomId, atMessage, inThread, arrived, toWrite}: Tapped) => {
-  if (typeof roomId !== 'string') return
-  if (toWrite === true && typeof arrived === 'string') {
-    const threadId = typeof inThread === 'string' || inThread === null ? inThread : undefined
-    const to = writeHref(roomId, threadId, arrived)
-    // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
-    if (leadsOn(routeNow()) || (threadId !== undefined && hrefNow() === threadHref(roomId, threadId))) goExactly(to)
-    else location.hash = to
-    return
-  }
-  location.hash = typeof atMessage === 'string' ? messageHref(roomId, atMessage) : typeof inThread === 'string' ? threadHref(roomId, inThread) : typeof arrived === 'string' ? arrivedHref(roomId, arrived) : roomHref(roomId)
+/** Where a tapped notification leads, as the service worker says it (`leadTo` in public/sw.js). `at` is when it was tapped, and tells one tap from another.
+ *  `address` is what a new window would open with. */
+export interface Tapped { openRoom?: unknown; atMessage?: unknown; inThread?: unknown; arrived?: unknown; toWrite?: unknown; at?: unknown; address?: unknown }
+/** Undefined if it isn't known whether the message is in a thread. */
+const threadOf = ({inThread}: Tapped) => (typeof inThread === 'string' || inThread === null ? inThread : undefined)
+/** Null if the tap leads nowhere in particular. */
+export const tappedHref = (tapped: Tapped): string | null => {
+  const {openRoom: roomId, atMessage, arrived, toWrite} = tapped
+  if (typeof roomId !== 'string') return null
+  const threadId = threadOf(tapped)
+  if (typeof arrived === 'string' && toWrite === true) return writeHref(roomId, threadId, arrived)
+  if (typeof atMessage === 'string') return messageHref(roomId, atMessage)
+  return typeof arrived === 'string' ? arrivedHref(roomId, arrived, threadId) : threadHref(roomId, threadId ?? null)
+}
+export const goWhereTapped = (tapped: Tapped) => {
+  const [to, threadId] = [tappedHref(tapped), threadOf(tapped)]
+  if (to === null) return
+  // It leads on in place of itself, and going back should lead neither to another such address nor to the same place.
+  const isThere = threadId !== undefined && typeof tapped.atMessage !== 'string' && hrefNow() === threadHref(tapped.openRoom as string, threadId)
+  if (leadsOn(routeNow()) || isThere) goExactly(to)
+  else location.hash = to
 }
 /** Whether the address is that place, or where it has led on to. */
 export const isWhereTapped = ({openRoom, inThread}: Tapped): boolean => {
