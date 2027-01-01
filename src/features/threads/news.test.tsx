@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {messageExtrasFacet, roomActionsFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, roomActionsFacet, threadActionsFacet} from '@/app/extensionPoints'
 import {panelHref, roomHref, threadHref} from '@/app/route'
 import type {Message, ThreadSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -18,7 +18,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 interface State {unread?: number; news?: string[]; failed?: boolean; mayBeFewer?: boolean; draft?: boolean; invited?: boolean; at?: string}
 
-const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, then?: (icon: HTMLButtonElement) => Promise<void>) => {
+const inHeader = async ({news = [], unread = news.length, failed = false, mayBeFewer = false, draft = false, invited = false, at = roomHref(ROOM)}: State, then?: (icon: HTMLButtonElement) => Promise<void>, Control = Threads) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   history.replaceState({}, '', at)
   dispatchEvent(new HashChangeEvent('hashchange'))
@@ -28,7 +28,7 @@ const inHeader = async ({news = [], unread = news.length, failed = false, mayBeF
   const chat = standIn({threads, drafts, room: () => ({invited})})
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Threads roomId={ROOM} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Control roomId={ROOM} /></AppProvider>))
   const icon = page.querySelector('button')
   const badge = icon?.querySelector('.badge')
   const seen = icon && {label: icon.getAttribute('aria-label'), sign: badge ? [badge.className.replace('badge', '').trim(), badge.textContent] : null}
@@ -52,7 +52,7 @@ it.each([
   ['what’s new before a draft', {unread: 1, draft: true}, 'Threads, 1 new', ['', '1']],
   ['that something wasn’t sent before all else', {unread: 1, failed: true, draft: true}, 'Threads, something wasn’t sent', ['not-sent-badge', '!']],
   ['that it closes the list', {at: panelHref(ROOM, 'threads')}, 'Close threads', null],
-  ['that it closes a thread', {unread: 1, at: threadHref(ROOM, '$a')}, 'Close threads, 1 new', ['', '1']],
+  ['that it leads from a thread to all of them', {unread: 1, at: threadHref(ROOM, '$a')}, 'All threads, 1 new', ['', '1']],
   ['that it opens them where another page is over a thread', {at: panelHref(ROOM, 'about', undefined, '$a')}, 'Threads', null],
 ])('the header has %s', async (_, state: State, label, sign) => {
   expect(await inHeader(state)).toEqual({label, sign})
@@ -65,13 +65,19 @@ it.each([
   ['opens all of them if something wasn’t sent, which can be in another', {news: ['$a'], failed: true}, panelHref(ROOM, 'threads')],
   ['opens that thread from under another page', {news: ['$a'], at: panelHref(ROOM, 'about', undefined, '$a')}, threadHref(ROOM, '$a')],
   ['closes the list', {news: ['$a'], at: panelHref(ROOM, 'threads')}, roomHref(ROOM)],
-  ['closes a thread, also with something new in another', {news: ['$b'], at: threadHref(ROOM, '$a')}, roomHref(ROOM)],
+  ['leads from a thread to all of them, also with something new in only one', {news: ['$b'], at: threadHref(ROOM, '$a')}, panelHref(ROOM, 'threads')],
 ])('the icon %s', async (_, state: State, href) => {
   await inHeader(state, async icon => {
     await press(icon, 1000)
     await press(icon, 1150) // the second half of a double tap
   })
   expect(location.hash).toBe(href)
+})
+
+it('a thread’s own header leads to all of them, too', async () => {
+  const {Component: ToList} = runtime.read(threadActionsFacet).find(({id}) => id === 'all-threads')!
+  await inHeader({at: threadHref(ROOM, '$a')}, icon => press(icon, 1000), ToList)
+  expect(location.hash).toBe(panelHref(ROOM, 'threads'))
 })
 
 it('closes nothing in another conversation', async () => {

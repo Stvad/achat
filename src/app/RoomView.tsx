@@ -4,7 +4,7 @@ import {useRoomBeside} from './beside'
 import {Boundary, Contributions} from './Boundary'
 import {AroundProvider, ThreadProvider, useChat, useChatData, useExtensions, useFacet, useJump} from './context'
 import {Conversation} from './Conversation'
-import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, type Panel} from './extensionPoints'
+import {panelsFacet, roomActionsFacet, roomBannersFacet, roomLinesFacet, threadActionsFacet, type Panel} from './extensionPoints'
 import {Invitation} from './Invitation'
 import {wayBack} from './leave'
 import {NotEncrypted} from './NotEncrypted'
@@ -16,7 +16,7 @@ import {focusAt, useKeyboardFocus} from './shortcuts/focus'
 import {hasColours, useTheme} from './theme'
 
 /** A page over the conversation or beside it, with a button that goes back. `of` says which conversation, where that isn't on the screen. */
-const Over = ({title, of, warning, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
+const Over = ({title, of, warning, actions, className = '', panel, under, isCovered = false, leave = '‹', onBack, children}: {title: string | undefined; of?: string | false; warning?: ReactNode; actions?: ReactNode; className?: string; panel?: string; under?: Panel; isCovered?: boolean; leave?: string; onBack: () => void; children: ReactNode}) => {
   const section = useKeyboardFocus(isCovered)
   return (
     <section className={`panel ${className}`} aria-label={title} data-panel={panel} data-under={under?.id} inert={isCovered} ref={section}>
@@ -24,6 +24,7 @@ const Over = ({title, of, warning, className = '', panel, under, isCovered = fal
         <button className="icon-button back" aria-label={`Back to ${under ? under.title : 'the conversation'}`} onClick={onBack}>{leave}</button>
         <h2>{title ?? 'Nothing here'}{of && <small className="quiet">{of}</small>}</h2>
         {warning}
+        {actions}
       </header>
       <Boundary fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>{children}</Boundary>
     </section>
@@ -37,6 +38,7 @@ const PanelView = ({roomId, id, found, under, beside, argument, onBack}: {roomId
 export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: string; around: string | null; threadId: string | null; panel: string | null; argument: string | null}) => {
   const chat = useChat()
   const roomActions = useFacet(roomActionsFacet)
+  const threadActions = useFacet(threadActionsFacet)
   const banners = useFacet(roomBannersFacet)
   const lines = useFacet(roomLinesFacet)
   const settled = useSettled<HTMLDivElement>()
@@ -99,7 +101,7 @@ export const RoomView = ({roomId, around, threadId, panel, argument}: {roomId: s
       </section>
       {threadId === null ? <AroundProvider roomId={roomId} around={around}>{panelView}</AroundProvider> : (
         <ThreadProvider key={threadId} roomId={roomId} threadId={threadId}>
-          <Over title="Thread" of={isUnder && plainName(room.name)} warning={isUnder && <NotEncrypted room={room} href={aboutFrom(threadId)} />} className="thread" isCovered={isPanelBeside} leave={beside ? '×' : '‹'} onBack={way.fromThread}>
+          <Over title="Thread" of={isUnder && plainName(room.name)} warning={isUnder && <NotEncrypted room={room} href={aboutFrom(threadId)} />} actions={<Contributions items={threadActions} props={{roomId}} />} className="thread" isCovered={isPanelBeside} leave={beside ? '×' : '‹'} onBack={way.fromThread}>
             {isUnder && roomBanners}
             <Conversation roomId={roomId} covered={!!panel} />
           </Over>
