@@ -332,3 +332,27 @@ it('a second tap on a name doesn’t hit what was under it', async () => {
   expect(stagingOf(chat).of('!r')).toMatchObject({caption: '@Bob ', items: [{}]})
   await pass(2000) // or it would drop taps in the next test
 })
+
+it.each<[string, (find: (selector: string) => Element) => EventTarget, 'the room' | 'the thread']>([
+  ['pasted in the room', find => find('.conversation p'), 'the room'],
+  ['pasted in the thread beside it', find => find('.thread p'), 'the thread'],
+  ['pasted outside both, as over a picture from the thread', () => document, 'the thread'],
+  ['pasted outside while a page is over the thread', find => { find('.thread').toggleAttribute('inert', true); return document }, 'the room'],
+])('a file that’s %s goes to where that was meant', async (_, where, to) => {
+  const staged: string[] = []
+  const chatOf = (name: string) => standIn({
+    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => null, smallerPhotos: async () => null, send: async () => {}, location: {look: async () => 'none', isKept: async () => false, keep: async () => {}}},
+    threads: {here: name === 'the room' ? null : '$t'},
+  })
+  const [room, thread] = ['the room', 'the thread'].map(chatOf)
+  const runtime = resolveFacetRuntimeSync([])
+  await act(async () => root.render(<>
+    <section className="conversation"><p>said</p><AppProvider chat={room} runtime={runtime}><Attach roomId="!r" /></AppProvider></section>
+    <section className="thread"><p>replied</p><AppProvider chat={thread} runtime={runtime}><Attach roomId="!r" /></AppProvider></section>
+  </>))
+  const files = [new File(['x'], 'pasted.txt', {type: 'text/plain'})]
+  const paste = Object.defineProperty(new Event('paste', {bubbles: true, cancelable: true}), 'clipboardData', {value: {types: ['Files'], files, items: files.map(file => ({kind: 'file', getAsFile: () => file}))}})
+  await act(async () => void where(selector => page.querySelector(selector)!).dispatchEvent(paste))
+  for (const [name, chat] of [['the room', room], ['the thread', thread]] as const) if (stagingOf(chat).of('!r').items.length) staged.push(name)
+  expect(staged).toEqual([to])
+})
