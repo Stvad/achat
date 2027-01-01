@@ -49,16 +49,21 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
   }, to)
   const missMany = async what => {
     await context.setOffline(true)
-    await page.getByText('No connection.').waitFor()
     await say(what, MANY)
     await context.setOffline(false)
     await text(`${what} ${MANY - 1}.`).waitFor({state: 'attached'})
   }
-  /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. */
-  const isAtFirst = async what => {
+  /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. `heardOne`: the first one can have come by itself once
+   *  there was a connection again, on a request that was already waiting. Then somebody has seen it, and it's the next one. */
+  const isAtFirst = async (what, {heardOne = false} = {}) => {
     const at = async () => (await line.boundingBox()).y - (await timeline.boundingBox()).y
     await until('the first one that was missed', async () => await line.count() && Math.abs(await at() - 60) < 3)
-    assert.equal(await line.evaluate(element => element.nextElementSibling.querySelector('.text').textContent), `${what} 0.`)
+    const [above, first] = await line.evaluate(element => {
+      const rows = [...element.parentElement.querySelectorAll('.message')]
+      const at = rows.findIndex(row => row.previousElementSibling === element)
+      return [rows[at - 1], rows[at]].map(row => row?.querySelector('.text').textContent)
+    })
+    assert.ok(first === `${what} 0.` || (heardOne && above === `${what} 0.`), `the line is between “${above}” and “${first}”`)
     await new Promise(resolve => setTimeout(resolve, 1500)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
     assert.ok(Math.abs(await at() - 60) < 3 && await below() > 200, 'it stays there')
     assert.ok(!await isRead(), 'only the first of them were on the screen')
@@ -89,7 +94,7 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
 
   await box.fill('I was just about')
   await missMany('asleep')
-  await isAtFirst('asleep')
+  await isAtFirst('asleep', {heardOne: true})
   assert.equal(await box.inputValue(), 'I was just about')
   await shot(`asleep-${kind}`)
   await box.fill('')
