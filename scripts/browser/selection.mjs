@@ -49,8 +49,8 @@ export const whyRun = ({rare, changed, everywhere, uses, touched, now}) => {
     run(rare.filter(scenario => uses(scenario).has(path)), `it’s made of ${path}`)
     if (everywhere.has(path)) run(rare, `all are made of ${path}`)
     else if (APART.test(path)) continue
-    // Something that changed as well has to use a new file, and counts for it.
-    else if (RECORDED.test(path) && isNew) continue
+    // Something that changed as well has to use a new file, and counts for it. But how a stylesheet makes things look goes beyond what uses it.
+    else if (RECORDED.test(path) && isNew && !path.endsWith('.css')) continue
     else if (RECORDED.test(path) && touched.files[path]) run(rare.filter(scenario => touched.files[path].includes(scenario)), `it goes through ${path}`)
     else run(rare, `${path} can be about any`)
   }

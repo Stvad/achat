@@ -2,7 +2,7 @@
 import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it} from 'vitest'
 import {whyRare} from './browser/selection.mjs'
-import {areOneBuild, filesOf, linksOf} from './browser-touched.mjs'
+import {areOneBuild, filesOf, linksOf, needsACall} from './browser-touched.mjs'
 
 const RARE = ['place', 'media']
 const USUAL = ['a', 'b', 'c', 'd']
@@ -31,16 +31,31 @@ it('says nothing of a stand-in for another version', () => {
 
 it('knows only files of which it’s sure', () => {
   const files = filesOf({
-    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'src/constants.ts', 'public/sw/tap.js', 'public/sw/unknown.js'],
-    links: {'src/one.ts': new Set(['place', 'media'])}, seen: new Set(['src/one.ts', 'public/sw/tap.js']), built: new Set(['src/one.ts', 'src/worker.ts', 'src/constants.ts']), elsewhere: new Set(['src/worker.ts']),
+    ours: ['src/one.ts', 'src/types.ts', 'src/worker.ts', 'src/constants.ts', 'src/Uncalled.tsx', 'public/sw/tap.js', 'public/sw/unknown.js'],
+    links: {'src/one.ts': new Set(['place', 'media'])}, seen: new Set(['src/one.ts', 'public/sw/tap.js']), built: new Set(['src/one.ts', 'src/worker.ts', 'src/constants.ts', 'src/Uncalled.tsx']), uncalled: new Set(['src/Uncalled.tsx', 'src/worker.ts']), elsewhere: new Set(['src/worker.ts']),
   })
-  expect(files).toEqual({'src/one.ts': ['media', 'place'], 'src/types.ts': [], 'public/sw/tap.js': []})
+  expect(files).toEqual({'src/one.ts': ['media', 'place'], 'src/types.ts': [], 'src/Uncalled.tsx': [], 'public/sw/tap.js': []})
 })
 
 it('has a folder’s index be about what the whole folder is about', () => {
   const ours = ['src/a/index.ts', 'src/a/One.tsx', 'src/b/index.ts', 'src/c.ts']
-  expect(filesOf({ours, links: {'src/a/One.tsx': new Set(['place']), 'src/c.ts': new Set(['media'])}, seen: new Set(ours), built: new Set(ours), elsewhere: new Set()}))
+  expect(filesOf({ours, links: {'src/a/One.tsx': new Set(['place']), 'src/c.ts': new Set(['media'])}, seen: new Set(ours), built: new Set(ours), uncalled: new Set(), elsewhere: new Set()}))
     .toEqual({'src/a/index.ts': ['place'], 'src/a/One.tsx': ['place'], 'src/b/index.ts': [], 'src/c.ts': ['media']})
+})
+
+it.each([
+  ['functions and types', "import {a} from './a'\nimport type {B} from './b'\nimport './c.css'\nexport type D = B\ninterface E {}\nconst f = (x: B) => a(x)\nexport async function g() {}\nexport const H = () => <p />\nexport type {B}", true],
+  ['a constant for them', 'const MOST = 8\nconst NAME = `x`\nconst BELOW = -1\nexport const f = () => MOST', true],
+  ['a constant that others can use', 'export const MOST = 8\nexport const f = () => MOST', false],
+  ['a constant that’s given away by its name', 'const MOST = 8\nexport {MOST}', false],
+  ['a call', 'const known = new Map()\nexport const f = () => known', false],
+  ['something that runs at once', "addEventListener('pagehide', () => {})", false],
+  ['a file that does something', "import './register'\nexport const f = () => 1", false],
+  ['what others give away', "export * from './a'", false],
+  ['a class', 'export class A { static b = c() }', false],
+  ['a default', 'export default 3', false],
+])('knows of %s whether anything happens before one of its functions is called', (_, text, needs) => {
+  expect(needsACall('x.tsx', text)).toBe(needs)
 })
 
 it('takes the machines’ records together only if they had the same build', () => {
