@@ -159,17 +159,17 @@ it('leads to the message that was announced, because it can be in a thread', asy
   expect(openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/arrived/%24e%2F1')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification: {close: vi.fn(), data}})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1', at: expect.any(Number)})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', arrived: '$e/1', at: expect.any(Number), address: expect.any(String)})
 })
 
 it('opens the thread whose notification was tapped, without having to look for it', async () => {
   const notification = {close: vi.fn(), data: {roomId: '!a:x', threadId: '$t/1', arrived: '$e'}}
   const closed = start()
   await closed.fire('notificationclick', {notification})
-  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1')
+  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/thread/%24t%2F1/arrived/%24e')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e', at: expect.any(Number)})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: '$t/1', arrived: '$e', at: expect.any(Number), address: expect.any(String)})
 })
 
 it('leads to the text box with “Reply”, in the thread if it knows that', async () => {
@@ -185,19 +185,23 @@ it('leads to the text box with “Reply”, in the thread if it knows that', asy
     expect(click.notification.close).toHaveBeenCalledOnce()
     const open = {focus: vi.fn(), postMessage: vi.fn()}
     await start({windows: [open]}).fire('notificationclick', click)
-    expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true, at: expect.any(Number)})
+    const [[told], [asked]] = open.postMessage.mock.calls
+    expect(told).toEqual({openRoom: '!a:x', inThread: data.threadId, arrived: '$e/1', toWrite: true, at: expect.any(Number), address: expect.any(String)})
+    expect(asked, 'by the time of the tap, the page knows that it’s the same one').toMatchObject({isSeen: true, mayGo: true, to: told})
     expect(open.focus).toHaveBeenCalledOnce()
   }
 })
 
 it('opens the room whose notification was tapped', async () => {
   const notification = {close: vi.fn(), data: {roomId: '!a:x'}}
-  const closed = start()
-  await closed.fire('notificationclick', {notification})
-  expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax')
+  for (const action of ['', 'reply']) { // without a message there's nothing to look for
+    const closed = start()
+    await closed.fire('notificationclick', {notification, action})
+    expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax')
+  }
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', at: expect.any(Number)})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', at: expect.any(Number), address: expect.any(String)})
 })
 
 const reminder = {data: {json: () => ({type: 'reminder', id: 'one'})}}
@@ -326,7 +330,7 @@ it('goes to the message when a reminder is tapped', async () => {
   expect(closed.openWindow).toHaveBeenCalledWith('/#/room/!a%3Ax/message/%24e%2F1')
   const open = {focus: vi.fn(), postMessage: vi.fn()}
   await start({windows: [open]}).fire('notificationclick', {notification})
-  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1', at: expect.any(Number)})
+  expect(open.postMessage).toHaveBeenCalledWith({openRoom: '!a:x', atMessage: '$e/1', at: expect.any(Number), address: expect.any(String)})
 })
 
 it('gives a reminder the address of its message where the system opens that itself', async () => {
@@ -372,6 +376,8 @@ it('keeps what was shared before, and says so when something can’t be kept', a
   await share(app, {text: 'another'})
   const answer = await share(app, {text: 'too large'}, () => Promise.reject(new Error('no space')))
   expect([answer.status, answer.headers.get('location')]).toEqual([303, 'https://achat.example/#/screen/share/not-kept'])
+  app.stored.set = () => { throw new Error('the device is full') }
+  expect((await share(app, {text: 'one too many'})).headers.get('location'), 'read, but not written').toBe('https://achat.example/#/screen/share/not-kept')
   const kept = await Promise.all([...app.stored.values()].map(async one => readShared(await one.formData()).text))
   expect(kept).toEqual(['an earlier one', 'another'])
   vi.useRealTimers()

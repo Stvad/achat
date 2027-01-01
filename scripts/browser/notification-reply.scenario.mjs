@@ -1,11 +1,11 @@
-// Where “Reply” in a notification leads: to the text box of the room or thread that the message is in. And where the address leads
-// that the system itself opens on iPhones and iPads.
+// Where a tap on a notification leads, and “Reply” in it: to the text box of the room or thread that the message is in. Here with a browser's own windows
+// and focus. Each state that achat can be in when the tap comes is in src/app/tapped.test.tsx, and what a browser can get wrong in scripts/notification-tap.test.mjs.
 import assert from 'node:assert/strict'
-import {plainText, sendInThread, until} from './fixture.mjs'
+import {eventsIn, plainText, press, sendInThread, until} from './fixture.mjs'
 
-export const everyFewHours = 'that a thread’s text doesn’t get into the room (RoomView.test.tsx), and where a tap leads (service-worker.test.mjs), have fast tests'
+export const everyFewHours = 'where a tap leads, and that a thread’s text doesn’t get into the room, has fast tests (tapped.test.tsx)'
 
-export const run = async ({page, context, browserName, app, alice, bob, signIn, step, shot}) => {
+export const run = async ({page, context, browserName, app, alice, bob, roomId, signIn, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)
   const {event_id: root} = await (await plainText(bob, id, 'who brings the boat?')).json()
@@ -13,6 +13,17 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   await page.goto(app)
   await signIn()
   await page.getByRole('link', {name: /Lake house/}).waitFor()
+  /** In Chromium the service worker leads there. WebKit lets no test reach it, so there it's the address that it would open. */
+  const isReal = browserName === 'chromium'
+  if (isReal) await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  const [worker] = context.serviceWorkers()
+  if (isReal) await worker.evaluate(async () => (await self.keptForNotifications.make()).put('/show', Response.json({show: 'message'}))) // as with notifications on
+  /** Without `isClosed` until all is over that the tap started. */
+  const tap = (action, data, isClosed = false) => worker.evaluate(async given => {
+    let done
+    self.dispatchEvent(Object.assign(new Event('notificationclick'), {action: given.action, notification: {close: () => {}, data: given.data}, waitUntil: promise => { done = promise.catch(() => {}) }})) // only a real tap may bring the window to the front
+    if (!given.isClosed) await done
+  }, {action, data: {roomId: id, ...data}, isClosed})
 
   const room = page.locator('.conversation')
   const thread = page.getByRole('region', {name: 'Thread', exact: true})
@@ -25,31 +36,44 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
     const wanted = address(...parts)
     await page.waitForFunction(there => location.hash === there, wanted).catch(async () => assert.equal(await page.evaluate(() => location.hash), wanted, 'the one that led here is gone'))
   }
-  /** As the service worker opens it while achat is closed. */
-  const start = async (...parts) => {
+  /** “Reply” while achat is closed. */
+  const replyTo = async (data, ...parts) => {
     await page.goto('about:blank')
-    await page.goto(`${app}/${address(...parts)}`)
+    if (!isReal) return page.goto(`${app}/${address(...parts)}`)
+    // A test can't make a real tap, and only that may open a window.
+    await worker.evaluate(() => {
+      self.opened = null
+      self.clients.openWindow = async address => { self.opened = address }
+    })
+    await tap('reply', data, true)
+    await page.goto(app + await until('achat to be opened', () => worker.evaluate(() => self.opened)))
+  }
+  /** What Bob's app has of it: in the thread, or for everybody. */
+  const arrivesIn = async (body, threadId) => {
+    const event = await until(`“${body}” to get to Bob`, () => eventsIn(bob, id).find(event => event.getContent().body === body))
+    assert.equal(event.getWireContent()['m.relates_to']?.event_id, threadId)
   }
 
-  await start('write')
+  await replyTo({threadId: null, arrived: root}, 'write')
   await hasCursor(inRoom)
   await isAt()
   await page.keyboard.type('Me too')
   await shot('room')
-  await inRoom.press('Enter')
+  await press(room.getByRole('button', {name: 'Send', exact: true}))
+  await arrivesIn('Me too', undefined)
   step('“Reply” starts achat in the room, ready for typing')
 
-  for (const [parts, how] of [[['write', answer], 'without knowing it'], [['thread', root, 'write'], 'that it knows']]) {
-    for (const [width, height] of [[1280, 800], [390, 844]]) {
-      await page.setViewportSize({width, height})
-      await start(...parts)
-      await hasCursor(inThread)
-      await isAt('thread', root)
-    }
-    step(`and in the thread ${how}, also with the room beside it`)
-  }
+  await page.setViewportSize({width: 1280, height: 800})
+  await replyTo({arrived: answer}, 'write', answer)
+  await hasCursor(inThread)
+  await isAt('thread', root)
+  await page.keyboard.type('And the oars')
+  await press(thread.getByRole('button', {name: 'Send', exact: true}))
+  await arrivesIn('And the oars', root)
   await thread.locator('.message', {hasText: 'I do'}).waitFor()
   await shot('thread')
+  await page.setViewportSize({width: 390, height: 844})
+  step('and in the thread without knowing it, also with the room beside it')
 
   // On an iPhone or iPad, the system itself sends the open window to the notification's address.
   await page.evaluate(() => { window.isSame = true })
@@ -70,15 +94,13 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   assert.equal(await page.evaluate(() => window.isSame), true, 'achat would start anew')
   step('an address that the system opens leads there in the open app, without starting it anew, also to the thread that’s open')
 
-  if (browserName !== 'chromium') return
-  await page.evaluate(async () => { await navigator.serviceWorker.ready })
-  const [worker] = context.serviceWorkers()
-  const tap = (action, data) => worker.evaluate(async given => {
-    let done
-    self.dispatchEvent(Object.assign(new Event('notificationclick'), {action: given.action, notification: {close: () => {}, data: given.data}, waitUntil: promise => { done = promise }}))
-    await done.catch(() => {}) // only a real tap may bring the window to the front
-  }, {action, data: {roomId: id, ...data}})
-  await worker.evaluate(async () => (await self.keptForNotifications.make()).put('/show', Response.json({show: 'message'}))) // as with notifications on
+  if (!isReal) return
+  const notes = () => worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/taps')).json())
+  // Those so far found achat closed. A page that's still starting can't answer yet, so what they note depends on how fast it is.
+  const whileClosed = (await notes()).length
+  // In another chat.
+  await page.evaluate(other => { location.hash = `#/room/${encodeURIComponent(other)}` }, roomId)
+  await page.getByRole('main').getByText('Secret plans').first().waitFor()
   await tap('reply', {threadId: null, arrived: root})
   await hasCursor(inRoom)
   await isAt()
@@ -108,7 +130,7 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   assert.equal(await isWriting(), false)
   step('a tap on the notification itself doesn’t ask for the keyboard')
 
-  const noted = await worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/taps')).json())
+  const noted = (await notes()).slice(whileClosed)
   assert.deepEqual(noted.map(({up}) => up), noted.map(() => true))
   assert.deepEqual(noted.map(({pages}) => pages.map(({drawn, elsewhere, there, mayBeOld}) => [typeof drawn, elsewhere, typeof there, mayBeOld])), noted.map(() => [['number', undefined, 'number', undefined]]), 'the page itself says that it’s on the screen, in the right place')
   assert.ok(noted.length >= 6 && !JSON.stringify(noted).includes(id), 'each tap is noted, without where it led')
@@ -125,14 +147,14 @@ export const run = async ({page, context, browserName, app, alice, bob, signIn, 
   })
   await tap('', {threadId: root, arrived: answer})
   await isAt('thread', root)
-  const {pages: [{elsewhere, there}]} = await worker.evaluate(async () => (await (await (await self.keptForNotifications.open()).match('/taps')).json()).at(-1))
+  const {pages: [{elsewhere, there}]} = (await notes()).at(-1)
   assert.deepEqual([typeof elsewhere, typeof there], ['number', 'number'])
   step('a page that hasn’t heard where a tap leads goes there once it’s on the screen')
 
   // A real tap would have it opened by the browser. The note about that is all that the new window goes by.
   await worker.evaluate(async () => (await self.keptForNotifications.make()).put('/taps', Response.json([{at: Date.now(), tried: [{did: 'open'}]}])))
   const opened = await context.newPage()
-  await opened.goto(`${app}/${address('arrived', answer)}`)
+  await opened.goto(`${app}/${address('thread', root)}`) // the thread is known, or it would open the room if the server took more than three seconds to name it
   await opened.getByRole('region', {name: 'Thread', exact: true}).getByText('I do').waitFor()
   await page.getByText('achat moved to another tab').waitFor()
   step('a window that a tap opened takes over from the one before without asking')

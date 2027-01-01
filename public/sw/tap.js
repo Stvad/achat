@@ -26,8 +26,8 @@
   const countTelling = async () => (await self.navigator.locks.query()).held.filter(({name}) => name === TELLS).length
 
   /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
-   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, was `onWay` to where `message` leads,
-   *  and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
+   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then or hadn't heard of the tap, was `onWay`
+   *  to where `message` leads, and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
   const askPages = (message, isFor, mayGo) => {
     const [at, asked, pages] = [Date.now(), new Map(), []]
     const [drawn, there] = [Promise.withResolvers(), Promise.withResolvers()]
@@ -113,6 +113,8 @@
     const mine = coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
+    /** By `at`, a page knows that it has followed this tap already, and by `address` that the tap opened it. */
+    const where = message && {...message, at, address}
     const [windows, failed] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
@@ -121,7 +123,7 @@
     // Not one that somebody has beside it, for something else.
     const isFor = ({id}) => id === toFocus?.id || !windows.some(one => one.id === id)
     // Before it's clear which one, any that draws will do. A window that a later tap opened leads elsewhere.
-    const {pages, upBy, isThere} = askPages(message, client => !toFocus || isFor(client), client => isFor(client) && coming === mine)
+    const {pages, upBy, isThere} = askPages(where, client => !toFocus || isFor(client), client => isFor(client) && coming === mine)
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(seenAs), pages,
@@ -143,7 +145,7 @@
     toFocus = inSight ?? (isFailing ? undefined : windows[0])
     let up
     if (toFocus) {
-      if (message) toFocus.postMessage({...message, at}) // the page may hear it only much later
+      if (where) toFocus.postMessage(where) // the page may hear it only much later
       void attempt('focus', () => toFocus.focus())
       up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))

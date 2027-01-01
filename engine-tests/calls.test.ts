@@ -57,3 +57,45 @@ it('shows both kinds of call at once and in their place, one that’s deleted no
   await soon(() => expect(happened(again, garden)()).toEqual([joined, first, later]))
   expect(asked).toEqual([])
 })
+
+// Ones that the server also gives to those who come later, for a while (MSC4354). Element Call may send its notices like that, and the engine gets them in another
+// way than the usual ones, or in both.
+it('shows a “sticky” call at once, and once, encrypted or not, and after a restart', async () => {
+  const {alice, bob, roomId: secret, open} = await people()
+  await bob.setDisplayName('Bob')
+  const {room_id: garden} = await alice.createRoom({name: 'Garden', invite: [bob.getUserId()!]})
+  await bob.joinRoom(garden)
+  const first = await open()
+  await Promise.all([first.untilItHas(garden), first.untilItHas(secret), first.untilBobKnowsIt()])
+  const [type, content] = elementCall()
+  const call = async (room: string, key: object) => {
+    const {event_id: id} = await bob._unstable_sendStickyEvent(room, 60_000, null, type as never, {...content, ...key} as never)
+    const served = await alice.http.authedRequest('GET' as never, `/rooms/${encodeURIComponent(room)}/event/${encodeURIComponent(id)}`)
+    expect(served, 'or this tests nothing').toMatchObject({msc4354_sticky: expect.anything(), type: room === secret ? 'm.room.encrypted' : type})
+  }
+  const lines = ({chat}: Achat, room: string) => [...chat.messages(room).map(({body}) => body), ...chat.happenings(room).map(({kind, after}) => `${kind} after ${chat.messages(room).find(({id}) => id === after)?.body}`)]
+  const calls = (achat: Achat, room: string) => lines(achat, room).filter(line => line.startsWith('called'))
+  await Promise.all([garden, secret].map(async room => {
+    const wanted: string[] = []
+    await bob.sendTextMessage(room, 'shall we talk?')
+    await soon(() => expect(lines(first, room)).toContain('shall we talk?'))
+    let last = 'shall we talk?'
+    // The engine keeps only the newest with the same key.
+    for (const [name, key] of [['one', {msc4354_sticky_key: 'call'}], ['another with its key', {msc4354_sticky_key: 'call'}], ['one without a key', {}]] as const) {
+      await call(room, key)
+      wanted.push(`called after ${last}`)
+      await soon(() => expect(calls(first, room), name).toEqual(wanted))
+      // Once this is here, too, a second copy would be.
+      await bob.sendTextMessage(room, last = `after ${name}`)
+      await soon(() => expect(lines(first, room)).toContain(last))
+      expect(calls(first, room), name).toEqual(wanted)
+    }
+  }))
+  const before = [garden, secret].map(room => calls(first, room))
+  await first.stop()
+  const again = await open()
+  await Promise.all([again.untilItHas(garden), again.untilItHas(secret)])
+  await Promise.all([garden, secret].map(async room => bob.sendTextMessage(room, 'after a restart')))
+  await soon(() => { for (const room of [garden, secret]) expect(lines(again, room)).toContain('after a restart') })
+  await soon(() => expect([garden, secret].map(room => calls(again, room))).toEqual(before))
+})

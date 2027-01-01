@@ -1,5 +1,4 @@
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
-import {hasRoomBeside} from './beside'
 import {wordsToSend} from './beforeSending'
 import {Contributions} from './Boundary'
 import {useChat, useComposers, useDraft, useFacet} from './context'
@@ -9,8 +8,8 @@ import {PlusMenu} from './PlusMenu'
 import {routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
-import {takeFocus} from './shortcuts/focus'
-import {isOnlyTouched, isToSend} from './shortcuts/keyboards'
+import {isThreadForWriting, takeFocus} from './shortcuts/focus'
+import {isToSend} from './shortcuts/keyboards'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
 import {useSuggestions} from './useSuggestions'
@@ -43,7 +42,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   // Beside the room there are two, and someone who opened a thread wants this one.
   useEffect(() => {
     const isMeant = !startedCovered.current && routeNow().threadId === here && takeFocus()
-    if (isMeant || (inThread && hasRoomBeside() && !isOnlyTouched())) box.current?.focus({preventScroll: true})
+    if (isMeant || (inThread && isThreadForWriting())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)

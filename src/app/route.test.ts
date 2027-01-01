@@ -113,20 +113,25 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   }
   const [openRoom, atMessage, inThread, arrived] = ['!a:x', '$m', '$t', '$e']
   expect(after({openRoom, atMessage, inThread, arrived})).toBe(messageHref(openRoom, atMessage))
-  expect(after({openRoom, inThread, arrived})).toBe(threadHref(openRoom, inThread))
+  expect(after({openRoom, inThread, arrived})).toBe(arrivedHref(openRoom, arrived, inThread))
+  expect(after({openRoom, inThread})).toBe(threadHref(openRoom, inThread))
   expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
   expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
   // Going back leads neither to an address that only leads on, nor to where someone is already.
   const stepsFor = (data: object) => {
     const before = history.length
-    after({openRoom, toWrite: true, ...data})
+    after({openRoom, ...data})
     return history.length - before
   }
+  for (const toWrite of [true, false]) {
+    open(threadHref(openRoom, inThread))
+    expect(stepsFor({inThread, arrived, toWrite}), 'where someone is').toBe(0)
+    expect(stepsFor({arrived, toWrite}), 'from one that still leads on').toBe(0)
+    open(roomHref(openRoom))
+    expect(stepsFor({inThread, arrived, toWrite}), 'elsewhere').toBe(1)
+  }
   open(threadHref(openRoom, inThread))
-  expect(stepsFor({inThread, arrived}), 'where someone is').toBe(0)
-  expect(stepsFor({arrived}), 'from one that still leads on').toBe(0)
-  open(roomHref(openRoom))
-  expect(stepsFor({inThread, arrived}), 'elsewhere').toBe(1)
+  expect(stepsFor({inThread, atMessage}), 'to a message, from where going back leads here').toBe(1)
   expect(after({openRoom, inThread, arrived, toWrite: true})).toBe(writeHref(openRoom, inThread, arrived))
   expect(after({openRoom, inThread: null, arrived, toWrite: true})).toBe(writeHref(openRoom, null, arrived))
   expect(after({openRoom, arrived, toWrite: true})).toBe(writeHref(openRoom, undefined, arrived))

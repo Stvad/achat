@@ -1138,6 +1138,10 @@ describe('what leads to extensions, and what the pages say while there’s somet
     says('achat was started without extensions. Start it with them')
     await goToOwn()
     says('Off for now, because achat was started without extensions.')
+    const STILL = 'Notifications still look as your extensions wanted.'
+    expect(page.textContent, 'the person has none of their own').not.toContain(STILL)
+    await act(async () => extensions.own.put({name: 'Mine', source: code('Mine'), rooms: null}))
+    says(STILL)
   })
 
   it('asks on a device that doesn’t have theirs yet, with the code of each, and has them once they say so', async () => {
