@@ -114,7 +114,7 @@ fuzz('goes back to the last place, and only while nobody went on', 400, fc.async
     }
     if (isWaiting && (answer === 'gone' || isHeldUp || now >= until)) {
       shouldGiveUp++
-      owed = touched ? null : {...owed!, isWaiting: false, since: answer === 'gone' || isHeldUp ? now : until}
+      owed = touched ? null : {...owed!, isWaiting: false, since: now}
     }
     if (owed && !owed.isWaiting && jumping) owed = null
     return []
