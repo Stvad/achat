@@ -1,6 +1,6 @@
-import {parse, type Token} from 'acorn'
 import fc from 'fast-check'
-import {expect} from 'vitest'
+import ts from 'typescript'
+import {expect, it} from 'vitest'
 import type {CodePart} from '@/app/extensionPoints'
 import {fuzz} from '@/fuzz.testing'
 import {colourCode} from './colourCode'
@@ -8,22 +8,40 @@ import {partsIn} from './partsIn'
 
 const piece = fc.constantFrom(
   'a', ' b ', 'f(a)', '(', ')', '{', '}', '[', ']', ';', '\n', '\r\n', '\u2028', ',', '=', '/', '/a/', '/[/*]/', '/[`]/g', '/*', '*/', '//', '<!--', '-->', '`', '${', '\'', '"', '\'/*\'', '1', '++', 'if (a) ', 'return ', '=> ', 'a: ', 'class A ', '#b', '\\', '\u{1F389}',
+  'of\n', 'let of = 1\n', 'b = a ? 1 : function () {}\n', 'b = a ? 1 : class {}\n', '/ \'/ ', '// \' / f()', '/* \' / f() // */', '/f()/g', '/=',
 )
 const code = fc.array(piece, {maxLength: 12}).map(all => all.join(''))
-const tokensOf = (code: string) => {
-  const tokens: Token[] = []
-  parse(code, {ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true, onToken: tokens})
-  return tokens.map(({start, end}) => code.slice(start, end))
+/** What TypeScript takes for what, which has nothing to do with the parser that gives the colours. Null for what it doesn't understand. */
+const judge = (code: string) => {
+  const file = ts.createSourceFile('x.js', code, {languageVersion: ts.ScriptTarget.Latest}, true, ts.ScriptKind.TS) as ts.SourceFile & {parseDiagnostics: unknown[]}
+  if (file.parseDiagnostics.length) return null
+  const [runs, texts] = [new Set<number>(), new Set<number>()]
+  const look = (node: ts.Node) => {
+    const children = node.getChildren(file)
+    if (children.length) return children.forEach(look)
+    const isText = ts.isStringLiteralLike(node) || ts.isRegularExpressionLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)
+    for (let at = node.getStart(file); at < node.getEnd(); at++) (isText ? texts : runs).add(at)
+  }
+  look(file)
+  return {runs, texts}
 }
 
-fuzz('what looks like a comment is nothing that runs, and everything else that isn’t blank is', 2000, fc.property(code, code => {
+const found = {comments: 0, texts: 0}
+fuzz('only comments look like comments, and only texts like texts', 3000, fc.property(code, code => {
   let parts: readonly CodePart[]
   try { parts = colourCode(code) } catch { return }
-  let without = code
-  for (const {start, end, colour} of parts.toReversed()) if (colour === 'comment') without = without.slice(0, start) + (/[\n\r\u2028\u2029]/.test(code.slice(start, end)) ? '\n' : ' ') + without.slice(end)
-  expect(tokensOf(without)).toEqual(tokensOf(code))
+  const judged = judge(code)
+  if (!judged) return
+  const {runs, texts} = judged
+  for (const {start, end, colour} of parts) for (let at = start; at < end; at++) {
+    if (colour === 'comment') expect(runs.has(at) || texts.has(at), `${at} in ${JSON.stringify(code)} runs`).toBe(false)
+    if (colour === 'string') expect(runs.has(at) && !/[`${}]/.test(code[at]), `${at} in ${JSON.stringify(code)} is no text`).toBe(false)
+    if (colour === 'comment') found.comments++
+    if (colour === 'string') found.texts++
+  }
   expect(parts.every(({start, end}, i) => start < end && start >= (parts[i - 1]?.end ?? 0)), 'in order, and not one over another').toBe(true)
 }))
+it('looked at enough of both', () => expect(Math.min(found.comments, found.texts)).toBeGreaterThan(100))
 
 const lengths = fc.array(fc.nat({max: 6}), {maxLength: 10})
 fuzz('cuts colours where the code is cut, and nowhere else', 300, fc.property(lengths, fc.array(fc.tuple(fc.nat({max: 3}), fc.integer({min: 1, max: 12})), {maxLength: 10}), (lengths, steps) => {

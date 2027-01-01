@@ -102,7 +102,7 @@ it('begins with what it is where somebody sent it, all of its code and the warni
   expect(page.textContent).toContain('What its author saysHides the noise.')
   expect(page.textContent).toContain('From a message ofAnn@ann:x')
   expect(page.querySelector('pre'), 'folded, with how much it is').toBeNull()
-  expect(page.textContent).toContain('All of its code, 3 lines, 1 KB')
+  expect(page.textContent).toContain('All of its code, 3 lines, 75 B')
   await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   const [turnOn, ...warnings] = [button('Turn on'), page.querySelector('.danger')!, [...page.querySelectorAll('.error')].find(({textContent}) => textContent!.includes('can’t tell who wrote this'))!]
@@ -120,7 +120,7 @@ it('begins with the text box where the person writes it, or had begun to change 
   await type(`${CODE}\n// not so`)
   await press('Leave it as it was')
   expect(page.querySelector('pre'), 'folded, with how much it is').toBeNull()
-  expect(page.textContent).toContain('All of its code, 3 lines, 1 KB')
+  expect(page.textContent).toContain('All of its code, 3 lines, 75 B')
   await press('Show its code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   await press('Change the code')

@@ -444,6 +444,18 @@ describe('a new version', () => {
       leave()
     })
 
+    it('doesn’t say that somebody has the version that was there before, also where the conversation isn’t open', async () => {
+      const elsewhere = {id: 'y', eventId: '$5', addedBy: '@me:x'}
+      extensions.follow(GARDEN.id, [])
+      await extensions.own.ofRooms.turnOn('!unopened:x', elsewhere, CODE, {from})
+      const leave = extensions.connect(standIn({
+        subscribe: () => () => {}, ownExtensions: {list: () => undefined, update: async () => { throw new Error('not now') }},
+        roomExtensions: {list: () => [], ask: async () => [{...elsewhere, eventId: '$6'}]},
+      }))
+      expect(await draw(CODE)).toBe('Look at this extension')
+      leave()
+    })
+
     it('turns that one off for whoever takes the new version only for themselves', async () => {
       await show(block(NEWER), {...ANN, sentAt: 11})
       const choose = async (label: string) => {
