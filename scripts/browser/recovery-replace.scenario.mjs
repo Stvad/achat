@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {inConversation, isBesideRooms, menuOf, openRoom, openSettings, PASSWORD, post, until} from './fixture.mjs'
 import {confirmSaved, isUnlocked, isUpload, keysOnServer, newDevice, openRecovery, shownKey, unlockWith} from './newcomer.mjs'
 
+export const everyFewHours = 'what a new recovery key opens, and that starting over waits for a yes, has tests with the real engine (recoveryKey.test.ts)'
+
 const APPROVE = 'https://account.example/?action=org.matrix.cross_signing_reset'
 
 const remindOf = async (page, text) => {

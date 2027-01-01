@@ -134,6 +134,19 @@ So it stays at five, also now that the rounds are done elsewhere: with today's 8
 
 On GitHub the three parts then took 191, 161 and 166 seconds with setting up, in one run. Alone, all engine tests take 236. Fewer parts leave more machines free, but pull requests take turns with the browsers, and each turn gets longer for all that wait. This is a model too, and the day it's from was an unusually busy one.
 
+### Nearly all of them
+
+Later on 2026-12-31 the owner asked to shift more there if possible. So 36 more scenarios say that a round is enough, among them most of those about keys, and [ten always run](../browser-rounds.md#what-always-runs). The rule was the same: a step that could give something away, lose something, send something to the wrong person, leave out a warning or lock somebody out needs a fast test first. Those about recovery keys, comparing and verifying came with #1034, with the real engine. A reviewer then went through the 36 step by step. What still had none got one: the warnings at a thread's last reply and in a quote, signing out while a notification reads the keys, the button for merging, and that achat hears of an engine that's stuck.
+
+Measured as above, without three scenarios that went at the same time (#1013), and from the same recording as before, worked out for ten usual scenarios instead of 46. In seconds of scenarios, of which a machine runs about three at once:
+
+| | Before | Now |
+|---|---|---|
+| Scenarios that always run | 46, 2271 s | 10, 372 s |
+| What a change needs, on average | 3692 s | 3295 s |
+| The same for the 92 of 160 that don't run all | 2910 s | 2220 s |
+
+That's less than it looks like. Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
 ## What Codex finds
 
 Codex reviews each pull request once it's ready, but the sessions didn't hear of it: they're told never to read comments, because the repository is public. On 2026-12-27 the owner agreed to pass on what's important, and nothing else, and to have the session fix it or say why not: "yeah let's do that".
