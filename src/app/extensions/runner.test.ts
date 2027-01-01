@@ -77,12 +77,12 @@ describe('one that’s only for some conversations', () => {
     for (const act of each) await act()
     expect(did.mock.calls).toEqual([[HERE], [HERE], [HERE]])
     to = OTHER
-    for (const act of each) await expect(act()).rejects.toThrow('another conversation')
+    for (const act of each) await expect(act()).rejects.toThrow('another chat')
     expect(did).toHaveBeenCalledTimes(3)
     runner.layers.read(messageExtrasFacet, HERE)
     const drawn = Changed!({message: {roomId: HERE}})
     expect(isValidElement(drawn) && (drawn as ReactElement).type).toBe(Extra)
-    expect(() => Changed!({message: {roomId: OTHER}})).toThrow('another conversation')
+    expect(() => Changed!({message: {roomId: OTHER}})).toThrow('another chat')
     runner.dispose()
   })
 
@@ -101,10 +101,10 @@ describe('one that’s only for some conversations', () => {
     const match = /@/.exec('@')!
     expect(await names.suggest(match, HERE, chat)).toEqual([])
     to = OTHER
-    await expect(names.suggest(match, HERE, chat)).rejects.toThrow('another conversation')
+    await expect(names.suggest(match, HERE, chat)).rejects.toThrow('another chat')
     runner.layers.read(textLinksFacet, HERE)[0].find('!important')
     expect(asked.mock.calls).toEqual([[HERE], ['!important']])
-    await vi.waitFor(() => expect(runner.state('one')).toEqual({kind: 'on', problems: ['This extension can’t reach another conversation.']}))
+    await vi.waitFor(() => expect(runner.state('one')).toEqual({kind: 'on', problems: ['This extension can’t reach another chat.']}))
     expect(console.warn, 'only for the other conversation').toHaveBeenCalledTimes(1)
     runner.dispose()
   })

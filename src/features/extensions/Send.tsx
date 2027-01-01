@@ -44,19 +44,19 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
   })
   return (
     <>
-      <p>Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>
-      {!room && <p className="error" role="alert">Nothing can be sent to this conversation any more. Pick another one.</p>}
+      <p>Check the code first. It can contain private things, such as the name or address of a chat.</p>
+      {!room && <p className="error" role="alert">Nothing can be sent to this chat any more. Choose another one.</p>}
       {message !== null && room && <figure>
         <figcaption><span><WhoReads room={room} /></span></figcaption>
         <pre><Theirs text={message.words} /></pre>
       </figure>}
-      {message?.source !== undefined && room && <Code source={message.source} title="With this file" />}
-      <p className="quiet">It turns nothing on. Whoever gets it can look at the code, and decides for themselves. If you change yours later, they don’t hear of it.</p>
+      {message?.source !== undefined && room && <Code source={message.source} title="The file that goes along" />}
+      <p className="quiet">This turns nothing on for anybody. Whoever gets it can look at it and decide. If you change yours later, they aren’t told.</p>
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={transfer} />
         <div className="answers">
-          <button className="secondary" disabled={busy && message !== null} onClick={onOther}>Another conversation</button>
+          <button className="secondary" disabled={busy && message !== null} onClick={onOther}>Another chat</button>
           <button className="primary" disabled={busy || message === null || !room} onClick={event => {
             dropSecondTap(event) // or it would send what waits in the text box there
             void send()
@@ -69,5 +69,5 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
 
 /** Hands an extension of one's own to somebody, as a message. */
 export const Send = ({name, load, onClose}: {name: string; load: () => Promise<string | null>; onClose: () => void}) => (
-  <InSteps title={`Send “${name}” to somebody`} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} load={load} onOther={onOther} onSent={close} />}</InSteps>
+  <InSteps title={`Send a copy of “${name}”`} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} load={load} onOther={onOther} onSent={close} />}</InSteps>
 )

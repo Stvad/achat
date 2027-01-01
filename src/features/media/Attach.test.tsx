@@ -88,7 +88,7 @@ it('leaves a chosen video alone in a browser that doesn’t tell when there’s 
 })
 
 it('says that a caption goes as typed where an extension would change a message', async () => {
-  const says = () => page.textContent.includes('This goes as you typed it')
+  const says = () => page.textContent.includes('This is sent as you typed it')
   const {chat} = await open({more: beforeSendingFacet.of({id: 'arrows', words: typed => typed.replace('->', '→')})})
   const caption = (words: string) => act(async () => stagingOf(chat).setCaption('!r', words))
   await caption('the lake')

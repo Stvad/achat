@@ -350,7 +350,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await page.evaluate(() => { location.hash = '#/screen/extensions' })
   const mine = page.getByRole('region', {name: 'Your extensions'})
   await mine.getByRole('button', {name: 'Add an extension'}).click()
-  await mine.getByLabel('Its code').fill(OWN)
+  await mine.getByRole('textbox', {name: 'Code'}).fill(OWN)
   await press(mine.getByRole('button', {name: 'Next'}))
   await press(mine.getByRole('button', {name: 'Turn on'}))
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()

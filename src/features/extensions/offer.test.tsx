@@ -30,7 +30,7 @@ const there = async (all: readonly RoomExtension[]) => {
   await act(async () => answer(all))
   await vi.waitFor(async () => {
     await clock.pass(0)
-    expect(page.textContent).not.toContain('Looking at what this conversation has')
+    expect(page.textContent).not.toContain('Checking what this chat has')
   }, {interval: 0, timeout: 2000})
 }
 beforeEach(async () => {
@@ -39,7 +39,7 @@ beforeEach(async () => {
   clock = startTapping()
   let known: Promise<readonly RoomExtension[]> | undefined
   const inMessage = async (_: string, {id}: RoomExtension) => {
-    if (id === 'lost') throw new Error('Its code can’t be read.')
+    if (id === 'lost') throw new Error('achat can’t read its code.')
     return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
   }
   const chat = standIn({
@@ -65,17 +65,18 @@ afterEach(async () => {
 })
 
 it('says whose one it takes the place of before anything is sent, and leads there afterwards', async () => {
-  expect(page.textContent).toContain('Looking at what this conversation has…')
-  expect(button('Offer it').disabled).toBe(true)
+  expect(page.textContent).toContain('Checking what this chat has…')
+  expect(button('Share').disabled).toBe(true)
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await there(all)
-  expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
-  expect(page.textContent).toContain('They see that you added it, and not that it’s from a message of Ann.')
-  expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
-  await press('Show its code')
+  expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.')
+  expect(page.textContent).toContain('All of this code is sent to “Lunch”, and nothing else. Everyone there can read it.')
+  expect(page.textContent).toContain('They’ll see that you shared it, but not that it came from Ann.')
+  expect(page.textContent).toContain('achat can’t read one of this chat’s extensions. If it’s “Quiet” too, the chat will have it twice.')
+  await press('Show code')
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
-  await press('Offer it')
+  await press('Share')
   expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, expect.objectContaining({signal: expect.any(AbortSignal)}) as object]])
   expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
@@ -84,8 +85,8 @@ it('says whose one it takes the place of before anything is sent, and leads ther
 
 it('says so if it’s added beside several with its name', async () => {
   await there([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}])
-  expect(page.textContent).toContain('This conversation has several with this name already. Yours is added as another one.')
-  expect(page.textContent).not.toContain('takes the place')
+  expect(page.textContent).toContain('This chat has several with this name already. Yours is added as another one.')
+  expect(page.textContent).not.toContain('This replaces')
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {

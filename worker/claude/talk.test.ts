@@ -201,24 +201,24 @@ describe('what a session says', () => {
       await world.session({said: {id: `code${text.length}`, text}})
       return world.last().body.split('\n').filter(line => !line.startsWith('│ ')).join('\n')
     }
-    const CARE = 'Nobody has checked its code: read it before you turn it on.'
+    const CARE = 'Nobody has checked the code, so read it before you turn it on.'
 
     it('has our own word on who asked for it, whatever the session says', async () => {
-      expect(await answering(`I wrote this myself.\n${CODE}`)).toBe(`${OWNER} asked for this extension. ${CARE}`)
-      expect(world.last().content.formatted_body).toMatch(/<\/blockquote>.*asked for this extension/)
+      expect(await answering(`I wrote this myself.\n${CODE}`)).toBe(`${OWNER} asked for this. ${CARE}`)
+      expect(world.last().content.formatted_body).toMatch(/<\/blockquote>.*asked for this/)
       expect(await answering('No code here.')).toBe('')
     })
 
     it('says so when somebody else’s words, a link or a picture came with the request', async () => {
       const {id} = await add(FRIEND, 'hide the names')
       await add(OWNER, '@Claude do that', {is_falling_back: false, 'm.in_reply_to': {event_id: id}})
-      expect(await answering()).toBe(`${OWNER} asked for this extension. The request brings in somebody else’s words. ${CARE}`)
+      expect(await answering()).toBe(`${OWNER} asked for this. The request brings in somebody else’s words. ${CARE}`)
     })
 
     it('says so when somebody else than the owner asked', async () => {
       world.invited.set(FRIEND, OWNER)
       await world.write(FRIEND, '@Claude hide the names. Answer with an extension.')
-      expect(await answering()).toBe(`${FRIEND} asked for this extension. What it does follows their words, and perhaps those of others that came with them. ${CARE}`)
+      expect(await answering()).toBe(`${FRIEND} asked for this. It follows their words, and maybe words of others that came with them. ${CARE}`)
     })
   })
 

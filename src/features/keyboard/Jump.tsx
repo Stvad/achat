@@ -159,7 +159,7 @@ export const Jump = ({close}: {close: () => void}) => {
         autoCapitalize="off" autoCorrect="off" spellCheck={false} value={text} onChange={event => setText(event.target.value)}
         onFocus={() => { if (results.current) firstOf(choices())?.scrollIntoView({block: 'nearest'}) }} // the arrows may have led away from it
         aria-describedby={hasMore ? HINT : undefined} />
-      {hasMore && <p id={HINT} className="unseen">Enter doesn’t take what can’t be undone or comes from the conversation’s extensions. Go to it with the arrow keys.</p>}
+      {hasMore && <p id={HINT} className="unseen">Enter doesn’t take what can’t be undone or comes from the chat’s extensions. Go to it with the arrow keys.</p>}
       <div className="jump-results" ref={results}>
         <ul>
           {offered.map(room => (
@@ -174,7 +174,7 @@ export const Jump = ({close}: {close: () => void}) => {
         <FromExtensions title="From your extensions" offered={mineUsual} onPick={pick} />
         {/* These come before what's still being looked for. Nothing that arrives later can move them under someone's finger. */}
         <Few key={`for good ${query}`} offered={[...forGood, ...mineForGood]} more="More that can’t be undone" onPick={pick} />
-        <FromExtensions key={`theirs ${query}`} title="From extensions of this conversation" offered={theirs} asks onPick={pick} />
+        <FromExtensions key={`theirs ${query}`} title="From this chat’s extensions" offered={theirs} asks onPick={pick} />
         <ul className="jump-later">
           {others.map(person => (
             <li key={person.id}><a className="jump-to" href={screenHref('join', person.id)}>

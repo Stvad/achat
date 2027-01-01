@@ -9,8 +9,9 @@ import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import {useAttempt} from '../useAttempt'
-import {Code, Named, Theirs} from '../extensions/Shown'
+import {Code, Heading, Theirs} from '../extensions/Shown'
 import {Progress, useTransfer} from '../extensions/transfer'
+import {plainly} from '../whom'
 import {WhoReads} from '../WhoReads'
 import './changeThis.css'
 import {fitsInOne} from '@/chat/words'
@@ -70,8 +71,8 @@ interface Unsent {
 const isWritten = ({words, whom}: Partial<Unsent>) => typeof words === 'string' && words.trim() !== '' && ['me', 'room', 'everyone'].includes(whom!)
 
 const CHOICES: readonly {whom: For; label: string; detail: string}[] = [
-  {whom: 'me', label: 'Only for me', detail: 'You get an extension to look at and turn on.'},
-  {whom: 'room', label: 'For everybody in a conversation', detail: 'You get an extension, and can then put it there.'},
+  {whom: 'me', label: 'Only for me', detail: 'Claude makes an extension. You look at it, and then decide whether to add it.'},
+  {whom: 'room', label: 'For everyone in a chat', detail: 'Claude makes an extension. You look at it, then share it with the chat.'},
   {whom: 'everyone', label: 'For everyone', detail: 'Claude changes achat itself, where anybody can see it. It goes live once it’s approved.'},
 ]
 
@@ -112,11 +113,11 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   useEffect(() => workshop.askAgain(), [])
   if (where !== 'in') return <>
     <WhyNot where={where} />
-    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send it to somebody”.</p>}
+    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Make it yours”, and then “Send a copy”.</p>}
   </>
   if (isChoosing || !room) return (
     <>
-      <p className="pad">Which conversation should it go to?</p>
+      <p className="pad">Which chat should it go to?</p>
       <RoomPicker onPick={id => {
         setOtherId(id)
         setChoosing(false)
@@ -138,7 +139,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
       event.preventDefault()
       void send()
     }}>
-      {extension && <Named name={extension.name} />}
+      {extension && <Heading>Ask Claude to change “<Theirs text={extension.name} />”</Heading>}
       <label>What should be different?<textarea rows={3} value={words} autoFocus disabled={busy} onChange={e => setUnsent({words: e.target.value, whom})} /></label>
       {!extension && <fieldset disabled={busy}>
         <legend>For whom?</legend>
@@ -146,19 +147,19 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
           <label key={choice.whom}><input type="radio" name="whom" checked={whom === choice.whom} onChange={() => setUnsent({words, whom: choice.whom})} /><span>{choice.label}<small className="quiet">{choice.detail}</small></span></label>
         ))}
       </fieldset>}
-      {extension && <p>Claude’s answer has the new version. Whoever may change the extensions of the conversation can put it there, and until then nothing changes for anybody.</p>}
-      {extension && <p className="quiet">Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>}
+      {extension && <p>Claude answers with a new version. Nothing changes until someone who may change this chat’s extensions shares it here.</p>}
+      {extension && <p className="quiet">Check the code first. It can contain private things, such as the name or address of a chat.</p>}
       <figure>
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{extension ? <Theirs text={request} /> : request}</pre>
       </figure>
-      {source !== undefined && <div className="extensions"><Code source={source} title="With this file" /></div>}
+      {source !== undefined && <div className="extensions"><Code source={source} title="The file that goes along" /></div>}
       <div className="sheet-end">
         {isTooLong && <p className="error" role="alert">That’s too long: Claude would get only the beginning. Say it in fewer words.</p>}
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={transfer} />
         <div className="answers">
-          <button type="button" className="chip" disabled={busy} onClick={() => setChoosing(true)}>Another conversation</button>
+          <button type="button" className="chip" disabled={busy} onClick={() => setChoosing(true)}>Another chat</button>
           <button className="primary" onClick={dropSecondTap} disabled={busy || !words.trim() || isTooLong}>{busy ? 'Sending…' : 'Send'}</button>
         </div>
       </div>
@@ -188,7 +189,7 @@ const ChangeThis = () => {
   const over = usePick(isPointing(now) && !isRefused, pointing.pick, stop)
   if (now === 'off' || isRefused) return null
   if (!isLooking(now)) return (
-    <Sheet label={typeof now === 'object' && 'source' in now ? 'Suggest a change' : 'Change this'} wide onClose={stop}>{close => (
+    <Sheet label={typeof now === 'object' && 'source' in now ? `Ask Claude to change “${plainly(now.name)}”` : 'Change this'} wide onClose={stop}>{close => (
       <div className="change-this-ask" {...settled}>{typeof now === 'object' ? <Ask about={now} onClose={close} /> : <WhyNot where={where} />}</div>
     )}</Sheet>
   )

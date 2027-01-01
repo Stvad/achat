@@ -83,10 +83,10 @@ const line = (value: unknown, max: number) => {
 /** What we know ourselves about the code of an extension in a session's words. People turn it on without anyone else having
  *  looked, so this has to be there whatever the session says. */
 const behindIt = async ({settings, runs}: Desk, {id, asker, look_because: because}: Run): Promise<string> => [
-  `${asker} asked for this extension.`,
-  asker !== settings.owner ? 'What it does follows their words, and perhaps those of others that came with them.' : because && `${because[0].toUpperCase()}${because.slice(1)}.`,
-  await runs.wereReviewed([id]) && 'Its session has read what an automatic review found, which can have somebody else’s words in it.',
-  'Nobody has checked its code: read it before you turn it on.',
+  `${asker} asked for this.`,
+  asker !== settings.owner ? 'It follows their words, and maybe words of others that came with them.' : because && `${because[0].toUpperCase()}${because.slice(1)}.`,
+  await runs.wereReviewed([id]) && 'The session that wrote it also read an automatic review, which can contain someone else’s words.',
+  'Nobody has checked the code, so read it before you turn it on.',
 ].filter(Boolean).join(' ')
 
 /** Nobody would hear that a session needs an answer. But in a turn that nobody started it often says again that it waits for one. */
@@ -117,7 +117,7 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   const brought = isMidway ? null : await broughtIn(desk, run, id, given)
   const isLost = !isMidway && given !== undefined && brought === null
   /** Before the words, or a question at their end wouldn't be known as one. */
-  const words = bare && isLost ? `(There’s an extension with this, but it didn’t get through.)\n\n${bare}` : bare
+  const words = bare && isLost ? `(An extension belongs here, but it didn’t get through. Ask for it again.)\n\n${bare}` : bare
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)
   // No other message has a question of its, nor the code of an extension.

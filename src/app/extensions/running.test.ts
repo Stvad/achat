@@ -412,7 +412,7 @@ it('says whose shortcut it was that failed, and knows at the next start which on
     return Promise.reject(new Error('oops'))
   }})
   const {extensions: {layers: runtime}} = await running()
-  await expect((runtime.read(actionsFacet, ROOM)[0] as OpenRoomAction).run({} as Place<'openRoom'>)).rejects.toThrow('comes from an extension')
+  await expect((runtime.read(actionsFacet, ROOM)[0] as OpenRoomAction).run({} as Place<'openRoom'>)).rejects.toThrow('An extension tried this')
   expect(seen).toHaveLength(1)
   await settle()
   expect(noted()).toEqual([])

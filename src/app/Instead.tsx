@@ -31,5 +31,5 @@ export const Instead = ({id, typed, words, cursorAt, onSendAsTyped}: {id: string
 export const GoesAsTyped = ({roomId, text, mentions}: {roomId: string; text: string; mentions: readonly Mention[]}) => {
   const [chat, changes, typed] = [useChat(), useFacet(beforeSendingFacet), text.trim()]
   const words = useMemo(() => (typed && changes.length ? wordsToSend(changes, {typed, mentions, roomId, threadId: chat.threads.here, isAnswer: false}) : typed), [chat, changes, typed, mentions, roomId])
-  return words === typed ? null : <p className="quiet">This goes as you typed it. Your extensions change only messages without files.</p>
+  return words === typed ? null : <p className="quiet">This is sent as you typed it. Your extensions only change messages without files.</p>
 }

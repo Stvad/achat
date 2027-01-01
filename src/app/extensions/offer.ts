@@ -15,7 +15,7 @@ const isPoint = (value: unknown): value is Point => typeof value === 'object' &&
 /** Every extension point, by the name it has in the code. */
 export const POINTS: Readonly<Record<string, Point>> = Object.fromEntries(Object.entries(extensionPoints as Record<string, unknown>).filter((entry): entry is [string, Point] => isPoint(entry[1])))
 
-const notFor = (what: string, openTo: OpenTo) => (openTo === 'person' ? `Only your own extensions can use ${what}, not those of a conversation.` : `No extension can use ${what}.`)
+const notFor = (what: string, openTo: OpenTo) => (openTo === 'person' ? `Only your own extensions can use ${what}, not those of a chat.` : `No extension can use ${what}.`)
 
 type Points = typeof extensionPoints
 type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: OpenTo} ? Name : never]: Points[Name]}
@@ -93,7 +93,7 @@ export const bring = (extension: Extension, kind: Kind, guard: ExtensionGuard, t
     const what = value.about ? `${name} about: '${value.about}'` : name
     if (!isFor(openToOf(point, value), kind)) throw new Error(notFor(what, openToOf(point, value)))
     // Those aren't read for a room.
-    if (kind === 'person' && rooms && point.openTo === 'person' && !point.isReadPerRoom) tell(`${what} has an effect only in all of achat, not in one conversation.`)
+    if (kind === 'person' && rooms && point.openTo === 'person' && !point.isReadPerRoom) tell(`${what} has an effect only in all of achat, not in one chat.`)
     return {...contribution, tell, value}
   }))
   const changes = found.contributions(wishesFacet).map(({value}) => ({...value, guard, tell}))

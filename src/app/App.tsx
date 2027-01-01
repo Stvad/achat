@@ -83,7 +83,7 @@ const BECOMES_OF_MESSAGES: Record<AfterSignOut, string> = {
 /** An installed achat has no address bar, so this may be the only way to start without extensions. */
 const Broken = () => (
   <p className="error pad">Something in achat broke. <button className="chip" onClick={() => location.reload()}>Open it again</button>{' '}
-    {hasRunExtensions() && <a className="chip" href="/?safe">Without extensions</a>}</p>
+    {hasRunExtensions() && <a className="chip" href="/?safe">Start without extensions</a>}</p>
 )
 
 /** An extension can hang long after it started, and an installed achat has no address to add `?safe` to. Asked only once this
@@ -93,7 +93,7 @@ const AskAfterBadEnding = ({children}: {children: ReactNode}) => {
   if (!asks) return children
   return (
     <main className="gate">
-      <p>achat was stopped last time while it was open. One of your extensions may have got it stuck.</p>
+      <p>achat was stopped last time while it was open. One of your extensions may have frozen it.</p>
       <a className="chip" href="/?safe">Start without extensions</a>
       <button className="primary" onClick={() => setAsks(false)}>Start as usual</button>
     </main>

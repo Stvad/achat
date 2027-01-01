@@ -56,7 +56,7 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await unlock()
   await openRoom(page, /Workshop/)
 
-  await page.getByRole('link', {name: 'This conversation has an extension'}).click()
+  await page.getByRole('link', {name: 'There’s an extension in this chat'}).click()
   await page.getByRole('button', {name: 'Turn on'}).click()
   await page.getByText('tried to send or change something by itself').waitFor()
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
@@ -74,7 +74,7 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await bob.sendStateEvent(roomId, 'dev.achat.room.extension', {}, 'sends')
   await page.getByRole('button', {name: 'Say it', exact: true}).waitFor({state: 'detached'})
   await put('one', CODE)
-  await page.getByRole('link', {name: 'This conversation has an extension'}).click()
+  await page.getByRole('link', {name: 'There’s an extension in this chat'}).click()
   await Promise.all([
     page.waitForEvent('console', message => message.text() === 'hangs from here'),
     page.getByRole('button', {name: 'Turn on'}).click({noWaitAfter: true}),
@@ -87,7 +87,7 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await next.getByRole('main').getByRole('heading').getByRole('link').click()
   await next.getByRole('link', {name: 'Extensions', exact: true}).click()
   await next.getByRole('heading', {name: 'Hangs'}).waitFor()
-  await next.getByRole('status').getByText('achat got stuck').waitFor()
+  await next.getByRole('status').getByText('achat froze').waitFor()
   await shot('stuck', next)
   step('at the start after one that hangs it’s off, and the messages are there')
 }

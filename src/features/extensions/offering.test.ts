@@ -13,7 +13,7 @@ const setUp = (sources: Record<string, string | null>, {change = true, mine = fa
   const put = vi.fn(async (_: string, __: unknown, id = 'new') => ({id, eventId: '$sent', addedBy: '@me:x'}))
   const found = (id: string) => {
     const source = sources[id]
-    if (source === null) throw new Error('Its code can’t be read.')
+    if (source === null) throw new Error('achat can’t read its code.')
     return {source, name: readClaims(source).name, hash: createHash('sha256').update(source).digest('hex'), size: source.length, writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
   }
   const load = vi.fn(async (_: string, {id}: RoomExtension) => found(id))
@@ -64,7 +64,7 @@ it('sends it anew if the server has lost the file of the one that’s there', as
 })
 
 it('says why if they may not, or if nobody answers', async () => {
-  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow('You may not change which extensions “Lunch” has.')
+  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow('You can’t change extensions in “Lunch”.')
   vi.useFakeTimers()
   const {chat, look} = setUp({})
   vi.mocked(chat.roomExtensions.current).mockReturnValue(new Promise(() => {}))
@@ -84,7 +84,7 @@ it('puts it in the place of that one, unless the conversation has something else
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM.id, code2, 'y', there.all, {})
   expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {insteadOf: MINE, from: undefined, version: undefined, isNext: true})
   sources.z = code('Links', 'another')
-  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('changed meanwhile')
+  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('The extensions in this chat just changed.')
   expect(put).toHaveBeenCalledOnce()
 })
 
