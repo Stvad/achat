@@ -1,5 +1,5 @@
 // A chat that's open on a computer while nobody is in front of it, or while they're at another window. What comes is announced there and on the person's phone, and stays new on both,
-// until somebody is back.
+// until somebody is back. Once they are, only what isn't open in front of them is announced.
 import assert from 'node:assert/strict'
 import {notificationsOn, openRoom, plainText, pretendPush, receiptsIn, until} from './fixture.mjs'
 import {anotherOwnDevice} from './newcomer.mjs'
@@ -83,5 +83,26 @@ export const run = async world => {
   await giveFocus(true)
   await areRead()
   step('the same at once while they’re at another window, until they turn back, also with the mouse over achat')
+
+  const [computer] = both
+  const move = async () => {
+    await page.mouse.move(200, 200)
+    await page.mouse.move(300, 300)
+  }
+  const shownBefore = await computer.count()
+  await move()
+  await come(['see you there'])
+  await areRead()
+  assert.equal(await computer.count(), shownBefore)
+  await page.evaluate(() => { location.hash = '#/' })
+  await page.locator('.timeline').waitFor({state: 'detached'})
+  await move()
+  last = await say('bring a towel')
+  await computer.push({roomId: id, eventId: last, sender: {id: bob.getUserId(), name: 'Bob'}, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: 'bring a towel'}}})
+  await until('a notification while achat is used', async () => (await computer.now()).some(({roomId, silent}) => roomId === id && !silent))
+  assert.equal(await isRead(last), false)
+  await openRoom(page, /Lake house/)
+  await areRead()
+  step('while somebody uses achat, the open chat makes no notification. Another one does, until it’s opened')
   await close()
 }

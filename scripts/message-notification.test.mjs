@@ -703,7 +703,7 @@ it.each(['getting there', 'showing'])('says nothing more when somebody signs out
   }
 })
 
-it('leaves the number of unread messages to the app while that’s on screen', async () => {
+it('leaves the number of unread messages to the app while the chat is open there', async () => {
   const closed = device()
   await closed.push({unread: 3, ...text('Hi')})
   expect(closed.setAppBadge).toHaveBeenCalledWith(3)
@@ -861,11 +861,11 @@ describe('one about messages goes only once these were read for certain', () => 
   })
 })
 
-it('takes down only the one that came while the app is on screen', async () => {
+it('takes down only the one that came while its thread was open', async () => {
   const windows = []
   const {push, now} = device({windows})
   await push(text('Who cooks?'))
-  windows.push({visibilityState: 'visible'})
+  windows.push({visibilityState: 'visible', open: [{roomId: GROUP, threadId: '$one'}]})
   await push({threadId: '$one', ...text('I do')})
   expect([now(GROUP), now(GROUP, '$one')]).toEqual([['Dinner', 'Bob: Who cooks?'], undefined])
 })
