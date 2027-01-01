@@ -1,9 +1,9 @@
 // Reactions as others get them. Which ones the menu offers, and where, is in src/features/reactions/quick.test.ts.
 import {expect, it} from 'vitest'
 import {pickToned} from '../src/features/reactions/quick.ts'
-import {people, soon} from './achat.ts'
+import {pause, people, soon} from './achat.ts'
 
-it('adds and takes back one’s own, also one that another app sent in another form or tone, and knows which were used last', async () => {
+it('adds and takes back one’s own, also one that another app sent in another form or tone, knows which were used last, and goes by the last of very fast clicks', async () => {
   const {alice, bob, roomId, open} = await people()
   const {chat, untilItHas, untilBobKnowsIt} = await open()
   await Promise.all([untilItHas(roomId), untilBobKnowsIt()])
@@ -36,4 +36,20 @@ it('adds and takes back one’s own, also one that another app sent in another f
   await both(['alice 👏', 'bob 👏', `bob ${bare}`], ['👏 2, mine', `${bare} 1`])
   await pickToned(chat, message(), '👏🏽')
   await both(['alice 👏🏽', 'bob 👏', `bob ${bare}`], ['👏 1', '👏🏽 1, mine', `${bare} 1`])
+
+  // Clicked so fast that the engine is still at it: what was clicked last counts. Once Bob has the other one, he has what was sent before it.
+  await pickToned(chat, message(), '👏🏽')
+  const markers: string[] = []
+  let isMine = false
+  for (const [clicks, wait, marker] of [[2, 0, '🍎'], [3, 60, '🍊'], [4, 20, '🍇'], [2, 40, '🍓']] as const) {
+    for (let i = 0; i < clicks; i++) {
+      void chat.reactions.toggle(message(), '👏')
+      await pause(wait)
+    }
+    if (clicks % 2) isMine = !isMine
+    markers.push(marker)
+    await chat.reactions.toggle(message(), marker)
+    await soon(() => expect(atBob()).toContain(`alice ${marker}`))
+    await both([...isMine ? ['alice 👏'] : [], 'bob 👏', `bob ${bare}`, ...markers.map(each => `alice ${each}`)], [isMine ? '👏 2, mine' : '👏 1', `${bare} 1`, ...markers.map(each => `${each} 1, mine`)])
+  }
 })

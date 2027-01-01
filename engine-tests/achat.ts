@@ -1,32 +1,56 @@
 // What the tests here share: people on a homeserver, and achat on a device of Alice's.
 import {afterEach, beforeEach, expect, inject, onTestFinished, vi} from 'vitest'
+import {homeserver} from './homeserver.ts'
 import {encryption, PASSWORD, post, setUpPeople, untilHeard, untilKnowsDevice} from './shared.ts'
 import {createDevice} from './world.ts'
 
+/** What has run in this process, which goes on with one file after another. */
+export const filesHere = new Set<string>()
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
 let crashed = Promise.withResolvers<never>()
-beforeEach(() => {
-  crashed = Promise.withResolvers()
-  crashed.promise.catch(() => {})
-  vi.spyOn(console, 'error')
-})
-afterEach(() => {
-  const said = vi.mocked(console.error)
-  const refused = said.mock.calls.map(([text]) => String(text)).filter(text => text.startsWith('achat refused a sync'))
-  said.mockRestore()
-  expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
-})
-
-/** Waits for what comes by itself, once the server and the engine are through with it. */
-export const soon = <T>(check: () => T | Promise<T>): Promise<T> => Promise.race([vi.waitFor(check, {timeout: 30_000, interval: 20}), crashed.promise])
+/** For each file, by `watched.ts`. Done here, it would be only for the first one in a process. */
+export const watchEngines = () => {
+  beforeEach(() => {
+    crashed = Promise.withResolvers()
+    crashed.promise.catch(() => {})
+    vi.spyOn(console, 'error')
+  })
+  afterEach(() => {
+    const said = vi.mocked(console.error)
+    const refused = said.mock.calls.map(([text]) => String(text)).filter(text => text.startsWith('achat refused a sync'))
+    said.mockRestore()
+    expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
+  })
+}
 
 /** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
 
+const PATIENCE_MS = 30_000
+/** Waits for what comes by itself, once the server and the engine are through with it. Most of it is there in a moment. After that it looks less
+ *  and less often, because many checks ask the server. */
+export const soon = async <T>(check: () => T | Promise<T>): Promise<T> => {
+  const over = Promise.withResolvers<never>()
+  let why: unknown = new Error('What it asked had no answer')
+  const timer = setTimeout(() => over.reject(why), PATIENCE_MS)
+  try {
+    for (let wait = 10; ; wait = Math.min(100, wait * 1.5)) {
+      const looked = await Promise.race([(async () => ({value: await check()}))().catch((error: unknown) => ({error})), over.promise, crashed.promise])
+      if ('value' in looked) return looked.value
+      why = looked.error
+      await Promise.race([pause(wait), over.promise, crashed.promise])
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** What the homeserver itself takes for the login of a device that has another one (`runningOut.ts`). */
+export const tokensOnServer = new WeakMap<object, string>()
+
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
-  const [homeserver, bundles] = [inject('homeserver'), inject('bundles')]
-  const phone = createDevice(bundles)
+  const phone = createDevice(inject('bundles'))
   /** achat, freshly started there. */
   const open = async () => {
     const {achat, run, close, skip} = phone.openPage()
@@ -44,7 +68,7 @@ export const deviceOf = (user: string) => {
     /** That's a moment after it has signed in, and sooner than anybody can type or tap. Before, not even its owner can verify this device, and others can't send
      *  it keys: it hands in its own ones first, and then those that others use up. */
     const untilServerKnowsIt = async () => {
-      const token = await engine.rpc.session.accessToken()
+      const token = tokensOnServer.get(phone) ?? await engine.rpc.session.accessToken()
       await soon(async () => {
         const {one_time_key_counts: counts} = await (await post(`${server}/_matrix/client/v3/keys/upload`, token)).json() as {one_time_key_counts: Record<string, number>}
         expect(counts.signed_curve25519, 'keys for others').toBeGreaterThan(0)
@@ -90,7 +114,6 @@ let tests = 0
 export const newName = () => `${process.pid}-${++tests}`
 /** As in the browser scenarios: Alice with another device, Bob, and their encrypted room "Secret plans", where he has written "written before achat existed". */
 export const people = async () => {
-  const homeserver = inject('homeserver')
   const all = await setUpPeople(homeserver, newName())
   const {alice, bob} = all
   onTestFinished(() => {

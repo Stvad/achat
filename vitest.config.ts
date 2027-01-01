@@ -1,4 +1,5 @@
 import {configDefaults, defineConfig, mergeConfig} from 'vitest/config'
+import {BySize} from './engine-tests/spread.ts'
 import app from './vite.config.ts'
 
 process.env.LC_ALL = 'en_US.UTF-8' // for dates in words, whatever this computer speaks
@@ -8,6 +9,8 @@ export default mergeConfig(app, defineConfig({
   test: {
     environment: 'happy-dom',
     setupFiles: ['src/everyFile.testing.ts'],
+    sequence: {sequencer: BySize},
+    maxWorkers: process.env.CI ? '100%' : undefined, // one for each processor, and not one less
     testTimeout: 30_000, // only for what hangs: with other checks running, starting a process can take seconds
     // One per line, so that two added at once don't collide.
     include: [

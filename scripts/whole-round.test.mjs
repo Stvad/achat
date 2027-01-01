@@ -1,9 +1,10 @@
 // @vitest-environment node
-import {spawnSync} from 'node:child_process'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
+import {readRounds, showRounds} from './rounds.mjs'
 import {logOf, planFor} from './whole-round.mjs'
 
 /** In the place of pnpm and node. Notes each call, and writes the report that `reports` has for it, by what comes after the script's name. */
@@ -28,20 +29,42 @@ else if (process.env.BROWSER_REPORT) {
   process.exit(runs.some(({failed}) => failed) ? 1 : 0)
 }
 `
-const prepare = plan => {
+/** In the place of gh: one issue, whose text is in a file, or that refuses everything. */
+const GH_STAND_IN = `#!${process.execPath}
+const {existsSync, readFileSync, writeFileSync} = require('node:fs')
+if (existsSync(__dirname + '/refuses')) process.exit(1)
+if (process.argv.includes('PATCH')) writeFileSync(__dirname + '/record', readFileSync(0))
+else if (existsSync(__dirname + '/record')) process.stdout.write(readFileSync(__dirname + '/record'))
+`
+/** Has a file be empty for a moment before what's written is in it, as it can be for whoever looks just then. */
+const SLOW_WRITES = `import fs from 'node:fs'
+import {syncBuiltinESMExports} from 'node:module'
+const {writeFileSync} = fs
+fs.writeFileSync = (path, text, options) => {
+  if (!String(path).includes('round.json')) return writeFileSync(path, text, options)
+  writeFileSync(path, '', options)
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
+  writeFileSync(path, text)
+}
+syncBuiltinESMExports()
+`
+const prepare = (plan, env = {}) => {
   const folder = mkdtempSync(join(tmpdir(), 'achat-whole-round-'))
   onTestFinished(() => rmSync(folder, {recursive: true, force: true}))
   const bin = join(folder, 'bin')
   mkdirSync(bin)
   for (const name of ['pnpm', 'node']) writeFileSync(join(bin, name), STAND_IN, {mode: 0o755})
+  writeFileSync(join(bin, 'gh'), GH_STAND_IN, {mode: 0o755})
   writeFileSync(join(bin, 'plan.json'), JSON.stringify({reports: {}, ...plan}))
   const round = join(folder, 'round')
   // Never without the stand-ins: that would be a real round.
-  const call = (...args) => spawnSync(process.execPath, ['scripts/whole-round.mjs', round, ...args], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CI: '', LATE: '3', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1'}})
+  const call = (...args) => spawnSync(process.execPath, ['scripts/whole-round.mjs', round, ...args], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CI: '', LATE: '3', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1', ...env}})
   return {
-    round, call,
+    bin, round, call,
+    written: () => readRounds(readFileSync(join(bin, 'record'), 'utf8')),
     ask: (wait, ...more) => {
-      const {status, stdout} = call('--wait', String(wait), ...more)
+      const {status, stdout, stderr} = call('--wait', String(wait), ...more)
+      if (status !== 0) throw new Error(`It ended with ${status}, and said:\n${stdout}\n${stderr}`)
       return {status, says: stdout.trim(), last: stdout.trim().split('\n').at(-1)}
     },
     calls: () => readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n'),
@@ -57,14 +80,43 @@ it('does both browsers and one with answers held back, and says that all is well
 })
 
 it('tries what failed again, and leaves what the issues are to say, with the log, for who sees only them', () => {
-  const {ask, calls, round} = prepare({reports: {webkit: [['core', null], ['pins', 'no news']], 'webkit again': [['pins', 'no'], ['pins', null], ['pins', null]]}})
+  const {ask, calls, round, written} = prepare({reports: {webkit: [['core', null], ['pins', 'no news']], 'webkit again': [['pins', 'no'], ['pins', null], ['pins', null]]}})
   const {status, last, says} = ask(1)
   expect([status, last]).toEqual([0, 'round: FAIL'])
   expect(says).toContain(`node scripts/test-issues.mjs ${round}/finds https://claude.ai/code/session_1 --browser`)
   expect(calls()).toContain(`${TEST} webkit --again /part-1.json`)
   const finds = JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))
   expect(finds.map(({name}) => name)).toEqual(['pins'])
+  expect(written()).toMatchObject([{isWhole: true, failed: ['pins']}])
   for (const words of ['Failed 1 of 3 times again', '0.4 s the page asked', /On [0-9a-f]{40}\./]) expect(finds[0].text).toMatch(words)
+})
+
+it('begins also where somebody looks while the first file is being written', () => {
+  const {ask} = prepare({}, {NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(SLOW_WRITES)}`})
+  expect(ask(1).last).toBe('round: PASS')
+})
+
+it('writes down how it went, once, also if all is well, and tries again if GitHub refused', () => {
+  const {ask, bin, written} = prepare()
+  writeFileSync(join(bin, 'refuses'), '')
+  expect(ask(1)).toMatchObject({status: 0, last: 'round: PASS', says: expect.stringContaining('couldn’t be written down')})
+  rmSync(join(bin, 'refuses'))
+  for (let i = 0; i < 2; i++) expect(ask(0).says).not.toContain('couldn’t')
+  expect(written()).toEqual([{commit: expect.stringMatching(/^[0-9a-f]{40}$/), at: expect.any(String), isWhole: true, failed: []}])
+})
+
+it('says what came since the last round in which a test didn’t fail', () => {
+  const {ask, bin, round} = prepare({reports: {webkit: [['pins', 'no news']]}})
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim()
+  writeFileSync(join(bin, 'record'), showRounds([{commit, at: '2027-01-02T10:00:00Z', isWhole: true, failed: []}]))
+  expect(ask(1).last).toBe('round: FAIL')
+  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))[0].text).toContain(`since the last round in which it didn’t fail, on ${commit}`)
+})
+
+it('leaves a round on somebody’s own computer out of it', () => {
+  const {ask, bin} = prepare({}, {CLAUDE_CODE_REMOTE_SESSION_ID: ''})
+  expect(ask(1).last).toBe('round: PASS')
+  expect(existsSync(join(bin, 'record'))).toBe(false)
 })
 
 it('goes on by itself, says how far it is each time that it’s asked, and what it had found if something ends it', () => {

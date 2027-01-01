@@ -2,8 +2,9 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import type {PlaceIn} from '@/chat/api'
+import type {ChatApi, PlaceIn} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
+import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {beforeSendingFacet, composerSuggestersFacet} from '@/app/extensionPoints'
 import {Attach} from './Attach'
@@ -30,12 +31,12 @@ let clicks = 0
 /** Each somewhere else, or it could be taken for the second half of a double tap. */
 const click = (what: Element) => what.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: 100 * ++clicks}))
 const status = () => page.querySelector('dialog [role=status]')?.textContent
-const open = async ({refused = null, keeps = false, isKept = async () => keeps, more = []}: {refused?: string | null; keeps?: boolean; isKept?: () => Promise<boolean>; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
+const open = async ({refused = null, keeps = false, isKept = async () => keeps, drafts = createDevice().reopen(), more = []}: {refused?: string | null; keeps?: boolean; isKept?: () => Promise<boolean>; drafts?: ChatApi['drafts']; more?: Parameters<typeof resolveFacetRuntimeSync>[0]} = {}) => {
   const send = vi.fn(() => new Promise<void>(() => {}))
   let found: (place: PlaceIn) => void = () => {}
   const look = () => new Promise<PlaceIn>(resolve => { found = resolve })
   const chat = standIn({
-    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, smallerPhotos: async () => null, send, location: {look, isKept, keep: async () => {}}},
+    drafts, roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => refused, smallerPhotos: async () => null, send, location: {look, isKept, keep: async () => {}}},
   })
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync(more)}><Attach roomId="!r" /></AppProvider>))
   await act(async () => void stagingOf(chat).add('!r', [new File(['x'], 'a.mp4')]))
@@ -189,6 +190,23 @@ it('says at once that a file is too large, and nothing about keeping it', async 
   expect(page.textContent).not.toContain('kept on this device')
 })
 
+it('says beside the caption that it isn’t kept on a full device, for as long as that’s so', async () => {
+  let [isKept, tell] = [true, () => {}]
+  const drafts = {...createDevice().reopen(), texts: {areKept: () => isKept, subscribe: (listener: () => void) => { tell = listener; return () => {} }}}
+  const {chat} = await open({drafts})
+  const says = () => page.querySelector('dialog')!.textContent.includes('What you’re writing isn’t kept on this device')
+  const turn = (to: boolean) => act(async () => {
+    isKept = to
+    tell()
+  })
+  await turn(false)
+  expect(says(), 'nothing is written yet').toBe(false)
+  await act(async () => stagingOf(chat).setCaption('!r', 'from the lake'))
+  expect(says()).toBe(true)
+  await turn(true)
+  expect(says()).toBe(false)
+})
+
 it('Enter sends, but not while it’s still held from before, nor the one that ends composing a word, which Safari says only by its code', async () => {
   const {send} = await open({keeps: true})
   const press = (more: KeyboardEventInit) => act(async () => void page.querySelector('dialog textarea')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...more})))
@@ -331,4 +349,28 @@ it('a second tap on a name doesn’t hit what was under it', async () => {
   await act(async () => button('Cancel').click()) // at the same point, as far as jsdom knows
   expect(stagingOf(chat).of('!r')).toMatchObject({caption: '@Bob ', items: [{}]})
   await pass(2000) // or it would drop taps in the next test
+})
+
+it.each<[string, (find: (selector: string) => Element) => EventTarget, 'the room' | 'the thread']>([
+  ['pasted in the room', find => find('.conversation p'), 'the room'],
+  ['pasted in the thread beside it', find => find('.thread p'), 'the thread'],
+  ['pasted outside both, as over a picture from the thread', () => document, 'the thread'],
+  ['pasted outside while a page is over the thread', find => { find('.thread').toggleAttribute('inert', true); return document }, 'the room'],
+])('a file that’s %s goes to where that was meant', async (_, where, to) => {
+  const staged: string[] = []
+  const chatOf = (name: string) => standIn({
+    roomSettings: {mentionsEveryone: () => false}, people: {inRoom: async () => []}, attachments: {refusal: async () => null, smallerPhotos: async () => null, send: async () => {}, location: {look: async () => 'none', isKept: async () => false, keep: async () => {}}},
+    threads: {here: name === 'the room' ? null : '$t'},
+  })
+  const [room, thread] = ['the room', 'the thread'].map(chatOf)
+  const runtime = resolveFacetRuntimeSync([])
+  await act(async () => root.render(<>
+    <section className="conversation"><p>said</p><AppProvider chat={room} runtime={runtime}><Attach roomId="!r" /></AppProvider></section>
+    <section className="thread"><p>replied</p><AppProvider chat={thread} runtime={runtime}><Attach roomId="!r" /></AppProvider></section>
+  </>))
+  const files = [new File(['x'], 'pasted.txt', {type: 'text/plain'})]
+  const paste = Object.defineProperty(new Event('paste', {bubbles: true, cancelable: true}), 'clipboardData', {value: {types: ['Files'], files, items: files.map(file => ({kind: 'file', getAsFile: () => file}))}})
+  await act(async () => void where(selector => page.querySelector(selector)!).dispatchEvent(paste))
+  for (const [name, chat] of [['the room', room], ['the thread', thread]] as const) if (stagingOf(chat).of('!r').items.length) staged.push(name)
+  expect(staged).toEqual([to])
 })

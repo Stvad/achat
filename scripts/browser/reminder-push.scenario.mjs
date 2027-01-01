@@ -11,6 +11,8 @@ import {freePort} from '../homeserver.mjs'
 import {startWorker} from '../local-worker.mjs'
 import {inConversation, menuOf, openRoom, openSettings, until} from './fixture.mjs'
 
+export const browsers = ['chromium']
+
 export const channel = 'chromium'
 const phone = await createPhone()
 
@@ -29,8 +31,7 @@ export const prepare = async context => {
   }, phone.keys)
 }
 
-export const run = async ({browserName, page, context, app, bob, friend, roomId, signIn, unlock, answerPush, step, shot}) => {
-  if (browserName !== 'chromium') return step('only Chromium can be handed a push, so nothing is tested here')
+export const run = async ({page, context, app, bob, friend, roomId, signIn, unlock, answerPush, step, shot}) => {
 
   const pushes = []
   const service = createServer(async (request, response) => {

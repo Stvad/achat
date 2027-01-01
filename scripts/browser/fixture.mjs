@@ -44,7 +44,7 @@ export const until = async (what, check, ms = 10_000) => {
       return value
     }
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`, {cause: last})
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, Math.min(100, 10 * 2 ** looks))) // most of it is there in a moment
   }
 }
 
@@ -327,6 +327,21 @@ const passRenamed = async ({renamed}, homeserver, incoming, body, response) => {
   }
 }
 
+/** Presses a button in what has only just appeared, which takes no taps for a moment (src/app/settled.tsx). Playwright would find that out by trying, and wait
+ *  longer each time. It still does if that lasts longer than it ever should, and then says what's in the way. */
+export const press = async button => {
+  await button.evaluate(element => new Promise(done => {
+    const latest = performance.now() + 2000
+    const look = () => { if (element.closest('[data-settling]') && performance.now() < latest) setTimeout(look, 10); else done() }
+    look()
+  }))
+  await button.click()
+}
+
+/** achat takes a press within 0.4 s of the one before, and less than 40 px from it, for the second half of a double tap, and does nothing (`dropSecondTap` in
+ *  src/app/settled.tsx). Nothing on the page says so, and how far apart two buttons are depends on the letters that a computer has. So wait as a person does. */
+export const untilNextPress = pressedAt => until('the next press not to be the second half of a double tap', () => Date.now() - pressedAt > 500)
+
 /** From the first screen, with a password. */
 export const fillSignIn = async (page, server, user) => {
   await page.getByLabel('Server', {exact: true}).fill(server)
@@ -357,7 +372,7 @@ const waitForNewRooms = client => {
 }
 
 /** Element's library can send the end of a comparison of emoji before its confirmation, which the other side then waits for in vain. That's
- *  what `verify-lost-element` is about, and it does it by itself. Everywhere else they go out one after the other, as from achat. */
+ *  for engine-tests/comparing-again.test.ts, which does it by itself. Everywhere else they go out one after the other, as from achat. */
 const inOrder = send => {
   let last = Promise.resolve()
   return (url, options) => {
@@ -400,10 +415,22 @@ export const device = async (homeserver, user, {register = false, named, fetchFn
   return client
 }
 
+/** For somebody who only joins and writes, by plain HTTP: a whole client with keys takes a second or two. */
+export const account = async (homeserver, user) => {
+  const answer = await post(`${homeserver}/_matrix/client/v3/register`, null, {username: user, password: PASSWORD, auth: {type: 'm.login.dummy'}})
+  const {user_id: id, access_token: token} = await answer.json()
+  return {baseUrl: homeserver, getUserId: () => id, getAccessToken: () => token}
+}
+
 /** Straight to the server, so it takes no longer with LATE. */
 export const plainText = (client, roomId, body, more = {}) => fetch(`${client.baseUrl}/_matrix/client/v3/rooms/${roomId}/send/m.room.message/${crypto.randomUUID()}`, {
   method: 'PUT', headers: {Authorization: `Bearer ${client.getAccessToken()}`}, body: JSON.stringify({msgtype: 'm.text', body, ...more}),
 })
+
+/** Ten at a time: with more, the homeserver stops taking connections for a while. What has to be the newest comes after it, by itself. */
+export const inTens = async (count, send) => {
+  for (let sent = 0; sent < count; sent += 10) await Promise.all(Array.from({length: Math.min(10, count - sent)}, (_, i) => send(sent + i)))
+}
 
 /** `before` is the message before it in the thread, which apps that know no threads show it as an answer to. */
 export const inThread = (threadId, before = threadId) => ({'m.relates_to': {rel_type: 'm.thread', event_id: threadId, is_falling_back: true, 'm.in_reply_to': {event_id: before}}})
@@ -564,8 +591,6 @@ const forgetEarlierFiles = async (browserName, context, app) => {
  * "written before achat existed". Call `signIn()` and `unlock()` to get to a working app.
  */
 export const setUp = async ({openBrowser, browserName, scenario, homeserver, shots, prepare}) => {
-  const people = await setUpPeople(homeserver, `${browserName}-${scenario}`)
-  const {me, alice, bob, recoveryKey} = people
   const gate = await startGate(homeserver)
   const {url: app, asLive, stop: stopApp, refuseOnce, answerPush, refusing, answers, serveFrom} = await serveApp(gate.url)
   const note = noteHere()
@@ -575,28 +600,44 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
     await watchContext(note, opened)
     return opened
   }
-  const context = await openPhone()
-  await forgetEarlierFiles(browserName, context, app)
-  await watchContext(note, context)
-  // Those that a scenario opens for somebody else.
-  let others = 0
-  context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
-  // Desktop WebKit plays through the speakers, even without a window.
-  await context.addInitScript(() => {
-    const hush = element => { element.volume = 0 }
-    const {play} = HTMLMediaElement.prototype
-    HTMLMediaElement.prototype.play = function () {
-      hush(this)
-      return play.call(this)
-    }
-    addEventListener('play', ({target}) => hush(target), true) // started by its own controls
-  })
-  if (browserName === 'webkit' && process.platform === 'linux') await context.addInitScript(leavePreviewsEmpty)
-  await prepare?.(context)
-  context.setDefaultTimeout(10_000 * PATIENCE)
-  const page = await context.newPage()
   const problems = []
-  notePageErrors(page, problems)
+  const openPage = async () => {
+    const context = await openPhone()
+    await forgetEarlierFiles(browserName, context, app)
+    await watchContext(note, context)
+    // Those that a scenario opens for somebody else.
+    let others = 0
+    context.browser().on('context', other => void watchContext(note, other, `other page ${++others}`).catch(() => {})) // closed at once
+    // Desktop WebKit plays through the speakers, even without a window.
+    await context.addInitScript(() => {
+      const hush = element => { element.volume = 0 }
+      const {play} = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () {
+        hush(this)
+        return play.call(this)
+      }
+      addEventListener('play', ({target}) => hush(target), true) // started by its own controls
+    })
+    if (browserName === 'webkit' && process.platform === 'linux') await context.addInitScript(leavePreviewsEmpty)
+    await prepare?.(context)
+    context.setDefaultTimeout(10_000 * PATIENCE)
+    const page = await context.newPage()
+    notePageErrors(page, problems)
+    return {context, page}
+  }
+  // At the same time, because neither needs the other, and each scenario waits for both.
+  const both = [setUpPeople(homeserver, `${browserName}-${scenario}`), openPage()]
+  const [people, {context, page}] = await Promise.all(both).catch(async error => {
+    // Nobody else knows of these yet, and the other scenarios go on.
+    const [made, opened] = await Promise.allSettled(both)
+    for (const client of [made.value?.alice, made.value?.bob]) client?.stopClient()
+    await opened.value?.context.close()
+    await opened.value?.context.browser()?.close()
+    stopApp()
+    gate.stop()
+    throw error
+  })
+  const {me, alice, bob, recoveryKey} = people
   // Taking a screenshot injects a style that WebKit reports as blocked.
   // The engine also looks up the server's name, which here is plain "localhost" and no server at all.
   // And a picture that's drawn while the page is being left is no picture for WebKit any more, but a "ping", which counts as a connection.
@@ -618,7 +659,7 @@ export const setUp = async ({openBrowser, browserName, scenario, homeserver, sho
   const unlock = async (on = page) => {
     await on.getByRole('button', {name: 'Enter recovery key'}).click()
     await on.getByLabel('Recovery key or passphrase').fill(recoveryKey)
-    await on.getByRole('button', {name: 'Unlock'}).click()
+    await press(on.getByRole('button', {name: 'Unlock'}))
     await on.getByRole('button', {name: 'Enter recovery key'}).or(on.getByLabel('Recovery key or passphrase')).waitFor({state: 'detached'})
   }
   return {

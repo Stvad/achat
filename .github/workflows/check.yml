@@ -9,13 +9,13 @@ on:
   workflow_call: # before a deploy, so it isn't needed again for a push to main
     inputs:
       since:
-        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since may touch them. All run without it.
+        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since is about them. All run without it.
         type: string
         default: ''
   workflow_dispatch: # for a merge before it's put on main (scripts/merge.mjs)
     inputs:
       since: # the same
-        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since may touch them. All run without it.
+        description: A commit that's live. Browser tests that the rounds on main have as well then run only if what changed since is about them. All run without it.
         type: string
         default: ''
 
@@ -28,8 +28,8 @@ concurrency:
   cancel-in-progress: true
 
 # GitHub gives this account twenty machines at a time, and no way to say what goes first. So pull requests, drafts
-# included, get sixteen at most, and wait for each other in order: one at a time with the browser tests, and with the
-# others one with an odd number and one with an even one. Deploys and what's checked before it goes to main never wait
+# included, get sixteen at most, mostly ten, and wait for each other in order: one at a time with the browser tests, and with
+# the others one with an odd number and one with an even one. Deploys and what's checked before it goes to main never wait
 # for a turn. Without `queue: max`, GitHub would cancel all that wait but the newest. Why this many: docs/decisions/0016-fast-requests.md.
 jobs:
   fast:
@@ -57,18 +57,36 @@ jobs:
       - run: pnpm check --part ${{ matrix.part }}
       - run: pnpm test:engine:again ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
 
+  plan:
+    # How many machines the browser tests need: two for each browser, and up to five when more of them run.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-slim # starts sooner
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    env:
+      SINCE: ${{ inputs.since || github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: '[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'
+      - id: parts
+        run: node scripts/browser/parts.mjs "$SINCE" >> "$GITHUB_OUTPUT"
+
   browser:
+    needs: plan
     if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.browser }} ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        part: [1/5, 2/5, 3/5, 4/5, 5/5]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: browser-${{ matrix.browser }}-${{ matrix.part }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
+      group: browser-${{ strategy.job-index }}-${{ github.event_name != 'pull_request' && github.run_id || 'in-turn' }}
       queue: max
     env:
       SINCE: ${{ inputs.since || github.event.pull_request.base.sha }}
@@ -86,11 +104,11 @@ jobs:
 
   # Says whether all of it passed. Runs whatever happened to the others, because a job that is skipped counts as passed.
   check:
-    needs: [fast, browser]
+    needs: [fast, plan, browser]
     if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-slim # starts sooner
     timeout-minutes: 5
     steps:
-      - run: '[ "$RESULTS" = "success success" ]'
+      - run: '[ "$RESULTS" = "success success success" ]'
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

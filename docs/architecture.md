@@ -204,9 +204,9 @@ The version before works until the new one has loaded, so nothing flickers, and 
 
 **Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose. When their own gets a new version, the conversation's one that waited is turned off.
 
-### After a gap in syncing
+### Which ones a room has
 
-The engine misses changes to a room's extensions in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
+`src/chat/roomExtensions.ts` keeps that list up to date, for the room on the screen and for every other one that has some. Three things tell it that something may be different: the open conversation, the list of rooms, and a gap in syncing. What the conversation itself tells of one extension counts at once. Then the server is asked, because the engine answers from a copy that can be from before. The server can only give all of the room's state, which in a very big room can be megabytes, so there's one look at a time, and they get rarer while changes go on. Where nothing says what has changed, the look comes within a minute.
 
 ## The keyboard
 
@@ -454,6 +454,7 @@ The engine keeps an index of message text on the device, because no server can s
 
 - **Other devices are never signed out by achat itself.** It leads to the server's own page, for a chosen device only while this one has the account's keys ([decision 17](decisions/0017-your-devices.md)).
 - **The end of a comparison of emoji waits for the confirmation before it** (`src/engine/verificationOrder.ts`), because the engine would send them in any order, and the other device then hangs ([decision 17](decisions/0017-your-devices.md)).
+- **The engine asks for everybody's keys once more after the first news** (`src/engine/firstNews.ts`), at each start and whenever the server has forgotten its position. It costs another round of requests. The next news about keys, and a message sent in that moment, wait for it.
 - **News wait while a question to compare emoji is on its way to somebody** (`src/engine/newsAfterAsking.ts`), for 15 seconds at most. The engine knows its own question only once the server has confirmed it, and would drop an answer that comes before that.
 - **No answer about keys is older than the keys this device made** (`src/engine/newIdentity.ts`). The engine deletes its private signing keys when the server names other public ones, also if that answer is from before it made them. The new recovery key would then open nothing. So achat asks the server again if new keys were uploaded since the engine asked.
 - **A device with the account's keys never accepts a request to compare emoji.** Whoever is verified gets the keys, and the engine doesn't say which device asks. So it only starts a comparison itself, with one picked from the list (`src/chat/verification.ts`).

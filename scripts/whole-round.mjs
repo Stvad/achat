@@ -4,11 +4,12 @@
 // The first time, this starts the round, which goes on by itself, because a command of a session may take ten minutes at most. Each time it waits
 // until the round is over, nine minutes if nothing else is said, and says how far it is. Nothing here needs what `pnpm install` brings.
 import {execFileSync, spawn} from 'node:child_process'
-import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
-import {asDetails, findsOf, readReport, show, sumUp} from './browser-round.mjs'
+import {asDetails, entryOf, findsOf, mergesBefore, readReport, show, sumUp} from './browser-round.mjs'
+import {fetchRounds, writeDown} from './rounds.mjs'
 
 const PREPARE = [['pnpm', 'install', '--frozen-lockfile'], ['pnpm', 'engine:fetch'], ['pnpm', 'build'], ['pnpm', 'exec', 'playwright', 'install', 'chromium', 'webkit']]
 const TEST = ['node', 'scripts/browser-test.mjs'] // without pnpm, which gives what it runs a process group of its own, so that the limit wouldn't end it
@@ -48,24 +49,46 @@ const writeState = (places, state) => {
   writeFileSync(`${places.state}.new`, JSON.stringify(state))
   renameSync(`${places.state}.new`, places.state)
 }
+/** The first time. Fails if there is one: two at once would write over each other's reports. */
+const beginState = (places, state) => {
+  const own = `${places.state}.${process.pid}`
+  writeFileSync(own, JSON.stringify(state))
+  try {
+    linkSync(own, places.state)
+  } finally {
+    unlinkSync(own)
+  }
+}
 const endOfLog = path => (existsSync(path) ? asDetails(readFileSync(path, 'utf8').trimEnd().slice(-MOST_OF_LOG)) : '')
+
+/** Only what a cloud session does is written down for all (scripts/rounds.mjs). A round on somebody's own computer is theirs. */
+const SESSION = process.env.CLAUDE_CODE_REMOTE_SESSION_ID?.replace(/^cse_/, 'session_')
+/** None if GitHub doesn't answer: what failed matters more. */
+const roundsBefore = () => {
+  try {
+    return fetchRounds()
+  } catch {
+    return []
+  }
+}
 
 /** Writes down what came of it, as far as it got. */
 const finish = (places, state, how) => {
   const round = sumUp(state.plan.map((_, i) => ({first: readReport(places.reportOf(i)), again: readReport(places.reportOf(i, '-again'))})), state.plan.length)
   const logs = state.plan.map((_, i) => (existsSync(places.logOf(`part-${i}`)) ? readFileSync(places.logOf(`part-${i}`), 'utf8') : ''))
   const why = state.failed ? `\`${state.failed}\` failed.` : how ? 'Something ended it.' : ''
+  const before = round.failed.length ? roundsBefore() : []
   // Where it stopped, if it's no test's fault.
   const last = state.plan.findIndex((_, i) => !readReport(places.reportOf(i))?.isOver)
   const more = last < 0 ? [] : [why, `On ${state.commit}.`, endOfLog(places.logOf(state.failed ? 'prepare' : `part-${last}`))].filter(Boolean)
-  const finds = findsOf(round, state.commit, run => logs.map(log => logOf(log, run)).find(Boolean))
+  const finds = findsOf(round, state.commit, {beforeOf: name => mergesBefore(state.commit, before, name), logOf: run => logs.map(log => logOf(log, run)).find(Boolean)})
     .map(find => (find.name === 'Browser round' ? {...find, text: [find.text, ...more].join('\n\n')} : find))
   writeFileSync(places.summary, `${[show(round), why].filter(Boolean).join('\n\n')}\n`)
   if (finds.length) {
     mkdirSync(places.finds, {recursive: true})
     writeFileSync(join(places.finds, 'finds.json'), JSON.stringify(finds))
   }
-  writeState(places, {...state, now: null, ended: how ?? (finds.length ? 'FAIL' : 'PASS')})
+  writeState(places, {...state, now: null, entry: entryOf(round, state.commit, state.startedAt), ended: how ?? (finds.length ? 'FAIL' : 'PASS')})
 }
 
 /** In the background: does it all, and writes down how far it is. */
@@ -73,7 +96,7 @@ const goThrough = async (folder, limitMinutes) => {
   const places = placesIn(folder)
   const now = new Date()
   const state = {commit: headOf(), startedAt: now.toISOString(), pid: process.pid, plan: planFor(now)}
-  writeFileSync(places.state, JSON.stringify(state), {flag: 'wx'}) // fails if there is one: two at once would write over each other's reports
+  beginState(places, state)
   const beat = setInterval(() => utimesSync(places.state, new Date(), new Date()), BEAT_MS)
   const note = more => writeState(places, Object.assign(state, more))
   /** Gives whether it went well. */
@@ -152,8 +175,13 @@ const ask = async (folder, minutes, limit) => {
   if (!state.ended) return console.log('round: STILL RUNNING. The same command again waits for more of it.')
   console.log(`\n${readFileSync(places.summary, 'utf8')}`)
   if (state.ended !== 'PASS') {
-    const id = process.env.CLAUDE_CODE_REMOTE_SESSION_ID?.replace(/^cse_/, 'session_')
-    console.log(`The logs are in ${folder}. This writes it into issues:\n  node scripts/test-issues.mjs ${places.finds} ${id ? `https://claude.ai/code/${id}` : '<address of your session>'} --browser\n`)
+    console.log(`The logs are in ${folder}. This writes it into issues:\n  node scripts/test-issues.mjs ${places.finds} ${SESSION ? `https://claude.ai/code/${SESSION}` : '<address of your session>'} --browser\n`)
+  }
+  if (SESSION && !state.isWritten) try {
+    writeDown(state.entry)
+    writeState(places, {...state, isWritten: true})
+  } catch (error) {
+    console.log(`How it went couldn’t be written down. The same command again tries once more. ${error.message}\n`)
   }
   console.log(`round: ${state.ended}`)
 }

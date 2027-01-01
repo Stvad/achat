@@ -11,19 +11,29 @@ export const isUpload = ({method, url}: Request) => method === 'POST' && /\/medi
 export const refusal = (status: number, errcode: string, more: {error?: string; retry_after_ms?: number} = {}) => Response.json({errcode, error: 'No', ...more}, {status})
 const isSync = ({url}: Request) => new URL(url).pathname.endsWith('/sync')
 
-/** From now on nothing comes by itself, though all else works, until the returned function is called. `rule` sees the rest, and stays. */
-export const deafen = ({network}: Phone, rule = letThrough) => {
-  const {promise, resolve} = Promise.withResolvers<void>()
+/** From now on nothing comes by itself, though all else works, until the returned function is called. `rule` sees the rest, and stays. With `areKeysFirst`, what comes
+ *  in rooms then waits until the engine has the keys that came meanwhile: it asks for more only after that. */
+export const deafen = ({network}: Phone, rule = letThrough, {areKeysFirst = false} = {}) => {
+  const [{promise, resolve}, keys] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  let haveKeysCome = false
   network.between = async (request, send) => {
     if (!isSync(request)) return rule(request, send)
     await promise
-    return send(request)
+    if (!areKeysFirst) return send(request)
+    if ((await request.clone().json() as {conn_id: string}).conn_id !== 'encryption') {
+      await keys.promise
+      return send(request)
+    }
+    if (haveKeysCome) keys.resolve()
+    const answer = await send(request)
+    haveKeysCome = true
+    return answer
   }
   // Ends the one that waits at the server.
   network.setOnline(false)
   network.setOnline(true)
   return () => {
-    network.between = rule
+    if (!areKeysFirst) network.between = rule
     resolve()
   }
 }

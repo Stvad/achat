@@ -13,6 +13,7 @@ const READERS = [
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/browser-touched.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
   [/^\.github\/workflows\/fuzz-nightly\.yml$/, ['scripts/test-issues.test.mjs']],
   [/^\.github\/workflows\/browser-round\.yml$/, ['scripts/browser-round.test.mjs']],
+  [/^\.github\/workflows\/deploy\.yml$/, ['scripts/rounds.test.mjs']],
   [/^engine\/upstream\.json$/, ['update', 'offer', 'flow', 'chat'].map(name => `scripts/engine-${name}.test.mjs`)],
   [/^(scripts\/cloud-|worker\/claude\/task-prompt\.md$|docs\/asking-claude\.md$)/, ['scripts/cloud-hook.test.mjs', 'scripts/cloud-hook.fuzz.test.mjs']],
   [/^(extensions\/|docs\/writing-extensions\.md$)/, ['src/app/exampleExtensions.test.ts', 'src/features/extensions/together.test.tsx']],

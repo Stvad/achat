@@ -1,7 +1,9 @@
 import {readdirSync, readFileSync} from 'node:fs'
 import {expect, it, vi} from 'vitest'
+import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
+import type {Means} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
 import {bring, POINTS, type Extension} from './extensions/offer'
@@ -36,4 +38,17 @@ it('arrows.js leaves code, addresses and longer signs alone', () => {
   expect(words('a -> b <- c... `x -> y` https://x.org/a...b --> <-> .... ')).toBe('a → b ← c… `x -> y` https://x.org/a...b --> <-> .... ')
   expect(words('```\na -> b\n``` -> c ```\n...')).toBe('```\na -> b\n``` → c ```\n...')
   expect(words('````\n```\na -> b\n```\n```` -> ``c -> d`` www.x.org/a...b HTTPS://x.org/...')).toBe('````\n```\na -> b\n```\n```` → ``c -> d`` www.x.org/a...b HTTPS://x.org/...')
+})
+
+it('shortcuts.js says that one is on one’s way, and quotes every line of a message', async () => {
+  interface Given {id: string; run?: (at: object) => unknown}
+  const extension = new Function(codeIn('extensions/shortcuts.js').replace('export default', 'return'))() as (achat: object) => Given[]
+  const point = {of: (one: Given) => one}
+  const run = (id: string, at: object) => extension({actionsFacet: point, shortcutKeysFacet: point}).find(each => each.id === id)!.run!(at)
+  const sendText = vi.fn(async () => {})
+  await run('example/on-my-way', {chat: standIn({sendText}), roomId: ROOM})
+  expect(sendText).toHaveBeenCalledExactlyOnceWith(ROOM, {body: 'on my way'})
+  const means: Pick<Means['message'], 'write'> = {write: vi.fn()}
+  await run('example/quote', {message: {body: 'one\ntwo'}, ...means})
+  expect(means.write).toHaveBeenCalledExactlyOnceWith('> one\n> two\n\n')
 })

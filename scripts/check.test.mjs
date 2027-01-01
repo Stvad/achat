@@ -2,8 +2,10 @@
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename, join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
+import {BySize} from '../engine-tests/spread.ts'
+import {partsFor} from './browser/parts.mjs'
 import {ALL, PARTS} from './check.mjs'
 
 const workflow = readFileSync('.github/workflows/check.yml', 'utf8')
@@ -11,9 +13,12 @@ const [, ...jobs] = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?
 const jobCalled = name => jobs.find(job => job.startsWith(`${name}:`))
 const listIn = (job, key) => new RegExp(`^ +${key}: \\[(.*)\\]$`, 'm').exec(job)?.[1].split(', ') ?? [null]
 const draftJobs = readFileSync('.github/workflows/draft.yml', 'utf8').split('\njobs:\n')[1].split(/^ {2}(?=[\w-]+:$)/m).filter(Boolean)
-const commandsOf = job => [...job.matchAll(/^ {6}- run: (.*)$/gm)].map(([, command]) => command)
+const commandsOf = job => [...job.matchAll(/^ {6}(?:- | {2})run: (.*)$/gm)].map(([, command]) => command)
+/** As many as there can be at all. */
+const MOST_PARTS = partsFor([{}], {webkit: {any: 1e6}})
+const partsIn = job => (job.includes('part: ${{ fromJSON(needs.plan.outputs.parts) }}') ? MOST_PARTS : listIn(job, 'part'))
 /** What each of a job's machines is told to do. */
-const machinesOf = job => listIn(job, 'part').flatMap(part => listIn(job, 'browser').map(browser => ({browser, part})))
+const machinesOf = job => listIn(job, 'browser').flatMap(browser => partsIn(job).map(part => ({browser, part})))
 
 it('leaves nothing out on GitHub', () => {
   // With these tests here: they'd be missing, too, if they were only in a part that's left out.
@@ -22,8 +27,11 @@ it('leaves nothing out on GitHub', () => {
   const browser = jobCalled('browser')
   expect(commandsOf(browser)).toEqual(['pnpm build', `'[ -z "$SINCE" ] || git fetch --quiet --depth 1 --filter=blob:none origin "$SINCE"'`, 'pnpm test:browser ${{ matrix.browser }} --part ${{ matrix.part }} --since "$SINCE"'])
   expect(listIn(browser, 'browser')).toEqual(['chromium', 'webkit'])
+  expect(commandsOf(jobCalled('plan'))).toEqual([commandsOf(browser)[1], 'node scripts/browser/parts.mjs "$SINCE" >> "$GITHUB_OUTPUT"'])
+  const sinceIn = job => /^ {6}SINCE: .*$/m.exec(job)[0]
+  expect(sinceIn(jobCalled('plan')), 'or the two would choose differently').toBe(sinceIn(browser))
   for (const job of [jobCalled('fast'), browser]) {
-    const parts = listIn(job, 'part')
+    const parts = partsIn(job)
     expect(parts.length).toBeGreaterThan(1)
     expect(parts).toEqual(parts.map((_, i) => `${i + 1}/${parts.length}`))
     expect(job).not.toMatch(/\b(exclude|include):/)
@@ -42,6 +50,24 @@ it('has all but the browser tests in one part or another, and of what’s split 
     const pieces = tasks.map(([, ...args]) => args.join(' ')).sort()
     expect(pieces, name).toEqual(tasks.length === 1 ? [''] : tasks.map((_, i) => `--shard ${i + 1}/${tasks.length}`))
   }
+})
+
+it.each([['test', 'scripts/check.test.mjs', []], ['test:engine', 'spread.test.ts', ['--config', 'engine-tests/vitest.config.ts']]])('has each file of %s in one of its pieces', (task, one, config) => {
+  const list = (...args) => spawnSync('node_modules/.bin/vitest', ['list', '--filesOnly', ...config, ...args], {encoding: 'utf8'}).stdout.trim().split('\n').sort()
+  const all = list()
+  expect(all).toContainEqual(expect.stringMatching(new RegExp(`(^|/)${one}$`)))
+  expect(Object.values(PARTS).flat().filter(([name]) => name === task).flatMap(([, ...args]) => list(...args)).sort()).toEqual(all)
+})
+
+it('deals them out by size, in whatever order a machine finds them', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'achat-sizes-'))
+  onTestFinished(() => rmSync(folder, {recursive: true}))
+  const files = Object.entries({a: 50, b: 7, c: 40, d: 7, e: 30}).map(([name, size]) => {
+    writeFileSync(join(folder, name), 'x'.repeat(size))
+    return {moduleId: join(folder, name)}
+  })
+  const half = async (index, given) => (await new BySize({config: {shard: {index, count: 2}}}).shard(given)).map(({moduleId}) => basename(moduleId)).join('')
+  for (const given of [files, files.toReversed()]) expect([await half(1, given), await half(2, given)]).toEqual(['aed', 'cb'])
 })
 
 it('runs each task of a part, builds first for those that need it, and fails if one does', () => {
@@ -102,10 +128,10 @@ it('never has a run that leaves everything out cancel one that doesn’t', () =>
 it('gives pull requests and drafts sixteen machines at most, in turns, and never makes a deploy or a merge wait', () => {
   const groupsIn = (event_name, runs, jobs) => jobs.flatMap(job => {
     const [, group] = /^ {4}concurrency:.*\n {6}group: (.*)\n {6}queue: max\n/m.exec(job)
-    return runs.flatMap(run => machinesOf(job).map(matrix =>
-      new Function('github', 'matrix', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}')}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, (text, end) => String(text).endsWith(end))))
+    return runs.flatMap(run => machinesOf(job).map((matrix, i) =>
+      new Function('github', 'matrix', 'strategy', 'endsWith', `return \`${group.replaceAll('${{', '${').replaceAll('}}', '}').replace('strategy.job-index', "strategy['job-index']")}\``)({event_name, run_id: run * 1000, run_number: run}, matrix, {'job-index': i}, (text, end) => String(text).endsWith(end))))
   })
-  const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), jobs.filter(job => !job.startsWith('check:'))]
+  const [runs, checking] = [Array.from({length: 40}, (_, i) => 200 + i), [jobCalled('fast'), jobCalled('browser')]]
   expect(new Set(groupsIn('pull_request', [200], checking)).size).toBe(13) // its own don't wait for each other
   expect(new Set(groupsIn('pull_request', runs, [...checking, ...draftJobs])).size).toBe(16)
   // Two in a row do without the browsers at the same time, as drafts are.
