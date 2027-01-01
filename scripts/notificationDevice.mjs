@@ -22,9 +22,10 @@ const answer = async ({visibilityState, pretends, isLeft, isOld, busyFor = 0}, {
   if (isOld) return
   if (mayGo) throw new Error('This would take the place of a tap')
   if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
-  if (isLeft) port.postMessage('nobody')
   port.postMessage('heard')
-  if (visibilityState === 'visible' && !pretends) port.postMessage('drawn')
+  if (visibilityState !== 'visible' || pretends) return
+  if (isLeft) port.postMessage('nobody')
+  port.postMessage('drawn')
 }
 
 /** What Android 16 makes of a notification's text once that's opened up, as read in its source (`NotificationBigTextNormalizer.java`). */

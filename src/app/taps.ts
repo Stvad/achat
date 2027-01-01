@@ -35,7 +35,6 @@ export const followNotificationTaps = () => {
     const {to = {}, mayGo} = data
     const mine = mayGo === true ? ++newest : null
     if (mine !== null) noteOnceDrawn()
-    if (!isSomebodyThere()) port.postMessage('nobody') // for a push: what it's about has to be announced, though achat is on the screen
     port.postMessage('heard')
     let [hasDrawn, isOnWay] = [false, false]
     const look = () => {
@@ -43,6 +42,7 @@ export const followNotificationTaps = () => {
       if (document.visibilityState === 'visible') {
         if (!hasDrawn) {
           hasDrawn = true
+          if (!isSomebodyThere()) port.postMessage('nobody') // for a push: what it's about has to be announced, though achat is on the screen
           port.postMessage('drawn')
           if (!isWhereTapped(to)) {
             port.postMessage('elsewhere')

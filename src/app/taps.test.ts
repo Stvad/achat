@@ -45,21 +45,21 @@ it('says so later if it draws in the background first', () => {
   become('hidden')
   ask()
   for (let i = 0; i < 4; i++) draw()
-  expect(said).toEqual(['nobody', 'heard'])
+  expect(said).toEqual(['heard'])
   become('visible')
   draw()
   draw()
-  expect(said).toEqual(['nobody', 'heard', 'drawn', 'onWay', 'there'])
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })
 
-it('says first that nobody is there, if that’s so, and is on the screen all the same', () => {
+it('says that nobody is there before it says that it’s on the screen', () => {
   vi.useFakeTimers()
   const {ask, said, draw} = start()
   vi.setSystemTime(Date.now() + THERE_MS)
   ask()
   for (let i = 0; i < 4; i++) draw()
   vi.useRealTimers()
-  expect(said).toEqual(['nobody', 'heard', 'drawn', 'onWay', 'there'])
+  expect(said).toEqual(['heard', 'nobody', 'drawn', 'onWay', 'there'])
 })
 
 it('lets the service worker know that it can say so, and leaves other messages alone', () => {
@@ -176,4 +176,16 @@ it.each([['the window that the tap was for', {isSeen: true, mayGo: true, to}, tr
   draw()
   expect(isSomebodyThere()).toBe(isThere)
   vi.useRealTimers()
+})
+
+it('doesn’t say that nobody is there while somebody who just came sees nothing yet', () => {
+  const {ask, said, draw, become} = start()
+  for (const state of ['hidden', 'visible']) {
+    become(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  ask()
+  draw()
+  draw()
+  expect(said).toEqual(['heard', 'drawn', 'onWay', 'there'])
 })

@@ -20,6 +20,7 @@ const start = () => startFollowing({threads: {news: () => news}, notifications: 
 const see = (state: 'visible' | 'hidden') => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
   document.dispatchEvent(new Event('visibilitychange'))
+  if (state === 'visible') dispatchEvent(new Event('keydown')) // somebody is there
   return pass(0)
 }
 
@@ -140,4 +141,16 @@ it('leaves one about a new reaction in the open chat until somebody is there', a
   await pass(0)
   expect(shown).toEqual([])
   location.hash = ''
+})
+
+it('leaves one about a reaction that it may not have heard of yet also on a screen where nobody is', async () => {
+  const {change} = await start()
+  await pass(THERE_MS)
+  shown = [{tag: '!lake:x reactions $2', data: {roomId: '!lake:x', arrived: '$3', ids: ['$3']}, close: () => { shown = [] }}]
+  await change({inRooms: true})
+  await pass(60_000)
+  expect(shown).toHaveLength(1)
+  dispatchEvent(new Event('keydown'))
+  await pass(0)
+  expect(shown).toEqual([])
 })

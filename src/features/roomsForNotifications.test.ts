@@ -67,8 +67,11 @@ it('tries no more if a later try worked while the failing one took long', async 
   let giveUp = () => {}
   tries = [() => new Promise((_, reject) => { giveUp = () => reject(new Error('It took too long.')) })]
   const {change} = await start()
-  document.dispatchEvent(new Event('visibilitychange')) // somebody comes back, and all of it is left anew
-  await pass(0)
+  for (const state of ['hidden', 'visible'] as const) { // somebody comes back, and all of it is left anew
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await pass(50)
+  }
   giveUp()
   await pass(0)
   expect(written).toHaveLength(1)

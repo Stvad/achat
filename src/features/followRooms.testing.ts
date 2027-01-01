@@ -13,6 +13,7 @@ let end = () => {}
 /** A browser with notifications on, `there` on its screen, and time that passes only when told. `kept` is its storage, as far as it isn't empty. Call before each test. */
 export const pretendBrowser = ({there = () => [], kept = {}}: {there?: () => readonly object[]; kept?: object} = {}) => {
   vi.useFakeTimers({now: 1_000_000})
+  dispatchEvent(new Event('wheel')) // somebody is there, by this clock
   localStorage.setItem('achat.notifications', '{"wanted":true}')
   // No service worker answers, so the page closes notifications itself.
   const registration = {getNotifications: async () => there(), pushManager: {getSubscription: async () => null}}
