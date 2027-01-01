@@ -665,6 +665,20 @@ export const isBesideRooms = (page, screen) => until('it to have its place besid
   return list && beside && beside.x >= list.x + list.width && beside.width > list.width
 })
 
+/** How many files in the browser's file storage have a message's word in them. The search index is there. */
+export const indexFilesWith = (page, word) => page.evaluate(async wanted => {
+  const root = await navigator.storage.getDirectory?.().catch(() => null)
+  const texts = []
+  const read = async folder => {
+    for await (const entry of folder.values()) {
+      if (entry.kind === 'directory') await read(entry)
+      else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
+    }
+  }
+  if (root) await read(root)
+  return texts.filter(text => text.includes(wanted)).length
+}, word)
+
 export const openSettings = async page => {
   await page.getByRole('link', {name: 'Settings', exact: true}).click()
   return page.getByRole('region', {name: 'Settings', exact: true})

@@ -82,25 +82,36 @@ export const run = async world => {
     {type: 'message', roomId, eventId, threadId: null, unread: 1, sender: {id: sender, name: 'Bob'}, event: {type: 'm.room.encrypted', content: {algorithm, session_id, ciphertext}}})})
   const shown = () => worker.evaluate(async () => (await self.registration.getNotifications()).map(({title, body}) => [title, body]))
   const notes = () => worker.evaluate(async () => (await (await self.keptForNotifications.open()).match('/texts'))?.json())
+  // Chromium forgets one that somebody asks for while it's being shown (public/sw/onScreen.js), as an open achat can. So this asks just then.
   await worker.evaluate(() => {
     const show = self.registration.showNotification.bind(self.registration)
     self.given = []
     self.registration.showNotification = (title, options) => {
-      self.given.push([options.body, options.silent])
-      return show(title, options)
+      const showing = show(title, options)
+      if (self.given.push([options.body, options.silent]) > 1) return showing
+      const {port1, port2} = new MessageChannel() // sooner than any timer
+      port1.onmessage = () => {
+        void self.registration.getNotifications() // many at once: only one that begins just then does it
+        port2.postMessage('again')
+      }
+      port2.postMessage('look')
+      return showing.finally(() => port1.close())
     }
   })
   auth.expireAll()
   await push(await say('See you at 7'))
   await until('the text', async () => (await shown())[0]?.[1].includes('See you at 7')).catch(async error => { throw new Error(`${error.message}: ${JSON.stringify([await shown(), await notes()])}`) })
-  assert.deepEqual(await worker.evaluate(() => self.given), [['New message from Bob', false], ['Bob: See you at 7', true]])
+  const given = await worker.evaluate(() => self.given)
+  assert.deepEqual(given.filter(([, isSilent]) => !isSilent), [['New message from Bob', false]], 'one sound')
+  assert.deepEqual(given.at(-1), ['Bob: See you at 7', true])
+  assert.ok(given.length <= 3, `shown again once at most: ${JSON.stringify(given)}`)
   assert.deepEqual(await shown(), [['Secret plans', 'Bob: See you at 7']])
   const note = await until('the note', async () => {
     const texts = await notes()
     return texts?.filled && texts.notes.at(-1)
   })
   assert.equal(note.fetched.isRenewed, true)
-  step(`a notification says “New message”, and the text without a sound after ${note.later} ms`)
+  step(`a notification says “New message”, and the text without a sound after ${note.later} ms (${given.length > 2 ? 'it was forgotten, and shown again' : 'it wasn’t forgotten'})`)
 
   await page.goto(app)
   await openSettings(page)

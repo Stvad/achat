@@ -5,7 +5,7 @@ import type {ChatCore} from './core'
 /** What the engine says when the other side's request was sooner than this one's. */
 export const CROSSED = /another ongoing request/
 /** The engine has fixed words for why. The other side can choose only among them. */
-const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.']
+const DIFFERENT = ['The SAS did not match.', 'The expected key did not match the verified one', 'The hash commitment did not match.', 'The expected user did not match the verified user']
 
 /** Longer than the last two messages take on a slow connection, unless the other person is still looking. */
 export const SLOW_MS = 15_000
@@ -15,6 +15,8 @@ const LONGEST_MS = 100_000
 
 export const isOver = ({step}: Comparison) => step === 'done' || step === 'ended'
 export const hasFailed = (now: Comparison) => now.step === 'ended' && now.why === 'failed'
+/** By the person there, or by an engine that had two requests at once. It says the same of both. */
+export const isCalledOff = (state: VerificationView) => state.phase === 'cancelled' && state.reason === 'The user cancelled the verification.'
 const isDifferent = (state: VerificationView) => state.phase === 'cancelled' && DIFFERENT.includes(state.reason)
 
 export const toCompare = ({emojis, decimals}: Extract<VerificationView, {phase: 'compare'}>): Comparison =>
@@ -101,7 +103,6 @@ export const createFlows = <F extends Flow>({engine: {rpc: {encryption}}, change
     compare: (of: F) => {
       if (!of.begins || of.hasBegun) return
       of.hasBegun = true
-      if (of.now.step === 'waiting' && of.now.isSlow) flows.show(of, {step: 'waiting', asked: true}) // it has answered
       encryption.startSasVerification({user_id: of.userId, flow_id: of.id!}).catch(flows.failed(of))
     },
     whenStuck: (of: F, ms: number, act: () => void, step: Comparison['step'] = 'matched') => void setTimeout(() => {
