@@ -6,17 +6,20 @@ import {createDevice} from './world.ts'
 
 /** Why an engine crashed, if one did. Then nothing comes any more, and whatever waits says so. */
 let crashed = Promise.withResolvers<never>()
-beforeEach(() => {
-  crashed = Promise.withResolvers()
-  crashed.promise.catch(() => {})
-  vi.spyOn(console, 'error')
-})
-afterEach(() => {
-  const said = vi.mocked(console.error)
-  const refused = said.mock.calls.map(([text]) => String(text)).filter(text => text.startsWith('achat refused a sync'))
-  said.mockRestore()
-  expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
-})
+/** For each file, by `watched.ts`. Done here, it would be only for the first one in a process. */
+export const watchEngines = () => {
+  beforeEach(() => {
+    crashed = Promise.withResolvers()
+    crashed.promise.catch(() => {})
+    vi.spyOn(console, 'error')
+  })
+  afterEach(() => {
+    const said = vi.mocked(console.error)
+    const refused = said.mock.calls.map(([text]) => String(text)).filter(text => text.startsWith('achat refused a sync'))
+    said.mockRestore()
+    expect(refused, 'the engine asks for something that has to be looked at (src/engine/onlineAsks.ts)').toEqual([])
+  })
+}
 
 /** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above

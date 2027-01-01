@@ -1,8 +1,9 @@
-// Around each test: what happened in it is noted, for when it fails.
+// Runs again for each file, and nothing else does that the files share. Around each test: what happened in it is noted, for when it fails, and what its engines did.
 import {aroundEach, onTestFailed} from 'vitest'
-import './homeserver.ts' // its requests are for a real one only
+import {watchEngines} from './achat.ts'
 import {startTimeline} from './shared.ts'
 
+watchEngines()
 aroundEach(async (run, {task}) => {
   const timeline = startTimeline()
   onTestFailed(() => console.error(`What happened in “${task.name}”, by seconds:\n${timeline.read()}`))
