@@ -2,7 +2,7 @@
 // public/sw/kept.js, as a page and a service worker run it, each for itself: two sets that share only the databases and the caches.
 import {readFileSync} from 'node:fs'
 import {IDBFactory} from 'fake-indexeddb'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from 'vitest'
 
 const OLD = 'achat-room-names-v1'
 let device
@@ -299,6 +299,53 @@ it('tries again what fails for a moment, but not once somebody has signed out', 
   ;[begun, failing] = [0, Infinity]
   await expect(own.known()).rejects.toThrow()
   expect(begun, 'it’s no use for ever').toBe(10)
+})
+
+it('holds up a notification only once if the storage is broken, and insists again once it has worked, or later', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  onTestFinished(() => now.mockRestore())
+  let [begun, isBroken] = [0, false]
+  const worker = start({indexedDB: changed(transaction => {
+    begun++
+    if (isBroken) transaction.abort()
+    return transaction
+  })})
+  await (await worker.make()).put('/show', Response.json('name'))
+  const triesOf = async look => {
+    begun = 0
+    await look().catch(() => {})
+    return begun
+  }
+  const look = () => worker.known()
+  isBroken = true
+  expect([await triesOf(look), await triesOf(look), await triesOf(look)]).toEqual([10, 1, 1])
+  now.mockReturnValue(6000)
+  expect([await triesOf(look), await triesOf(look)], 'five seconds later').toEqual([10, 1])
+  isBroken = false
+  expect(await worker.known()).toHaveLength(1)
+  isBroken = true
+  expect(await triesOf(look), 'it has worked since').toBe(10)
+  expect(await triesOf(() => worker.forget()), 'signing out').toBe(10)
+})
+
+it('makes no database after signing out, however long it has been trying', async () => {
+  useFakeTimers()
+  vi.stubGlobal('document', {})
+  let isBroken = true
+  const open = (...given) => {
+    if (!isBroken) return device.indexedDB.open(...given)
+    const opening = {}
+    setTimeout(() => opening.onerror?.(), 80)
+    return opening
+  }
+  const page = start({indexedDB: {open}})
+  page.make().catch(() => {})
+  await vi.advanceTimersByTimeAsync(200)
+  const forgotten = page.forget()
+  isBroken = false
+  await wait(6000, forgotten)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect([await left(), device.stored.size]).toEqual([null, 0])
 })
 
 it('makes nothing where nobody has signed in', async () => {
