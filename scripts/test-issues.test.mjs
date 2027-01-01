@@ -39,16 +39,16 @@ it('loses no find when GitHub refuses something, and says what it refused', () =
     const written = []
     const errors = writeIssues([find('one', 'First.'), find('two', 'Second.'), find('three', 'Third.')], RUN, (args, input) => {
       if (refuses(args)) throw new Error('refused')
-      if (args[1] === 'list') return '[{"number": 9, "title": "“three”"}]'
-      written.push([args.slice(0, 3).join(' '), input?.split('\n').at(-1)])
+      if (input === undefined) return '{"number": 9, "title": "“three”"}\n{"number": 10, "title": "else"}\n'
+      written.push([args.slice(0, 1).join(' '), input.split('\n').at(-1)])
     })
-    return {written: written.filter(([what]) => what.startsWith('issue')), errors: errors.length}
+    return {written, errors: errors.length}
   }
-  const [one, two, three] = [['issue create --title', 'First.'], ['issue create --title', 'Second.'], ['issue comment 9', 'Third.']]
+  const ISSUES = 'repos/Stvad/achat/issues'
+  const [one, two, three] = [[ISSUES, 'First.'], [ISSUES, 'Second.'], [`${ISSUES}/9/comments`, 'Third.']]
   expect(tryWith(() => false)).toEqual({written: [one, two, three], errors: 0})
-  expect(tryWith(args => args[0] === 'label')).toEqual({written: [one, two, three], errors: 1})
   expect(tryWith(args => args.some(each => each.includes('“two”')))).toEqual({written: [one, three], errors: 1})
-  expect(tryWith(args => args[1] === 'list')).toEqual({written: [one, two, ['issue create --title', 'Third.']], errors: 1})
+  expect(tryWith(args => args[0].includes('?'))).toEqual({written: [one, two, [ISSUES, 'Third.']], errors: 1})
 })
 
 it('says so when a report is cut off or there is none, and keeps the others', () => {
@@ -60,13 +60,12 @@ it('does the same for the browser tests, apart from the random ones', () => {
   const calls = []
   writeIssues(readFinds({'finds.json': JSON.stringify([find('pins'), find('core')])}, KINDS.browser), RUN, (args, input) => {
     calls.push([args.join(' '), input])
-    return '[{"number": 3, "title": "Browser test fails: “core”"}]'
+    return '{"number": 3, "title": "Browser test fails: “core”"}'
   }, KINDS.browser)
-  const [label, list, pins, core] = calls
-  expect(label[0]).toContain('label create browser round')
-  expect(list[0]).toContain('--label browser round')
-  expect(pins).toEqual(['issue create --title Browser test fails: “pins” --label browser round --body-file -', expect.stringContaining('blob/main/docs/browser-rounds.md#when-it-found-something')])
-  expect(core[0]).toBe('issue comment 3 --body-file -')
+  const [list, pins, core] = calls
+  expect(list[0]).toContain('?labels=browser%20round&state=open')
+  expect(pins).toEqual(['repos/Stvad/achat/issues -f title=Browser test fails: “pins” -f labels[]=browser round', expect.stringContaining('blob/main/docs/browser-rounds.md#when-it-found-something')])
+  expect(core[0]).toBe('repos/Stvad/achat/issues/3/comments')
   expect(readFinds({}, KINDS.browser)).toMatchObject([{name: 'Browser round'}])
 })
 

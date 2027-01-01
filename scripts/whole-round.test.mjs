@@ -11,10 +11,13 @@ const STAND_IN = `#!${process.execPath}
 const {appendFileSync, readFileSync, writeFileSync} = require('node:fs')
 const {basename} = require('node:path')
 const [args, here] = [[basename(process.argv[1]), ...process.argv.slice(2)].join(' '), __dirname]
-appendFileSync(here + '/calls', args.replace(/\\S+(?=\\/part-)/, '') + (process.env.LATE ? ' LATE' : '') + '\\n')
+appendFileSync(here + '/calls', args.replace(/\\S+(?=\\/part-)/, '') + (process.env.LATE ? ' LATE' : '') + (process.env.CI ? '' : ' without CI') + '\\n')
 const {reports, hangs, fails} = JSON.parse(readFileSync(here + '/plan.json', 'utf8'))
-if (args === hangs) setTimeout(() => {}, 4000)
-else if (args === fails) process.exit(1)
+if (args === hangs) process.on('SIGTERM', () => {}) && setTimeout(() => {}, 20_000)
+else if (args === fails) {
+  console.log('no space left')
+  process.exit(1)
+}
 else if (process.env.BROWSER_REPORT) {
   const browserName = args.split(' ')[2]
   const seed = process.env.LATE ? Number(process.env.LATE) : null
@@ -34,17 +37,17 @@ const prepare = plan => {
   writeFileSync(join(bin, 'plan.json'), JSON.stringify({reports: {}, ...plan}))
   const round = join(folder, 'round')
   // Never without the stand-ins: that would be a real round.
-  const call = (...args) => spawnSync(process.execPath, ['scripts/whole-round.mjs', round, ...args], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1'}})
+  const call = (...args) => spawnSync(process.execPath, ['scripts/whole-round.mjs', round, ...args], {encoding: 'utf8', env: {...process.env, PATH: `${bin}:${process.env.PATH}`, CI: '', LATE: '3', CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_1'}})
   return {
     round, call,
-    ask: wait => {
-      const {status, stdout} = call('--wait', String(wait))
+    ask: (wait, ...more) => {
+      const {status, stdout} = call('--wait', String(wait), ...more)
       return {status, says: stdout.trim(), last: stdout.trim().split('\n').at(-1)}
     },
     calls: () => readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n'),
   }
 }
-const PREPARES = ['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm build']
+const PREPARES = ['pnpm install --frozen-lockfile', 'pnpm engine:fetch', 'pnpm build', 'pnpm exec playwright install chromium webkit']
 const TEST = 'node scripts/browser-test.mjs'
 
 it('does both browsers and one with answers held back, and says that all is well', () => {
@@ -64,23 +67,40 @@ it('tries what failed again, and leaves what the issues are to say, with the log
   for (const words of ['Failed 1 of 3 times again', '0.4 s the page asked', /On [0-9a-f]{40}\./]) expect(finds[0].text).toMatch(words)
 })
 
-it('goes on by itself, and says how far it is each time that it’s asked', () => {
-  const {ask, call, calls, round} = prepare({hangs: `${TEST} webkit`})
+it('goes on by itself, says how far it is each time that it’s asked, and what it had found if something ends it', () => {
+  const {ask, call, calls, round} = prepare({hangs: `${TEST} webkit`, reports: {chromium: [['pins', 'no news']]}})
   expect(ask(0.02).last).toMatch(/^round: STILL RUNNING/)
-  while (!calls().includes(`${TEST} webkit`)) ask(0.002)
-  expect(ask(0)).toMatchObject({status: 0, says: expect.stringMatching(/chromium: 1 of \d+ tests done, none failed\n/)})
-  process.kill(JSON.parse(readFileSync(join(round, 'round.json'), 'utf8')).pid, 'SIGKILL')
-  expect(ask(1)).toMatchObject({status: 1, last: expect.stringMatching(/^round: BROKE OFF/)})
+  for (let i = 0; i < 50 && !calls().includes(`${TEST} webkit`); i++) ask(0.002)
+  expect(ask(0)).toMatchObject({status: 0, says: expect.stringMatching(/chromium: 1 of \d+ tests done, failed: pins\n/)})
   const again = call('--go')
   expect([again.status, again.stderr], 'never twice in one folder').toEqual([1, expect.stringContaining('EEXIST')])
-  expect(calls()).toEqual([...PREPARES, `${TEST} chromium`, `${TEST} webkit`])
+  process.kill(JSON.parse(readFileSync(join(round, 'round.json'), 'utf8')).pid, 'SIGKILL')
+  expect(ask(1)).toMatchObject({status: 0, last: 'round: BROKE OFF', says: expect.stringContaining('test-issues.mjs')})
+  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8')).map(({name}) => name)).toEqual(['pins', 'Browser round'])
+  expect(calls()).toEqual([...PREPARES, `${TEST} chromium`, `${TEST} chromium --again /part-0.json`, `${TEST} webkit`])
 })
 
-it('says so in an issue if nothing could be tested', () => {
+it('ends a part that takes too long, whatever it does about that, and goes on with the next', () => {
+  const {ask, calls, round} = prepare({hangs: `${TEST} webkit`})
+  expect(ask(0.2, '--limit', '0.01'), 'before it would have ended by itself').toMatchObject({last: 'round: FAIL', says: expect.stringContaining('Parts that ended before they were through: 1.')})
+  expect(calls().at(-1)).toMatch(/LATE$/)
+  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toMatchObject([{name: 'Browser round'}])
+})
+
+it('says so in an issue if nothing could be tested, with the log', () => {
   const {ask, calls, round} = prepare({fails: 'pnpm build'})
   expect(ask(1)).toMatchObject({status: 0, last: 'round: FAIL'})
-  expect(calls()).toEqual(PREPARES)
-  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toEqual([{name: 'Browser round', text: expect.stringContaining('`pnpm build` failed')}])
+  expect(calls()).toEqual(PREPARES.slice(0, 3))
+  const [{name, text}, ...others] = JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))
+  expect([name, others]).toEqual(['Browser round', []])
+  for (const words of ['`pnpm build` failed', 'no space left', /On [0-9a-f]{40}\./]) expect(text).toMatch(words)
+})
+
+it('doesn’t take the round of another commit for this one', () => {
+  const {call, round} = prepare()
+  mkdirSync(round)
+  writeFileSync(join(round, 'round.json'), JSON.stringify({commit: 'another', ended: 'PASS', plan: []}))
+  expect(call()).toMatchObject({status: 1, stdout: '', stderr: expect.stringContaining('the round of another commit')})
 })
 
 it('holds answers back in the other browser two hours later, and in another way each time', () => {

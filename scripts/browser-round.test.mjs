@@ -52,6 +52,13 @@ it('has something to say in an issue for each scenario, and for a round that wen
   expect(names(sumUp([good], 1))).toEqual([])
 })
 
+it('has one issue for all if so many failed that no single change can be at fault', () => {
+  const many = Array.from({length: 16}, (_, i) => run(`test-${i}`, 'no browser'))
+  const finds = findsOf(sumUp([part(report(...many))], 1), 'abc', () => 'its log ~~~~~~~~ @bob')
+  expect(finds).toEqual([{name: 'Browser round', text: expect.stringMatching(/^16 of 16 runs failed.*`test-15`[^]*no browser[^]*its log ~~~ @bob\n~~~~\n/)}])
+  expect(findsOf(sumUp([part(report(...many.slice(1)))], 1), 'abc')).toHaveLength(15)
+})
+
 it('names what was left out, and doesn’t count it as passed', () => {
   const round = sumUp([part(report(run('pins', null, 7), {...run('search', null, 7), leftOut: 'https://x.example/1'}))], 1)
   expect(round.isGood).toBe(true)
