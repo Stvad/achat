@@ -4,15 +4,15 @@ import type {ChatCore} from './core'
 import {hashOf} from './hash'
 import {fieldsOf} from './raw'
 import {createSealedList} from './sealedList'
-import {refusalOf} from '../../shared/codeFile'
+import {checkReadable} from '../../shared/codeFile'
 
 const LIST = 'dev.achat.extensions'
 /** One for each, because an event may have 64 KB. The server sees these names. */
 const codeAt = (at: string) => `dev.achat.extension.${at}`
 /** Throws if it couldn't be saved. To be asked first, because the account hears of it only later. */
 export const checkLength = (content: string | readonly OwnExtension[]): void => {
-  const why = typeof content === 'string' ? refusalOf(content) : fitsInEvent({content}) ? null : 'You have too many extensions to save another one.'
-  if (why) throw new Error(why)
+  if (typeof content === 'string') checkReadable(content)
+  else if (!fitsInEvent({content})) throw new Error('You have too many extensions to save another one.')
 }
 /** Whether code is kept as a file. Files can get lost, so of a long one that a room carries, the account has a copy of its own. */
 export const isLong = (source: string): boolean => !fitsInEvent({source})

@@ -52,7 +52,7 @@ export const messageWith = (source: string, before = ''): string | null => {
   const code = source.trimEnd()
   const whole = END.test(code.slice(code.lastIndexOf('\n') + 1)) ? code : `${code}\n// End`
   // Longer than all of them in any line, wherever in there: what's between them can go on the way (`clean` in markdown.ts).
-  const fence = '`'.repeat(Math.max(3, ...code.split('\n').map(line => line.split('`').length)))
+  const fence = '`'.repeat(code.split('\n').reduce((most, line) => Math.max(most, line.split('`').length), 3)) // long code has more lines than a call can have arguments
   return `${closed(before)}An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 

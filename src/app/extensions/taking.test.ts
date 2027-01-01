@@ -4,7 +4,7 @@ import {standIn} from '@/chat/chat.testing'
 import {readTaken} from './taking'
 
 const made = (n: number, over: Partial<ExtensionCode> = {}): ExtensionCode => ({
-  source: `/** @name v${n} */`, hash: `code ${n}`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
+  source: `/** @name v${n} */`, name: `v${n}`, hash: `code ${n}`, version: `hash ${n}`, after: n > 1 ? `hash ${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null,
   isAsWritten: true, writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...over,
 })
 let messages: Record<string, ExtensionCode>

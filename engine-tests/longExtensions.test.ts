@@ -5,7 +5,7 @@ import {expect, it} from 'vitest'
 import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {isUpload, refusal} from './network.ts'
-import {encryption, eventsIn} from './shared.ts'
+import {encryption, eventsIn, uploadEncrypted} from './shared.ts'
 
 const HREF = 'https://cake.example/'
 const long = (version: string, size = 300_000) => {
@@ -13,7 +13,7 @@ const long = (version: string, size = 300_000) => {
   return {name, source: `${source}\n// ☃ ${'many words '.repeat(size / 11)}`}
 }
 const isDownload = ({url}: Request) => /\/media\/.*download\//.test(url)
-const isGone = (request: Request) => isDownload(request) && (request.method === 'HEAD' ? new Response(null, {status: 404}) : refusal(404, 'M_NOT_FOUND'))
+const isGone = (request: Request) => isDownload(request) && refusal(404, 'M_NOT_FOUND')
 
 it('has a long one of her own on each of her devices, without a connection too, and a device that has it brings it back once the server has lost it', async () => {
   const {roomId: room, phone, open, another} = await people()
@@ -56,7 +56,7 @@ it('has a long one of her own on each of her devices, without a connection too, 
   }
   extend(await open())
   await soon(() => expect(sent).toHaveLength(2))
-  expect([...new Set(looked)].sort(), 'without fetching it').toEqual(['GET', 'HEAD'])
+  expect([...new Set(looked)].sort(), 'without fetching it').toEqual(['GET'])
 })
 
 it('reaches the others of an encrypted conversation as a file that the server can’t read, and stays on a new device of theirs also once the message is deleted', async () => {
@@ -105,4 +105,36 @@ it('goes unencrypted where the conversation isn’t encrypted, and is the same c
   const hers = extend(achat)
   await hers.enter(room)
   expect((await hers.turnOn(room)).source).toBe(source)
+})
+
+it('goes to somebody as a file that only they can read, and counts only from the message that’s on the screen', async () => {
+  const {alice, bob, friend, open, phone, homeserver} = await people()
+  const {room_id: room} = await bob.createRoom({name: 'Workshop', invite: [alice.getUserId()!], initial_state: [encryption]})
+  await alice.joinRoom(room)
+  const [achat, his] = await Promise.all([open(), deviceOf(friend).open()])
+  await Promise.all([achat.unlock(), his.untilItHas(room)])
+  await untilItKnows(his, achat)
+  achat.chat.messages(room)
+  const {source} = long('1')
+  await his.chat.extensionFiles.send(room, {source, words: 'An extension for achat: “Links”'})
+  const shown = await soon(() => achat.chat.messages(room).find(({kind, content}) => kind === 'm.file' && content) ?? Promise.reject(new Error('It hasn’t arrived')))
+  expect(await achat.chat.extensionFiles.in(shown)).toEqual({name: 'Links', hash: createHash('sha256').update(source).digest('hex')})
+  expect(await achat.chat.extensionFiles.load(shown)).toMatchObject({source})
+
+  // Another message, which names the first one's file too.
+  const other = Buffer.from(long('2').source)
+  const {file} = JSON.parse((shown.content as {source: string}).source) as {file: object}
+  const {event_id: otherId} = await alice.sendEvent(room, 'm.room.message' as never, {
+    msgtype: 'm.file', body: 'Links', filename: 'Links.js', info: {size: other.length, mimetype: 'text/javascript'}, file: await uploadEncrypted(alice, other), itemtypes: [{file}],
+    'dev.achat.extension.file': {hash: createHash('sha256').update(other).digest('hex'), name: 'Links'},
+  } as never)
+  let answered = 0
+  phone.network.between = async (request, send) => {
+    if (!decodeURIComponent(request.url).includes(`/event/${shown.eventId}`)) return send(request)
+    answered++
+    const event = await (await fetch(`${homeserver}/_matrix/client/v3/rooms/${encodeURIComponent(room)}/event/${encodeURIComponent(otherId)}`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json() as object
+    return Response.json({...event, event_id: shown.eventId, sender: shown.senderId})
+  }
+  await expect(achat.chat.extensionFiles.load(shown)).rejects.toThrow('can’t tell any more')
+  expect(answered).toBeGreaterThan(0)
 })

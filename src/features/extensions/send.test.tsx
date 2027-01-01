@@ -12,7 +12,7 @@ const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
 let root: Root
 const sent = vi.fn(async (_roomId: string, _text: {body: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
-const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
+const sentFile = vi.fn(async (_roomId: string, _extension: {source: string; words: string}, _isCalledOff?: () => boolean) => {}) // eslint-disable-line @typescript-eslint/no-unused-vars
 const closed = vi.fn()
 let clock: ReturnType<typeof startTapping>
 let rooms: {id: string; name: string; encrypted: boolean | null; replaced?: boolean}[]
@@ -150,6 +150,23 @@ it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repe
   expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
   expect(page.textContent).toContain('With this file, 3 lines')
   await press('Send')
-  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}]])
+  expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.any(Function)]])
   expect(sent).not.toHaveBeenCalled()
+})
+
+it('sends nothing any more if it’s closed while a long one is on its way, and leads nowhere', async () => {
+  const upload = Promise.withResolvers<void>()
+  let isCalledOff = () => false
+  sentFile.mockImplementation((_roomId, _extension, asked) => {
+    isCalledOff = asked!
+    return upload.promise
+  })
+  await show(async () => `${CODE}\n//${'x'.repeat(50_000)}`)
+  await press('Ann')
+  await press('Send')
+  const before = [isCalledOff(), location.hash]
+  await act(async () => root.render(null))
+  expect(isCalledOff()).toBe(true)
+  await act(async () => upload.resolve())
+  expect([before, location.hash, closed.mock.calls]).toEqual([[false, before[1]], before[1], []])
 })

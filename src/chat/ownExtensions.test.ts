@@ -103,12 +103,6 @@ it('starts a change from the last answer of the server before it saves, because 
   expect(asked.filter(at => at > made[0] && at < saved[0])).toEqual([])
 })
 
-it('refuses what’s too long', async () => {
-  const {device, setSealedData} = setUp()
-  await expect(device().save('p1', 'x'.repeat(45_000))).rejects.toThrow('too long')
-  expect(setSealedData).not.toHaveBeenCalled()
-})
-
 describe('code that’s too long for an entry', () => {
   const LONG = `/** @name Long */${'"'.repeat(30_000)}`
   const from = {at: 'p1', hash: createHash('sha256').update(LONG).digest('hex')}

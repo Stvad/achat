@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, type ReactNode} from 'react'
+import {memo, useEffect, useRef, type ReactNode} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
 import {countLines, inStretches, seen} from './code'
@@ -7,12 +7,12 @@ import {countLines, inStretches, seen} from './code'
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
 const MOST_OF_ERROR = 300
 
-export const Code = ({source, title = 'All of its code'}: {source: string; title?: string}) => useMemo(() => (
+export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => (
   <figure>
     <figcaption>{title}, {countLines(source)} lines</figcaption>
     <pre>{inStretches(source).map((stretch, i) => <span key={i} className="stretch"><Theirs text={stretch} /></span>)}</pre>
   </figure>
-), [source, title])
+))
 
 export const WORDS = {
   new: 'Off, until you turn it on.',
@@ -73,6 +73,17 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
 
 /** About code that's written and not added yet. */
 export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>
+
+/** In place of the button for adding one, as long as it isn't known what waits there. */
+export const StillWaiting = ({isUnread, again, set}: {isUnread: boolean; again: () => void; set: (nothing: null) => void}) => (!isUnread ? <p className="quiet" role="status">One moment…</p> : (
+  <div className="asked">
+    <p role="alert">You have code here that you haven’t added yet, and achat can’t read it from this device at the moment.</p>
+    <div className="choices">
+      <button className="chip" onClick={again}>Try again</button>
+      <button className="chip" onClick={() => { if (confirm('Forget the code that you haven’t added yet?')) set(null) }}>Forget it</button>
+    </div>
+  </div>
+))
 
 /** What the extension did wrong, if anything. */
 export const Notes = ({state}: {state: ExtensionState}) => {

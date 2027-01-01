@@ -12,14 +12,13 @@ const MOST_UNSEEN = 10_000
 
 export const sizeOf = (text: string): number => new TextEncoder().encode(text).length
 const inMB = (bytes: number) => `${(Math.ceil(bytes / 100_000) / 10).toLocaleString('en')} MB`
-/** Why this code can't be looked at, and so never turned on. Null if it can. */
-export const refusalOf = (source: string): string | null => {
+/** Throws if nobody could look through this code. So it's never turned on, and never sent. */
+export const checkReadable = (source: string): void => {
   const size = sizeOf(source)
-  if (size > MOST_IN_FILE) return `This is too long: ${inMB(size)}, and ${inMB(MOST_IN_FILE)} is the most.`
+  if (size > MOST_IN_FILE) throw new Error(`This is too long: ${inMB(size)}, and ${inMB(MOST_IN_FILE)} is the most.`)
   const unseen = source.matchAll(UNSEEN)
   let count = 0
-  while (!unseen.next().done) if (++count > MOST_UNSEEN) return `This has more than ${MOST_UNSEEN.toLocaleString('en')} characters that can’t be seen, so nobody could read it.`
-  return null
+  while (!unseen.next().done) if (++count > MOST_UNSEEN) throw new Error(`This has more than ${MOST_UNSEEN.toLocaleString('en')} characters that can’t be seen, so nobody could read it.`)
 }
 
 export const isHash = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)

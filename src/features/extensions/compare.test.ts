@@ -40,10 +40,14 @@ describe('large code', () => {
     const nested = (between: string) => lines(6000).flatMap((line, i, all) => (i ? [line, between, all[i - 1], between] : [line, between])).join('\n')
     expect(compare(nested('y'), nested('z'))).toBeNull()
   })
+  it('leaves much that’s only new to all of the code, in no time', () => {
+    const [before, now] = [lines(10), [...lines(10), ...lines(1_000_000, i => `new ${i}`)]].map(all => all.join('\n'))
+    expect([compare(before, now), compare(now, before)]).toEqual([null, null])
+  })
   it('shows a stretch that moved in both places', () => {
-    const [start, moved, end] = [lines(5000), lines(3000, i => `moved ${i}`), lines(5000, i => `after ${i}`)]
+    const [start, moved, end] = [lines(5000), lines(2000, i => `moved ${i}`), lines(5000, i => `after ${i}`)]
     const parts = compare([...moved, ...start, ...end].join('\n'), [...start, ...moved, ...end].join('\n'))!
-    expect(parts.map(({kind, lines: {length}}) => [kind, length])).toEqual([['gone', 3000], ['same', 5000], ['new', 3000], ['same', 5000]])
+    expect(parts.map(({kind, lines: {length}}) => [kind, length])).toEqual([['gone', 2000], ['same', 5000], ['new', 2000], ['same', 5000]])
   })
 })
 

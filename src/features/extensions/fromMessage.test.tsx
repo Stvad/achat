@@ -8,10 +8,11 @@ import {createExtensions} from '@/app/extensions/running'
 import {roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {Identity, Message} from '@/chat/api'
+import type {Identity, Message, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
@@ -26,8 +27,9 @@ let root: Root
 let extensions: ReturnType<typeof createExtensions>
 let encrypted: boolean
 let trust: Identity['trust'] | null
+let isOffline = false
 /** What a message with a file brings. */
-let file: {name: string; hash: string; load: () => Promise<string>} | null = null
+let file: {name: string; hash: string; load: () => Promise<string>; trustIssue?: TrustIssue | null} | null = null
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 /** Until what it does is done: a button can't be pressed meanwhile. */
@@ -70,10 +72,13 @@ const GARDEN = {id: '!g:x', name: 'Garden club', encrypted: true, invited: false
 const mayChange = vi.fn(async () => true)
 const showMessage = async (body: string, over: Partial<Message> = {}) => {
   const chat = standIn({
-    roomExtensions: {mayChange, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
+    roomExtensions: {mayChange, current: async () => [{id: 'x', eventId: '$1', addedBy: '@me:x'}], load: async () => ({source: CODE, writtenBy: 'Me', writer: {id: '@me:x', mine: true}}), look: async () => ({name: readClaims(CODE).name, writtenBy: 'Me', writer: {id: '@me:x', mine: true}})},
     rooms: () => [GARDEN], room: () => ({encrypted, name: 'Garden club'}), ownExtensions: {list: () => null},
     identities: {of: () => trust && {trust, unconfirmed: []}, look: vi.fn(async () => ({}))},
-    extensionFiles: {in: async ({eventId}: Message) => (eventId === '$file' && file ? {name: file.name, hash: file.hash} : null), load: async () => file!.load()},
+    extensionFiles: {in: async ({eventId}: Message) => {
+      if (isOffline) throw new Error('offline')
+      return eventId === '$file' && file ? {name: file.name, hash: file.hash} : null
+    }, load: async () => ({source: await file!.load(), trustIssue: file!.trustIssue ?? null})},
   })
   const message = {id: '1', roomId: '!a:x', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body, ...over} as Message
   const draw = (what: React.ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
@@ -472,6 +477,28 @@ describe('code in a file', () => {
     expect(await draw()).toBe('You have this version.Your extensions')
     await brings(NEWER, async () => { throw new Error('asked for nothing') })
     expect(await draw({sentAt: 11}), 'said without fetching it').toBe('Update “Quiet”')
+  })
+
+  it('warns as the worse of the two does: the message on the screen, and the same as it was found with its file', async () => {
+    const warning = {text: 'The sender doesn’t match', level: 'warning'} as const
+    const warns = async (shown: TrustIssue | null, found: TrustIssue | null) => {
+      await brings(CODE)
+      file!.trustIssue = found
+      return (await show('quiet.js', {...inFile, trustIssue: shown}))!.textContent!.includes('The sender doesn’t match. Someone else could have made this')
+    }
+    expect([await warns(null, warning), await warns(warning, null), await warns({text: 'Old', level: 'sign'}, warning), await warns(null, null)]).toEqual([true, true, true, false])
+  })
+
+  it('looks again when it couldn’t be found out, such as without a connection', async () => {
+    await brings(CODE)
+    const again = vi.spyOn(globalThis, 'setTimeout')
+    isOffline = true
+    expect(await draw()).toBeNull()
+    isOffline = false
+    const [retry] = again.mock.calls.findLast(([, ms]) => ms === 5000)!
+    await act(async () => (retry as (ms: number) => void)(5000))
+    await settle()
+    expect(words()).toBe('Look at this extension')
   })
 
   it('says why it can’t be had, and can be tried again', async () => {

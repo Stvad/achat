@@ -503,3 +503,30 @@ describe('long code that isn’t added yet', () => {
     expect(button('Turn on')).toBeUndefined()
   })
 })
+
+it('says so if the device doesn’t give what was written there, which comes back with another try, or goes if the person says so', async () => {
+  const long = `${CODE}\n// ${'x'.repeat(60_000)}`
+  await open()
+  await press('Add an extension')
+  await type(long)
+  await until(() => expect(drafts.saved('extension').get('own')).toHaveProperty('long'))
+  const again = async () => {
+    drafts = device.reopen()
+    vi.spyOn(drafts.files, 'all').mockRejectedValueOnce(new Error('The storage doesn’t answer.'))
+    await open()
+    await until(() => expect(page.textContent).toContain('achat can’t read it from this device at the moment'))
+    expect(button('Add an extension'), 'or that would take the place of it').toBeUndefined()
+  }
+  await again()
+  await press('Try again')
+  await until(() => expect(page.querySelector('textarea')?.value).toBe(long))
+  await again()
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  await press('Forget it')
+  expect(drafts.saved('extension').get('own')).toHaveProperty('long')
+  confirm.mockReturnValue(true)
+  await press('Forget it')
+  expect([button('Add an extension') !== undefined, drafts.saved('extension').get('own')]).toEqual([true, undefined])
+  await until(async () => expect(await drafts.files.all('extension-code')).toEqual([]))
+})

@@ -51,20 +51,21 @@ const linksOf = (content: RoomAttachmentContentView) => (content.kind === 'link'
 const isVoice = ({mime, filename}: {mime: string | null; filename: string}) => !!mime?.startsWith('audio/') && /^voice message\b/i.test(filename)
 
 /** What makes one file another: where it is, and for an encrypted one what opens it. */
-const fileIn = (content: unknown): string | null => {
+export const fileIn = (content: unknown): string | null => {
   const {file, url} = (content ?? {}) as {file?: {url?: unknown; key?: {k?: unknown}; iv?: unknown; hashes?: {sha256?: unknown}}; url?: unknown}
   // Without the padding of Base64, which the engine leaves out and some apps write.
   if (file) return JSON.stringify([file.url, file.key?.k, file.iv, file.hashes?.sha256]).replaceAll('=', '')
   return typeof url === 'string' ? url : null
 }
+/** The same from what the engine gives: an address, or JSON as in the message. */
+export const fileOf = (source: unknown): string | null => (typeof source !== 'string' ? null : fileIn(source.startsWith('{') ? JSON.parse(source) : {url: source}))
 /** Whether an event that the server found has this file, and is by this person. The server says which event it is, so it could
  *  be any, such as one that's encrypted as it should be. After an edit with another file it doesn't match either. */
-export const isOf = (found: string, {sender, content: {source}}: Pick<SharedItem, 'sender' | 'content'>): boolean => {
+const isOf = (found: string, {sender, content: {source}}: SharedItem): boolean => {
   const event = JSON.parse(found) as {sender?: unknown; content?: {itemtypes?: unknown}} | null
   const gallery = event?.content?.itemtypes
   const files = [event?.content, ...(Array.isArray(gallery) ? gallery as unknown[] : [])].map(fileIn)
-  // The engine gives an address, or JSON as in the message.
-  const listed = typeof source !== 'string' ? null : fileIn(source.startsWith('{') ? JSON.parse(source) : {url: source})
+  const listed = fileOf(source)
   return event?.sender === sender && listed !== null && files.includes(listed)
 }
 

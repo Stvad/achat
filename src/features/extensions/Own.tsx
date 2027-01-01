@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type MouseEvent} from 'react'
+import {useEffect, useMemo, useRef, useState, type MouseEvent} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {leaveScreen} from '@/app/leave'
 import {panelHref, routeBefore, screenHref} from '@/app/route'
@@ -6,13 +6,13 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {refusalOf} from '../../../shared/codeFile'
+import {checkReadable} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -109,9 +109,13 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   const {busy, error, attempt} = useAttempt()
   const [found, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
   const codes = useStill(found)
+  /** Why the others couldn't be had. */
+  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
   const look = () => attempt(async () => {
-    const found = await Promise.all(list.items.map(extension => own.codeAsked(extension).then(source => [[extension.id, source] as const], () => [])))
-    setCodes(new Map(found.flat()))
+    const [read, failed] = [new Map<string, string>(codes), new Map<string, string>()]
+    await Promise.all(list.items.filter(({id}) => !read.has(id)).map(extension => own.codeAsked(extension).then(source => read.set(extension.id, source), (why: Error) => failed.set(extension.id, why.message))))
+    setFailures(failed)
+    setCodes(read)
   })
   // Only the first time. Another list gets a component of its own.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -128,7 +132,7 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
-          {codes?.has(id) ? <Code source={codes.get(id)!} /> : codes && <p className="quiet">Its code hasn’t arrived on this device yet. It stays off here until you’ve seen it.</p>}
+          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? 'Loading its code…' : <>{failures.get(id)} It stays off here until you’ve seen it. <button className="chip" onClick={() => void look()}>Try again</button></>}</p>}
         </section>
       ))}
       <Danger />
@@ -175,14 +179,14 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const {own} = useExtensions()
   const {nameOf, rooms: known} = useRoomNames()
   const {source, replacing, rooms} = unsent
-  /** Not once there's other code in its place. */
-  const isTheirs = unsent.from?.original === undefined || isMuchLeft(unsent.from.original, source)
-  const [from, insteadOf] = isTheirs ? [unsent.from, unsent.insteadOf] : []
-  const {busy, error, attempt} = useAttempt()
-  const {name, description} = readClaims(source)
+  const {name, description} = useMemo(() => readClaims(source), [source])
   /** What somebody sent begins with what it is. Its code is for reading, and only who wants to change it gets a text box. */
   const [isSent] = useState(() => name !== null && unsent.from?.original === source)
   const [looking, setLooking] = useState(isSent)
+  /** Not once there's other code in its place. While it's being written that takes too long for each letter, and nothing goes by it. */
+  const isTheirs = useMemo(() => !looking || unsent.from?.original === undefined || isMuchLeft(unsent.from.original, source), [looking, unsent.from?.original, source])
+  const [from, insteadOf] = isTheirs ? [unsent.from, unsent.insteadOf] : []
+  const {busy, error, attempt} = useAttempt()
   /** As it was before somebody began to change the code on this page. */
   const [unchanged, setUnchanged] = useState<Unsent | null>(null)
   const change = () => {
@@ -220,8 +224,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const here = known.find(({id}) => id === unsent.here)?.id ?? null
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
-    const why = refusalOf(source)
-    if (why) throw new Error(why)
+    checkReadable(source)
     setLooking(true)
   })
   /** One of a conversation that they'd have besides, as it is by now, which can be a newer version. */
@@ -357,7 +360,8 @@ export const OwnExtensions = () => {
   const {safe} = useExtensions()
   const {drafts} = useWholeChat()
   const {own, readable, asking, list, inRooms} = useOwn()
-  const {value: unsent, set: setUnsent, isKept} = useUnsentCode<Unsent>(PLACE, isWritten)
+  const waiting = useUnsentCode<Unsent>(PLACE, isWritten)
+  const {value: unsent, set: setUnsent, isKept} = waiting
   const inOrder = useOrder(list)
   const roomsInOrder = useOrder(inRooms.map(carried => ({id: own.ofRooms.idOf(carried.roomId, carried), carried})))
   /** What takes the focus once somebody is done: the one they've added, or the button for adding if they didn't. */
@@ -365,7 +369,7 @@ export const OwnExtensions = () => {
   /** Counts, because each starts anew, with nothing of the one before. */
   const [nth, setNth] = useState(0)
   const begin = (started: Unsent) => {
-    if (unsent && isWritten(unsent) && !confirm('Forget the code that you haven’t added yet?')) return
+    if (unsent === undefined || (unsent && isWritten(unsent) && !confirm('Forget the code that you haven’t added yet?'))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)
@@ -378,7 +382,8 @@ export const OwnExtensions = () => {
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {unsent && !isKept && <NotKept />}
-      {unsent === undefined ? <p className="quiet" role="status">One moment…</p> : add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
+      {unsent === undefined && <StillWaiting {...waiting} />}
+      {add || <p>An extension is a small program that changes achat. {asking ? 'What you turn on counts only on this device until you’ve answered below.' : 'What you turn on here is on for you, on all of your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You have none.'}</p>}
       <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}

@@ -116,17 +116,26 @@ The owner, 2026-12-31: “we probably want to default to files for something ove
 | | Short | Long |
 |---|---|---|
 | One's own, in the account's `dev.achat.extension.<place>` | `{source}` | `{file: reference}` |
-| A conversation's, in the message's `dev.achat.extension` | `{id, source, …}` | `{id, file: reference, …}` |
+| A conversation's, in the message's `dev.achat.extension` | `{id, source, …}` | `{id, file: reference, name, …}` |
 | Sent to somebody | The code in the text | A file with some words (`m.file`), and `dev.achat.extension.file: {hash, name}` |
 
 - **The hash is the one that a person's yes is about,** so that means the same as before: exactly the code that they saw. What's fetched counts only if it has this hash and size, and the name that its message says. Otherwise achat shows none of it.
-- **Nothing is fetched until somebody presses the button.** Before that, achat goes by what the message says of itself. Who sent it, whether it was encrypted and the rest beside the button come from the same message as for short code. A file's message is asked for anew, because the engine leaves out what it doesn't know, and the server could answer with another. So it counts only if it's by the same person and has the same file as the one on the screen.
+- **Nothing is fetched until somebody presses the button.** Before that, achat goes by what the message says of itself. Who sent it, whether it was encrypted and the rest beside the button come from the same message as for short code. A file's message is asked for anew, because the engine leaves out what it doesn't know, and the server could answer with another. So it counts only if it's by the same person and has the same file as the one on the screen, and the page shows how far that answer can be trusted itself. A message's words and the file's name are its sender's, so the page goes by what's in the code.
 - **Files follow the conversation:** encrypted, unless the conversation is known not to be. One's own always are. The server sees that there's a file, how large it is and when it's used.
 - **The version of a conversation's extension** goes by the hash, not by the code. So whether one comes after another can be told without fetching either, also once a file is lost.
 
-**Files get lost.** A server may delete them after a while, and a message with its key can be deleted. So whoever has one on has a copy in their own account, which their device uploaded itself: of each long one of their own, and of a conversation's when they turn it on. At each start, a device asks the server whether these are still there, without fetching them, and uploads what's gone. Synapse counts that as a use, and deletes first what nobody has used for long. A new device that can't get one says that the server has lost it, and that it comes back once achat is opened on another device that has it. Each version is a new file, and Matrix has no way to delete the one before. What's left of that can't be read, because its key is gone.
+**Files get lost.** A server may delete them after a while, and a message with its key can be deleted.
 
-**How long.** At most 3 MB, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
+- **Whoever has one on keeps it.** It runs from the device's own copy, without asking the server first. There's another one in their account, which their device uploaded itself: of each long one of their own, and of a conversation's after they turned it on.
+- **It comes back by itself.** After each start, a device asks the server whether these files are still there, without fetching them, and uploads what's gone again, in the same place, if it has code with exactly the hash in the account's list. Two devices that do so at once put the same there. Synapse counts asking as a use, and deletes first what nobody has used for long.
+- **The account's list names no file before it's there.** Until then, the other devices have the version before. Turning one off reaches them at once all the same. Large files go one after the other, and hold up nothing else.
+- **A new device that can't get one** says that the server has lost it, and that it comes back once achat is opened on another device that has it.
+- **A conversation's file isn't uploaded again by itself,** because that takes a new message. Whoever joins later reads that it's lost and who could offer it again. Whoever has it on and may change what the conversation has does that with a tap.
+- Each version is a new file, and Matrix has no way to delete the one before. What's left of that can't be read, because its key is gone.
+
+**Without a connection,** a long one can be turned on and off and runs, but sending one or offering it to a conversation says that it couldn't be uploaded, and doesn't wait for a connection as a short message does. What was written stays on the device until then.
+
+**How long.** For now at most 3 MB, and at most 10,000 characters that can't be seen, by what was measured on 2026-12-31, with a page as wide as a phone. Not on a real one.
 
 | | 300 KB | 2 MB | 4 MB |
 |---|---|---|---|

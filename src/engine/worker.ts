@@ -5,7 +5,6 @@ import {addToDirectChats} from './directChats'
 import {createDeliveries, type Deliveries, type Borrow, type DeliveryEnded, type IsDelivered} from './deliveries'
 import {watchEdits} from './editWatch'
 import init, {SableCore, setLogHandler, setPanicHandler} from './generated/sable_wasm.js'
-import {isMediaThere} from './mediaThere'
 import {askForNewestMembers} from './memberList'
 import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
@@ -121,8 +120,12 @@ const run = async (request: EngineRequest): Promise<{value: unknown; transfer?: 
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
-    case 'hasMedia':
-      return {value: await isMediaThere(request.address, () => borrowLogin({besideEngine: true}), usual)}
+    case 'hasMedia': {
+      // The engine answers from what it has kept. Synapse counts this as a use, and first deletes what nobody has used for long.
+      const login = await borrowLogin({besideEngine: true}).catch(() => null)
+      if (!login || login.why !== undefined) return {value: null}
+      return {value: await isDelivered(usual, `${login.homeserver}/_matrix/client/v1/media/download/${request.address.slice('mxc://'.length)}`, `Bearer ${login.token}`)}
+    }
     case 'attachment':
       deliveries.announce(request.size, request.mayFollow)
       await core.sendAttachment(JSON.stringify(request.details), request.bytes)

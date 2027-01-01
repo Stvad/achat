@@ -1,9 +1,9 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {useChatData, useWholeChat} from '@/app/context'
-import {roomHref} from '@/app/route'
+import {hrefNow, roomHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import {fitsInOne, fitsPlain} from '@/chat/words'
-import {refusalOf} from '../../../shared/codeFile'
+import {checkReadable} from '../../../shared/codeFile'
 import {messageWith, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
@@ -20,8 +20,7 @@ const messageFor = (source: string | null): Outgoing => {
   const words = messageWith(source)
   if (words === null) throw new Error(NO_NAME)
   if (fitsPlain(words)) return {words}
-  const why = refusalOf(source)
-  if (why) throw new Error(why)
+  checkReadable(source)
   return {words: `An extension for achat: “${readClaims(source).name!}”`, source}
 }
 
@@ -34,12 +33,19 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
   // Once: what's shown is what will be sent.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void attempt(async () => setMessage(messageFor(await load()))), [])
+  /** That's a no, also while a long one is still being uploaded. */
+  const isClosed = useRef(false)
+  useEffect(() => {
+    isClosed.current = false
+    return () => { isClosed.current = true }
+  }, [])
   const send = () => attempt(async () => {
-    const {words, source} = message!
+    const [{words, source}, from] = [message!, hrefNow()]
     if (source === undefined) await chat.sendText(roomId, {body: words, ...(!fitsInOne(words) && {plain: true as const})})
-    else await chat.extensionFiles.send(roomId, {source, words})
+    else await chat.extensionFiles.send(roomId, {source, words}, () => isClosed.current)
+    if (isClosed.current) return
     onSent()
-    location.hash = roomHref(roomId)
+    if (hrefNow() === from) location.hash = roomHref(roomId)
   })
   return (
     <>
@@ -54,7 +60,7 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <div className="answers">
-          <button className="secondary" onClick={onOther}>Another conversation</button>
+          <button className="secondary" disabled={busy && message !== null} onClick={onOther}>Another conversation</button>
           <button className="primary" disabled={busy || message === null || !room} onClick={event => {
             dropSecondTap(event) // or it would send what waits in the text box there
             void send()

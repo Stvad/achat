@@ -114,6 +114,7 @@ describe('a message with an extension in it', () => {
 
   it('says only that it’s an extension, besides the code', () => {
     expect(messageWith(`${CLAIMS}export default 1\n\n`)).toBe('An extension for achat:\n\n```\n/** @name Big */\nexport default 1\n// End\n```')
+    expect(messageWith(`${CLAIMS}${'x()\n'.repeat(200_000)}`)!.length, 'as many lines as a file may have').toBeGreaterThan(800_000)
     expect(messageWith(`${CLAIMS}// End.`)).toContain('*/\n// End.\n```')
     expect(messageWith('export default 1'), 'nobody could turn it on').toBeNull()
   })

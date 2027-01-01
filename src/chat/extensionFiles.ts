@@ -2,10 +2,10 @@ import {CODE_TYPE, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionInFile, Message} from './api'
 import {createCodeFiles, parseCodeFile, type CodeFile} from './codeFiles'
-import {isEncryptedSource} from './attachments'
-import {eventIdOf, fields, type ChatCore} from './core'
+import {eventIdOf, fields, mayBeEncrypted, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
-import {isOf} from './shared'
+import {fileIn, fileOf} from './shared'
+import {trustIssueIn} from './trust'
 
 /** As any other app has it, when somebody saves it there. */
 const fileNameFor = (name: string) => `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'extension'}.js`
@@ -18,16 +18,18 @@ const read = ({msgtype, url, file, info, [IN_FILE]: about}: Raw): {name: string;
 }
 
 /** Messages with an extension that's too long for their text: to other apps, a file with some words. */
-export const createExtensionFiles = ({engine, rooms}: Pick<ChatCore, 'engine' | 'rooms'>): ChatApi['extensionFiles'] => {
+export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): ChatApi['extensionFiles'] => {
+  const {engine} = core
   const files = createCodeFiles(engine)
   const known = new Map<string, Promise<ExtensionInFile | null>>()
-  /** The engine doesn't give what it doesn't know of the message on the screen, so it's asked for anew. The server could answer with any other, and everything that's
-   *  said about who sent it is about the one on the screen. So it has to be by the same person, with the same file. */
+  /** The engine doesn't give what it doesn't know of the message on the screen, so it's asked for anew. The server can answer with any other, so this has to be by
+   *  the same person, with the same file as its own, and it brings along how far it can be trusted itself. */
   const look = async (message: Message) => {
     const found = await engine.rpc.timeline.eventSource({room_id: message.roomId, event_id: eventIdOf(message), include_original: false})
-    const {source} = message.content as {source?: unknown}
-    const isSame = isOf(found.source, {sender: message.senderId, content: message.content}) && (found.encrypted || !isEncryptedSource(source as string))
-    return isSame ? read(fields(fields(JSON.parse(found.source)).content)) : null
+    const {sender, content} = fields(JSON.parse(found.source))
+    const [itsFile, shown] = [fileIn(content), fileOf((message.content as {source?: unknown}).source)]
+    const brought = sender === message.senderId && itsFile !== null && itsFile === shown ? read(fields(content)) : null
+    return brought && {...brought, trustIssue: trustIssueIn(core, message.roomId, found)}
   }
   return {
     in: message => {
@@ -44,13 +46,13 @@ export const createExtensionFiles = ({engine, rooms}: Pick<ChatCore, 'engine' | 
       const source = await files.load(found.file)
       // The button had this name on it.
       if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
-      return source
+      return {source, trustIssue: found.trustIssue}
     },
-    send: async (roomId, {source, words}) => {
+    send: async (roomId, {source, words}, isCalledOff = () => false) => {
       const {name} = readClaims(source)
       if (name === null) throw new Error('This extension has no name.')
-      // Encrypted also if nobody knows whether the conversation is.
-      const {hash, size, ...where} = await files.keep(source, rooms().find(({room_id}) => room_id === roomId)?.encrypted !== false)
+      const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId))
+      if (isCalledOff()) return
       await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: {
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
       }})

@@ -33,19 +33,23 @@ export interface Copy {
   extensions: readonly Kept[]
   /** Where this device's copies of the code are, by hash. */
   code: Readonly<Record<string, string>>
+  /** Those of them that are too long for an entry of the account's data. */
+  longCode: Readonly<Record<string, string>>
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
 }
 export const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, leftOver: []}
+const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, leftOver: []}
+/** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
+export const toStore = (copy: Copy): string => JSON.stringify({...copy, code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !copy.longCode[hash]))})
 
 export const read = (key: string): Copy => {
   const none = {...NOTHING, device: crypto.randomUUID().slice(0, 8)}
   try {
     const copy = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<Copy> | null // only achat writes there
     // Older ones don't say whose an extension was, and can have half of a character in a name. The engine saves no list with that.
-    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: typeof each.previous?.wasOff === 'boolean' ? each.previous : null, waits: each.waits ?? null, stuckIn: each.stuckIn ?? (each.stuck ? each.hash : null)}))} : none
+    return copy && Array.isArray(copy.extensions) && copy.code ? {...none, ...copy, code: {...copy.code, ...copy.longCode}, extensions: copy.extensions.map(each => ({...each, name: (each.name ?? '').toWellFormed(), from: each.from ?? null, previous: typeof each.previous?.wasOff === 'boolean' ? each.previous : null, waits: each.waits ?? null, stuckIn: each.stuckIn ?? (each.stuck ? each.hash : null)}))} : none
   } catch {
     return none
   }

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {afterEach, describe, expect, it, vi, type Mock} from 'vitest'
 import type {RoomPerson} from './api'
 import {keepFiles} from './codeFiles.testing'
@@ -233,7 +234,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', name: null, hash: createHash('sha256').update('export default 1').digest('hex'), writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -371,7 +372,7 @@ describe('code that’s too long for a message', () => {
   it.each([[true, 'file'], [null, 'file'], [false, 'url']] as const)('goes as a file, which the server can read only if the conversation is known not to be encrypted: %s', async (encrypted, field) => {
     const {content, server, added} = await put({encrypted})
     expect(content).toMatchObject({msgtype: 'm.notice', body: expect.stringContaining('“Links”')})
-    expect(content['dev.achat.extension']).toEqual({id: added.id, file: {hash: expect.any(String), size: 46_022, [field]: expect.anything()}})
+    expect(content['dev.achat.extension']).toEqual({id: added.id, name: 'Links', file: {hash: expect.any(String), size: 46_022, [field]: expect.anything()}})
     expect(Buffer.from([...server.files.values()][0]).includes('@name')).toBe(encrypted === false)
     const read = await reading(content, server).load(ROOM, {...code, id: added.id})
     expect(read).toMatchObject({source: LONG, version: added.version, isAsWritten: true})
@@ -397,6 +398,7 @@ describe('code that’s too long for a message', () => {
     const other = await put({server})
     server.files.set((extension.file as {url: string}).url, server.files.get(((other.content['dev.achat.extension'] as typeof extension).file as {url: string}).url)!.map(byte => byte ^ 1))
     await expect(reading(content, server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
+    await expect(reading({'dev.achat.extension': {...extension, name: 'Other'}}, (await put()).server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
     for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('can’t be read')
   })
 

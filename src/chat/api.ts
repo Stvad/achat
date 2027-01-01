@@ -452,6 +452,8 @@ export interface ExtensionInFile {
 
 /** What's known of a version without its code. */
 export interface ExtensionAbout {
+  /** As its author calls it. Null if it has none. */
+  name: string | null
   /** SHA-256 of its code. `load` gives no other. */
   hash: string
   /** The name of whoever sent the code. In a room that isn't encrypted, the server could have made it up, and the code too. */
@@ -1080,10 +1082,11 @@ export interface ChatApi {
   extensionFiles: {
     /** What a message says of the one that it brings. Null if it brings none. */
     in(message: Message): Promise<ExtensionInFile | null>
-    /** Fetches its code. Rejects if that's anything else than the message says. */
-    load(message: Message): Promise<string>
-    /** `words` are for apps that don't know of extensions. Resolves once it's sent. */
-    send(roomId: string, extension: {source: string; words: string}): Promise<void>
+    /** Fetches its code. Rejects if that's anything else than the message says. `trustIssue` is that of the message as it was found for this, which can
+     *  be worse than what the one on the screen has. */
+    load(message: Message): Promise<{source: string; trustIssue: TrustIssue | null}>
+    /** `words` are for apps that don't know of extensions. Resolves once it's sent, or wasn't because `isCalledOff` by the time it's uploaded. */
+    send(roomId: string, extension: {source: string; words: string}, isCalledOff?: () => boolean): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

@@ -15,7 +15,7 @@ const setUp = (encrypted: boolean | null = true) => {
     messages.set('$1', content)
     return '$1'
   })
-  const eventSource = vi.fn(async ({event_id: id}: {event_id: string}) => ({source: JSON.stringify({sender: '@bob:x', content: messages.get(id)}), encrypted: encrypted !== false}))
+  const eventSource = vi.fn(async ({event_id: id}: {event_id: string}) => ({source: JSON.stringify({sender: '@bob:x', content: messages.get(id)}), encrypted: encrypted !== false, encryption: null as string | null}))
   const engine = {...server, ...fakeEngine({messages: {sendRawEvent}, timeline: {eventSource}}).engine}
   /** As it's on the screen. */
   const message = (over: object = {}, {url, file} = messages.get('$1')!) => ({
@@ -33,7 +33,7 @@ it.each([true, null, false])('sends a file that other apps show as one, and give
   expect(Object.keys(sent)).not.toContain('hash')
   expect(await chat.in(message())).toEqual(sent[FIELD])
   expect(server.media, 'only once somebody wants it').not.toHaveBeenCalled()
-  expect(await chat.load(message())).toBe(CODE)
+  expect(await chat.load(message())).toMatchObject({source: CODE})
 })
 
 it('refuses a file whose code calls itself something else than the message does', async () => {
@@ -67,8 +67,7 @@ it.each([true, false])('goes only by the very message that’s on the screen, wh
   await chat.send(ROOM, {source: CODE, words: 'An extension'})
   const content = messages.get('$1')!
   const shown = message()
-  const answers = [{sender: '@bob:x', content: other}, {sender: '@evil:x', content}, {sender: '@bob:x', content: {...content, url: undefined, file: undefined}}].map(event => ({source: JSON.stringify(event), encrypted}))
-  if (encrypted) answers.push({source: JSON.stringify({sender: '@bob:x', content}), encrypted: false}) // only its sender and those who can read it know the key
+  const answers = [{sender: '@bob:x', content: other}, {sender: '@evil:x', content}, {sender: '@bob:x', content: {...content, url: undefined, file: undefined}}, {sender: '@bob:x', content: {...other, itemtypes: [content]}}].map(event => ({source: JSON.stringify(event), encrypted, encryption: null}))
   for (const answer of answers) {
     const again = setUp(encrypted)
     again.eventSource.mockResolvedValue(answer)
@@ -76,5 +75,30 @@ it.each([true, false])('goes only by the very message that’s on the screen, wh
     eventSource.mockResolvedValueOnce(answer)
     await expect(chat.load(shown)).rejects.toThrow('can’t tell any more')
   }
-  expect(await chat.load(shown)).toBe(CODE)
+  expect(await chat.load(shown)).toMatchObject({source: CODE})
+})
+
+it('says how far the message can be trusted that it got the code by', async () => {
+  const {chat, messages, eventSource, message} = setUp(true)
+  await chat.send(ROOM, {source: CODE, words: 'An extension'})
+  const source = JSON.stringify({sender: '@bob:x', content: messages.get('$1')})
+  const issueWith = async (found: object) => {
+    eventSource.mockResolvedValueOnce({source, encrypted: true, encryption: null, ...found})
+    return (await chat.load(message())).trustIssue
+  }
+  const by = (state: unknown) => ({encryption: JSON.stringify({verification_state_now: state})})
+  expect(await issueWith(by('Verified'))).toBeNull()
+  expect(await issueWith(by({Unverified: 'MismatchedSender'}))).toMatchObject({level: 'warning'})
+  expect(await issueWith({encrypted: false})).toEqual({text: 'Not encrypted', level: 'warning'})
+})
+
+it('asks again after it couldn’t be found out, and sends nothing that was called off while it was uploaded', async () => {
+  const {chat, messages, eventSource, message} = setUp()
+  await chat.send(ROOM, {source: CODE, words: 'An extension'})
+  eventSource.mockRejectedValueOnce(new Error('offline'))
+  await expect(chat.in(message())).rejects.toThrow('offline')
+  expect(await chat.in(message())).not.toBeNull()
+  messages.clear()
+  await chat.send(ROOM, {source: CODE, words: 'An extension'}, () => true)
+  expect(messages.size).toBe(0)
 })

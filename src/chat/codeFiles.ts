@@ -1,6 +1,6 @@
 import {EngineError, type Engine} from '@/engine/engine'
-import {isFileAddress, isHash, MOST_IN_FILE, refusalOf} from '../../shared/codeFile'
-import {hashOf} from './hash'
+import {checkReadable, isFileAddress, isHash, MOST_IN_FILE} from '../../shared/codeFile'
+import {everyCharacterOf, hashOf} from './hash'
 import {fieldsOf} from './raw'
 
 /** As Matrix has it for every encrypted file. */
@@ -49,11 +49,13 @@ const encrypt = async (bytes: Uint8Array<ArrayBuffer>): Promise<{encrypted: Arra
 /** The one place where the code of an extension becomes a file, and is read from one. */
 export const createCodeFiles = (engine: Pick<Engine, 'upload' | 'media'>) => ({
   keep: async (source: string, isEncrypted: boolean): Promise<CodeFile> => {
-    const why = refusalOf(source)
-    if (why) throw new Error(why)
+    checkReadable(source)
     const bytes = new TextEncoder().encode(source)
     const about = {hash: await hashOf(source), size: bytes.length}
-    const upload = (data: BlobPart) => engine.upload(new Blob([data], {type: 'application/octet-stream'}))
+    const upload = (data: BlobPart) => engine.upload(new Blob([data], {type: 'application/octet-stream'})).catch((error: unknown) => {
+      const isTooLarge = error instanceof EngineError && error.errcode === 'M_TOO_LARGE'
+      throw new Error(isTooLarge ? 'The server takes no file as large as this code.' : 'The code couldn’t be uploaded. Try again in a moment.', {cause: error})
+    })
     if (!isEncrypted) return {...about, url: await upload(bytes)}
     const {encrypted, secret} = await encrypt(bytes)
     return {...about, file: {...secret, url: await upload(encrypted)}}
@@ -67,13 +69,12 @@ export const createCodeFiles = (engine: Pick<Engine, 'upload' | 'media'>) => ({
     if (bytes.length !== size) throw other()
     let source: string
     try {
-      source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes) // every character, or what's shown isn't what runs
+      source = everyCharacterOf(bytes)
     } catch {
       throw other()
     }
     if (await hashOf(source) !== hash) throw other()
-    const why = refusalOf(source)
-    if (why) throw new Error(why)
+    checkReadable(source)
     return source
   },
 })

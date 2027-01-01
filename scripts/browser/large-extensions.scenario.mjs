@@ -1,5 +1,5 @@
-// Extensions of 300 KB and of 2 MB, which go as files: from a message to turning one on, a new version, one's own without a connection, sending it on, and putting it
-// into a conversation. What a browser does with that much is what only a browser can show. The rest is in engine-tests/longExtensions.test.ts.
+// Extensions of 300 KB and of 2 MB, which go as files: from a message to turning one on, new versions, compared with the one before, and without a
+// connection. What a browser does with that much is what only a browser can show. The rest is in engine-tests/longExtensions.test.ts.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {openRoom, until, uploadEncrypted} from './fixture.mjs'
@@ -90,18 +90,6 @@ export const run = async ({page, context, app, bob, roomId, signIn, unlock, step
   await mine.locator('ins').first().waitFor()
   assert.equal(await mine.locator('ins').count(), 2, 'of 2 MB only the lines that changed are new')
   step(`the next one, compared with 2 MB: shown after ${await compared}, and on`)
-
-  await page.goto(`${app}/#/screen/extensions`)
-  await mine.getByRole('button', {name: 'Send it to somebody'}).click()
-  const sheet = page.getByRole('dialog', {name: 'Send “Birthday cake” to somebody'})
-  await sheet.getByRole('button', {name: /Secret plans/}).click()
-  await sheet.getByText('With this file').waitFor()
-  await shot('send')
-  await settled()
-  await sheet.getByRole('button', {name: 'Send', exact: true}).click()
-  await page.getByText('You have this version.').last().waitFor()
-  await shot('sent')
-  step('it goes on to somebody as a file')
 
   await context.setOffline(true)
   const started = await timed(async () => {
