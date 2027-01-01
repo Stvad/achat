@@ -35,6 +35,7 @@ it('goes by what uses a new file, because something that changed as well has to'
   expect(whichRun(['+src/app/new.ts'])).toEqual([])
   expect(whichRun(['+src/app/new.ts', 'src/app/keepPlace.ts'])).toEqual(['place'])
   expect(whichRun(['+public/new.js'])).toEqual(ALL)
+  expect(whichRun(['+src/app/new.css'])).toEqual(ALL)
 })
 
 it('reads what Git says of a change, whatever a file is called', () => {

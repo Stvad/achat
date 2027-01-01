@@ -108,7 +108,7 @@ export const write = (folder, commit) => {
   const {links, seen} = linksOf(recorded, rare, build.originOf)
   const usedInPages = new Set(Object.values(recorded).flatMap(files => Object.keys(files)))
   const ours = execFileSync('git', ['ls-tree', '-r', '--name-only', commit, 'src', 'shared', 'public/sw', 'public/sw.js'], {encoding: 'utf8'}).trim().split('\n').filter(file => /\.(tsx?|js)$/.test(file) && !/\.(test|testing)\.tsx?$/.test(file))
-  const uncalled = new Set(ours.filter(file => !seen.has(file) && needsACall(file, execFileSync('git', ['show', `${commit}:${file}`], {encoding: 'utf8'}))))
+  const uncalled = new Set(ours.filter(file => !file.startsWith('public/') && !seen.has(file) && needsACall(file, execFileSync('git', ['show', `${commit}:${file}`], {encoding: 'utf8'}))))
   const files = filesOf({ours, links, seen, uncalled, built: new Set(build.paths.flatMap(build.sourcesOf)), elsewhere: new Set(build.paths.filter(path => !usedInPages.has(path)).flatMap(build.sourcesOf))})
   // Hardly any runs nothing of its own, so something may have gone wrong. Then it always runs.
   const linked = new Set(Object.values(files).flat())
