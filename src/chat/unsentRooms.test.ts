@@ -47,7 +47,8 @@ it('asks nothing about other rooms, nor twice about the same', async () => {
   expect(changed).toHaveBeenCalledTimes(1)
   events.mockClear()
   await list()
-  expect(events.mock.calls.length).toBeLessThanOrEqual(4)
+  const asked = events.mock.calls.map(([{event_type: type}]) => type)
+  expect(asked).toEqual([...new Set(asked)])
   expect(changed, 'it’s the same as before').toHaveBeenCalledTimes(1)
 })
 
@@ -55,9 +56,14 @@ it.each([
   ['can’t be read yet', event('x', 80, {algorithm: 'm.megolm.v1.aes-sha2'}, 'm.room.encrypted'), 80],
   ['is a sticker', event('x', 80, {body: 'wave'}, 'm.sticker'), 80],
   ['is a poll', event('x', 80, {'m.text': 'when?'}, 'org.matrix.msc3381.poll.start'), 80],
+  ['is a call', event('x', 80, {call_id: '1'}, 'm.call.invite'), 80],
+  ['is a call to a group', event('x', 80, {lifetime: 1}, 'org.matrix.msc4075.rtc.notification'), 80],
+  ['is one by its newer name', event('x', 80, {lifetime: 1}, 'm.rtc.notification'), 80],
+  ['asks to compare emoji', event('x', 80, {msgtype: 'm.key.verification.request', body: ''}), 50],
+  ['changes an older message', event('x', 80, {msgtype: 'm.text', body: '* before', 'm.relates_to': {rel_type: 'm.replace', event_id: '$before'}}), 50],
   ['was deleted', event('x', 80, {}), 50],
   ['is a step in passing', event('x', 80, {msgtype: 'm.notice', body: 'reading', 'm.relates_to': {rel_type: 'm.thread', event_id: '$t'}}), 50],
-])('counts what %s as it does elsewhere', async (_, one, at) => {
+])('goes by what %s only if that’s something new', async (_, one, at) => {
   const {list} = world(event('before', 10), one)
   expect((await list()).lastActivity).toBe(at)
 })
@@ -79,4 +85,27 @@ it('takes no answer that a newer question has overtaken', async () => {
   expect((await list()).lastActivity).toBe(80)
   late.resolve([event('old', 60)])
   expect((await list()).lastActivity).toBe(80)
+})
+
+it('finds what was said among what wasn’t', async () => {
+  const edit = {msgtype: 'm.text', body: '* before', 'm.relates_to': {rel_type: 'm.replace', event_id: '$before'}}
+  const {list} = world(event('hello?', 80), event('edit1', 90, edit), event('edit2', 91, edit))
+  expect((await list()).lastActivity).toBe(80)
+})
+
+it('isn’t held at the top by somebody’s wrong clock', async () => {
+  const {stored, list} = world(event('from the future', 9e12))
+  expect((await list()).lastActivity).toBeGreaterThan(80)
+  stored.push(event('hello?', 80))
+  expect((await list()).lastActivity).toBe(80)
+  stored.push(event('beyond all time', 9e15))
+  expect(Number.isNaN(new Date((await list()).lastActivity).getTime())).toBe(false)
+})
+
+it('forgets what came after one that has been sent meanwhile', async () => {
+  const {events, list} = world(event('hello?', 80))
+  await list()
+  await list({failed: false, event_id: '$mine', timestamp: 90})
+  events.mockImplementation(() => new Promise(() => {})) // what it says before it has looked
+  expect((await list({timestamp: 95})).lastEventId).toBeNull()
 })
