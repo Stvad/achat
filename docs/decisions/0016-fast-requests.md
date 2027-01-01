@@ -148,23 +148,23 @@ Measured as above, without three scenarios that went at the same time (#1013), a
 
 That's less than it looks like. Code counts for all that run it if at most three of the usual scenarios do. With ten usual ones instead of 46, that's so for much more code: 35 of the 160 changes need more scenarios than before, and 40 need less than half.
 
-Recorded anew that evening, with the 88 scenarios there were then: 77 can wait and eleven always run, the eleventh being new (`large-extensions`). A change needs 3430 of 4881 seconds on average, which saves 7 of 25 machine-minutes. Of the last 160 merges 73 run all, 8 of them only for `fixture.mjs`.
+Recorded anew that evening, with the 88 scenarios there were then: 77 can wait and eleven always run, the eleventh being new (`large-extensions`). A change needs 3488 of 4881 seconds on average, which saves 7 of 25 machine-minutes. That's very uneven: 34 of the last 160 merges run at most five of the 77, and 71 run all, 8 of them only for `fixture.mjs`.
 
-That's with a repaired recording. The ones before took “this function ran”, which is all that the browser says of much after a page is loaded again, for “all of its branches ran”. So whole branches seemed to be run by nearly all scenarios, and lost their link to the few that are about them: a change that hides “No connection” would have started none.
+That's with a repaired recording. The ones before took “this function ran”, which is all that the browser says of much after a page is loaded again, for “all of its branches ran”. So whole branches seemed to be run by nearly all scenarios, and lost their link to the few that are about them: a change that hides “No connection” would have started none. And what the service worker does once its page is gone, such as with a push, wasn't recorded at all.
 
 Linking less was measured too, against a list of 34 pairs of a file and the scenario that would notice harm done there. (The list had 36. `src/chat/until.ts` isn't linked to `recovery-replace`, because nearly all scenarios go through it. And `verify-person` sees that the text box of `Conversation.tsx` is gone, which no record can show. A fast test checks that.)
 
 | A piece of code counts for | A change needs | Pairs that are lost |
 |---|---|---|
-| **all that run it, if at most three of those that always run do** | 3430 s | none |
-| the same with two | 3397 s | none |
-| the same with one | 3352 s | 1 |
-| only the quickest that make it eight with those that always run | 3038 s | 2 |
-| the same with four | 2843 s | 3 |
+| **all that run it, if at most three of those that always run do** | 3488 s | none |
+| the same with two | 3426 s | none |
+| the same with one | 3363 s | 1 |
+| only the quickest that make it eight with those that always run | 3020 s | 2 |
+| the same with four | 2833 s | 3 |
 
 So it stays at three. Two or one would save hardly anything, and the others lose that a message goes to somebody whose identity has changed.
 
-With this, in the same replay and with the lengths of that evening, a check takes 4.6 / 15.4 minutes with five parts for each browser, 5.1 / 16.5 with four and 4.5 / 16.2 with six. Before a merge it's 6.4 / 16.8, 6.8 / 14.1 and 6.4 / 17.7. So five it stays.
+With this, in the same replay and with the lengths of that evening, a check takes 4.6 / 15.8 minutes with five parts for each browser, 5.1 / 17.1 with four and 4.5 / 16.4 with six. Before a merge it's 6.5 / 17.2, 6.9 / 14.3 and 6.7 / 17.4. So five it stays.
 
 ## What Codex finds
 
