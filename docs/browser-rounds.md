@@ -32,7 +32,7 @@ Such a scenario still runs for a change that touches what it's about (`scripts/b
 
 - **its own file, and what that uses,** if at most five scenarios use it. So a helper of a few counts, and `fixture.mjs`, which all use, doesn't.
 - **a file of achat's that at most five are linked to.** One is linked to a file if it runs something in it that at most three of the usual scenarios run, down to single branches. That's recorded, not written by hand (`scripts/browser/touched.json`). Now and then the browser says only that a function ran, in `sw.js` nearly always. Then every scenario counts that ran it, and none of the usual ones is taken to have noticed. The index of a folder counts for all that the folder does.
-- **Those about the login (`key-fetching-…`) run for the four files that keep it,** though many more go through these.
+- **`key-fetching-login` runs for the four files that keep the login,** though many more go through these. So would any other whose name begins like that.
 - **All run for what reaches every part of achat without saying which:** the engine (`engine/lock.json`), the packages (`pnpm-lock.yaml`), how achat is built (`vite.config.ts`) and the rules for its page (`public/_headers`). Also if nobody said since when, or the record is older than three weeks. One that isn't in the record runs until it is.
 
 A change to anything else starts only those that always run. [Decision 16](decisions/0016-fast-requests.md#only-what-few-have-to-do-with) has what that saves and what it costs.

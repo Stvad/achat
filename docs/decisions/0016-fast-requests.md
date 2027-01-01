@@ -197,7 +197,7 @@ So now a file counts only if at most five scenarios have to do with it. Each tha
 - **Two of those eight were faults of achat that came with the change:** the text that somebody was reading jumped by 61 pixels (`sync-trouble`, #659), and what lies under a line could be tapped (`reading`). In `search` the test had to follow a change that was meant. `change-this` and `message-bar` look like known chance. `thread-news`, `opening` and one of `key-fetching-old` aren't explained. None was about lost messages, keys or a login. That's from the logs and the repairs; no failure was repeated.
 - **Left out of the 47:** 22 failures of scenarios that are gone, and failures in runs that passed when repeated. And the record is today's, for changes that are up to a week old.
 - **Of the 36 pairs of a file and the scenario that would notice harm** that the 34 above are from, it keeps 14. For the others, what does harm rests on the fast tests that each scenario names, until the round.
-- **The login is an exception.** Four files keep it, and a fault there can sign somebody out. Up to 73 scenarios are linked to them, so they'd have started none. They start the four that are about it, `key-fetching-…`. That's 6 of 160 merges.
+- **The login is an exception.** Four files keep it, and a fault there can sign somebody out. Up to 73 scenarios are linked to them, so they'd have started none. They start those that are about it and can wait, `key-fetching-…`: four then, and only `key-fetching-login` since #1134. That's 6 of 160 merges.
 
 Adding up would have run five of the eight, for half as much time again, and then nobody can tell by looking at a change what it starts. Fewer runs also mean fewer failures that come once and never again on their branch: of 153, the rule before would have run 134, and this one 59.
 
@@ -217,6 +217,24 @@ Adding up would have run five of the eight, for half as much time again, and the
 Tried on GitHub on 2027-01-01: with only those that always run, the four machines took 70 to 130 seconds. With everything, ten took 157 to 204, and four would have taken 355 to 400. The small job took 7 and 9 seconds, and the first browser machine began 16 seconds after the check did.
 
 In those 15 checks the slowest job without a browser took 212 to 310 seconds, so mostly that's what a check waits for now. A pull request takes seven machines instead of 13, and all of them together ten, or sixteen when one runs everything.
+
+**Where it stands since #1137.** Most of it came from the narrower rule. After that, many browser tests became fast ones and most of the others were rebuilt (from #1080 to #1137), which shortened what always runs, and above all a run of everything. Each column goes through the 160 merges before it:
+
+| | Evening of 2026-12-31 | With the narrower rule | 2027-01-01, after #1137 |
+|---|---|---|---|
+| All scenarios | 88, 4881 s | 89, 4914 s | 50, 1960 s |
+| What a change needs, on average | 3488 s | 783 s | 590 s |
+| Machines for a check | 13 | 7, or up to 13 | 7 |
+
+What GitHub measured in checks before a merge, those that passed at the first try: 5 from that evening, and 19 from the narrower rule until #1137, so while the tests were being rebuilt.
+
+| | Evening of 2026-12-31 | From the narrower rule to #1137 |
+|---|---|---|
+| Machine-minutes, on average | 42 | 18 |
+| The browsers are done after, median | 260 s | 138 s |
+| The check is done after, median | 300 s | 273 s |
+
+So the machines are free much sooner, but a check is hardly done sooner: it waits for the tests without a browser now. The seconds of the scenarios are from one run. A single one may take half as long again in the next. All that stayed the same took 2 % longer together than in the run before.
 
 ## What Codex finds
 
