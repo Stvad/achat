@@ -1,0 +1,1 @@
+.answers-later { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .35rem 1.25rem; color: var(--quiet); font-size: .85rem; }
