@@ -6,7 +6,7 @@ import {ADMIN, createWorld, FRIEND, OWNER, STRANGER} from './world.testing'
 
 // Several people ask, talk and say “stop” in one thread, in any order, while sessions come and go. Whoever may ask
 // starts a session if none is there. A session gets as its asker's words only those of whoever started it and the
-// owner's. Nobody else than those two stops it, and no “@Claude” of somebody who may ask gets lost.
+// owner's. Nobody else than those two stops it, a “stop” reaches all that its writer asked for, and no “@Claude” of somebody who may ask gets lost.
 
 const MARKED = /^(\(by somebody else[^)]*\) )?(.*)$/
 const step = fc.record({
@@ -14,7 +14,7 @@ const step = fc.record({
   act: fc.constantFrom('ask', 'ask', 'write', 'stop', 'ask to stop', 'call', 'leave', 'leave', 'wait'),
 })
 
-fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty(fc.constantFrom(OWNER, FRIEND), fc.array(step, {maxLength: 20}), async (first, steps) => {
+fuzz('has everybody who may ask go on in the same thread', 300, fc.asyncProperty(fc.constantFrom(OWNER, FRIEND), fc.array(step, {maxLength: 20}), async (first, steps) => {
   vi.useFakeTimers({toFake: ['Date'], now: Date.parse('2026-12-31')})
   try {
     const world = createWorld({dailyLimit: 100})
@@ -71,6 +71,8 @@ fuzz('has everybody who may ask go on in the same thread', 100, fc.asyncProperty
         ;[asker, seen, isThere] = [who, 0, true]
       } else if (act.endsWith('stop') && [asker, OWNER].includes(who)) isThere = false
       for (const run of stopped()) if (!wasStopped.includes(run.id)) expect([run.asker, OWNER], words).toContain(who)
+      const unstopped = world.rows('SELECT asker FROM claude_runs WHERE stop_at IS NULL') as {asker: string}[]
+      if (act.endsWith('stop') && who !== STRANGER) for (const {asker: whose} of unstopped) expect([whose, OWNER], words).not.toContain(who)
     }
     const kept = (world.rows('SELECT text FROM claude_follow_ups') as {text: string}[]).map(({text}) => MARKED.exec(text)![2])
     for (const [words, who] of authors) if (who !== STRANGER && words.startsWith('@Claude message') && !got.has(words)) expect(kept).toContain(words)
