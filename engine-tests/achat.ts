@@ -23,6 +23,9 @@ export const soon = <T>(check: () => T | Promise<T>): Promise<T> => Promise.race
 /** To see that something doesn't happen, or to make something slow. For what comes by itself there's `soon`. */
 export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- see above
 
+/** What the homeserver itself takes for the login of a device that has another one (`runningOut.ts`). */
+export const tokensOnServer = new WeakMap<object, string>()
+
 /** A device of somebody's. */
 export const deviceOf = (user: string) => {
   const [homeserver, bundles] = [inject('homeserver'), inject('bundles')]
@@ -44,7 +47,7 @@ export const deviceOf = (user: string) => {
     /** That's a moment after it has signed in, and sooner than anybody can type or tap. Before, not even its owner can verify this device, and others can't send
      *  it keys: it hands in its own ones first, and then those that others use up. */
     const untilServerKnowsIt = async () => {
-      const token = await engine.rpc.session.accessToken()
+      const token = tokensOnServer.get(phone) ?? await engine.rpc.session.accessToken()
       await soon(async () => {
         const {one_time_key_counts: counts} = await (await post(`${server}/_matrix/client/v3/keys/upload`, token)).json() as {one_time_key_counts: Record<string, number>}
         expect(counts.signed_curve25519, 'keys for others').toBeGreaterThan(0)

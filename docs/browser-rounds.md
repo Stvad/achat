@@ -58,6 +58,13 @@ These stay, because the record of what a scenario is about can miss something, a
 | `reminder-push` | That a reminder gets from achat through the Worker into a notification. The record knows nothing of the Worker |
 | `two-sets` | That two sets of WebKit's processes see what the other has kept. The record is only of Chromium |
 
+**About keys,** these stay in a browser, because they're about what the fast tests don't have: the real screens together with the real engine, a browser's own storage, and the service worker.
+- `core`, `verify` and `recovery-new` are the three ways to get one's keys: the recovery key, comparing emoji, and making a recovery key in the first place.
+- `keys-kept` sees that no key is lost when achat is closed before it's stored, with a browser's own storage.
+- `key-fetching` and those named like it are about the service worker, which reads keys and renews the login while achat is closed.
+
+All else about keys is tried with the real engine and without a browser (`recovery*.test.ts`, `comparing-*.test.ts`, `changedIdentity.test.ts` and `keysKept.test.ts` in `engine-tests/`), and for every change. Fourteen browser scenarios went for that ([#1080](https://github.com/Stvad/achat/pull/1080)). Where one had been written for a fault, that was put back, and a fast test noticed. Two of those had been the engine's own, so there the tests ran with the engine from before the repair. Three had been written for a whole feature, and got other faults.
+
 So does each new one until somebody has looked where it belongs, such as `large-extensions`. `stored-login` is apart from all this: it's for a new engine.
 
 ## When it found something
