@@ -27,7 +27,7 @@ const focusFirst = (button: HTMLButtonElement | null) => button?.setAttribute('a
 /** The two buttons below a question in a sheet. Enter does what can be undone, and nothing else. */
 export const Answers = ({yes, no = 'Cancel', isForGood = false, onAnswer}: Pick<Question, 'yes' | 'no' | 'isForGood'> & {onAnswer: (answer: 'yes' | 'no') => void}) => {
   const press = (answer: 'yes' | 'no') => (event: MouseEvent) => {
-    if (event.detail > 0) dropSecondTap(event)
+    dropSecondTap(event)
     onAnswer(answer)
   }
   return (

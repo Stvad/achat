@@ -15,7 +15,7 @@ export const startTapping = () => {
     /** `touched` is for one that the page gets to only later. Says whether the browser would go on with it. */
     tap: async (what: Element | undefined, touched = now) => {
       if (!what) throw new Error('There’s nothing to tap.')
-      const click = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}), 'timeStamp', {value: touched})
+      const click = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true}), 'timeStamp', {value: touched})
       let goesOn = true
       await act(async () => { goesOn = what.dispatchEvent(click) })
       return goesOn

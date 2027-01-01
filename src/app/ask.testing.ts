@@ -10,9 +10,11 @@ export const asked = (): string | null => {
 }
 const buttonsOf = (sheet: HTMLElement) => [...sheet.querySelectorAll('.question button')] as HTMLButtonElement[]
 
-/** As from a person who has read it: not within the time in which a press is taken for the second half of the one before. */
+/** As from a person who has read it: not within the time in which a press is taken for the second half of the one before. Each is at a place of
+ *  its own, or the next one could be taken for the second half of this one. */
+let place = 5000
 const press = (button: HTMLButtonElement) =>
-  button.dispatchEvent(Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true}), 'timeStamp', {value: performance.now() + SECOND_TAP_MS}))
+  button.dispatchEvent(Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true, clientX: place += 100}), 'timeStamp', {value: performance.now() + SECOND_TAP_MS}))
 
 /** Waits for a question, presses the button that says this, and gives what was asked. Null is for closing it without an answer. */
 export const answer = async (words: string | null): Promise<string> => {
