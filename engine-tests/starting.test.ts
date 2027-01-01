@@ -16,3 +16,4 @@ it('reads and writes encrypted messages, and still has them after a start withou
   const again = await open()
   await soon(() => expect(said(again.chat)).toEqual(expect.arrayContaining(['hello from Bob', 'and hello from achat'])))
 })
+// Only for trying.

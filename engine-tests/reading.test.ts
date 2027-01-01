@@ -169,3 +169,4 @@ it('one that the server doesn’t have holds up nobody', async () => {
   goOn()
   await soon(async () => expect(await areRead([...replies, `$${'x'.repeat(43)}`], root)).toBe(true))
 })
+// Only for trying.
