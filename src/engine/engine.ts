@@ -108,8 +108,9 @@ export interface Engine {
 /** For a message that the engine was to send again or let go of: it has sent it, or let go of it before. */
 export const isNotWaiting = (error: unknown) => error instanceof EngineError && error.code === 'unknown_local_echo'
 
-/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
- *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and waits for its search index without a limit. Cutting that off costs no
+ *  login that's on the device, and a newer one is there before the engine gets it (engine-tests/endedWithLogin.test.ts). Only one that the browser
+ *  couldn't save since somebody signed in would be lost. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
 const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
