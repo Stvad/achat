@@ -42,8 +42,9 @@ const phoneWith = (delays, shows, keepsOrder, isComputer) => {
   const isVisible = () => windows[0]?.visibilityState === 'visible' && !windows[0].pretends && !windows[0].isLeft
   const isOpenAt = at => isVisible() && windows[0].open.some(({threadId}) => threadId === PLACES[at].threadId)
   const phone = device({...(isComputer ? {computer: {display: slowly}} : {android: {check: slowly, pass: slowly}}), keepsOrder, before: () => (taken % 2 ? undefined : pause(shows[taken % shows.length])), slowly: () => (taken % 3 ? undefined : slowly()), windows})
-  /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. */
-  const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true}))
+  /** `isOver` if none may be there, because all of them were read after they had come. `isDue` if one has to be there: null while nobody can say, because achat was opened or closed just when it came. `isQuiet` if the last one
+   *  came into what was open all along, with none still on its way from before: then none is there. */
+  const truth = PLACES.map(() => ({ids: [], read: 0, isDue: false, cameAt: -Infinity, isOver: true, isQuiet: false}))
   const running = []
   const left = ({ids, read}) => ids.length - read
   /** How many of the last messages in each place achat doesn't know of. */
@@ -65,7 +66,7 @@ const phoneWith = (delays, shows, keepsOrder, isComputer) => {
   const message = at => {
     const eventId = `$${at}-${truth[at].ids.length}`
     truth[at].ids.push(eventId)
-    Object.assign(truth[at], {isDue: !isOpenAt(at), isOver: false, cameAt: Date.now()})
+    Object.assign(truth[at], {isDue: !isOpenAt(at), isQuiet: isOpenAt(at) && (truth[at].isQuiet || Date.now() - truth[at].cameAt > APPEARS_MS), isOver: false, cameAt: Date.now()})
     running.push(phone.push({threadId: PLACES[at].threadId, eventId, event: {type: 'm.room.message', content: {msgtype: 'm.text', body: `<${eventId}>`}}}))
   }
   const settle = async () => {
@@ -80,7 +81,7 @@ const phoneWith = (delays, shows, keepsOrder, isComputer) => {
       if (!windows.length) windows.push({id: `page ${++pages}`})
       Object.assign(windows[0], {visibilityState: to === 'hidden' ? to : 'visible', pretends: to === 'only called visible', isLeft: to === 'left alone', open: open.map(at => ({roomId: GROUP, threadId: PLACES[at].threadId}))})
     }
-    truth.forEach((one, at) => { if (before[at] !== isOpenAt(at) && Date.now() - one.cameAt < APPEARS_MS) one.isDue = null })
+    truth.forEach((one, at) => { if (before[at] !== isOpenAt(at) && Date.now() - one.cameAt < APPEARS_MS) Object.assign(one, {isDue: null, isQuiet: false}) })
   }
   return {phone, truth, running, left, follow, message, settle, look, isOpen: () => windows.length > 0, lack: many => { lacking = many }}
 }
@@ -89,6 +90,7 @@ const check = ({phone, truth}) => {
   truth.forEach((one, at) => {
     const there = phone.screen.get(PLACES[at].tag)
     if (one.isOver) expect(there, 'nothing stays for what was read').toBeUndefined()
+    else if (one.isQuiet) expect(there, 'nothing is there for what’s open').toBeUndefined()
     else if (one.isDue) expect(there?.body ?? '', 'what isn’t read stays').toContain(`<$${at}-`)
   })
 }

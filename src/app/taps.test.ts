@@ -184,7 +184,7 @@ it('doesn’t go a second time in a window that the tap opened, but does in one 
   }
   expect(goesAgain(opened)).toBe(false)
   expect(goesAgain(ROOM)).toBe(true)
-  expect(goesAgain(opened, {...reply, at: Date.now() + 5}), 'tapped again, once it was there').toBe(true)
+  expect(goesAgain(opened, {...reply, at: Date.now() + 1000}), 'tapped again, once it was there').toBe(true)
 })
 
 it('goes back to what a window was opened with, if that’s tapped again after something else', () => {

@@ -99,6 +99,7 @@ const useBrowser = (over: object = {}) => vi.stubGlobal('navigator', {
   serviceWorker: {
     ready: Promise.resolve({pushManager, active: {postMessage: () => {}}}),
     getRegistration: async () => ({getNotifications: async () => shown}),
+    addEventListener: () => {}, removeEventListener: () => {},
   }, ...over,
 })
 const pushManager = {

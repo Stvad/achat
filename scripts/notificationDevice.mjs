@@ -18,11 +18,16 @@ class Channel {
 }
 /** What a page says when it's asked whether it's on the screen (src/app/taps.ts). One that only `pretends` counts as visible for the browser, but
  *  isn't there, as in Chrome on Android, one that's `left` is there without anybody in front of it, one that's `old` doesn't know the question, one that
- *  `cantSayWhere` is from before pages were asked for what's `open`, and one that's busy answers only after so many milliseconds. */
-const answer = async ({visibilityState, pretends, isLeft, isOld, cantSayWhere, open = [{roomId: GROUP, threadId: null}], busyFor = 0}, {mayGo, saysOpen}, port) => {
+ *  `cantSayWhere` is from before pages were asked for what's `open`, one knows in which thread a message is by `threadOf`, and one that's busy answers only after so many milliseconds. */
+const answer = async ({visibilityState, pretends, isLeft, isOld, cantSayWhere, open = [{roomId: GROUP, threadId: null}], busyFor = 0, threadOf = () => undefined}, {mayGo, saysOpen, whereIs}, port) => {
   if (isOld) return
   if (mayGo) throw new Error('This would take the place of a tap')
   if (busyFor) await new Promise(resolve => setTimeout(resolve, busyFor))
+  if (whereIs) {
+    const thread = threadOf(whereIs.eventId)
+    if (thread !== undefined) port.postMessage({thread})
+    return
+  }
   port.postMessage('heard')
   if (visibilityState !== 'visible' || pretends) return
   if (isLeft) port.postMessage('nobody')
@@ -97,7 +102,7 @@ export const device = ({indexedDB = noDatabase, keepsOrder = false, isSafari = f
     self = {
       ...(isQuiet && {Notification: class { get renotify() { return false } }}),
       location: {origin: 'https://achat.example'},
-      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port]) => void answer(one, data, port), ...one}))},
+      addEventListener: (type, listener) => (heard[type] = listener), navigator: {setAppBadge, userAgent: 'Browser/1', locks: {query: async () => ({held: windows.filter(({isOld}) => !isOld).map(() => ({name: 'achat-tells-if-seen'}))})}, ...(isChromium && {userAgentData: {platform}})}, clients: {matchAll: async () => windows.map(one => ({url: 'https://achat.example/', postMessage: (data, [port] = []) => void (port ? answer(one, data, port) : one.told?.push(data)), ...one}))},
       registration: {
         active: {postMessage: (data, ports = []) => heard.message({data, ports, waitUntil: keepAwake})},
         showNotification: whileRunning(async (title, {body, icon, badge, tag, data, silent, renotify, actions, navigate}) => {

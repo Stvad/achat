@@ -53,13 +53,24 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let again: ReturnType<typeof setTimeout> | undefined
   /** No room changes when achat gets to know that something was read of which it knew nothing. */
   const takeDownRead = (rooms: ReturnType<typeof readRooms>, before?: ReadonlySet<string>, wait = LOOK_AGAIN_MS) => {
+    const mine = lookAgain(wait)
+    clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
+      .catch(e => console.warn('Old notifications not cleared', e))
+  }
+  const lookAgain = (wait: number) => {
     clearTimeout(again)
-    const mine = again = setTimeout(() => {
+    return again = setTimeout(() => {
+      onOpened()
       // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
       takeDownRead(readRooms(), chat.live() && isSomebodyThere() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
     }, wait)
-    clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
-      .catch(e => console.warn('Old notifications not cleared', e))
+  }
+  /** What the service worker tells and asks (public/sw.js). */
+  const onWorker = ({data, ports: [port]}: MessageEvent<{announced?: unknown; whereIs?: {roomId?: unknown; eventId?: unknown}} | null>) => {
+    if (data?.announced === true) lookAgain(LOOK_AGAIN_MS) // not at once, when Chromium could forget it (docs/architecture.md)
+    const {roomId, eventId} = data?.whereIs ?? {}
+    if (!port || typeof roomId !== 'string' || typeof eventId !== 'string') return
+    chat.threads.of(roomId, eventId).then(thread => { if (thread !== undefined) port.postMessage({thread}) }).catch(e => console.warn('Nobody can say where a message is', e))
   }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
@@ -110,11 +121,13 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   follow()
   const stopWatchingPlaces = watchOpenPlaces(onOpened)
   const stopWatching = watchAttendance(onReturn)
+  navigator.serviceWorker?.addEventListener('message', onWorker)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
     stopWatchingPlaces()
     stopWatching()
+    navigator.serviceWorker?.removeEventListener('message', onWorker)
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
     clearTimeout(again)

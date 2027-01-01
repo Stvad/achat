@@ -74,34 +74,34 @@
 
   /** A page that's on the screen answers in a moment, unless it's very busy. */
   const SEEN_MS = 1000
+  /** What each page on the screen answers to a question, a second later at most: the first of its messages that `read` makes something of. */
+  const answersTo = async (question, read) => {
+    const isOver = pause(SEEN_MS)
+    const windows = await within(SEEN_MS, windowsOfAchat(), [])
+    return Promise.all(windows.filter(isVisible).map(client => Promise.race([isOver, new Promise(resolve => {
+      const {port1, port2} = new MessageChannel()
+      port1.onmessage = ({data}) => {
+        const answer = read(data)
+        if (answer !== undefined) resolve(answer)
+      }
+      client.postMessage({...question, at: Date.now()}, [port2])
+    })])))
+  }
   /** The conversations that are open in front of somebody (`Place` in src/app/openPlaces.ts), by what all pages on the screen say, and null if nobody
    *  is there. The browser's word for the screen isn't enough: it can be on a computer that was left alone, and Chrome on Android calls a window visible
    *  that never came up. One that says nothing in time doesn't count, because a notification too many is better than none. */
   self.openPlaces = async () => {
-    const places = []
-    let isSomebodyThere = false
-    const ask = client => new Promise(resolve => {
-      const {port1, port2} = new MessageChannel()
-      let isOver = false // 'drawn' follows the other answers
-      const answer = open => {
-        if (isOver) return
-        isOver = true
-        if (open) {
-          isSomebodyThere = true
-          places.push(...open)
-        }
-        resolve()
-      }
-      port1.onmessage = ({data}) => {
-        if (data === 'nobody') answer(null)
-        if (Array.isArray(data?.open)) answer(data.open)
-        if (data === 'drawn') answer([]) // an older page, where somebody is, but it can't say where
-      }
-      client.postMessage({isSeen: true, saysOpen: true, at: Date.now()}, [port2])
-    })
-    await within(SEEN_MS, windowsOfAchat().then(windows => Promise.all(windows.filter(isVisible).map(ask))))
-    return isSomebodyThere ? places : null
+    const there = (await answersTo({isSeen: true, saysOpen: true}, data => {
+      if (data === 'nobody') return null
+      if (data === 'drawn') return [] // an older page, where somebody is, but it can't say where
+      return Array.isArray(data?.open) ? data.open : undefined
+    })).filter(Array.isArray)
+    return there.length ? there.flat() : null
   }
+  /** In which thread a message is, by what a page finds out (src/features/messageNotifications.tsx). Null for the room itself, and undefined if none can
+   *  say so in time. */
+  self.threadOf = async ({roomId, eventId}) =>
+    (await answersTo({whereIs: {roomId, eventId}}, data => data)).find(answer => answer)?.thread
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))

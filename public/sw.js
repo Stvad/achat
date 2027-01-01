@@ -545,9 +545,15 @@ const handleReminder = async ({id}) => {
 const READ_MS = 1000
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const openWindows = () => self.notes.openWindows()
-/** Whether something is in one of these places. Without a `threadId` it can be anywhere in its room: a push about a reaction doesn't say where, nor
- *  does a notification that may say nothing. */
+/** Whether something is in one of these places. Without a `threadId` it can be anywhere in its room. */
 const isIn = ({roomId, threadId}, places) => places.some(place => place.roomId === roomId && (threadId === undefined || threadId === place.threadId))
+/** The same for a push. One with only ids, as where the person wants to see that something came and no more, doesn't say in which thread it is. Nor
+ *  does one about a reaction, but that's taken for seen with anything of its room. */
+const isPushIn = async (push, places) => {
+  if (push.threadId !== undefined || isReaction(push) || !isIn(push, places)) return isIn(push, places)
+  const threadId = await self.threadOf(push)
+  return threadId !== undefined && isIn({...push, threadId}, places)
+}
 
 const isReaction = ({event}) => event?.type === 'm.reaction'
 /** A bridge can send many at once, each for another room. */
@@ -692,7 +698,11 @@ const onItsWay = new Map()
  *  that sound, not from the last message, or a long conversation would never make another. */
 const QUIET_MS = 60_000
 /** So long after a push an achat that's in use may not have heard of what it's about: what isn't new there by then was seen, or taken back. */
-const HEARS_MS = 10_000
+const HEARS_MS = 10_000 // as in src/features/messagePush.ts
+const hasJustCome = ({cameAt}) => {
+  const ago = Date.now() - cameAt
+  return ago >= 0 && ago < HEARS_MS // the clock can be set back
+}
 /** How many messages a notification knows to be in it. */
 const REMEMBERED = 50
 /** How long a push waits for the storage in all, and the least for each look, however late it is. Safari gives a push 10 seconds. */
@@ -921,7 +931,7 @@ const miscounted = async ({isSure, reading}, done) => {
     const {room: {counts}, opensAddress} = await knownOf(data.roomId)
     const known = knownIn(counts, data.threadId)
     // Right after a start, the app hears of what's new in threads only one after the other.
-    const count = unreadOf(data, known, isSure && data.threadId === null && !(Date.now() < data.heardBy))
+    const count = unreadOf(data, known, isSure && data.threadId === null && !hasJustCome(data))
     // What says too much by now isn't shown again. The app takes it down, as it does with what was read.
     if (count !== data.count && await mayStillSay(data)) return {one, tag, data: {...data, count, isCorrected: true}, opensAddress}
   }
@@ -1044,18 +1054,20 @@ const handleMessage = async push => {
   let wasOpen = false
   await inTurn(async () => {
     const [{told}, look] = await Promise.all([first, looked])
-    const isOpenThere = isIn(push, await self.openPlaces() ?? [])
+    const places = await self.openPlaces()
+    const isOpenThere = await isPushIn(push, places ?? [])
+    const tagIf = isExact => (isAboutReaction ? reactionTag(roomId, isExact && reactedTo(push)) : tagOf(roomId, isExact ? push.threadId : undefined))
+    if (isOpenThere && self.onScreen.needsNoneWhileVisible) {
+      wasOpen = true
+      const tag = tagIf(true)
+      return tag === roomId ? undefined : takeDown(tag) // it would lack this message. One for the whole room stays, because it can be about other threads.
+    }
     const actions = isAboutReaction || isInvitation(push) ? [] : [REPLY]
     for (;;) {
       const before = given
       // Only now, because it may have changed meanwhile.
       const known = await knownOf(roomId, until)
       const {room, show, onlyCertain} = known
-      const tagIf = isExact => (isAboutReaction ? reactionTag(roomId, isExact && reactedTo(push)) : tagOf(roomId, isExact ? push.threadId : undefined))
-      if (isOpenThere && self.onScreen.needsNoneWhileVisible) {
-        wasOpen = true
-        return takeDown(tagIf(true)) // it would lack this message. One for the whole room stays: it can be about other threads.
-      }
       const tag = tagIf(isOpen(show))
       const coming = new Map(onItsWay) // from before looking, or one that shows meanwhile would be in neither
       const there = await self.registration.getNotifications().catch(() => [])
@@ -1076,18 +1088,20 @@ const handleMessage = async push => {
       if (isInvitation(push)) data.invited = isSilent ? invited : now
       else if (last?.invited) data.invited = last.invited
       data.nth = (last?.nth ?? 0) + 1 // not the time: a clock can be set back
-      data.heardBy = Date.now() + HEARS_MS
+      data.cameAt = now
       isNotable = show === 'message' && !isRepeated
       await give(tag, data, {...(isOpen(show) ? look : LOOK), ...addressFor(data, known), renotify: !isSilent, silent: isSilent, actions})
       const wanted = ({show, onlyCertain, room: {look}}) => JSON.stringify([show, onlyCertain, look])
       const after = await knownOf(roomId, until)
       // Signed out, or chose to see less, while it was being put together. If either couldn't be read, it says the least already, or what was right.
       const isOutdated = !known.isUnsure && !after.isUnsure && wanted(after) !== wanted(known)
-      // Where it's open the app shows the message itself, and how many are unread. A newer one stays.
+      // Where it's open the app shows the message itself. A newer one stays. And while somebody is there, the app sets the number on its icon.
       if (after.isUnsure) lookAgain(tag, data)
       if (isOutdated || isOpenThere) await takeDown(tag, data.arrived)
-      else if (show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
-      if (!isOutdated) return
+      else if (!places && show && !isAboutReaction && Number.isSafeInteger(unread)) void self.navigator.setAppBadge?.(unread)?.catch(() => {}) // not waited for: the text comes after this
+      if (isOutdated) continue
+      if (places && !isOpenThere) await self.notes.tellPages({announced: true}) // it can have been read by now, and nothing else tells achat to look
+      return
     }
   })
   const noted = noteShown(wasOpen)
