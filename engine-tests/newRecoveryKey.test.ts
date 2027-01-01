@@ -24,7 +24,7 @@ const setUp = async () => {
 }
 
 it('opens with a new recovery key what the one before did, messages and reminders, and only with that', async () => {
-  const {roomId, open, another, recoveryKey, onServer, reads} = await setUp()
+  const {alice, roomId, open, another, recoveryKey, onServer, reads} = await setUp()
   const phone = await open()
   await Promise.all([phone.untilItHas(roomId), phone.unlock()])
   await phone.chat.reminders.set(await reads(phone, OLD), Date.now() + 3_600_000)
@@ -33,10 +33,11 @@ it('opens with a new recovery key what the one before did, messages and reminder
   await phone.recovery.confirmKeySaved(phone.me, key)
   expect(await onServer(), 'only the recovery key may change').toMatchObject({identity, backup})
   await phone.stop()
+  alice.stopClient() // or she could pass keys on
 
   const laptop = await another().open()
   await laptop.untilItHas(roomId)
-  await expect(laptop.unlockWith(recoveryKey)).rejects.toThrow()
+  await expect(laptop.unlockWith(recoveryKey)).rejects.toThrow('doesn’t match this account')
   expect(await laptop.unlockWith(key)).toBe('opened')
   await reads(laptop, OLD)
   await soon(() => expect(laptop.chat.reminders.list()?.map(({text}) => text)).toEqual([OLD]))
@@ -59,6 +60,7 @@ it('leaves a backup alone that the recovery key doesn’t open, and deletes none
   expect([await hasBackup(first), await hasBackup(foreign)], 'they may hold the only copy of some keys').toEqual([true, true])
   await keysInBackup(alice, 1)
   await tablet.stop()
+  alice.stopClient() // or she could pass keys on
   const laptop = await another().open()
   await laptop.untilItHas(roomId)
   expect(await laptop.unlock()).toBe('opened')

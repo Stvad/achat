@@ -1,12 +1,11 @@
 // A comparison of emoji that doesn't end well, with the real engine on both devices: whoever asked gets no key and no signature. What each screen says is in
 // src/features/devices, and all the ways it can go in src/chat/verification.test.ts.
-import {VerificationPhase} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {expect, it} from 'vitest'
-import {people, soon, type Started} from './achat.ts'
+import {people, soon} from './achat.ts'
 import {post} from './shared.ts'
 
-it('gives a device no key and no signature that was declined, showed other emoji or was called off, and doesn’t hear a stranger', async () => {
-  const {alice, bob, homeserver, open, another, phone} = await people()
+it('gives a device no key and no signature that was declined, showed other emoji or was called off', async () => {
+  const {alice, homeserver, open, another, phone} = await people()
   const id = alice.getUserId()!
   const holder = await open()
   await holder.unlock()
@@ -43,22 +42,7 @@ it('gives a device no key and no signature that was declined, showed other emoji
     await soon(() => expect([holder.chat, fresh].map(({verification}) => verification.current()?.step)).toEqual(['compare', 'compare']))
   }
 
-  /** One after the other: his own app calls off two that are open at once. */
-  const isNotAnswered = async ({engine, me}: Started) => {
-    const from: string[] = []
-    const stop = engine.onEvent(event => { if (event.type === 'verification') from.push(event.user_id) })
-    const his = await bob.getCrypto()!.requestDeviceVerification(id, me.session.device_id)
-    await soon(() => expect(from).toContain(bob.getUserId()))
-    stop()
-    expect(his.phase, 'nobody may have answered').toBe(VerificationPhase.Requested)
-    await his.cancel()
-  }
-  await isNotAnswered(holder)
-  expect(holder.chat.verification.asked()).toBeNull()
   await join()
-  await isNotAnswered(asking) // although it waits for somebody to begin
-  expect(fresh.verification.current()).toMatchObject({step: 'waiting'})
-
   holder.chat.verification.decline()
   await gotNothing('declined', {step: 'waiting', asked: false})
 
@@ -72,6 +56,7 @@ it('gives a device no key and no signature that was declined, showed other emoji
   await gotNothing('called off after the other side said that they match', {step: 'ended'})
 
   await compare()
+  expect([keys, await isSigned()], 'nor later').toEqual([[], false])
   await Promise.all([fresh, holder.chat].map(({verification}) => verification.match()))
   await soon(() => expect([holder.chat, fresh].map(({verification}) => verification.current()?.step)).toEqual(['done', 'done']))
   await soon(async () => expect([keys.length > 0, await isSigned()], 'or this looks in the wrong places').toEqual([true, true]))

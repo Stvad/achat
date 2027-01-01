@@ -36,7 +36,7 @@ These stay, because the record of what a scenario is about can miss something, a
 | `verify` | That a new device gets its keys by comparing emoji, from achat and from another app, through all the screens |
 | `recovery-new` | That somebody new can make a recovery key, which then opens everything on another device, and that it's in no request, log or storage |
 | `key-fetching` | That a login that runs out, as on matrix.org, is renewed in a real browser, by achat and by its service worker, and that both still work after it |
-| `oauth` | That one can sign in through the server's own page, with the rules of the live address |
+| `oauth` | That the way to the server's own page for signing in is open under the rules of the live address, and that achat goes on from there |
 | `signed-out` | That the microphone goes off when the server ends the login, and that what's only in the page can be saved |
 | `late-opening` | That signing out erases everything in WebKit, also when something opens the login at the last moment |
 | `half-deployed` | That achat opens although its script was missing at first. It runs hardly any of achat's code, so the record can't say when it's needed |

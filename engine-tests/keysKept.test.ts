@@ -34,7 +34,7 @@ it('leaves a key on the server until the engine has stored it, however often ach
       const now = await stored()
       if (!(Number(since) <= now)) wrong.push(`the engine, from ${since} with ${now} stored`)
     }
-    if (!isBroken) return send(request)
+    if (!isBroken || request.method === 'GET') return send(request) // only the engine's own is broken: an older one could delete keys
     tries++
     return Response.json({}, {status: 502})
   }
