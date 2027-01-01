@@ -223,9 +223,9 @@ export const run = async ({page, app, alice, bob, homeserver, browserName, signI
     await where.scrollIntoViewIfNeeded()
     await onScreen(where)
     await until(`${times} taps, one soon after the other`, async () => {
-      const {x, y, width, height} = await where.boundingBox()
       await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 450))) // eslint-disable-line tests/no-waiting -- only time ends the row of taps before
       const before = await page.evaluate(() => window.taps.length)
+      const {x, y, width, height} = await where.boundingBox()
       for (let i = 0; i < times; i++) await page.touchscreen.tap(x + width / 2, y + height / 2)
       const taps = await page.evaluate(before => window.taps.slice(before), before)
       assert.deepEqual(taps.map(({type, pointerType}) => `${pointerType} ${type}`), Array.from({length: times}, () => ['touch pointerdown', 'touch pointerup']).flat())
@@ -234,6 +234,9 @@ export const run = async ({page, app, alice, bob, homeserver, browserName, signI
     })
   }
   const text = messageOf('five hours').getByText('five hours')
+  // What's still to come moves the text, and then the taps would hit what's below it.
+  await page.getByRole('button', {name: 'Open map.png'}).waitFor()
+  await messageOf('five hours').getByRole('link', {name: /1 reply/}).waitFor()
   await tapQuickly(text)
   await until('Bob to see the heart', () => reactions(first).includes('❤️'))
   assert.deepEqual(await page.evaluate(() => window.popped), ['❤️'])
