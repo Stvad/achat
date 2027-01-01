@@ -2,11 +2,11 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {actionsFacet} from '@/app/extensionPoints'
 import {SECOND_TAP_MS} from '@/app/settled'
 import type {Message, UploadOnItsWay} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {unsentFeature} from '../unsent'
 import {Upload} from './Picture'
 
 let page: HTMLElement
@@ -14,7 +14,7 @@ let root: Root
 const message = {id: 'film', roomId: '!r', mine: true, status: 'sending', attachment: {}} as unknown as Message
 const show = async (over: Partial<UploadOnItsWay> | null) => {
   const way = over && {size: 8e6, sent: 8e6, beganAt: performance.now(), allOutAt: performance.now(), isIn: false, usualSpeed: 400_000, goesOn: false, ...over}
-  await act(async () => root.render(<AppProvider chat={standIn({uploads: {of: () => way}})} runtime={resolveFacetRuntimeSync(actionsFacet.of({about: 'message', id: 'drop', label: 'Don’t send', applies: () => true, run: drop}))}><Upload message={message} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={standIn({uploads: {of: () => way}, outbox: {canDrop: () => true, drop}})} runtime={resolveFacetRuntimeSync(unsentFeature)}><Upload message={message} /></AppProvider>))
 }
 const drop = vi.fn(async () => {})
 const bar = () => page.querySelector('progress')!
@@ -60,7 +60,7 @@ it('is given up by “Cancel”, and the second half of a double tap doesn’t h
   await tap()
   await tap()
   expect(drop).toHaveBeenCalledOnce()
-  expect(drop).toHaveBeenCalledWith(expect.objectContaining({message}))
+  expect(drop).toHaveBeenCalledWith(message)
   await pass(SECOND_TAP_MS)
   await tap()
   expect(drop).toHaveBeenCalledTimes(2)
