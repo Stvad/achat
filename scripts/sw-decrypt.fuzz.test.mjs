@@ -2,6 +2,7 @@
 // public/sw/decrypt.js against messages made here, the slow way the specification describes. That it
 // can read the engine's real keys is for the browser scenario `notifications`.
 import {readFileSync} from 'node:fs'
+import {IDBFactory} from 'fake-indexeddb'
 import fc from 'fast-check'
 import {expect, it, vi} from 'vitest'
 import {fuzz} from '../src/fuzz.testing.ts'
@@ -32,20 +33,26 @@ const encrypt = async (parts, index, event) => {
   return Buffer.concat([signed, new Uint8Array(await subtle.sign('Ed25519', signing.privateKey, signed))])
 }
 
-/** The real file, with a database that holds `session`. */
+/** The real file, in a browser with these databases. */
+const load = indexedDB => {
+  const self = {}
+  new Function('self', 'indexedDB', readFileSync('public/sw/decrypt.js', 'utf8'))(self, indexedDB)
+  return self.decryptMessage
+}
+const KEY = `${ROOM}\u001D${signer}`
+const rowOf = session => ({pickled_session: base64(JSON.stringify(session))})
+/** With a database that holds `session`. */
 const reader = session => {
   const request = result => {
     const made = {result}
     queueMicrotask(() => made.onsuccess())
     return made
   }
-  const row = session && {pickled_session: base64(JSON.stringify(session))}
-  const store = {get: key => request(key === `${ROOM}\u001D${signer}` ? row : undefined)}
+  const row = session && rowOf(session)
+  const store = {get: key => request(key === KEY ? row : undefined)}
   const indexedDB = {databases: async () => [{name: 'achat::matrix-sdk-crypto-meta'}, {name: 'achat::matrix-sdk-crypto'}],
     open: name => request({name, close() {}, transaction: () => ({objectStore: () => store})})}
-  const self = {}
-  new Function('self', 'indexedDB', readFileSync('public/sw/decrypt.js', 'utf8'))(self, indexedDB)
-  return self.decryptMessage
+  return load(indexedDB)
 }
 const session = (parts, counter, over = {}) => ({
   pickle: {initial_ratchet: {inner: [...Buffer.concat(parts)], counter}, signing_key: signer},
@@ -141,4 +148,23 @@ it('refuses a message whose number is too high, instead of counting up to it for
 
 it('refuses a message from before its key', async () => {
   await expect(read({counter: 1})).rejects.toThrow('later message')
+})
+
+it('holds up nobody who signs out while it reads, and brings no keys back, not even an empty place for them', async () => {
+  const [name, store] = ['achat-account-a1::matrix-sdk-crypto', 'inbound_group_sessions3']
+  const device = new IDBFactory()
+  const decryptMessage = load(device)
+  const done = request => new Promise((resolve, reject) => Object.assign(request, {onsuccess: () => resolve(request.result), onerror: () => reject(request.error)}))
+  const message = wrapped(await encrypt(seed, 0, event))
+  for (let round = 0; round < 20; round++) {
+    const making = device.open(name)
+    making.onupgradeneeded = () => making.result.createObjectStore(store).put(rowOf(session(seed, 0)), KEY)
+    ;(await done(making)).close()
+    expect((await decryptMessage(message)).content.body).toBe('See you at 7 ✨')
+    const reading = Promise.allSettled([1, 2, 3].map(() => decryptMessage(message)))
+    for (let turns = 0; turns < round; turns++) await new Promise(resolve => setImmediate(resolve)) // at another step each time
+    await done(device.deleteDatabase(name))
+    await reading
+    expect(await device.databases()).toEqual([])
+  }
 })

@@ -1,5 +1,5 @@
-import type {ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
-import {beginningOf, isSameCode} from '../../../shared/extension'
+import type {ExtensionAbout, ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
+import {beginningOf} from '../../../shared/extension'
 
 type From = OwnExtension['from']
 type Sent = Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>
@@ -8,10 +8,9 @@ type Sent = Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>
  *  person, so it isn't called a version of theirs. */
 export type Standing = 'same' | 'changed' | 'older' | 'newer' | 'unsure' | 'another'
 
-/** `have` is the code that the person has, or null if it isn't on this device. Only for what's said below the message: the
- *  server says when it was sent. */
-export const standingOf = (source: string, {senderId, mine, sentAt, edited}: Sent, {from}: Pick<OwnExtension, 'from'>, have: string | null): Standing => {
-  if (have !== null && isSameCode(have, source)) return 'same'
+/** `isSame` if the person surely has just this code. Only for what's said below the message: the server says when it was sent. */
+export const standingOf = (isSame: boolean, {senderId, mine, sentAt, edited}: Sent, {from}: Pick<OwnExtension, 'from'>): Standing => {
+  if (isSame) return 'same'
   if (!mine && from?.id !== senderId) return 'another'
   if (from?.sentAt === undefined) return 'unsure'
   if (sentAt !== from.sentAt) return sentAt > from.sentAt ? 'newer' : 'older'
@@ -27,8 +26,8 @@ export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name:
 export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
 
 /** The same for one of a conversation, as far as the messages say: whether the writer is verified has to be asked besides. `had` is
- *  the code that they had on, and `old` the message that it was from. */
-export const isNextOf = (had: string, old: ExtensionCode, now: ExtensionCode): boolean => {
+ *  the hash of the code that they had on, and `old` the message that it was from. */
+export const isNextOf = (had: string, old: ExtensionAbout, now: ExtensionCode): boolean => {
   const [before, next] = [old, now].map(code => fromOf({id: code.writer.id, name: ''}, {...code, isUnverified: false}))
-  return old.source === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange && now.isAsWritten
+  return old.hash === had && now.after === old.version && isFromSame(before, next) && now.addedBy === null && now.mayStillChange && now.isAsWritten
 }

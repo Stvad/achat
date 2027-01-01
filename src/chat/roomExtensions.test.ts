@@ -1,5 +1,7 @@
+import {createHash} from 'node:crypto'
 import {afterEach, describe, expect, it, vi, type Mock} from 'vitest'
 import type {RoomPerson} from './api'
+import {keepFiles} from './codeFiles.testing'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
 import {createRoomExtensions} from './roomExtensions'
@@ -11,8 +13,8 @@ const pointer = (id: string, event: unknown = '$1', sender = '@ann:x') => ({type
 const member = (user_id: string, power_level: number) => ({user_id, display_name: user_id.slice(1, 4), power_level, membership: 'join', avatar_url: null})
 const code = {id: 'a', eventId: '$1', addedBy: '@ann:x'}
 
-const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified = null}: {
-  level?: number; needed?: Record<string, number>; encrypted?: boolean; event?: object; verified?: unknown
+const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified = null, server = keepFiles()}: {
+  level?: number; needed?: Record<string, number>; encrypted?: boolean | null; event?: object; verified?: unknown; server?: ReturnType<typeof keepFiles>
 } = {}) => {
   const [eventsRaw, fullState] = [vi.fn(async (): Promise<unknown[]> => []), vi.fn(async (): Promise<unknown[]> => [])]
   const sendEvent = vi.fn<(params: object) => Promise<void>>(async () => {})
@@ -29,11 +31,11 @@ const start = ({level = 50, needed = {}, encrypted = false, event = {}, verified
   const changed = vi.fn(async () => {})
   const endings: (() => void)[] = []
   let gap: (roomId: string) => void = () => {}
-  const core = {engine, changed, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted}], onDispose: (act: () => void) => endings.push(act), onGap: (act: typeof gap) => { gap = act }}
+  const core = {engine: {...server, ...engine}, changed, userId: '@ann:x', rooms: () => [{room_id: ROOM, encrypted}], onDispose: (act: () => void) => endings.push(act), onGap: (act: typeof gap) => { gap = act }}
   const extensions = createRoomExtensions(core as unknown as ChatCore)
   const listTells = (room = ROOM) => emit({type: 'room_list_diff', diffs: [{op: 'set', index: 0, value: {room_id: room}}]})
   return {
-    extensions, changed, emit, eventsRaw, fullState, sendEvent, sendRawEvent, listTells,
+    extensions, server, changed, emit, eventsRaw, fullState, sendEvent, sendRawEvent, listTells,
     gap: (roomId = ROOM) => gap(roomId), dispose: () => endings.forEach(act => act()),
     conversationTells: (content: object = {kind: 'state_event', event_type: TYPE}) => emit({type: 'timeline_diff', diffs: [{op: 'push_back', value: {content}}]}),
     offlineAndBack: () => ['offline', 'live'].forEach(state => emit({type: 'sync_status', state})),
@@ -232,7 +234,7 @@ describe('after a gap in syncing', () => {
 })
 
 it('says who sent the code and who added it, if that’s someone else', async () => {
-  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
+  expect(await start().extensions.load(ROOM, code)).toEqual({source: 'export default 1', name: null, hash: createHash('sha256').update('export default 1').digest('hex'), writtenBy: 'ann', writer: {id: '@ann:x', mine: true}, encrypted: false, addedBy: null, mayStillChange: true, trustIssue: null, version: expect.any(String), after: null, afterId: null, isAsWritten: false})
   expect(await start().extensions.load(ROOM, {...code, addedBy: '@bob:x'})).toMatchObject({writtenBy: 'ann', addedBy: 'bob', mayStillChange: true})
   expect(await start({event: {sender: '@bob:x'}}).extensions.load(ROOM, code)).toMatchObject({writer: {id: '@bob:x', mine: false}})
 })
@@ -356,12 +358,55 @@ it('leaves somebody else’s version that came while the code was being sent', a
   expect(sendEvent).toHaveBeenCalledTimes(2)
 })
 
-it('refuses code that’s too long before sending anything', async () => {
-  const {extensions, sendRawEvent, sendEvent, fullState} = start()
-  takesWhatIsSent({sendEvent, fullState})
-  await expect(extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(23_000)})).rejects.toThrow('too long to send as a message: 47 KB, and 45 KB')
-  expect(sendRawEvent).not.toHaveBeenCalled()
-  await extensions.put(ROOM, {name: 'Links', source: 'é'.repeat(22_000)})
+describe('code that’s too long for a message', () => {
+  const LONG = `/** @name Links */ // ${'é'.repeat(23_000)}`
+  const sentBy = ({sendRawEvent}: ReturnType<typeof start>) => (sendRawEvent.mock.calls as unknown as [{content: Record<string, unknown>}][]).map(([{content}]) => content)
+  const put = async (over: Parameters<typeof start>[0] = {}) => {
+    const room = start(over)
+    takesWhatIsSent(room)
+    const added = await room.extensions.put(ROOM, {name: 'Links', source: LONG})
+    return {...room, added, content: sentBy(room)[0]}
+  }
+  const reading = (content: object, server: ReturnType<typeof keepFiles>) => start({event: {content}, server}).extensions
+
+  it.each([[true, 'file'], [null, 'file'], [false, 'url']] as const)('goes as a file, which the server can read only if the conversation is known not to be encrypted: %s', async (encrypted, field) => {
+    const {content, server, added} = await put({encrypted})
+    expect(content).toMatchObject({msgtype: 'm.notice', body: expect.stringContaining('“Links”')})
+    expect(content['dev.achat.extension']).toEqual({id: added.id, name: 'Links', file: {hash: expect.any(String), size: 46_022, [field]: expect.anything()}})
+    expect(Buffer.from([...server.files.values()][0]).includes('@name')).toBe(encrypted === false)
+    const read = await reading(content, server).load(ROOM, {...code, id: added.id})
+    expect(read).toMatchObject({source: LONG, version: added.version, isAsWritten: true})
+  })
+
+  it('isn’t fetched to say which version it is, so the next one names it also once its file is gone', async () => {
+    const first = await put()
+    first.server.files.clear()
+    const room = start({event: {content: first.content}, server: first.server})
+    takesWhatIsSent(room)
+    room.fullState.mockResolvedValueOnce([pointer('a')])
+    await room.extensions.current(ROOM)
+    await room.extensions.put(ROOM, {name: 'Links', source: 'short'}, 'a')
+    const {version} = await room.extensions.look(ROOM, code)
+    expect(sentBy(room)[0]['dev.achat.extension']).toEqual({id: 'a', source: 'short', after: version, afterId: '$1'})
+    expect(room.server.media).not.toHaveBeenCalled()
+    await expect(room.extensions.load(ROOM, code)).rejects.toThrow('isn’t on the server any more')
+  })
+
+  it('has none if the file is other code than the message says, or the message makes no sense', async () => {
+    const {content, server} = await put()
+    const extension = content['dev.achat.extension'] as {file: object}
+    const other = await put({server})
+    server.files.set((extension.file as {url: string}).url, server.files.get(((other.content['dev.achat.extension'] as typeof extension).file as {url: string}).url)!.map(byte => byte ^ 1))
+    await expect(reading(content, server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
+    await expect(reading({'dev.achat.extension': {...extension, name: 'Other'}}, (await put()).server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
+    for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('can’t be read')
+  })
+
+  it('is refused before anything is sent if it’s more than anybody could look at', async () => {
+    const {extensions, sendRawEvent, server} = start()
+    await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(3_000_001)})).rejects.toThrow('3.1 MB, and 3 MB is the most')
+    expect([sendRawEvent.mock.calls.length, server.upload.mock.calls.length]).toEqual([0, 0])
+  })
 })
 
 describe('letting everyone', () => {

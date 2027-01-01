@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs'
 import {until} from './fixture.mjs'
 import {engine, entry, nextEngine, nextEntry, nextPage, serveNext} from './nextVersion.mjs'
 
+export const everyFewHours = 'which version opens on a full device has random tests (sw-shell.fuzz.test.mjs)'
+
 export const run = async ({page, context, browserName, app, answers, signIn, unlock, step}) => {
   if (browserName !== 'chromium') return step('nothing is tested here')
   const rooms = () => page.getByRole('link', {name: /Secret plans/}).waitFor()

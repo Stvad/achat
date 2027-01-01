@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
 import {encryption, openRoom, until} from './fixture.mjs'
 
+export const everyFewHours = 'that exactly what’s shown is sent, and where to, has fast tests (pointing.test.tsx)'
+
 const cake = words => `/**
  * @name Birthday cake
  * @description Shows a small cake below every message.

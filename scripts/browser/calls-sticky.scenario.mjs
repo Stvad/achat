@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import {happenedIn, openRoom, plainText, until} from './fixture.mjs'
 
+export const everyFewHours = 'a call that’s missing or there twice: achat can’t take any, and the usual ones have fast tests (calls.test.ts)'
+
 export const settings = {experimental_features: {msc4354_enabled: true}}
 
 const NOTICE = 'org.matrix.msc4075.rtc.notification'

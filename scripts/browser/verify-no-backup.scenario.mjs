@@ -4,6 +4,8 @@ import {CryptoEvent} from 'matrix-js-sdk/lib/crypto-api/index.js'
 import {post, until, untilHeard} from './fixture.mjs'
 import {askOtherDevices, emojiOn, FOREIGN_BACKUP, openRecovery} from './newcomer.mjs'
 
+export const everyFewHours = 'that it says so has fast tests (comparing-devices.test.ts, RecoveryScreen.test.tsx, UnlockForm.test.tsx)'
+
 const SAYS = 'This device isn’t connected to the backup of your messages.'
 
 export const run = async world => {

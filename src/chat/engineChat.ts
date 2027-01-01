@@ -34,6 +34,7 @@ import {createProvenRead} from './provenRead'
 import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
+import {createExtensionFiles} from './extensionFiles'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
@@ -446,6 +447,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),
+    extensionFiles: createExtensionFiles(core),
     arrivals: createArrivals(core),
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),

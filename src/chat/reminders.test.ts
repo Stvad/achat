@@ -102,6 +102,14 @@ it('saves nothing without the key that encrypts it, and says what to do', async 
   }
 })
 
+it('saves nothing that can’t be sealed, also where the list could still be read', async () => {
+  const {reminders, server, setSealedData} = setUp({state: 'sealed', content: saved(1, reminder())})
+  await read(reminders)
+  server.can_seal = false
+  await expect(reminders.set(message(), 5)).rejects.toThrow('recovery key')
+  expect(setSealedData).not.toHaveBeenCalled()
+})
+
 it('shows them once the recovery key is entered', async () => {
   const {reminders, server, emit} = setUp({state: 'locked', can_seal: false})
   expect(reminders.list()).toBeNull()

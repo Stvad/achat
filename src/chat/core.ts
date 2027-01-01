@@ -29,6 +29,8 @@ export const sourceOf = async (engine: Engine, roomId: string, eventId: string):
   fields(JSON.parse((await engine.rpc.timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})).source))
 /** What the sender put into it. */
 export const contentOf = async (engine: Engine, roomId: string, eventId: string): Promise<Record<string, unknown>> => fields((await sourceOf(engine, roomId, eventId)).content)
+/** Also if nobody knows whether it is, so that nothing goes there readable by mistake. */
+export const mayBeEncrypted = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string): boolean => rooms().find(({room_id}) => room_id === roomId)?.encrypted !== false
 /** Whether a room was closed for a newer one (src/chat/replaced.ts), so that nobody reads what's written there. */
 export const isClosed = ({rooms}: Pick<ChatCore, 'rooms'>, roomId: string): boolean => rooms().some(room => room.room_id === roomId && room.is_tombstoned)
 

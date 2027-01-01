@@ -30,14 +30,15 @@ beforeEach(async () => {
   vi.clearAllMocks()
   clock = startTapping()
   let known: Promise<readonly RoomExtension[]> | undefined
+  const inMessage = async (_: string, {id}: RoomExtension) => {
+    if (id === 'lost') throw new Error('Its code can’t be read.')
+    return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
+  }
   const chat = standIn({
     rooms: () => rooms, room: () => rooms[0], 
     roomExtensions: {
       mayChange: async () => true, current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
-      load: async (_: string, {id}: RoomExtension) => {
-        if (id === 'lost') throw new Error('Its code can’t be read.')
-        return {source: `${CODE}\n// older`, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
-      },
+      load: inMessage, look: inMessage,
     },
   })
   page = document.body.appendChild(document.createElement('main'))

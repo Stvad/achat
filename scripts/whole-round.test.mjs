@@ -13,7 +13,7 @@ const {basename} = require('node:path')
 const [args, here] = [[basename(process.argv[1]), ...process.argv.slice(2)].join(' '), __dirname]
 appendFileSync(here + '/calls', args.replace(/\\S+(?=\\/part-)/, '') + (process.env.LATE ? ' LATE' : '') + (process.env.CI ? '' : ' without CI') + '\\n')
 const {reports, hangs, fails} = JSON.parse(readFileSync(here + '/plan.json', 'utf8'))
-if (args === hangs) process.on('SIGTERM', () => {}) && setTimeout(() => {}, 20_000)
+if (args === hangs && !process.env.LATE) process.on('SIGTERM', () => {}) && setTimeout(() => {}, 20_000)
 else if (args === fails) {
   console.log('no space left')
   process.exit(1)
@@ -82,7 +82,8 @@ it('goes on by itself, says how far it is each time that it’s asked, and what 
 
 it('ends a part that takes too long, whatever it does about that, and goes on with the next', () => {
   const {ask, calls, round} = prepare({hangs: `${TEST} webkit`})
-  expect(ask(0.2, '--limit', '0.01'), 'before it would have ended by itself').toMatchObject({last: 'round: FAIL', says: expect.stringContaining('Parts that ended before they were through: 1.')})
+  // Three seconds, by when the others have to be through, on a busy computer too.
+  expect(ask(0.3, '--limit', '0.05'), 'before it would have ended by itself').toMatchObject({last: 'round: FAIL', says: expect.stringContaining('Parts that ended before they were through: 1.')})
   expect(calls().at(-1)).toMatch(/LATE$/)
   expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))).toMatchObject([{name: 'Browser round'}])
 })

@@ -1,7 +1,6 @@
 import type {Extensions} from '@/app/context'
 import type {ChatApi, OwnExtension, RoomExtension} from '@/chat/api'
-import {readClaims} from '../../../shared/extension'
-import {inTime} from './inTime'
+import {FILE_MS, inTime} from './inTime'
 
 type Chat = Pick<ChatApi, 'roomExtensions'>
 type Room = Readonly<{id: string; name: string}>
@@ -29,19 +28,21 @@ export interface There {
 
 const ANSWER_MS = 30_000
 
-export const lookIn = (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => inTime((async () => {
-  const all = await chat.roomExtensions.current(room.id)
-  const codes = await Promise.all(all.map(async extension => {
-    const code = await chat.roomExtensions.load(room.id, extension).catch(() => null)
-    return code && {extension, source: code.source, version: code.version, by: code.writer.mine ? null : code.writtenBy}
-  }))
-  const readable = codes.filter(code => code !== null)
-  const same = readable.find(code => code.source.trim() === source.trim()) ?? null
-  if (!same && !await chat.roomExtensions.mayChange(room.id)) throw new Error(`You may not change which extensions “${room.name}” has. An admin can allow it for everyone, on the conversation’s page “Extensions”.`)
-  const sameName = readable.filter(code => readClaims(code.source).name === name)
+export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => {
+  const {roomExtensions} = chat
+  const [all, found] = await inTime((async () => {
+    const all = await roomExtensions.current(room.id)
+    return [all, await Promise.all(all.map(extension => roomExtensions.look(room.id, extension).then(about => ({extension, ...about}), () => null)))] as const
+  })(), ANSWER_MS)
+  const readable = found.filter(each => each !== null)
+  const sameName = readable.filter(each => each.name === name)
+  // Only of these, because each can be a large file.
+  const codes = await inTime(Promise.all(sameName.map(({extension}) => roomExtensions.load(room.id, extension).then(code => ({extension, source: code.source, version: code.version}), () => null))), FILE_MS)
+  const same = codes.find(code => code?.source.trim() === source.trim()) ?? null
+  if (!same && !await inTime(roomExtensions.mayChange(room.id), ANSWER_MS)) throw new Error(`You may not change which extensions “${room.name}” has. An admin can allow it for everyone, on the conversation’s page “Extensions”.`)
   const [first] = sameName
-  return {same, before: !same && sameName.length === 1 ? {id: first.extension.id, by: first.by} : null, isAnother: !same && sameName.length > 1, unread: codes.length - readable.length, all}
-})(), ANSWER_MS)
+  return {same, before: !same && sameName.length === 1 ? {id: first.extension.id, by: first.writer.mine ? null : first.writtenBy} : null, isAnother: !same && sameName.length > 1, unread: found.length - readable.length, all}
+}
 
 /** `there` is what the person was told. */
 export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, insteadOf, from}: Offered, there: There): Promise<void> => {

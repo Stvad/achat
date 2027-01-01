@@ -9,9 +9,9 @@ export {hasRunExtensions} from './runner'
 
 export type ExtensionState =
   /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without
-   *  extensions. The code of one that was turned on elsewhere can still be `missing` on this device. One of a room is `own` if
+   *  extensions. The code of one that was turned on elsewhere can still be `missing` on this device, or `lost` if the server has it no more. One of a room is `own` if
    *  the person's own of the same code works there already. */
-  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'missing' | 'own'}
+  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'missing' | 'lost' | 'own'}
   | RunState
 
 /** Adding this to achat's address starts it without any extension. */
