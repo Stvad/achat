@@ -81,6 +81,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
+  const stateListeners: Parameters<ChatCore['onState']>[0][] = []
   const gapListeners: ((roomId: string) => void)[] = [roomId => open.forEach((timeline, place) => place.startsWith(`${roomId} `) && timeline.catchUp())]
   let version = 0
   /** What `messages` and `happenings` returned for a room or thread (`placeOf`), until something in it changes. */
@@ -197,7 +198,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       }
       if (around === null && open.get(place)) reached.learn(roomId, threadId, open.get(place)!.items)
       return changed(place, atOnce)
-    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items), hear: items => heard(roomId, items)})
+    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), state: (...told) => { if (threadId === null) stateListeners.forEach(act => act(roomId, ...told)) }, putRight: items => lockedValues(roomId, items), hear: items => heard(roomId, items)})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) {
@@ -234,7 +235,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   /** Can send whatever happens, which only what's needed to verify someone may. */
   const unguarded: ChatCore = {
-    engine, changed, ...session, rooms: () => rooms, listed, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
+    engine, changed, ...session, rooms: () => rooms, listed, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act), onState: act => stateListeners.push(act),
     item: ({roomId, threadId, eventId}) => {
       if (eventId === null) return null
       const places = [placeOf(roomId, null), placeOf(roomId, threadId), ...[...open.keys()].filter(place => place.startsWith(placeAround(roomId, '')))]

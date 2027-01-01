@@ -203,9 +203,9 @@ The version before works until the new one has loaded, so nothing flickers, and 
 
 **Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose. When their own gets a new version, the conversation's one that waited is turned off.
 
-### After a gap in syncing
+### Which ones a room has
 
-The engine misses changes to a room's extensions in a gap in syncing, for example while a phone slept, and goes on giving what it had until achat starts again. So after a gap, achat asks the server instead, for the room on the screen. The server can only give all of the room's state, which in a very big room can be megabytes.
+`src/chat/roomExtensions.ts` keeps that list up to date, for the room on the screen and for every other one that has some. Three things tell it that something may be different: the open conversation, the list of rooms, and a gap in syncing. What the conversation itself tells of one extension counts at once. Then the server is asked, because the engine answers from a copy that can be from before. The server can only give all of the room's state, which in a very big room can be megabytes, so there's one look at a time, and they get rarer while changes go on. Where nothing says what has changed, the look comes within a minute.
 
 ## The keyboard
 

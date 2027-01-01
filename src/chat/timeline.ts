@@ -1,6 +1,6 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {PaginationDirection, TimelineFocusView, TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
-import {isRefused} from './core'
+import {isRefused, type StateChange} from './core'
 import {applyDiffs, inDiffs, startsOver} from './diffs'
 import {follow} from './follow'
 import {createLockedReplies} from './lockedReplies'
@@ -77,9 +77,15 @@ const isLoad = (diff: VectorDiff<TimelineItemView>, items: readonly TimelineItem
   return diff.op !== 'remove' || items[diff.index]?.event_id !== null
 }
 
+/** What waits to be sent stays below what's new, and it has no id yet. */
+const isAtEnd = (diff: VectorDiff<TimelineItemView>, items: readonly TimelineItemView[]): boolean =>
+  ['push_back', 'append'].includes(diff.op) || (diff.op === 'insert' && items.slice(diff.index).every(item => item.event_id === null))
+
 interface Options {
   startedOver?: () => void
   arrive?: (items: readonly TimelineItemView[]) => void
+  /** Gets the changes of the room's state that come while it's open (`ChatCore.onState`). */
+  state?: (changes: readonly StateChange[], isNewest: boolean) => void
   /** Changes in the list what the engine can't tell of a locked message. Again after each change, because the engine still can't. */
   putRight?: (items: TimelineItemView[]) => void
   /** Gets what isn't in the list because it only says something about something else, also when its key comes later. */
@@ -87,7 +93,7 @@ interface Options {
   /** Makes it a list around this message. */
   centre?: string | null
 }
-export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, putRight = () => {}, hear = () => {}, centre = null}: Options = {}): Timeline => {
+export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: boolean) => Promise<void>, threadId: string | null = null, {startedOver = () => {}, arrive = () => {}, state = () => {}, putRight = () => {}, hear = () => {}, centre = null}: Options = {}): Timeline => {
   const {timeline} = engine.rpc
   const items: TimelineItemView[] = []
   let [reachedStart, isCutOff] = [false, false]
@@ -157,6 +163,9 @@ export const openTimeline = (engine: Engine, roomId: string, changed: (atOnce?: 
       arrive(inDiffs(event.diffs))
       for (const diff of event.diffs) {
         if (isLoad(diff, items)) loads++
+        const before = diff.op === 'set' && JSON.stringify(items[diff.index]?.content) // who has read it changes, too
+        const changes = inDiffs([diff]).flatMap(({content, event_id}) => (content.kind === 'state_event' && JSON.stringify(content) !== before ? [{...content, event_id}] : []))
+        if (changes.length) state(changes, isAtEnd(diff, items))
         applyDiffs(items, [diff])
       }
       fillIn()

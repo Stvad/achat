@@ -4,11 +4,13 @@ import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
-import {hasState, inDiffs} from './diffs'
+import {inDiffs} from './diffs'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
+import {isOfState} from './ofState'
 import {createPeople, LEVEL} from './people'
 import {trustIssueIn} from './trust'
+import {within} from './until'
 
 /** One state event for each extension, with its id as the key. State is never encrypted, so it only names a message. */
 const POINTER = 'dev.achat.room.extension'
@@ -17,6 +19,15 @@ const FIELD = 'dev.achat.extension'
 const TRY_AGAIN_MS = 30_000
 /** The server gives all of a room's state, so not for each message there. */
 const NOW_AND_THEN_MS = 60_000
+/** Two looks at the server: all of a room's state can be megabytes. Each time twice as long while changes go on, up to the longest. */
+const [APART_MS, LONGEST_APART_MS] = [1000, 30_000]
+const ANSWERED_WITHIN_MS = 30_000
+/** How many times the wait doubles while answers take longer than that. */
+const MOST_DOUBLINGS = 4
+/** Goes on evenly, also when somebody sets the clock. */
+const now = () => performance.now()
+
+const LATE = 'The server doesn’t answer.'
 
 const NONE: readonly RoomExtension[] = []
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
@@ -45,15 +56,39 @@ const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, u
 }
 
 interface Carried {
+  /** What was last said, by the server or the engine. */
   list: readonly RoomExtension[]
-  /** The engine keeps what it had before a gap in syncing. From then on only the server is asked about this room. */
+  /** Without those of which something else was told since. */
+  shown: readonly RoomExtension[]
+  /** The message that an extension points to by what the conversation told as its `nth` news, and how many questions there had been by then. Until the server has
+   *  answered a later one, no other version is shown. */
+  told: Map<string, {event: string | null; asked: number; nth: number}>
+  /** Only the server is asked about this room. The engine's copy can be from before a gap in syncing, or from before a change. */
   behind: boolean
   /** The number of gaps there had been when the list was last read. */
   gapsSeen: number
-  /** Counts questions. Only the answer to the newest one counts. */
+  /** Counts questions. */
   asked: number
-  newest: Promise<void>
+  /** The last of them that was answered. Older answers don't count after that. */
+  answered: number
+  /** The last one that the server answered, and the one that it has to, or a later one, before no look is needed. */
+  settled: number
+  needed: number
+  /** How many times in a row the server took too long. */
+  late: number
+  /** When a look last asked the server, and how long after that the next one may. */
+  lookedAt: number
+  apart: number
+  /** Whom a look is asking. */
+  looking: 'engine' | 'server' | null
+  /** Something was told meanwhile. */
+  again: boolean
+  /** This person was in the room, and isn't now. */
+  isOut: boolean
 }
+const nothingYet = (): Carried => ({
+  list: NONE, shown: NONE, told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
+})
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
   const {engine, changed, rooms, onDispose} = core
@@ -62,60 +97,139 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const known = new Map<string, Carried>()
   let onScreen: string | null = null
   let gaps = 0
-  const planned = new Map<string, ReturnType<typeof setTimeout>>()
-  onDispose(() => planned.forEach(timer => clearTimeout(timer)))
+  const planned = new Map<string, {at: number; timer: ReturnType<typeof setTimeout>}>()
+  let isOver = false
+  onDispose(() => {
+    isOver = true
+    planned.forEach(({timer}) => clearTimeout(timer))
+  })
 
   const carriedIn = (roomId: string) => {
-    const carried = known.get(roomId) ?? {list: NONE, behind: false, gapsSeen: 0, asked: 0, newest: Promise.resolve()}
+    const carried = known.get(roomId) ?? nothingYet()
     known.set(roomId, carried)
     return carried
   }
-  /** Resolves once an answer shows that's at least as new. */
+  const isIn = (roomId: string) => rooms().some(({room_id: id, state}) => id === roomId && state === 'joined')
+  const show = async (carried: Carried) => {
+    const shown = carried.list.filter(({id, eventId}) => !carried.told.has(id) || carried.told.get(id)!.event === eventId)
+    if (JSON.stringify(shown) === JSON.stringify(carried.shown)) return
+    carried.shown = shown
+    await changed()
+  }
+  let news = 0
+  const hearOf = (carried: Carried, id: string, event: string | null, asked = carried.asked, nth = ++news) => {
+    if (carried.answered > asked || (carried.told.get(id)?.nth ?? 0) > nth || (carried.asked === carried.answered && !carried.list.some(one => one.id === id))) return
+    carried.told.set(id, {event, asked, nth})
+    void show(carried)
+  }
+  /** An answer that comes too late for whoever waits for it counts all the same. */
   const read = (roomId: string): Promise<void> => {
     const carried = carriedIn(roomId)
-    const [nth, gapsNow] = [++carried.asked, gaps]
-    const answer = async (): Promise<void> => {
-      const found = toExtensions(await (carried.behind ? room_state.fullState({room_id: roomId}) : room_state.eventsRaw({room_id: roomId, event_type: POINTER})))
-      if (nth !== carried.asked) return carried.newest
-      carried.gapsSeen = gapsNow
-      if (JSON.stringify(found) === JSON.stringify(carried.list)) return
-      carried.list = found
-      await changed()
-    }
-    return carried.newest = answer()
+    const [nth, gapsNow, isOfServer] = [++carried.asked, gaps, carried.behind]
+    const answer = (isOfServer ? room_state.fullState({room_id: roomId}) : room_state.eventsRaw({room_id: roomId, event_type: POINTER})) as Promise<readonly unknown[]>
+    return within(ANSWERED_WITHIN_MS, answer.then(async state => {
+      if (nth < carried.answered) return
+      const found = toExtensions(state)
+      Object.assign(carried, {list: found, answered: nth, gapsSeen: gapsNow})
+      if (isOfServer) {
+        carried.settled = nth
+        carried.told.forEach(({asked}, id) => { if (nth > asked) carried.told.delete(id) })
+      } else if (found.length) plan(roomId, NOW_AND_THEN_MS)
+      await show(carried)
+    }), LATE)
   }
   /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
   const matters = (roomId: string) => roomId === onScreen || carriedIn(roomId).list.length > 0
-  const refresh = (roomId: string) => void read(roomId).catch(error => {
-    console.warn('A room’s extensions couldn’t be read', error)
-    plan(roomId, TRY_AGAIN_MS)
-  })
-  const plan = (roomId: string, ms: number) => {
-    if (planned.has(roomId) || !matters(roomId)) return
-    planned.set(roomId, setTimeout(() => {
-      planned.delete(roomId)
-      if (matters(roomId)) refresh(roomId)
-    }, ms))
+  /** One at a time, and always one more after the last news. */
+  const refresh = (roomId: string) => {
+    const carried = carriedIn(roomId)
+    if (carried.looking === 'server' || (carried.looking === 'engine' && !carried.behind)) {
+      carried.again = true
+      return
+    }
+    const asking = carried.behind ? 'server' : 'engine'
+    if (asking === 'server') {
+      const since = now() - carried.lookedAt
+      if (since < carried.apart) return plan(roomId, carried.apart - since)
+      carried.apart = since < 2 * carried.apart ? Math.min(2 * carried.apart, LONGEST_APART_MS) : APART_MS
+      carried.lookedAt = now()
+      unplan(roomId)
+    }
+    Object.assign(carried, {looking: asking, again: false})
+    const looked = read(roomId)
+    const nth = carried.asked
+    void looked.then(() => { carried.late = 0 }, (error: unknown) => {
+      console.warn('A room’s extensions couldn’t be read', error)
+      if (!isIn(roomId)) return
+      // That answer may still be on its way.
+      const isLate = asking === 'server' && (error as Error).message === LATE
+      plan(roomId, TRY_AGAIN_MS * 2 ** (isLate ? carried.late : 0), isLate ? nth : undefined)
+      if (isLate) carried.late = Math.min(carried.late + 1, MOST_DOUBLINGS)
+    }).finally(() => {
+      if (carried.looking !== asking) return
+      carried.looking = null
+      if (carried.again) refresh(roomId)
+    })
+  }
+  const unplan = (roomId: string) => {
+    clearTimeout(planned.get(roomId)?.timer)
+    planned.delete(roomId)
+  }
+  /** The sooner one counts. It isn't needed any more if the server has answered question `nth` by then, or a later one. */
+  const plan = (roomId: string, ms: number, nth = carriedIn(roomId).asked + 1) => {
+    const carried = carriedIn(roomId)
+    carried.needed = Math.max(carried.needed, nth)
+    const [before, at] = [planned.get(roomId), now() + ms]
+    if (isOver || (before && before.at <= at)) return
+    unplan(roomId)
+    planned.set(roomId, {at, timer: setTimeout(() => {
+      unplan(roomId)
+      if (carried.settled < carried.needed) catchUp(roomId)
+    }, ms)})
   }
   const askServer = (roomId: string) => {
     carriedIn(roomId).behind = true
     return read(roomId)
   }
+  const catchUp = (roomId: string) => {
+    carriedIn(roomId).behind = true
+    if (matters(roomId)) refresh(roomId)
+  }
 
-  /** The engine has no event for this kind of state. An open conversation shows it, and the list of rooms tells of most
-   *  other changes. That list also tells of every message, too often for asking the server each time. */
+  core.onState((roomId, changes, isNewest) => {
+    const carried = known.get(roomId)
+    const mine = changes.filter(({event_type: type}) => type === POINTER)
+    if (!carried || !mine.length) return
+    const {asked} = carried
+    for (const {state_key: id, content, event_id} of isNewest ? mine : []) {
+      const [one] = toExtensions([{type: POINTER, state_key: id, sender: '-', content}])
+      const nth = ++news
+      void within(ANSWERED_WITHIN_MS, isOfState(engine, roomId, event_id!, POINTER), LATE).catch(() => true)
+        .then(counts => { if (counts) hearOf(carried, id, one?.eventId ?? null, asked, nth) })
+    }
+    catchUp(roomId)
+  })
+  /** What a room had isn't known any more once this person was out of it. */
+  const whereIn = () => known.forEach(({isOut}, roomId) => {
+    if (isOut !== isIn(roomId)) return
+    if (isOut) {
+      carriedIn(roomId).isOut = false
+      return refresh(roomId)
+    }
+    unplan(roomId)
+    known.set(roomId, {...nothingYet(), behind: true, isOut: true})
+  })
+  /** The list of rooms tells that something happened, also where no conversation is open to tell what. That's with every message, too often for asking
+   *  the server each time. */
   const hear = (event: CoreEvent) => {
-    if (event.type === 'timeline_diff' && hasState(event.diffs, POINTER)) [...known.keys()].forEach(refresh)
     if (event.type !== 'room_list_diff') return
+    queueMicrotask(whereIn) // once `rooms` has it
     for (const roomId of new Set(inDiffs<RoomListItemView>(event.diffs).map(({room_id}) => room_id))) {
       const carried = known.get(roomId)
-      if (carried?.behind) { if (roomId !== onScreen) plan(roomId, NOW_AND_THEN_MS) } else if (carried) refresh(roomId)
+      if (!carried) continue
+      if (!carried.behind) refresh(roomId)
+      else if (carried.list.length) plan(roomId, NOW_AND_THEN_MS)
     }
-  }
-  const catchUp = (roomId: string) => {
-    const carried = carriedIn(roomId)
-    carried.behind = true
-    if (matters(roomId)) refresh(roomId)
   }
   let wasGone = false
   onDispose(engine.onEvent(event => {
@@ -139,8 +253,12 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
 
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
+    hearOf(carriedIn(roomId), id, event)
     // The engine hears of it only later, and until then the old version would still be offered here.
-    await askServer(roomId).catch(() => { throw new Error('That’s done, but couldn’t be read back. Open this page again in a moment.') })
+    await askServer(roomId).catch(() => {
+      plan(roomId, TRY_AGAIN_MS)
+      throw new Error('That’s done, but couldn’t be read back. Open this page again in a moment.')
+    })
   }
 
   const current = async (roomId: string) => {
@@ -204,7 +322,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (level === undefined) throw new Error('Everyone here is an admin, so this can’t be limited.')
       return {events: {...fields(events), [POINTER]: level}}
     }, async () => isForEveryone(await members.powerLevels({room_id: roomId})) === isOn),
-    list: roomId => known.get(roomId)?.list ?? NONE,
+    list: roomId => (isIn(roomId) && known.get(roomId)?.shown) || NONE,
     open: roomId => {
       onScreen = roomId
       const carried = carriedIn(roomId)

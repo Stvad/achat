@@ -1,4 +1,4 @@
-import type {TimelineItemView, VectorDiff} from '@/engine/generated/protocol'
+import type {VectorDiff} from '@/engine/generated/protocol'
 
 /** Applies the engine's changes to a list it sent earlier, in place. */
 export const applyDiffs = <T>(list: T[], diffs: readonly VectorDiff<T>[]): void => {
@@ -25,6 +25,3 @@ export const startsOver = (diffs: readonly VectorDiff<unknown>[]) => diffs.some(
 /** What the engine's changes bring. */
 export const inDiffs = <T>(diffs: readonly VectorDiff<T>[]): T[] =>
   diffs.flatMap(diff => ('values' in diff ? diff.values : 'value' in diff ? [diff.value] : []) as T[])
-/** Whether they bring a change of the room's state of this type. */
-export const hasState = (diffs: readonly VectorDiff<TimelineItemView>[], type: string) =>
-  inDiffs(diffs).some(({content}) => content.kind === 'state_event' && content.event_type === type)
