@@ -1,13 +1,14 @@
 import type {RoomListItemView} from '@/engine/generated/protocol'
 import type {RoomSummary} from './api'
+import {NOTICES} from './calls'
 import {remembered, type ChatCore} from './core'
 import {readRaw} from './lastSaid'
 import {fieldsOf} from './raw'
 import {possibleTime} from './time'
 
-/** What moves a room up in the list, also while it can't be read yet. */
-const SAID = ['m.room.message', 'm.room.encrypted', 'm.sticker', 'org.matrix.msc3381.poll.start']
-/** Steps in passing (`createLastSaid`) can be among them. */
+/** What's the latest event of other rooms for the engine. And what can't be read yet, because nothing here tells when its key comes. */
+const SAID = ['m.room.message', 'm.room.encrypted', 'm.sticker', 'org.matrix.msc3381.poll.start', 'm.call.invite', ...NOTICES]
+/** Much of it can be edits, or steps in passing (`createLastSaid`). */
 const NEARBY = 10
 
 type Newest = Pick<RoomSummary, 'lastActivity' | 'lastEventId'>
@@ -23,11 +24,15 @@ export const createUnsentRooms = ({engine, userId}: ChatCore, changed: () => voi
   /** `view`: the engine's, a new one whenever anything in the room changes. */
   const rooms = new Map<string, {view: RoomListItemView; newest: Newest | null}>()
 
-  /** Only among what's on the device. */
+  const isSaid = (event: unknown) => {
+    const content = fieldsOf(fieldsOf(event).content) // empty once it's deleted
+    const {isStep, edits} = readRaw(event, userId)
+    return Object.keys(content).length > 0 && content.msgtype !== 'm.key.verification.request' && !isStep && edits === null
+  }
+  /** Only among what's on the device. By time only between the types: each comes from the newest on, and a sender's clock can be wrong. */
   const look = async (roomId: string): Promise<Newest | null> => {
-    const events = (await Promise.all(SAID.map(event_type => engine.rpc.timeline.events({room_id: roomId, event_type, limit: NEARBY})))).flat()
-    const said = events.filter(event => Object.keys(fieldsOf(fieldsOf(event).content)).length > 0).map(event => readRaw(event, userId)).filter(({isStep}) => !isStep)
-    const [newest] = said.toSorted((a, b) => b.at - a.at)
+    const ofEach = await Promise.all(SAID.map(event_type => engine.rpc.timeline.events({room_id: roomId, event_type, limit: NEARBY})))
+    const [newest] = ofEach.flatMap(events => events.find(isSaid) ?? []).map(event => readRaw(event, userId)).toSorted((a, b) => b.at - a.at)
     return newest ? {lastActivity: possibleTime(newest.at), lastEventId: newest.id} : null
   }
   const startLooking = (view: RoomListItemView) => {
