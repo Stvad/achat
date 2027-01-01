@@ -243,7 +243,7 @@ So since 2027-01-01 the job `fast` has six machines instead of three (the owner 
 | | Three machines, 14 runs on that day | Six, 4 runs |
 |---|---|---|
 | The slowest of them, median | 269 s (219 to 401) | 137 s (126 to 142) |
-| Machine-minutes for these tests, median | 10.5 | 11.5 |
+| Machine-minutes for these tests, median | 10.5 | 11.4 |
 
 A whole check took 2.6 minutes when it didn't have to wait for a machine, and 3.6 when it did.
 
