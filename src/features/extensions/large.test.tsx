@@ -141,10 +141,13 @@ it('copies characters that can’t be seen as they are, and not their names', as
 it('lets long code scroll by itself, so that what comes after it stays in reach', async () => {
   await draw(<Code source={'x()\n'.repeat(1_200_000)} />)
   const boxes = [...page.querySelectorAll('pre')]
-  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box', 0]))
+  expect(boxes.map(({className, tabIndex}) => [className, tabIndex])).toEqual(Array(3).fill(['in-box drawn-later', 0]))
+  expect(page.textContent).toContain('A screen reader reads only what’s in sight there')
   expect(page.textContent).toContain('Part 3 of 3')
+  await draw(<Code source={'x()\n'.repeat(45_000)} />)
+  expect([page.querySelector('pre')!.className, page.textContent!.includes('screen reader')], 'all of this is drawn, so a screen reader has it').toEqual(['in-box', false])
   await draw(<Code source="x()" />)
-  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('Part')]).toEqual([0, false])
+  expect([page.querySelectorAll('.in-box').length, page.querySelector('pre')!.className, page.textContent!.includes('Part')]).toEqual([0, '', false])
 })
 
 it('says where a line goes on, or the rest of a comment could pass for code that runs', async () => {

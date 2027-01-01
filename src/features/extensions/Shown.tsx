@@ -4,7 +4,7 @@ import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
 import {useNearView} from '../useNearView'
-import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_MARKS, seen, type Stretch} from './code'
+import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_DRAWN, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
 export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i} data-is={part.is}>{part.name}{part.endsLine && '\n'}</mark>))
@@ -32,7 +32,10 @@ const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
   event.preventDefault()
 }
 
-/** All of it is on the page, for searching and copying, too. But the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
+/** For what the browser draws only once it's near the screen. */
+export const LaterOnly = () => <span className="unseen">. A screen reader reads only what’s in sight there, so scroll on for the rest</span>
+
+/** All of it is on the page, for searching and copying, too. Of very long code, the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
  *  buttons below it stay in reach. */
 export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
   const {unseen, lines, size, isOnPage, rows, boxes} = useMemo(() => {
@@ -41,11 +44,11 @@ export const Code = memo(({source, title = 'All of its code'}: {source: string; 
   }, [source])
   return (
     <figure>
-      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}</figcaption>
+      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
       {boxes.map((stretches, nth) => (
         <Fragment key={nth}>
           {boxes.length > 1 && <p className="quiet">Part {nth + 1} of {boxes.length}</p>}
-          <pre onCopy={copyAsItIs} className={isOnPage ? undefined : 'in-box'} tabIndex={isOnPage ? undefined : 0}>
+          <pre onCopy={copyAsItIs} className={[!isOnPage && 'in-box', rows > MOST_DRAWN && 'drawn-later'].filter(Boolean).join(' ') || undefined} tabIndex={isOnPage ? undefined : 0}>
             {stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}
           </pre>
         </Fragment>

@@ -105,6 +105,8 @@ export const inMarkedStretches = (code: string): readonly Stretch[] => inStretch
 const MOST_IN_BOX = 500_000
 /** Code with more rows than that doesn't stand on the page itself, or what comes after it would be far away, or out of reach. */
 export const MOST_ON_PAGE = 10_000
+/** In rows, some 2 MB. All of that is drawn, because a screen reader gets nothing of what isn't. More would take a slow phone too long. */
+export const MOST_DRAWN = 50_000
 /** One for what stands on the page. Otherwise boxes that each scroll by themselves, all of them in a row being all of the code. */
 export const inBoxes = (stretches: readonly Stretch[]): {isOnPage: boolean; rows: number; boxes: readonly (readonly Stretch[])[]} => {
   const boxes: Stretch[][] = [[]]
