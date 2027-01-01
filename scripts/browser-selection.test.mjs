@@ -1,10 +1,10 @@
 // @vitest-environment node
 import {execFileSync} from 'node:child_process'
-import {existsSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
-import {ABOUT_ALL, changedSince, KEEP_THE_LOGIN, usedBy, usualNames, whyRare, whyRun} from './browser/selection.mjs'
+import {ABOUT_ALL, changedSince, KEEP_THE_LOGIN, neededSince, usedBy, usualNames, whyRare, whyRun} from './browser/selection.mjs'
 
 const NOW = Date.parse('2027-01-10')
 const MANY = ['drafts', 'media', 'opening', 'place', 'reading', 'search']
@@ -75,4 +75,14 @@ it('finds what a file is made of by the files it names', () => {
     'scripts/browser/b.mjs': "import './a.scenario.mjs'", 'scripts/browser/c.mjs': '', 'src/x.ts': '', 'scripts/browser/clip.webm': "'./other.mjs'", 'scripts/browser/other.mjs': '',
   }
   expect([...usedBy('scripts/browser/a.scenario.mjs', path => files[path] ?? null)].sort()).toEqual(['scripts/browser/a.scenario.mjs', 'scripts/browser/b.mjs', 'scripts/browser/c.mjs', 'scripts/browser/clip.webm', 'src/x.ts'])
+})
+
+// A check of all browser tests chooses none, so it says nothing of whether choosing works.
+it('chooses from the scenarios that are here, as check.yml has it done', () => {
+  const needed = neededSince('HEAD')
+  const always = usualNames.filter(name => !whyRare(readFileSync(`scripts/browser/${name}.scenario.mjs`, 'utf8')))
+  expect(always.length).toBeGreaterThan(0)
+  expect(needed).toEqual(expect.arrayContaining(always))
+  expect(usualNames).toEqual(expect.arrayContaining(needed))
+  expect(execFileSync(process.execPath, ['scripts/browser/parts.mjs', 'HEAD'], {encoding: 'utf8'})).toMatch(/^parts=\["1\/\d"/)
 })
