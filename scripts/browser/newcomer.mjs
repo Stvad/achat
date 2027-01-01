@@ -7,8 +7,9 @@ export const register = async (homeserver, user) => {
   return {user, id}
 }
 
-/** Signs in on a new device. `kept` collects what the person took out of the app: copied, put in the password manager, or saved. */
-export const newDevice = async ({context, app, gate, problems}, user) => {
+/** Signs in on a new device. `kept` collects what the person took out of the app: copied, put in the password manager, or saved. `prepare` gets its browser before achat
+ *  is there. */
+export const newDevice = async ({context, app, gate, problems}, user, prepare) => {
   const own = await context.browser().newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true})
   const kept = {copied: [], managed: [], saved: [], logged: []}
   await own.exposeFunction('keepForTest', (how, text) => void kept[how].push(text))
@@ -23,6 +24,7 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
       return real.call(URL, blob)
     }
   })
+  await prepare?.(own)
   own.setDefaultTimeout(10_000 * PATIENCE)
   const page = await own.newPage()
   notePageErrors(page, problems)
@@ -34,11 +36,11 @@ export const newDevice = async ({context, app, gate, problems}, user) => {
 }
 
 /** Another achat of the person in the browser. Ends once everyone else has heard of it: an app drops what a device asks that it doesn't know yet. */
-export const anotherOwnDevice = async world => {
+export const anotherOwnDevice = async (world, prepare) => {
   const {homeserver, gate, alice, bob, me} = world
   const ids = async () => (await (await fetch(`${homeserver}/_matrix/client/v3/devices`, {headers: {Authorization: `Bearer ${alice.getAccessToken()}`}})).json()).devices.map(({device_id: id}) => id)
   const before = await ids()
-  const opened = await newDevice(world, me)
+  const opened = await newDevice(world, me, prepare)
   const id = (await ids()).find(one => !before.includes(one))
   for (const [client, whose] of [[alice, 'Alice’s other app'], [bob, 'Bob’s app']]) {
     await untilHeard(client, `${whose} to hear of the new device`, async () => (await devicesKnownTo(client, alice.getUserId())).includes(id))

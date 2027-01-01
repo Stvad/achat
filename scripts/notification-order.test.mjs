@@ -467,7 +467,7 @@ it('goes by the database that the page and the service worker share, until someb
 })
 
 describe('while the browser says that achat is on the screen', () => {
-  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, []], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
+  it.each([['is there', {}, []], ['is from before it could say so', {isOld: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['isn’t there after all', {pretends: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]], ['has nobody in front of it', {isLeft: true}, [['Dinner', expect.stringMatching(/one[^]*two/)]]]])('goes by the page, which %s', async (_, page, left) => {
     const windows = []
     const phone = phoneOn({windows})
     await phone.push({eventId: '$one', ...text('one')}, 5000)
