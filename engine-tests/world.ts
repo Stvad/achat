@@ -3,12 +3,20 @@
 import {Storage, Window} from 'happy-dom'
 import type {EngineReply} from '../src/engine/messages.ts'
 import {notingEngine} from './askedEngine.ts'
-import {type Bundles, ORIGIN, readModule} from './bundle.ts'
+import {type Bundles, moduleAt, ORIGIN} from './bundle.ts'
 import {createCaches} from './caches.ts'
 import {createLocks} from './locks.ts'
 import {noteHere, notingRequests} from './shared.ts'
 import {createDatabases, DATABASES, openDatabases} from './storage.ts'
 import {createUploading} from './uploading.ts'
+
+const scripts = new Map<string, (world: unknown) => unknown>()
+/** `with`, so that a name leads to what the script itself has put there meanwhile, as `self.fetch`. */
+const scriptOf = (code: string) => {
+  const script = scripts.get(code) ?? new Function('world', `with (world) { ${code}\nreturn typeof achat === 'undefined' ? undefined : achat }`) as (world: unknown) => unknown
+  scripts.set(code, script)
+  return script
+}
 
 let count = 0
 export const createDevice = (bundles: Bundles) => {
@@ -57,7 +65,7 @@ export const createDevice = (bundles: Bundles) => {
     const underWay = new Set<Request>()
     const ask = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input instanceof Request ? input : new URL(input, ORIGIN), init)
-      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? new Response(readModule(request.url.split('/').at(-1)!), {headers: {'content-type': 'application/wasm'}}) : new Response(null, {status: 404})
+      if (request.url.startsWith(ORIGIN)) return request.url.endsWith('.wasm') ? Object.defineProperty(new Response(''), 'url', {value: request.url}) : new Response(null, {status: 404})
       if (!connection) throw new TypeError('Failed to fetch')
       const mine = input instanceof Request ? [input, request] : [request]
       mine.forEach(one => underWay.add(one))
@@ -134,6 +142,11 @@ export const createDevice = (bundles: Bundles) => {
         }
       },
       addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
+      // It goes by the address alone, so the answer above is empty: reading 25 MB for each engine would be most of its start.
+      WebAssembly: Object.create(WebAssembly, {instantiateStreaming: {value: async ({url}: Response, imports: WebAssembly.Imports) => {
+        const module = await moduleAt(url)
+        return {module, instance: await WebAssembly.instantiate(module, imports)}
+      }}}) as typeof WebAssembly,
       // Node has these, and no browser does. Only a page has storage of that kind.
       process: undefined, Buffer: undefined, global: undefined, localStorage: undefined, sessionStorage: undefined,
       ...more,
@@ -151,8 +164,7 @@ export const createDevice = (bundles: Bundles) => {
         forget(timer)
         one.act()
       }),
-      // `with`, so that a name leads to what the script itself has put there meanwhile, as `self.fetch`.
-      run: (code: string): unknown => new Function('world', `with (world) { ${code}\nreturn typeof achat === 'undefined' ? undefined : achat }`)(all),
+      run: (code: string) => scriptOf(code)(all),
       end: () => {
         ended.abort()
         workers.forEach(worker => worker.terminate())
