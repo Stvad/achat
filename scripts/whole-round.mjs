@@ -4,7 +4,7 @@
 // The first time, this starts the round, which goes on by itself, because a command of a session may take ten minutes at most. Each time it waits
 // until the round is over, nine minutes if nothing else is said, and says how far it is. Nothing here needs what `pnpm install` brings.
 import {execFileSync, spawn} from 'node:child_process'
-import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {parseArgs} from 'node:util'
@@ -49,6 +49,16 @@ const writeState = (places, state) => {
   writeFileSync(`${places.state}.new`, JSON.stringify(state))
   renameSync(`${places.state}.new`, places.state)
 }
+/** The first time. Fails if there is one: two at once would write over each other's reports. */
+const beginState = (places, state) => {
+  const own = `${places.state}.${process.pid}`
+  writeFileSync(own, JSON.stringify(state))
+  try {
+    linkSync(own, places.state)
+  } finally {
+    unlinkSync(own)
+  }
+}
 const endOfLog = path => (existsSync(path) ? asDetails(readFileSync(path, 'utf8').trimEnd().slice(-MOST_OF_LOG)) : '')
 
 /** Only what a cloud session does is written down for all (scripts/rounds.mjs). A round on somebody's own computer is theirs. */
@@ -56,7 +66,7 @@ const SESSION = process.env.CLAUDE_CODE_REMOTE_SESSION_ID?.replace(/^cse_/, 'ses
 /** None if GitHub doesn't answer: what failed matters more. */
 const roundsBefore = () => {
   try {
-    return SESSION ? fetchRounds() : []
+    return fetchRounds()
   } catch {
     return []
   }
@@ -86,7 +96,7 @@ const goThrough = async (folder, limitMinutes) => {
   const places = placesIn(folder)
   const now = new Date()
   const state = {commit: headOf(), startedAt: now.toISOString(), pid: process.pid, plan: planFor(now)}
-  writeFileSync(places.state, JSON.stringify(state), {flag: 'wx'}) // fails if there is one: two at once would write over each other's reports
+  beginState(places, state)
   const beat = setInterval(() => utimesSync(places.state, new Date(), new Date()), BEAT_MS)
   const note = more => writeState(places, Object.assign(state, more))
   /** Gives whether it went well. */

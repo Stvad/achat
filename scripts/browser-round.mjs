@@ -5,6 +5,7 @@
 import {execFileSync} from 'node:child_process'
 import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {isPartOf} from './rounds.mjs'
 
 const nameOf = ({browserName, scenario, seed}) => `\`${scenario}\` in ${browserName === 'webkit' ? 'WebKit' : 'Chromium'}${seed === null ? '' : ` with \`LATE=${seed}\``}`
 const commandFor = ({browserName, scenario, seed}) => `${seed === null ? '' : `LATE=${seed} `}node scripts/browser-test.mjs ${browserName} --only ${scenario}`
@@ -27,7 +28,7 @@ export const sumUp = (parts, expected, ended = 'success') => {
 
 /** Each time means the change is at fault, and not each time that the test or achat isn't steady. */
 const saysOf = ({seed, tries, failedAgain}) => (!tries ? 'It wasn’t tried again.'
-  : failedAgain === tries ? `**Failed each time again.** ${seed === null ? 'Something on `main` since the round before broke it.' : 'Either something on `main` since the round before broke it, or it’s older and only shows when answers are held back in this way. Try it on the commit of that round, too.'}`
+  : failedAgain === tries ? `**Failed each time again.** ${seed === null ? 'So it isn’t by chance.' : 'Either a change broke it, or it’s older and only shows when answers are held back in this way. Try it on an older commit, too.'}`
   : `**Failed ${failedAgain} of ${tries} times again.** It isn’t steady: the test, or achat itself.`)
 
 /** What no scenario can be blamed for, or null. */
@@ -47,16 +48,15 @@ export const asDetails = log => `<details><summary>What happened, by seconds</su
 /** A round is done every two hours, but one can be late. */
 const HOURS_BEFORE = 4
 const MOST_MERGES = 30
+const HELD_BACK = ' with answers held back'
 /** What came onto `main` before `commit`, the newest first: since the last of `rounds` in which `name` didn't fail, or if none is known, in the
- *  hours before. None if Git can't say: what failed matters more. */
+ *  hours before. So it is with answers held back: each round does that in another way. None if Git can't say: what failed matters more. */
 export const mergesBefore = (commit, rounds = [], name = '', cwd = process.cwd()) => {
   const git = (...args) => execFileSync('git', args, {cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}).trim()
   const list = (...which) => git('log', '--first-parent', '--format=%h %s', ...which).split('\n').filter(Boolean)
-  const good = rounds.find(({isWhole, failed}) => isWhole && !failed.includes(name))
+  const good = rounds.find(({commit: good, isWhole, failed}) => isWhole && !failed.includes(name) && !name.endsWith(HELD_BACK) && isPartOf(good, commit, cwd))
   try {
-    return {since: `since the last round in which it didn’t fail, on ${good.commit}`, merges: list(`${good.commit}..${commit}`)}
-  } catch {} // none is known, or this copy of the repository hasn't got it
-  try {
+    if (good) return {since: `since the last round in which it didn’t fail, on ${good.commit}`, merges: list(`${good.commit}..${commit}`)}
     return {since: `in the ${HOURS_BEFORE} hours before`, merges: list(`--since=@${Number(git('log', '-1', '--format=%ct', commit)) - HOURS_BEFORE * 3600}`, commit)}
   } catch {
     return null
@@ -68,7 +68,7 @@ const suspectsIn = ({since, merges}) => (!merges.length ? `Nothing came onto \`m
 const textOf = (run, before, commit, logOf) => [sectionOf(run), ...[logOf(run)].filter(Boolean).map(asDetails), `On ${commit}.`, ...(before ? [suspectsIn(before)] : [])].join('\n\n')
 
 /** What fails only with answers held back has an issue apart, or it could hide that the same begins to fail without. */
-const issueOf = ({failed}, run) => (failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : `${run.scenario} with answers held back`)
+const issueOf = ({failed}, run) => (failed.some(({scenario, seed}) => scenario === run.scenario && seed === null) ? run.scenario : run.scenario + HELD_BACK)
 /** For scripts/rounds.mjs. */
 export const entryOf = (round, commit, at) => ({commit, at, isWhole: !round.missing && round.runs > 0, failed: [...new Set(round.failed.map(run => issueOf(round, run)))]})
 

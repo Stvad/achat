@@ -20,7 +20,7 @@ it('tells what broke from what isn’t steady', () => {
   expect(round).toMatchObject({runs: 4, isGood: false, missing: 0})
   expect(round.failed.map(({scenario, seed, tries, failedAgain}) => [scenario, seed, failedAgain, tries])).toEqual([['pins', null, 3, 3], ['pins', 7, 1, 3], ['place', null, 0, 0]])
   const text = show(round)
-  expect(text.match(/round before broke it/g)).toHaveLength(1) // not said of what failed only now and then
+  expect(text.match(/isn’t by chance/g)).toHaveLength(1) // not said of what failed only now and then
   for (const words of ['3 of 4 runs failed', 'Failed each time again', 'Failed 1 of 3 times again', 'It wasn’t tried again', 'LATE=7 node scripts/browser-test.mjs webkit --only pins', '> `Timed out waiting for the news`\n']) expect(text).toContain(words)
 })
 
@@ -74,6 +74,10 @@ it('names what came onto main before the round, as it may be at fault', () => {
   expect(titles(before([round(earlier, ['core']), round(first)], 'pins'))).toEqual(['Merge `@bob` asks'])
   expect(titles(before([round('0'.repeat(40))], 'pins')), 'one that isn’t here').toHaveLength(2)
   expect(mergesBefore('0'.repeat(40), [], 'pins', folder)).toBe(null)
+  expect(before([round(now)], 'pins with answers held back').since, 'each round does that in another way').toContain('4 hours')
+  expect(titles(mergesBefore(earlier, [round(now), round(first)], 'pins', folder)), 'a newer one says nothing of this').toEqual(['Merge Bigger emoji'])
+  const many = findsOf(sumUp([part(report(run('pins', 'no')))], 1), 'abc', {beforeOf: () => ({since: 'then', merges: Array.from({length: 32}, (_, i) => `a${i} Merge x`)})})[0].text
+  expect([many.match(/^- a\d+ `Merge x`$/gm).length, many.endsWith('\n- and 2 before those')]).toEqual([30, true])
   const failing = sumUp([part(report(run('pins', 'no')))], 1)
   const textWith = rounds => findsOf(failing, 'abc', {beforeOf: name => before(rounds, name)})[0].text
   expect(textWith([round(first)])).toMatch(/On abc\.\n\nWhat came onto `main` since the last round .*\n\n- \w+ `Merge ’@bob’ asks`\n- \w+ `Merge Bigger emoji`$/)

@@ -1,10 +1,10 @@
 // @vitest-environment node
-import {spawnSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, it, onTestFinished} from 'vitest'
-import {readRounds} from './rounds.mjs'
+import {readRounds, showRounds} from './rounds.mjs'
 import {logOf, planFor} from './whole-round.mjs'
 
 /** In the place of pnpm and node. Notes each call, and writes the report that `reports` has for it, by what comes after the script's name. */
@@ -36,6 +36,18 @@ if (existsSync(__dirname + '/refuses')) process.exit(1)
 if (process.argv.includes('PATCH')) writeFileSync(__dirname + '/record', readFileSync(0))
 else if (existsSync(__dirname + '/record')) process.stdout.write(readFileSync(__dirname + '/record'))
 `
+/** Has a file be empty for a moment before what's written is in it, as it can be for whoever looks just then. */
+const SLOW_WRITES = `import fs from 'node:fs'
+import {syncBuiltinESMExports} from 'node:module'
+const {writeFileSync} = fs
+fs.writeFileSync = (path, text, options) => {
+  if (!String(path).includes('round.json')) return writeFileSync(path, text, options)
+  writeFileSync(path, '', options)
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)
+  writeFileSync(path, text)
+}
+syncBuiltinESMExports()
+`
 const prepare = (plan, env = {}) => {
   const folder = mkdtempSync(join(tmpdir(), 'achat-whole-round-'))
   onTestFinished(() => rmSync(folder, {recursive: true, force: true}))
@@ -51,7 +63,8 @@ const prepare = (plan, env = {}) => {
     bin, round, call,
     written: () => readRounds(readFileSync(join(bin, 'record'), 'utf8')),
     ask: (wait, ...more) => {
-      const {status, stdout} = call('--wait', String(wait), ...more)
+      const {status, stdout, stderr} = call('--wait', String(wait), ...more)
+      if (status !== 0) throw new Error(`It ended with ${status}, and said:\n${stdout}\n${stderr}`)
       return {status, says: stdout.trim(), last: stdout.trim().split('\n').at(-1)}
     },
     calls: () => readFileSync(join(bin, 'calls'), 'utf8').trim().split('\n'),
@@ -78,6 +91,11 @@ it('tries what failed again, and leaves what the issues are to say, with the log
   for (const words of ['Failed 1 of 3 times again', '0.4 s the page asked', /On [0-9a-f]{40}\./]) expect(finds[0].text).toMatch(words)
 })
 
+it('begins also where somebody looks while the first file is being written', () => {
+  const {ask} = prepare({}, {NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(SLOW_WRITES)}`})
+  expect(ask(1).last).toBe('round: PASS')
+})
+
 it('writes down how it went, once, also if all is well, and tries again if GitHub refused', () => {
   const {ask, bin, written} = prepare()
   writeFileSync(join(bin, 'refuses'), '')
@@ -85,6 +103,14 @@ it('writes down how it went, once, also if all is well, and tries again if GitHu
   rmSync(join(bin, 'refuses'))
   for (let i = 0; i < 2; i++) expect(ask(0).says).not.toContain('couldn’t')
   expect(written()).toEqual([{commit: expect.stringMatching(/^[0-9a-f]{40}$/), at: expect.any(String), isWhole: true, failed: []}])
+})
+
+it('says what came since the last round in which a test didn’t fail', () => {
+  const {ask, bin, round} = prepare({reports: {webkit: [['pins', 'no news']]}})
+  const commit = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim()
+  writeFileSync(join(bin, 'record'), showRounds([{commit, at: '2027-01-02T10:00:00Z', isWhole: true, failed: []}]))
+  expect(ask(1).last).toBe('round: FAIL')
+  expect(JSON.parse(readFileSync(join(round, 'finds', 'finds.json'), 'utf8'))[0].text).toContain(`since the last round in which it didn’t fail, on ${commit}`)
 })
 
 it('leaves a round on somebody’s own computer out of it', () => {

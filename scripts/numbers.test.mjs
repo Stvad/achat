@@ -14,6 +14,7 @@ it('tells waiting for a machine from work, also if parts run side by side', () =
   expect(timeOf(deploy)).toEqual({total: 11, waiting: 1}) // the build took longest here
   expect(timeOf({createdAt: at(0), jobs: [job('same', 0, 1), job('build', 0, 1), job('check', 1, 9, 'SKIPPED'), job('upload', 1, 2)]})).toEqual({total: 2, waiting: 0})
   expect(timeOf({createdAt: at(0), jobs: [job('same', 0, 3), job('check / rest', 3, 5), job('upload', 5, 6)]})).toEqual({total: 6, waiting: 0})
+  expect(timeOf({createdAt: at(0), jobs: [job('build', 0, 2), job('upload', 2, 3), job('rounds', 4, 5)]}), 'nothing waits for the rounds').toEqual({total: 3, waiting: 0})
 })
 
 it('takes the week from Monday to Monday that has ended', () => {

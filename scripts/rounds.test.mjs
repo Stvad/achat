@@ -66,15 +66,15 @@ it('says nothing after a quiet night, however old the last round is', () => {
 it('says so in one issue, and there again only after a day', () => {
   const say = open => {
     const calls = []
-    sayStopped({last: round(), merges: ['abc Merge x']}, NOW, (args, input) => (input === undefined ? JSON.stringify(open) : void calls.push([args.find(arg => arg.startsWith('repos/')), input])))
+    sayStopped({last: round(), merges: ['abc Merge x']}, NOW, (args, input) => (input === undefined ? JSON.stringify(open) : void calls.push([args.find(arg => arg.startsWith('repos/')), input, args.includes('labels[]=browser round')])))
     return calls
   }
   const issue = (title, hours) => ({number: 7, title, updated_at: new Date(NOW - hours * HOUR).toISOString()})
   const TITLE = 'The rounds of all browser tests have stopped'
-  expect(say([])).toEqual([['repos/Stvad/achat/issues', expect.stringContaining(`on ${SHA}, 2027-01-02, 10:00 UTC`)]])
+  expect(say([])).toEqual([['repos/Stvad/achat/issues', expect.stringContaining(`on ${SHA}, 2027-01-02, 10:00 UTC`), true]])
   expect(say([issue('Browser test fails: “pins”', 1)])).toHaveLength(1)
   expect(say([issue(TITLE, 23)])).toEqual([])
-  expect(say([issue(TITLE, 25)])).toMatchObject([['repos/Stvad/achat/issues/7/comments', expect.any(String)]])
+  expect(say([issue(TITLE, 25)])).toMatchObject([['repos/Stvad/achat/issues/7/comments', expect.any(String), false]])
 })
 
 it('is looked at by each deploy, which neither waits for it nor fails with it', () => {
