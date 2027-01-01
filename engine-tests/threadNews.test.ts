@@ -212,7 +212,10 @@ it('has what a program says in passing there, but neither as new nor in the list
   phone.network.setOnline(true)
   await soon(() => expect([listed().newOnlyInThreads > 0 || listed().preview.includes('said while you were away'), listed().preview.includes('step')]).toEqual([true, false]))
   await soon(() => expect(about(root)!.thread).toMatchObject({unread: 1, mayBeFewer: false}))
-  expect(await achat().chat.threads.in(room, root).reading.firstUnread(room), 'where it opens').toBe(away)
+  // The newest come first. Until the others are here, the screen doesn't go by what it hears either, and asks again (src/app/opening.ts).
+  const thread = achat().chat.threads.in(room, root)
+  await soon(() => expect(thread.history.isBehind(room)).toBe(false))
+  expect(await thread.reading.firstUnread(room), 'where it opens').toBe(away)
   await readThread(root, last)
   await soon(() => expect(news()).toEqual([0, 0, {}]))
 })
