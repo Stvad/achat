@@ -47,13 +47,13 @@ const isCame = (value: unknown): value is CameVersion => {
 }
 /** What's only about one of a room. What makes no sense in `takes` is left out, and then new versions ask. Undefined if it isn't known how
  *  often they had to, or what came: it could run without anybody hearing of it. */
-const parseOfRoom = ({version, takes, asks: askedAgain = {}, came = []}: Partial<Record<keyof OwnExtension, unknown>>): Pick<OwnExtension, 'version' | 'takes' | 'asks' | 'came'> | undefined => {
+const parseOfRoom = ({version, takes, asks: askedAgain = {}, came = [], kept}: Partial<Record<keyof OwnExtension, unknown>>): Pick<OwnExtension, 'version' | 'takes' | 'asks' | 'came' | 'kept'> | undefined => {
   const asks = parseCounts(askedAgain)
   if (!asks || !Array.isArray(came) || !came.every(isCame)) return undefined
   const {people, ...counts} = (takes ?? {}) as Record<string, unknown>
   const [offs, asked] = [parseCounts(counts.offs), parseCounts(counts.asks)]
   const isWhole = Array.isArray(people) && people.length > 0 && people.every(isText) && offs && asked
-  return {...(isText(version) && {version}), ...(isWhole && {takes: {people, offs, asks: asked}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}
+  return {...(isText(version) && {version}), ...(isWhole && {takes: {people, offs, asks: asked}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came}), ...(isText(kept) && {kept})}
 }
 const parseItem = (value: unknown): OwnExtension | null => {
   const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>

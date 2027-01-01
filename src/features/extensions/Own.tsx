@@ -14,7 +14,7 @@ import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -400,16 +400,17 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
   const now = own.ofRooms.now(carried)
   // Together, or a tap could be about another version than the words on the button.
   const {extension, state} = useStill({extension: now, state: own.ofRooms.state(roomId, now)})
-  const label = state.kind === 'changed' ? 'Leave off' : 'Turn off'
+  const theirs = 'theirs' in state ? state.theirs : state
+  const label = state.kind === 'changed' && !isInUse(state) ? 'No, thanks' : 'Turn off'
   return (
     <section>
       {name ? <Named name={name} /> : <h3>An extension of a conversation</h3>}
-      <p role="status">{WORDS[state.kind === 'starting' ? 'on' : state.kind]}</p>
-      <Notes state={state} />
-      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{['on', 'own', 'starting'].includes(state.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' New versions come without asking.'}</p>
+      <p role="status">{state.kind === 'starting' ? WORDS.on : statusOf(state)}</p>
+      <Notes state={theirs} />
+      <p className="quiet">For everybody in <Theirs text={nameOf(roomId)} /> who turns it on, for as long as the conversation has it.{['on', 'own', 'starting'].includes(theirs.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' It answers by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' New versions come without asking.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" aria-label={`${label} the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
+        <button className="chip" aria-label={`${label === 'Turn off' ? label : `${label}: leave off`} the extension of ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
         <a className="chip" href={panelHref(roomId, PANEL)}>See it in the conversation</a>
       </div>
     </section>
@@ -466,7 +467,7 @@ export const OwnSetting = () => {
   const {safe} = useExtensions()
   const {own, list, inRooms} = useOwn()
   useKnownRooms(inRooms)
-  const on = list.filter(({id}) => own.state(id).kind === 'on').length + (safe ? 0 : inRooms.filter(carried => !OFF.includes(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried)).kind)).length)
+  const on = list.filter(({id}) => own.state(id).kind === 'on').length + (safe ? 0 : inRooms.filter(carried => isInUse(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried)))).length)
   return (
     <SettingsSection title="Extensions">
       <p>Small programs that change achat for you, on all of your devices.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>

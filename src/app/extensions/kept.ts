@@ -54,8 +54,8 @@ export const read = (key: string): Copy => {
     return none
   }
 }
-export const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs, version, takes, asks, came}: OwnExtension): OwnExtension =>
-  ({id, carried, name, from, hash, at, rooms, removed, changes, offs, ...(version && {version}), ...(takes && {takes}), ...(asks && {asks}), ...(came && {came})})
+export const plain = ({id, carried, name, from, hash, at, rooms, removed, changes, offs, version, takes, asks, came, kept}: OwnExtension): OwnExtension =>
+  ({id, carried, name, from, hash, at, rooms, removed, changes, offs, ...(version && {version}), ...(takes && {takes}), ...(asks && {asks}), ...(came && {came}), ...(kept && {kept})})
 export const isThere = ({removed}: OwnExtension) => !removed
 export const isOwn = ({carried}: OwnExtension) => carried === null
 /** Whether the account has an entry for its code. */

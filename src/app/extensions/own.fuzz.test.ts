@@ -9,7 +9,7 @@ import {createAccount, createRecord} from './own.testing'
 // brings back an older list. A device runs only what was agreed to there. In the end no decision is lost.
 
 const step = fc.record({
-  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'lost answer', 'lost answer', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version', 'new version', 'take', 'take', 'ask again', 'told'),
+  act: fc.constantFrom('go to', 'go to', 'put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'agree', 'connection', 'lost answer', 'lost answer', 'old list', 'wait', 'enter', 'enter', 'yes', 'yes', 'no', 'no', 'new version', 'new version', 'take', 'take', 'ask again', 'told', 'keep', 'keep'),
   device: fc.nat(2), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), which: fc.nat(20),
 })
 
@@ -68,9 +68,9 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     const look = async () => {
       seeAll()
       for (const extension of page.own.whole()) {
-        const {carried, hash, removed} = extension
-        if (!isOn(extension) || removed || !hash) continue
-        if (!carried) page.own.turnOn(extension, hash)
+        const {carried, id} = extension
+        if ((carried ? page.extensions.state(ROOM, {...carried, addedBy: '@bob:x'}) : page.own.state(id)).kind !== 'new') continue
+        if (!carried) page.own.turnOn(extension, extension.hash)
         else await page.extensions.turnOn(ROOM, {...carried, addedBy: '@bob:x'}, SOURCES.get(carried.eventId)!)
       }
       await settle()
@@ -103,6 +103,21 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         if (page.own.ofRooms.taking.people(ROOM, carried())) isTaking = false
         page.own.ofRooms.taking.stop(ROOM, carried())
         if (hashHere(`${ROOM} poll`)) now.refused = new Set(now.ran)
+      } else if (act === 'keep') {
+        try {
+          page.own.ofRooms.keep(ROOM, carried())
+        } catch {
+          continue
+        }
+        isTaking = false
+        now.refused = new Set(now.ran)
+        // What they keep and the code are changed together, and of two such changes at once only one stays.
+        record.say(now, `${ROOM} poll`, {hash: hashHere(`${ROOM} poll`)})
+        await settle()
+        const state = page.extensions.state(ROOM, carried())
+        expect(state.kind, 'asks no more').toBe('kept')
+        const isHere = !('theirs' in state && state.theirs.kind === 'missing') // without a connection, its code may not have come yet
+        if (isHere) expect(page.runs(ROOM), 'theirs goes on').toContain(SOURCES.get(page.own.ofRooms.on()[0].eventId))
       } else if (act === 'yes' || act === 'no') {
         const [[, source], about] = [VERSIONS[newest], `${ROOM} poll`]
         const before = hashHere(about)
@@ -156,7 +171,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     const {length} = server.lists
     for (const device of devices) await open(device)
     expect(server.lists.length, 'quiet at last').toBe(length)
-    const known = () => page.own.whole().filter(({hash}) => hash).map(({id, hash, rooms, offs}) => JSON.stringify([id, hash, rooms, isOn({offs})])).sort()
+    const known = () => page.own.whole().filter(({hash}) => hash).map(({id, hash, rooms, offs, kept}) => JSON.stringify([id, hash, rooms, isOn({offs}), kept])).sort()
     const everywhere = known()
     for (const device of devices) {
       await open(device)
@@ -168,7 +183,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         const one = here.find(each => each.id === id)
         record.judge(id, one ? {isOn: isOn(one), hash: one.hash} : {isOn: false, hash: ''}) // it has nothing to agree to
       }
-      const running = here.filter(one => isOn(one) && one.hash && (!one.carried || one.carried.eventId === VERSIONS[newest][0])).map(({name, carried: about}) => (about ? VERSIONS[newest][1] : name))
+      const running = here.filter(one => isOn(one) && one.hash).map(({name, carried: about}) => (about ? SOURCES.get(about.eventId)! : name)) // whichever version the room has
       expect(page.runs(ROOM)).toEqual([...new Set(running)].sort())
     }
   } finally {

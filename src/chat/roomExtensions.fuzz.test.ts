@@ -106,6 +106,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
     await settle()
     // It can know more than it was told, as it asks the server, but nothing that's from before the last news.
     for (const {id, eventId} of extensions.list(ROOM)) expect(since.get(id), `step ${i}: ${id}`).toContain(eventId)
+    for (const id of extensions.replaced(ROOM)) expect(since.get(id)!.some(event => event !== null), `step ${i}: ${id} was removed`).toBe(true)
   }
   // Only what it wasn't told of yet, or this would put right whatever went wrong before.
   const catchUp = () => { if (told !== changes) sync() }
@@ -130,6 +131,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   expect(missing, 'added, and not in the list').toEqual([])
   const there = [...server].filter(([, event]) => event).toSorted(([a], [b]) => (a < b ? -1 : 1))
   expect(extensions.list(ROOM).map(({id, eventId}) => [id, eventId])).toEqual(there)
+  expect(extensions.replaced(ROOM)).toEqual([])
   expect(there.flatMap(([, event]) => codes.get(event!) ?? []).toSorted()).toEqual(added.toSorted())
   endings.forEach(act => act())
   vi.useRealTimers()

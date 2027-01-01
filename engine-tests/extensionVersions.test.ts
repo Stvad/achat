@@ -8,7 +8,7 @@ import {verify} from './shared.ts'
 const HREF = 'https://cake.example/'
 const cake = (version: string) => linking('cake', HREF + version)
 
-it('stops at the other one and asks, comes without asking once he chose that, and asks again once he wants that', async () => {
+it('asks the other one and leaves him his until he takes it, comes without asking once he chose that, and asks again once he wants that', async () => {
   const {alice, bob, friend, friendsRecoveryKey, newRoom, open} = await people()
   const {id: garden} = await newRoom('Garden club')
   await Promise.all([verify(bob, alice), verify(alice, bob)])
@@ -37,8 +37,8 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   }
   await update('2')
   await june.untilIn(garden, 'on') // she isn't asked
-  await soon(() => expect(links()).toEqual([[`${HREF}2`], []]))
   await robin.untilIn(garden, 'changed') // nothing is shown of it until the server has said so, too
+  await soon(() => expect(links()).toEqual([[`${HREF}2`], [`${HREF}1`]]))
   // That it comes right after his is what lets him take it in one step, with only what changed.
   expect(await robin.own.ofRooms.agreedBefore(garden, robin.only(garden))).toMatchObject({source: cake('1').source, isLast: true})
   expect((await robins.chat.roomExtensions.load(garden, robin.only(garden))).after).toBe(first.version)
@@ -57,6 +57,8 @@ it('stops at the other one and asks, comes without asking once he chose that, an
   taking.stop(garden, robin.only(garden))
   await update('4')
   await robin.untilIn(garden, 'changed')
-  await soon(() => expect(links()).toEqual([[`${HREF}4`], []]))
+  await soon(() => expect(links()).toEqual([[`${HREF}4`], [`${HREF}3`]]))
+  robin.own.ofRooms.keep(garden, robin.only(garden))
+  expect([robin.stateIn(garden), links()[1]]).toEqual(['kept', [`${HREF}3`]])
   expect(robin.ran).not.toContain(cake('4').source)
 })

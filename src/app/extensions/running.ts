@@ -7,12 +7,18 @@ import {takeStuck} from './watch'
 
 export {hasRunExtensions} from './runner'
 
-export type ExtensionState =
-  /** `new` and `changed` wait for the person's decision. With `safe` it would be on, but achat was started without
+/** Of the version that the person decided about. */
+export type StateOfOne =
+  /** `new` waits for the person's decision. With `safe` it would be on, but achat was started without
    *  extensions. The code of one that was turned on elsewhere can still be `missing` on this device, or `lost` if the server has it no more. One of a room is `own` if
    *  the person's own of the same code works there already. */
-  | {kind: 'new' | 'changed' | 'off' | 'stuck' | 'safe' | 'missing' | 'lost' | 'own'}
+  | {kind: 'new' | 'off' | 'stuck' | 'safe' | 'missing' | 'lost' | 'own'}
   | RunState
+export type ExtensionState =
+  | StateOfOne
+  /** The room has another version than the one that they decided about, which is as `theirs` says. `changed` waits for their decision. With `kept` they
+   *  said no to this one, and theirs is on. */
+  | {kind: 'changed' | 'kept'; theirs: StateOfOne}
 
 /** Adding this to achat's address starts it without any extension. */
 const isSafeStart = () => new URLSearchParams(location.search).has('safe')

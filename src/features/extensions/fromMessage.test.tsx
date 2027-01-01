@@ -8,7 +8,7 @@ import {createExtensions} from '@/app/extensions/running'
 import {panelHref, roomHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
-import type {Fetching, Identity, Message, TrustIssue} from '@/chat/api'
+import type {Fetching, Identity, Message, RoomExtension, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
@@ -426,9 +426,10 @@ describe('a new version', () => {
       expect(await draw(NEWER, {sentAt: 11}), 'their own comes first').toBe('Update “Quiet”')
     })
 
-    it('says nothing of that once the conversation has another one, or none', async () => {
+    it('goes on saying so while the conversation has another version, and says nothing once it has none', async () => {
       extensions.follow(GARDEN.id, [{...there, eventId: '$2'}])
-      expect(await draw(CODE)).toBe('Look at this extension')
+      expect(await draw(CODE)).toBe('You have this version in “Garden club”.Its extensions')
+      expect(await draw(NEWER, {sentAt: 11})).toBe('Update “Quiet” in “Garden club”')
       extensions.follow(GARDEN.id, [])
       expect(await draw(CODE)).toBe('Look at this extension')
     })
@@ -444,14 +445,18 @@ describe('a new version', () => {
       leave()
     })
 
-    it('doesn’t say that somebody has the version that was there before, also where the conversation isn’t open', async () => {
+    it('says so also where the conversation isn’t open and has another version by now, but not once it has none', async () => {
       const elsewhere = {id: 'y', eventId: '$5', addedBy: '@me:x'}
+      let has: Record<string, RoomExtension[]> = {'!unopened:x': [{...elsewhere, eventId: '$6'}]}
       extensions.follow(GARDEN.id, [])
       await extensions.own.ofRooms.turnOn('!unopened:x', elsewhere, CODE, {from})
       const leave = extensions.connect(standIn({
         subscribe: () => () => {}, ownExtensions: {list: () => undefined, update: async () => { throw new Error('not now') }},
-        roomExtensions: {list: () => [], ask: async () => [{...elsewhere, eventId: '$6'}]},
+        roomExtensions: {list: () => [], ask: async roomId => has[roomId] ?? []},
       }))
+      expect(await draw(CODE)).toContain('You have this version in “')
+      has = {}
+      await extensions.own.ofRooms.look()
       expect(await draw(CODE)).toBe('Look at this extension')
       leave()
     })

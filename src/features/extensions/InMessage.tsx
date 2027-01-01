@@ -30,8 +30,8 @@ const worse = (one: TrustIssue | null, other: TrustIssue | null) => (HEAVIER.ind
 const useStanding = ({name, isSame}: Brought, message: Message) => {
   const {own} = useExtensions()
   const opened = own.ofRooms.opened()
-  /** Not once the conversation has another one, or none. */
-  const inRooms = own.ofRooms.on().filter(({roomId, id, eventId}) => opened.get(roomId)?.some(each => each.id === id && each.eventId === eventId) ?? own.ofRooms.now({roomId, id, eventId}).eventId === eventId)
+  /** Also while the conversation has another version, because theirs goes on. Not once it has none. */
+  const inRooms = own.ofRooms.on().filter(({roomId, id}) => opened.get(roomId)?.some(each => each.id === id) ?? true)
   const all = own.whole().filter(({name: its, carried, removed}) => (carried ? inRooms.includes(carried) : !removed && its === name))
   const codes = useCodes(all.map(({hash}) => hash))
   const named = codes ? all.filter(({carried, hash}) => !carried || readClaims(codes.get(hash) ?? '').name === name) : []

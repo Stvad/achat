@@ -71,7 +71,7 @@ They are extensions: small modules contributing to the same extension points as 
 What was decided for a room's:
 
 - **Each person turns it on for themselves, on each device, after seeing the code.** A list for all of an account's devices would be more to build, and need the recovery key.
-- **While a new version waits for that, the old one doesn't run.** It may have been replaced for a reason. Knowledge Medium does the opposite.
+- **While a new version waits for that, the old one doesn't run.** It may have been replaced for a reason. Knowledge Medium does the opposite. **Since 2027-01-01 it goes on,** until somebody takes the new one, turns it off, or it's removed from the room ([decision 33](0033-one-extension.md)).
 - **It goes into the room as a message**, encrypted where the room is. Room state would be the natural place, but it's never encrypted, so it holds only a pointer.
 - **Plain JavaScript, not compiled.** Compiling on the device, as Knowledge Medium does it, can come when one needs JSX.
 - **Our service worker serves the approved copy.** A blob address, Knowledge Medium's way, would have needed a looser Content-Security-Policy.

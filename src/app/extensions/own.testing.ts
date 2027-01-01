@@ -25,6 +25,8 @@ export const createAccount = () => {
     shows: null as OwnExtensionList | null | undefined,
     /** What a room carries by now, if that's not what the device in use was told when it opened. */
     carried: new Map<string, readonly RoomExtension[]>(),
+    /** Ids of those in a room that have another version, which it can't say yet. */
+    replaced: new Map<string, readonly string[]>(),
     /** What else is said about the code in a message, by the message's id. */
     about: new Map<string, Partial<ExtensionCode>>(),
     /** Where the code was a file that's deleted by now. */
@@ -92,6 +94,7 @@ export const createAccount = () => {
     },
     roomExtensions: {
       list: roomId => server.carried.get(roomId) ?? opened().get(roomId) ?? [],
+      replaced: roomId => server.replaced.get(roomId) ?? [],
       ask: async roomId => {
         await Promise.resolve()
         need()

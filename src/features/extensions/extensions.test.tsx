@@ -3,8 +3,9 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {answer, asked} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
-import {noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {actionsFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
+import type {Extension} from '@/app/extensions/offer'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
@@ -513,6 +514,91 @@ describe('a new version in a conversation', () => {
     await showPanel()
   }
   const isBrief = () => page.querySelector('.danger') === null
+  const status = () => page.querySelector('[role=status]')!.textContent
+  const answers = () => [...page.querySelectorAll('.answers button')].map(({textContent}) => textContent)
+  /** As on a device where extensions start. */
+  const works = (does: Extension = ({newMessagesFacet: point}) => point.of({id: 'hears', hear: () => {}})) => {
+    extensions.dispose()
+    extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: does})})
+    extensions.follow(ROOM, list)
+  }
+
+  it('leaves them the one that they have: they can keep it, turn it off, or take the new one', async () => {
+    works()
+    vi.spyOn(extensions.own.ofRooms, 'hasRunOther').mockReturnValue(false)
+    await changed()
+    expect(page.textContent, 'it still runs').not.toContain('can go on until achat is opened again')
+    expect([status(), answers(), !!button('Turn off')]).toEqual(['New version. You’re still using the one before.', ['Keep mine', 'Update'], true])
+    await press('Keep mine')
+    expect([status(), answers(), extensions.state(ROOM, one('b', '$2')).kind]).toEqual(['The chat has another version. You’re still using yours.', ['Turn off', 'Update'], 'kept'])
+    expect([page.querySelector('ins')!.textContent, isBrief()], 'still shows what changed').toEqual(['New:   \'new\',', true])
+    await press('Update')
+    expect([status(), answers()]).toEqual(['On.', ['Turn off']])
+  })
+
+  it('doesn’t turn theirs off with the second half of a double tap on “Keep mine”, nor with a held key', async () => {
+    works()
+    await changed()
+    const keep = button('Keep mine')!
+    passTime(SECOND_TAP_MS)
+    await act(async () => keep.click())
+    await settle()
+    expect(keep.isConnected, 'so it loses the focus').toBe(false)
+    await act(async () => button('Turn off')!.click())
+    await settle()
+    expect(extensions.state(ROOM, one('b', '$2')).kind).toBe('kept')
+    await press('Turn off')
+    expect([status(), extensions.own.ofRooms.on()]).toEqual(['Off.', []])
+  })
+
+  it('turns theirs off at once, and says what there is to say to one that’s off', async () => {
+    works()
+    await changed()
+    const before = location.hash
+    document.body.append(page)
+    passTime(SECOND_TAP_MS)
+    await act(async () => button('Turn off')!.click())
+    passTime(1)
+    await act(async () => button('Make it yours')!.click())
+    await settle()
+    expect(location.hash, 'what came up under the finger').toBe(before)
+    page.remove()
+    expect([status(), answers()]).toEqual(['Off.', ['Turn on']])
+    await roomHas(one('b', '$3'))
+    await press('Show the new version')
+    expect([status(), answers(), page.querySelector('ins')]).toEqual(['This is another version. It’s off for you.', ['No, thanks', 'Turn on'], null])
+    await press('No, thanks')
+    expect(answers()).toEqual(['Turn on'])
+  })
+
+  it('says what’s wrong with theirs, and that it’s off everywhere with an off if achat got stuck in it', async () => {
+    await changed()
+    expect(status()).toBe('New version. The one you have: On, but it couldn’t be started.')
+    expect(page.textContent).toContain('What went wrongError: ” says achat')
+    await act(async () => extensions.own.stop([extensions.own.keyOf(`${ROOM} b`)]))
+    await roomHas(...list)
+    expect([status(), answers()]).toEqual(['This is another version. It’s off for you.', ['Turn off on all devices', 'Turn on']])
+  })
+
+  it('says nothing of parts of theirs that have no effect, which could pass for the new one’s', async () => {
+    works(({newMessagesFacet: point, change, actionsFacet: actions}) => [point.of({id: 'hears', hear: () => {}}), change(actions, 'no such one', was => was)])
+    await changed()
+    await act(async () => void extensions.layers.read(actionsFacet, ROOM)) // it's found out once somebody wants them
+    expect([extensions.state(ROOM, one('b', '$1')), page.textContent!.includes('What has no effect')]).toEqual([{kind: 'on', problems: [expect.any(String)]}, false])
+  })
+
+  it('says that theirs answers by itself, and lets them stop that', async () => {
+    works()
+    await changed(() => extensions.own.answers.allow(`${ROOM} b`, ROOM, {hash: extensions.own.whole()[0].hash, name: 'Links', isOpen: true}))
+    expect(page.textContent).toContain('Answers by itself in ')
+    await act(async () => extensions.own.put({name: 'Links', source: sources.$1, rooms: null}, 'mine'))
+    await settle()
+    expect([status(), page.textContent!.includes('Answers by itself in ')], 'their own runs there, which may not').toEqual(['New version. You’re still using the one before.', false])
+    await act(async () => extensions.own.turnOff('mine'))
+    await settle()
+    await press('Stop this')
+    expect([extensions.own.answers.rooms(`${ROOM} b`), button('Let it answer by itself…')], 'for the one on the page they’d have to read it first').toEqual([[], undefined])
+  })
 
   it('is one step for those who have it on: what changed, and a button', async () => {
     await changed()
@@ -543,8 +629,8 @@ describe('a new version in a conversation', () => {
 
   it('says that it can be an older one if nothing shows that it comes next', async () => {
     await changed(() => { over.$2 = {} })
-    expect(page.textContent).toContain('achat can’t tell whether this is newer than the one you had on.')
-    expect(page.textContent).not.toContain('This is a new version.')
+    expect(page.textContent).toContain('achat can’t tell whether this is newer than yours.')
+    expect(page.querySelector('[role=status]')!.textContent).toContain('This is another version.')
     expect(button('Update')).toBeUndefined()
     await press('Use this one')
     expect(await extensions.approved(ROOM, one('b', '$2'))).toBe(sources.$2)
@@ -654,7 +740,7 @@ describe('a new version in a conversation', () => {
   it('stays off for whoever made it, if it was', async () => {
     mayChange = true
     await changed()
-    await press('Leave off')
+    await press('Turn off')
     await write(lines('mine'))
     expect(page.textContent).toContain('For you it stays off.')
     await press('Update')
@@ -1094,10 +1180,14 @@ describe('what leads to extensions, and what the pages say while there’s somet
     list = [one('b', '$2')]
     extensions.follow(ROOM, list)
     expect(await showWay('banner')).toEqual(asks('An extension of this conversation has changed'))
-    expect(await showWay('header')).toBeNull()
+    expect(await showWay('header'), 'theirs goes on').toEqual(['Extensions that are on', PAGE])
     await showPanel()
-    await press('Leave off')
+    await press('Keep mine')
     expect(await showWay('banner'), 'they’ve said no').toBeNull()
+    expect(await showWay('header')).toEqual(['Extensions that are on', PAGE])
+    await showPanel()
+    await press('Turn off')
+    expect([await showWay('banner'), await showWay('header')]).toEqual([null, null])
   })
 
   it('says who added it, and removes it for everyone only for who may, and once they say so', async () => {
@@ -1262,14 +1352,14 @@ describe('what leads to extensions, and what the pages say while there’s somet
       leave()
     })
 
-    it('agree on a new version that waits for the person', async () => {
+    it('agree that theirs is on while another version waits for the person', async () => {
       const {leave} = await turnedOn(one('b', '$1'))
       theirs['!else:x'] = [one('b', '$2')]
-      expect(await showSetting()).not.toContain('is on.')
+      await extensions.own.ofRooms.look()
+      expect(await showSetting()).toContain('1 is on.')
       await goToOwn()
-      says('This is a new version. It’s off until you turn it on.')
-      expect(button('Turn off')).toBeUndefined()
-      await press('Leave off')
+      says('The chat has another version. You’re still using yours.')
+      await press('Turn off')
       expect([names(), extensions.state('!else:x', one('b', '$2')).kind]).toEqual([[], 'off'])
       leave()
     })

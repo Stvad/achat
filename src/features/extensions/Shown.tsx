@@ -79,7 +79,6 @@ const NOT_SHOWN: ReturnType<typeof inBoxes> = {isOnPage: true, rows: 0, boxes: [
 
 export const WORDS = {
   new: 'Off, until you turn it on.',
-  changed: 'This is a new version. It’s off until you turn it on.',
   off: 'Off.',
   stuck: 'Off, because achat got stuck while it was running.',
   safe: 'Off for now, because achat was started without extensions.',
@@ -104,7 +103,20 @@ export const Danger = () => (
 export const DangerAsBefore = () => <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
-export const OFF = ['new', 'changed', 'off', 'stuck']
+/** Where the version that's asked about isn't on. They can still have another one on (`isInUse`). */
+export const OFF = ['new', 'changed', 'kept', 'off', 'stuck']
+/** Whether they have it on, in whichever version. */
+export const isInUse = (state: ExtensionState) => !OFF.includes('theirs' in state ? state.theirs.kind : state.kind)
+/** `isShown` where the version that the chat has is on the page, and `isNext` if that surely comes right after theirs. */
+export const statusOf = (state: ExtensionState, {isShown = false, isNext = false} = {}) => {
+  if (!('theirs' in state)) return WORDS[state.kind]
+  const {kind, theirs} = state
+  const isNew = kind === 'changed' && isShown && isNext
+  const says = isNew ? 'New version.' : kind === 'changed' && isShown ? 'This is another version.' : 'The chat has another version.'
+  if (OFF.includes(theirs.kind)) return `${says} It’s off for you.`
+  if (!['on', 'own', 'starting'].includes(theirs.kind)) return `${says} The one you have: ${WORDS[theirs.kind]}`
+  return `${says} You’re still using ${isNew ? 'the one before' : 'yours'}.`
+}
 
 /** Words that aren't achat's. */
 export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>

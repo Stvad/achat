@@ -424,6 +424,8 @@ export interface OwnExtension {
   /** What came without asking, the newest last. Those that they've been told of stay with only their version, so that no device tells
    *  them again. */
   came?: readonly CameVersion[]
+  /** The message with the version that the room had when they said that they keep theirs. That one isn't asked about again. */
+  kept?: string
 }
 type Counts = Readonly<Record<string, number>>
 export interface CameVersion {
@@ -1045,6 +1047,9 @@ export interface ChatApi {
   roomExtensions: {
     /** The same list until something changes. Empty until `open` was called for the room. */
     list(roomId: string): readonly RoomExtension[]
+    /** The ids of those that have another version by now, while the server hasn't said yet which. `list` is without them meanwhile, and another one
+     *  once this changes. One that was removed is in neither. */
+    replaced(roomId: string): readonly string[]
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
