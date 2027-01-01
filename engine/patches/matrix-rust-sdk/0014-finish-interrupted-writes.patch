@@ -1,0 +1,697 @@
+Finish at the start what the send queue was in the middle of noting when the process ended.
+
+The send queue does one thing in two writes at several places, and the store has no call that does both at once. If the process
+ended between them, the next run did a step again (https://github.com/Stvad/achat/issues/1112):
+
+- An upload was done, and what depends on it knew its address, but it was still queued.
+- The next upload, that of a picture after its thumbnail, was queued, but what had asked for that was still there, so it got
+  there twice.
+
+Either way an upload was tried again after its content had moved to where sent media is kept. It failed for good, and nothing
+after it in that room was ever sent, with nothing that a client could show or take out.
+
+- An upload was cancelled, but its event still waited, and looked as if it was being sent, for good.
+
+Now each room's task makes the second write before it sends anything, and tries again until the store lets it. An upload whose
+content is gone, and for which nothing waits, is dropped instead of blocking the queue. So queues that are blocked already are
+freed. An event that would be sent again has always done no harm, because the homeserver goes by its transaction ID. Observers
+hear of what had been sent and of what was cancelled.
+
+At the start, a room counts as having something unsent also if only a dependent request waits there, such as the event of a
+finished upload.
+
+What stays as it was: if a store fails while the process goes on, its queue is put right only at the next start, apart from such an
+upload. In a store that's encrypted, and in the one for SQLite, rooms with only a dependent request aren't found, because its room can't be read
+from it. achat has neither.
+
+Nothing is stored in another way, so an older engine gets along with what this one leaves.
+
+The tests are those called `test_restart_…` in `send_queue.rs`, in `--test integration`. Ours; it can go once the library makes
+each of these pairs in one transaction, and finds these rooms. Not reported there yet.
+diff --git a/crates/matrix-sdk-base/src/store/memory_store.rs b/crates/matrix-sdk-base/src/store/memory_store.rs
+index 09b431d..595bbb6 100644
+--- a/crates/matrix-sdk-base/src/store/memory_store.rs
++++ b/crates/matrix-sdk-base/src/store/memory_store.rs
+@@ -1004,7 +1004,20 @@ impl StateStore for MemoryStore {
+     }
+ 
+     async fn load_rooms_with_unsent_requests(&self) -> Result<Vec<OwnedRoomId>, Self::Error> {
+-        Ok(self.inner.read().unwrap().send_queue_events.keys().cloned().collect())
++        let inner = self.inner.read().unwrap();
++        let rooms: BTreeSet<_> = inner
++            .send_queue_events
++            .keys()
++            .chain(
++                inner
++                    .dependent_send_queue_events
++                    .iter()
++                    .filter(|(_, dependents)| !dependents.is_empty())
++                    .map(|(room_id, _)| room_id),
++            )
++            .cloned()
++            .collect();
++        Ok(rooms.into_iter().collect())
+     }
+ 
+     async fn save_dependent_queued_request(
+diff --git a/crates/matrix-sdk-indexeddb/src/state_store/mod.rs b/crates/matrix-sdk-indexeddb/src/state_store/mod.rs
+index acc2a5b..b3cc7be 100644
+--- a/crates/matrix-sdk-indexeddb/src/state_store/mod.rs
++++ b/crates/matrix-sdk-indexeddb/src/state_store/mod.rs
+@@ -1866,13 +1866,13 @@ impl_state_store!({
+     async fn load_rooms_with_unsent_requests(&self) -> Result<Vec<OwnedRoomId>> {
+         let tx = self
+             .inner
+-            .transaction(keys::ROOM_SEND_QUEUE)
++            .transaction([keys::ROOM_SEND_QUEUE, keys::DEPENDENT_SEND_QUEUE])
+             .with_mode(TransactionMode::Readonly)
+             .build()?;
+ 
+         let obj = tx.object_store(keys::ROOM_SEND_QUEUE)?;
+ 
+-        let all_entries = obj
++        let mut all_entries = obj
+             .get_all()
+             .await?
+             .map(|item| self.deserialize_value::<Vec<PersistedQueuedRequest>>(&item?))
+@@ -1881,6 +1881,18 @@ impl_state_store!({
+             .flat_map(|vec| vec.into_iter().map(|item| item.room_id))
+             .collect::<BTreeSet<_>>();
+ 
++        // Once its parent has been sent, a dependent request is all there is,
++        // until the room's task has queued it. It doesn't say its room, which is
++        // the key. That can't be read if the store is encrypted.
++        if self.store_cipher.is_none() {
++            let dependents = tx.object_store(keys::DEPENDENT_SEND_QUEUE)?;
++            for key in dependents.get_all_keys::<JsValue>().await? {
++                if let Some(Ok(room_id)) = key?.as_string().map(OwnedRoomId::try_from) {
++                    all_entries.insert(room_id);
++                }
++            }
++        }
++
+         Ok(all_entries.into_iter().collect())
+     }
+ 
+diff --git a/crates/matrix-sdk/src/send_queue/mod.rs b/crates/matrix-sdk/src/send_queue/mod.rs
+index 03c5462..f5339b7 100644
+--- a/crates/matrix-sdk/src/send_queue/mod.rs
++++ b/crates/matrix-sdk/src/send_queue/mod.rs
+@@ -144,6 +144,7 @@
+ use std::{
+     collections::{BTreeMap, HashMap},
+     future::IntoFuture,
++    iter, mem,
+     str::FromStr as _,
+     sync::{
+         Arc, OnceLock, RwLock,
+@@ -788,6 +789,8 @@ impl RoomSendQueue {
+ 
+         let room_id = room.room_id();
+ 
++        let mut is_earlier_run_finished = false;
++
+         loop {
+             // A request to shut down should be preferred above everything else.
+             if is_dropping.load(Ordering::SeqCst) {
+@@ -795,6 +798,23 @@ impl RoomSendQueue {
+                 break;
+             }
+ 
++            if !is_earlier_run_finished {
++                let mut new_updates = Vec::new();
++                let finished = queue.finish_interrupted_writes(&mut new_updates).await;
++
++                for up in new_updates {
++                    send_update(&global_update_sender, &update_sender, room_id, up);
++                }
++
++                if let Err(err) = finished {
++                    // Nothing may be sent before that.
++                    warn!("error when finishing what an earlier run left half done: {err}");
++                    matrix_sdk_common::sleep::sleep(STORE_ERROR_BACKOFF).await;
++                    continue;
++                }
++                is_earlier_run_finished = true;
++            }
++
+             // Try to apply dependent requests now; those applying to previously
+             // failed attempts (local echoes) would succeed now.
+             let mut new_updates = Vec::new();
+@@ -1098,6 +1118,15 @@ impl RoomSendQueue {
+                     debug!("Request has been aborted while running, continuing.");
+                 }
+ 
++                // An earlier run has uploaded it: its content has moved to where
++                // sent media is kept. Wedging would block the room for good.
++                Err(crate::Error::SendQueueWedgeError(err))
++                    if matches!(*err, QueueWedgeError::MissingMediaContent)
++                        && queue.forget_finished_upload(&txn_id).await =>
++                {
++                    debug!(txn_id = %txn_id, "nothing waits for this upload any more, dropping it");
++                }
++
+                 // The server already has this exact reaction from us (sent from
+                 // another device, or by an earlier attempt it no longer
+                 // remembers), so there's nothing left to do. Wedging would
+@@ -1856,6 +1885,141 @@ impl QueueStorage {
+         Ok(())
+     }
+ 
++    /// Makes the second write where the process ended between two that belong
++    /// together. To be called before anything in this queue is sent.
++    ///
++    /// Otherwise a step is done twice. That does no harm to an event, because
++    /// the homeserver goes by its transaction ID. But a media upload can't be
++    /// repeated once its content has moved to where sent media is kept: it
++    /// would fail and block the queue for good.
++    ///
++    /// `new_updates` gets what observers have to know, also if this fails. It
++    /// can be called again then.
++    async fn finish_interrupted_writes(
++        &self,
++        new_updates: &mut Vec<RoomSendQueueUpdate>,
++    ) -> Result<(), RoomSendQueueStorageError> {
++        let guard = self.store.lock().await;
++        let client = guard.client()?;
++        let store = client.state_store();
++
++        let mut requests = store.load_send_queue_requests(&self.room_id).await?;
++        let mut dependents = store.load_dependent_queued_requests(&self.room_id).await?;
++
++        // `apply_dependent_requests` had queued what comes next, but not yet
++        // removed the dependent request for it.
++        for dependent in mem::take(&mut dependents) {
++            if requests
++                .iter()
++                .any(|request| *request.transaction_id == *dependent.own_transaction_id)
++            {
++                store
++                    .remove_dependent_queued_request(&self.room_id, &dependent.own_transaction_id)
++                    .await?;
++            } else {
++                dependents.push(dependent);
++            }
++        }
++
++        // `mark_as_sent` had given the dependent requests their parent key, but
++        // not yet removed the request itself.
++        let queued: Vec<_> =
++            requests.iter().map(|request| request.transaction_id.clone()).collect();
++        for request in mem::take(&mut requests) {
++            let its: Vec<_> = dependents
++                .iter()
++                .filter(|dependent: &&DependentQueuedRequest| {
++                    dependent.parent_transaction_id == request.transaction_id
++                })
++                .map(|dependent| dependent.parent_key.clone())
++                .collect();
++            let is_done = if its.is_empty() {
++                // From before this function existed: the upload was queued once
++                // more. Nothing waits for it, and its event went on without it.
++                match &request.kind {
++                    QueuedRequestKind::MediaUpload { related_to, .. } => {
++                        queued.contains(related_to)
++                            || matches!(request.error, Some(QueueWedgeError::MissingMediaContent))
++                    }
++                    _ => false,
++                }
++            } else {
++                its.iter().all(Option::is_some)
++            };
++            if is_done {
++                store.remove_send_queue_request(&self.room_id, &request.transaction_id).await?;
++                let event_id =
++                    its.into_iter().flatten().next().and_then(SentRequestKey::into_event_id);
++                if let Some(event_id) = event_id {
++                    new_updates.push(RoomSendQueueUpdate::SentEvent {
++                        transaction_id: request.transaction_id,
++                        event_id,
++                    });
++                }
++            } else {
++                requests.push(request);
++            }
++        }
++
++        // `abort_upload` had removed the upload, but not yet all that depends on
++        // it.
++        while let Some(pos) = dependents.iter().position(|dependent| {
++            let parent = &dependent.parent_transaction_id;
++            dependent.parent_key.is_none()
++                && !requests.iter().any(|request| request.transaction_id == *parent)
++                && !dependents.iter().any(|other| *other.own_transaction_id == **parent)
++        }) {
++            let orphan = dependents.remove(pos);
++            store
++                .remove_dependent_queued_request(&self.room_id, &orphan.own_transaction_id)
++                .await?;
++            if orphan.is_own_event() {
++                new_updates.push(RoomSendQueueUpdate::CancelledLocalEvent {
++                    transaction_id: orphan.own_transaction_id.clone().into(),
++                });
++            }
++            if let DependentQueuedRequestKind::FinishUpload {
++                file_upload, thumbnail_info, ..
++            } = &orphan.kind
++            {
++                let media_store = client.media_store().lock().await?;
++                let thumbnail = thumbnail_info.as_ref().map(|info| &info.txn);
++                for upload in iter::once(file_upload).chain(thumbnail) {
++                    media_store
++                        .remove_media_content_for_uri(&Media::make_local_uri(upload))
++                        .await?;
++                }
++            }
++        }
++
++        Ok(())
++    }
++
++    /// Removes an upload that can't be done because its content is gone, if
++    /// nothing waits for it. Returns whether it did.
++    async fn forget_finished_upload(&self, transaction_id: &TransactionId) -> bool {
++        let mut guard = self.store.lock().await;
++        let Ok(client) = guard.client() else { return false };
++        let store = client.state_store();
++
++        match store.load_dependent_queued_requests(&self.room_id).await {
++            Ok(dependents)
++                if !dependents
++                    .iter()
++                    .any(|dependent| dependent.parent_transaction_id == *transaction_id) => {}
++            _ => return false,
++        }
++
++        let removed = store
++            .remove_send_queue_request(&self.room_id, transaction_id)
++            .await
++            .unwrap_or_default();
++        if removed {
++            guard.being_sent.take();
++        }
++        removed
++    }
++
+     /// Cancel a sending command for an event that has been sent with
+     /// [`Self::push`] with the given transaction id.
+     ///
+diff --git a/crates/matrix-sdk/tests/integration/send_queue.rs b/crates/matrix-sdk/tests/integration/send_queue.rs
+index a5a018a..eb928a3 100644
+--- a/crates/matrix-sdk/tests/integration/send_queue.rs
++++ b/crates/matrix-sdk/tests/integration/send_queue.rs
+@@ -22,7 +22,13 @@ use matrix_sdk::{
+         mocks::{MatrixMock, MatrixMockServer, RoomMessagesResponseTemplate},
+     },
+ };
+-use matrix_sdk_base::media::store::MemoryMediaStore;
++use matrix_sdk_base::{
++    media::store::{MediaStore as _, MemoryMediaStore},
++    store::{
++        ChildTransactionId, DependentQueuedRequest, DependentQueuedRequestKind, QueueWedgeError,
++        QueuedRequest, QueuedRequestKind, SentMediaInfo, SentRequestKey, SerializableEventContent,
++    },
++};
+ use matrix_sdk_common::cross_process_lock::CrossProcessLockConfig;
+ use matrix_sdk_test::{
+     InvitedRoomBuilder, JoinedRoomBuilder, KnockedRoomBuilder, LeftRoomBuilder, TestRoom, User,
+@@ -31,7 +37,7 @@ use matrix_sdk_test::{
+ #[cfg(feature = "unstable-msc4274")]
+ use ruma::events::room::message::GalleryItemType;
+ use ruma::{
+-    EventId, MxcUri, OwnedEventId, OwnedTransactionId, TransactionId, UserId, event_id,
++    EventId, MxcUri, OwnedEventId, OwnedTransactionId, RoomId, TransactionId, UserId, event_id,
+     events::{
+         AnyMessageLikeEventContent, AnySyncMessageLikeEvent, AnySyncTimelineEvent, Mentions,
+         MessageLikeEventContent as _,
+@@ -5594,3 +5600,370 @@ async fn test_cant_edit_attachment_in_non_joined_room() {
+         Err(RoomSendQueueError::RoomNotJoined)
+     );
+ }
++
++/// What the process had noted when it ended, between two writes that belong
++/// together, and what the next one makes of it.
++struct Interrupted {
++    mock: MatrixMockServer,
++    store: Arc<MemoryStore>,
++    media_store: Arc<MemoryMediaStore>,
++}
++
++fn interrupted_room() -> &'static RoomId {
++    room_id!("!a:b.c")
++}
++
++impl Interrupted {
++    async fn client(&self) -> Client {
++        self.mock
++            .client_builder()
++            .on_builder(|builder| {
++                builder.store_config(
++                    StoreConfig::new(CrossProcessLockConfig::SingleProcess)
++                        .state_store(self.store.clone())
++                        .media_store(self.media_store.clone()),
++                )
++            })
++            .build()
++            .await
++    }
++
++    /// Queues what `queue` wants, sends nothing of it, and ends.
++    async fn after(queue: impl AsyncFnOnce(RoomSendQueue)) -> Self {
++        let this = Self {
++            mock: MatrixMockServer::new().await,
++            store: Arc::new(MemoryStore::new()),
++            media_store: Arc::new(MemoryMediaStore::new()),
++        };
++        let client = this.client().await;
++        let room = this.mock.sync_joined_room(&client, interrupted_room()).await;
++        this.mock.mock_authenticated_media_config().ok_default().mount().await;
++        client.send_queue().set_enabled(false).await;
++        queue(room.send_queue()).await;
++        sleep(Duration::from_millis(300)).await;
++        this.mock.verify_and_reset().await;
++        this
++    }
++
++    async fn requests(&self) -> Vec<QueuedRequest> {
++        self.store.load_send_queue_requests(interrupted_room()).await.unwrap()
++    }
++
++    async fn dependents(&self) -> Vec<DependentQueuedRequest> {
++        self.store.load_dependent_queued_requests(interrupted_room()).await.unwrap()
++    }
++
++    /// The first write of `mark_as_sent`, for the first in the queue.
++    async fn mark_dependents_as_ready(&self, key: SentRequestKey) -> OwnedTransactionId {
++        let transaction_id = self.requests().await[0].transaction_id.clone();
++        let marked = self
++            .store
++            .mark_dependent_queued_requests_as_ready(interrupted_room(), &transaction_id, key)
++            .await
++            .unwrap();
++        assert!(marked > 0);
++        transaction_id
++    }
++
++    async fn remove(&self, transaction_id: &TransactionId) {
++        assert!(
++            self.store.remove_send_queue_request(interrupted_room(), transaction_id).await.unwrap()
++        );
++    }
++
++    /// Starts again, without anything that uses the room. Gives the bodies of
++    /// the messages that were sent, and the number of uploads.
++    async fn restart(&self, uploads: &[&MxcUri]) -> (Vec<String>, usize) {
++        self.mock.mock_room_state_encryption().plain().mount().await;
++        self.mock.mock_authenticated_media_config().ok_default().mount().await;
++        for uri in uploads {
++            self.mock.mock_upload().ok(uri).mock_once().mount().await;
++        }
++        for event_id in [event_id!("$1"), event_id!("$2"), event_id!("$3")] {
++            self.mock.mock_room_send().ok(event_id).up_to_n_times(1).mount().await;
++        }
++
++        let client = self.client().await;
++        client.send_queue().respawn_tasks_for_rooms_with_unsent_requests().await;
++        sleep(Duration::from_secs(1)).await;
++
++        let received = self.mock.server().received_requests().await.unwrap();
++        let bodies = received
++            .iter()
++            .filter(|request| request.url.path().contains("/send/"))
++            .map(|request| {
++                let body: serde_json::Value = request.body_json().unwrap();
++                body["body"].as_str().unwrap().to_owned()
++            })
++            .collect();
++        let uploaded =
++            received.iter().filter(|request| request.url.path().ends_with("/upload")).count();
++        assert!(self.requests().await.is_empty(), "nothing is left");
++        assert!(self.dependents().await.is_empty(), "nothing is left");
++        (bodies, uploaded)
++    }
++}
++
++fn sent_media(uri: &MxcUri, thumbnail: Option<&MxcUri>) -> SentRequestKey {
++    SentRequestKey::Media(SentMediaInfo {
++        file: MediaSource::Plain(uri.to_owned()),
++        thumbnail: thumbnail.map(|uri| MediaSource::Plain(uri.to_owned())),
++        #[cfg(feature = "unstable-msc4274")]
++        accumulated: vec![],
++    })
++}
++
++async fn queue_picture_and_text(q: RoomSendQueue) {
++    queue_attachment_with_thumbnail(&q).await;
++    q.send(RoomMessageEventContent::text_plain("after it").into()).await.unwrap();
++}
++
++async fn queue_file_and_text(q: RoomSendQueue) {
++    queue_attachment_no_thumbnail(&q).await;
++    q.send(RoomMessageEventContent::text_plain("after it").into()).await.unwrap();
++}
++
++const FILENAME: &str = "surprise.jpeg.exe";
++
++#[async_test]
++async fn test_restart_when_an_upload_was_done_but_still_queued() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    interrupted.mark_dependents_as_ready(sent_media(mxc_uri!("mxc://sdk.rs/media"), None)).await;
++
++    let (sent, uploads) = interrupted.restart(&[]).await;
++    assert_eq!(sent, [FILENAME, "after it"]);
++    assert_eq!(uploads, 0);
++}
++
++#[async_test]
++async fn test_restart_when_only_a_finished_uploads_event_was_waiting() {
++    let interrupted = Interrupted::after(async |q: RoomSendQueue| {
++        queue_attachment_no_thumbnail(&q).await;
++    })
++    .await;
++    let upload = interrupted
++        .mark_dependents_as_ready(sent_media(mxc_uri!("mxc://sdk.rs/media"), None))
++        .await;
++    interrupted.remove(&upload).await;
++
++    let (sent, uploads) = interrupted.restart(&[]).await;
++    assert_eq!(sent, [FILENAME]);
++    assert_eq!(uploads, 0);
++}
++
++#[async_test]
++async fn test_restart_when_the_next_upload_was_queued_but_still_dependent() {
++    let interrupted = Interrupted::after(queue_picture_and_text).await;
++    let thumbnail = mxc_uri!("mxc://sdk.rs/thumbnail");
++    let upload = interrupted.mark_dependents_as_ready(sent_media(thumbnail, None)).await;
++    interrupted.remove(&upload).await;
++    // The first write of `apply_dependent_requests`.
++    let next = interrupted.dependents().await.remove(0);
++    assert_let!(
++        DependentQueuedRequestKind::UploadFileOrThumbnail {
++            content_type,
++            cache_key,
++            related_to,
++            ..
++        } = next.kind
++    );
++    interrupted
++        .store
++        .save_send_queue_request(
++            interrupted_room(),
++            next.own_transaction_id.into(),
++            next.created_at,
++            QueuedRequestKind::MediaUpload {
++                content_type,
++                cache_key,
++                thumbnail_source: Some(MediaSource::Plain(thumbnail.to_owned())),
++                related_to,
++                #[cfg(feature = "unstable-msc4274")]
++                accumulated: vec![],
++            },
++            10,
++        )
++        .await
++        .unwrap();
++
++    let (sent, uploads) = interrupted.restart(&[mxc_uri!("mxc://sdk.rs/media")]).await;
++    assert_eq!(sent, [FILENAME, "after it"]);
++    assert_eq!(uploads, 1);
++}
++
++#[async_test]
++async fn test_restart_when_an_upload_was_cancelled_but_its_event_still_waiting() {
++    for queue in [true, false] {
++        let interrupted = if queue {
++            Interrupted::after(queue_picture_and_text).await
++        } else {
++            Interrupted::after(queue_file_and_text).await
++        };
++        // The first write of `abort_upload`.
++        let upload = interrupted.requests().await[0].transaction_id.clone();
++        interrupted.remove(&upload).await;
++
++        let (sent, uploads) = interrupted.restart(&[]).await;
++        assert_eq!(sent, ["after it"]);
++        assert_eq!(uploads, 0);
++    }
++}
++
++#[async_test]
++async fn test_restart_tells_of_a_cancelled_upload() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let upload = interrupted.requests().await[0].transaction_id.clone();
++    let event = interrupted.dependents().await[0].own_transaction_id.clone();
++    interrupted.remove(&upload).await;
++
++    let client = interrupted.client().await;
++    let mut watch = client.send_queue().subscribe();
++    client.send_queue().respawn_tasks_for_rooms_with_unsent_requests().await;
++    let update = timeout(Duration::from_secs(1), watch.recv()).await.unwrap().unwrap();
++    assert_let!(RoomSendQueueUpdate::CancelledLocalEvent { transaction_id } = update.update);
++    assert_eq!(transaction_id, OwnedTransactionId::from(event));
++}
++
++#[async_test]
++async fn test_restart_frees_a_queue_that_a_finished_upload_blocks() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let upload = interrupted.requests().await[0].transaction_id.clone();
++    let event = interrupted.dependents().await[0].own_transaction_id.clone();
++    interrupted.store.remove_dependent_queued_request(interrupted_room(), &event).await.unwrap();
++    interrupted
++        .store
++        .update_send_queue_request_status(
++            interrupted_room(),
++            &upload,
++            Some(QueueWedgeError::MissingMediaContent),
++        )
++        .await
++        .unwrap();
++
++    let (sent, uploads) = interrupted.restart(&[]).await;
++    assert_eq!(sent, ["after it"]);
++    assert_eq!(uploads, 0);
++}
++
++#[async_test]
++async fn test_restart_removes_a_finished_upload_whose_event_is_queued() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let event = interrupted.dependents().await.remove(0);
++    let content = RoomMessageEventContent::text_plain("its event").into();
++    interrupted
++        .store
++        .remove_dependent_queued_request(interrupted_room(), &event.own_transaction_id)
++        .await
++        .unwrap();
++    interrupted
++        .store
++        .save_send_queue_request(
++            interrupted_room(),
++            event.own_transaction_id.into(),
++            event.created_at,
++            SerializableEventContent::new(&content).unwrap().into(),
++            10,
++        )
++        .await
++        .unwrap();
++
++    let (sent, uploads) = interrupted.restart(&[]).await;
++    assert_eq!(sent, ["its event", "after it"]);
++    assert_eq!(uploads, 0);
++}
++
++/// Queued twice by an earlier run, and what depends on it still waits.
++#[async_test]
++async fn test_restart_when_an_upload_is_queued_twice() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let upload = interrupted.requests().await.remove(0);
++    interrupted
++        .store
++        .save_send_queue_request(
++            interrupted_room(),
++            upload.transaction_id,
++            upload.created_at,
++            upload.kind,
++            upload.priority,
++        )
++        .await
++        .unwrap();
++
++    let (sent, uploads) = interrupted.restart(&[mxc_uri!("mxc://sdk.rs/media")]).await;
++    assert_eq!(sent, [FILENAME, "after it"]);
++    assert_eq!(uploads, 1);
++}
++
++#[async_test]
++async fn test_restart_when_a_finished_upload_is_all_there_is_of_it() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let upload = interrupted.requests().await.remove(0);
++    let event = interrupted.dependents().await[0].own_transaction_id.clone();
++    interrupted.store.remove_dependent_queued_request(interrupted_room(), &event).await.unwrap();
++    assert_let!(QueuedRequestKind::MediaUpload { cache_key, .. } = upload.kind);
++    interrupted.media_store.remove_media_content(&cache_key).await.unwrap();
++
++    let (sent, uploads) = interrupted.restart(&[]).await;
++    assert_eq!(sent, ["after it"]);
++    assert_eq!(uploads, 0);
++}
++
++#[async_test]
++async fn test_restart_tells_of_an_event_that_had_been_sent() {
++    let interrupted = Interrupted::after(async |q: RoomSendQueue| {
++        q.send(RoomMessageEventContent::text_plain("hello").into()).await.unwrap();
++    })
++    .await;
++    let request = interrupted.requests().await.remove(0);
++    interrupted
++        .store
++        .save_dependent_queued_request(
++            interrupted_room(),
++            &request.transaction_id,
++            ChildTransactionId::new(),
++            request.created_at,
++            DependentQueuedRequestKind::ReactEvent { key: "👍".to_owned() },
++        )
++        .await
++        .unwrap();
++    let (event, event_type) = request.as_event().unwrap().clone().into_raw();
++    let event_id = owned_event_id!("$sent");
++    interrupted
++        .mark_dependents_as_ready(SentRequestKey::Event {
++            event_id: event_id.clone(),
++            event,
++            event_type,
++        })
++        .await;
++
++    let client = interrupted.client().await;
++    let mut watch = client.send_queue().subscribe();
++    client.send_queue().respawn_tasks_for_rooms_with_unsent_requests().await;
++    let update = timeout(Duration::from_secs(1), watch.recv()).await.unwrap().unwrap();
++    assert_let!(RoomSendQueueUpdate::SentEvent { transaction_id, event_id: told } = update.update);
++    assert_eq!((transaction_id, told), (request.transaction_id, event_id));
++}
++
++#[async_test]
++async fn test_restart_forgets_the_content_of_a_cancelled_upload() {
++    let interrupted = Interrupted::after(queue_file_and_text).await;
++    let upload = interrupted.requests().await.remove(0);
++    assert_let!(QueuedRequestKind::MediaUpload { cache_key, .. } = upload.kind);
++    let content = async || interrupted.media_store.get_media_content(&cache_key).await.unwrap();
++    assert!(content().await.is_some());
++    interrupted.remove(&upload.transaction_id).await;
++
++    interrupted.restart(&[]).await;
++    assert!(content().await.is_none());
++}
++
++#[async_test]
++async fn test_restart_keeps_what_was_not_done() {
++    // One after the other, as if nothing had happened in between.
++    let interrupted = Interrupted::after(queue_picture_and_text).await;
++    let (sent, uploads) = interrupted
++        .restart(&[mxc_uri!("mxc://sdk.rs/thumbnail"), mxc_uri!("mxc://sdk.rs/media")])
++        .await;
++    assert_eq!(sent, [FILENAME, "after it"]);
++    assert_eq!(uploads, 2);
++}
