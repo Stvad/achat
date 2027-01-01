@@ -207,6 +207,17 @@ it('gives the engine a moment when it changes again after fast clicks', async ()
   expect([react.mock.calls.length, isThere()]).toEqual([1, true])
 })
 
+it('looks after it also after a click that wasn’t fast, if the list was so late that the engine was told twice', async () => {
+  const {own, react, isThere} = start({late: 400})
+  await own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(15_000)
+  void own.toggle(message, '👍')
+  await vi.advanceTimersByTimeAsync(500)
+  expect([isThere(), react.mock.calls.length], 'the second call hasn’t shown yet, and will bring it back').toEqual([false, 3])
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([isThere(), vi.getTimerCount()]).toEqual([false, 0])
+})
+
 it('lets go when the message is deleted', async () => {
   const {own, react, remove, shown} = start()
   await own.toggle(message, '👍')
@@ -358,7 +369,7 @@ it('keeps newer clicks when the first call fails after it was given up', async (
   expect(changed, 'it knows of the one before, and looks after this').toHaveBeenCalled()
 })
 
-it('leaves it to another device soon after clicks that weren’t fast', async () => {
+it('leaves it to another device soon after clicks that weren’t fast, if the engine was told once', async () => {
   const {own, react, elsewhere, isThere} = start()
   await own.toggle(message, '👍')
   await vi.advanceTimersByTimeAsync(25_000)

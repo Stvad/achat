@@ -319,6 +319,8 @@ it('holds up a notification only once if the storage is broken, and insists agai
   const look = () => worker.known()
   isBroken = true
   expect([await triesOf(look), await triesOf(look), await triesOf(look)]).toEqual([10, 1, 1])
+  now.mockReturnValue(5000)
+  expect(await triesOf(look), 'which doesn’t make the five seconds longer').toBe(1)
   now.mockReturnValue(6000)
   expect([await triesOf(look), await triesOf(look)], 'five seconds later').toEqual([10, 1])
   isBroken = false
