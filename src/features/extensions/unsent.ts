@@ -16,6 +16,9 @@ interface Written {
   source: string
   from?: {original?: string}
 }
+/** The same code twice would take twice the room. */
+const once = (value: Written) => (value.from?.original === value.source ? {...value, from: {...value.from, original: undefined}, isOriginal: true} : value)
+const asWritten = ({isOriginal, ...value}: Written & {isOriginal?: boolean}): Written => (isOriginal ? {...value, from: {...value.from, original: value.source}} : value)
 const isLong = ({source, from}: Written) => source.length + (from?.original?.length ?? 0) > MOST_IN_NOTE
 /** Not the id of a conversation, or the list would say “Draft” there. */
 const placeOf = (place: string) => `the code for ${place}`
@@ -40,7 +43,7 @@ export const createUnsentCode = (drafts: Drafts) => {
     for (let done: Written | null = null; done !== long.value;) {
       done = long.value
       const id = drafts.files.newId()
-      const isKept = await drafts.files.keep(FILES, placeOf(place), id, done)
+      const isKept = await drafts.files.keep(FILES, placeOf(place), id, once(done))
       if (written.get(place) !== long) return drop(place, id)
       if (isKept) { // only now, or nothing would be there if achat closes in between
         const before = noteOf(place)?.long
@@ -64,7 +67,8 @@ export const createUnsentCode = (drafts: Drafts) => {
       const note = noteOf(place)
       all.filter(({id}) => id !== note?.long).forEach(({id}) => drop(place, id))
       if (note?.long === undefined) return note
-      const found = all.find(({id}) => id === note.long)?.pieces[0] as Written | undefined
+      const kept = all.find(({id}) => id === note.long)?.pieces[0] as Written | undefined
+      const found = kept && asWritten(kept)
       if (found && !written.has(place)) written.set(place, {value: found, isKept: true, isWriting: false})
       return written.get(place)?.value
     },

@@ -1,7 +1,7 @@
 import {CODE_TYPE, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionInFile, Message} from './api'
-import {createCodeFiles, parseCodeFile, type CodeFile} from './codeFiles'
+import {createCodeFiles, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {eventIdOf, fields, mayBeEncrypted, type ChatCore} from './core'
 import {fieldsOf, type Raw} from './raw'
 import {fileIn, fileOf} from './shared'
@@ -31,28 +31,32 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
     const brought = sender === message.senderId && itsFile !== null && itsFile === shown ? read(fields(content)) : null
     return brought && {...brought, trustIssue: trustIssueIn(core, message.roomId, found)}
   }
+  const keyOf = ({roomId, eventId, content}: Message) => JSON.stringify([roomId, eventId, (content as {source?: unknown}).source])
+  const unclear = () => new Error('achat can’t tell any more what this message brings, so it doesn’t show it.')
   return {
     in: message => {
       const {eventId, kind, attachment} = message
       if (kind !== 'm.file' || eventId === null || (attachment?.mime !== CODE_TYPE && !attachment?.filename.endsWith('.js'))) return Promise.resolve(null)
-      const looking = known.get(eventId) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash})
-      known.set(eventId, looking)
-      looking.catch(() => known.delete(eventId))
+      const looking = known.get(keyOf(message)) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash, size: found.file.size})
+      known.set(keyOf(message), looking)
+      looking.catch(() => known.delete(keyOf(message)))
       return looking
     },
-    load: async message => {
+    load: async (message, following) => {
       const found = await look(message)
-      if (!found) throw new Error('achat can’t tell any more what this message brings, so it doesn’t show it.')
-      const source = await files.load(found.file)
-      // The button had this name on it.
+      if (!found) throw unclear()
+      // By this name and hash the button was made.
+      const said = await known.get(keyOf(message))
+      if (said && (said.name !== found.name || said.hash !== found.file.hash)) throw unclear()
+      const source = await files.load(found.file, following)
       if (readClaims(source).name !== found.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
       return {source, trustIssue: found.trustIssue}
     },
-    send: async (roomId, {source, words}, isCalledOff = () => false) => {
+    send: async (roomId, {source, words}, following = {}) => {
       const {name} = readClaims(source)
       if (name === null) throw new Error('This extension has no name.')
-      const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId))
-      if (isCalledOff()) return
+      const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId), following)
+      goOut(following)
       await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: {
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
       }})

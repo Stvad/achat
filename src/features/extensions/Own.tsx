@@ -6,13 +6,13 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
-import {checkReadable} from '../../../shared/codeFile'
+import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, Named, NO_CODE, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, Heading, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -21,6 +21,7 @@ import {Changes} from './Changes'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed} from './useCodes'
 import {AllThatCame} from './Taking'
+import {Progress, useTransfer} from './transfer'
 import {unsentCode, useUnsentCode} from './unsent'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
@@ -58,7 +59,8 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
   const {own} = useExtensions()
   const [offering, setOffering] = useState(false)
   const [sending, setSending] = useState(false)
-  const {busy, error, attempt} = useAttempt()
+  const {busy, error, failure, attempt} = useAttempt()
+  const large = failure?.thrown instanceof Larger ? failure.thrown.size : null
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
   const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRunOther(id)})
@@ -67,9 +69,10 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
   const alsoIn = useStill(own.ofRooms.alsoIn(id))
   const isOn = !OFF.includes(state.kind)
   const code = shown?.hash === hash ? shown.source : null
-  const show = () => attempt(async () => {
-    const source = await own.code(hash)
-    if (source === null) throw new Error(NO_CODE)
+  const transfer = useTransfer()
+  /** It may not be on this device, such as a large one that nobody has looked at here. */
+  const show = (most = LARGE) => attempt(async () => {
+    const source = await own.code(hash) ?? await transfer.follow(following => own.get(extension, {...following, most}))
     setShown({hash, source})
   })
   // It can only be turned on once it's been seen.
@@ -85,7 +88,8 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
       <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} />}
-      {error && <p className="error" role="alert">{error}</p>}
+      <Progress transfer={transfer} />
+      {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Get it</button>}</p>}
       <div className="choices">
         <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all devices</button>}
@@ -110,10 +114,17 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   const [found, setCodes] = useState<ReadonlyMap<string, string> | null>(null)
   const codes = useStill(found)
   /** Why the others couldn't be had. */
-  const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map())
-  const look = () => attempt(async () => {
-    const [read, failed] = [new Map<string, string>(codes), new Map<string, string>()]
-    await Promise.all(list.items.filter(({id}) => !read.has(id)).map(extension => own.codeAsked(extension).then(source => read.set(extension.id, source), (why: Error) => failed.set(extension.id, why.message))))
+  const [failures, setFailures] = useState<ReadonlyMap<string, Error>>(new Map())
+  const transfer = useTransfer()
+  const [getting, setGetting] = useState<string | null>(null)
+  /** Of a large one that they haven't asked for, only the size. */
+  const look = (wanted?: string, sizeOfWanted = LARGE) => attempt(async () => {
+    const [read, failed] = [new Map<string, string>(codes), new Map<string, Error>()]
+    for (const extension of list.items.filter(({id}) => !read.has(id))) {
+      setGetting(extension.id)
+      await transfer.follow(following => own.codeAsked(extension, {...following, most: extension.id === wanted ? sizeOfWanted : LARGE}))
+        .then(source => read.set(extension.id, source), (why: Error) => failed.set(extension.id, why))
+    }
     setFailures(failed)
     setCodes(read)
   })
@@ -132,7 +143,10 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
           <Whose from={from} isAdded />
           {!isOn && <p>{WORDS.off}</p>}
           {isOn && whose && <p><b>New versions run without asking you, and before you’ve seen them,</b> if they’re by <Theirs text={whose.join(', ')} />.</p>}
-          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? 'Loading its code…' : <>{failures.get(id)} It stays off here until you’ve seen it. <button className="chip" onClick={() => void look()}>Try again</button></>}</p>}
+          {codes?.has(id) ? <Code source={codes.get(id)!} /> : <p className="quiet">{busy ? <>Loading its code…{getting === id && <Progress transfer={transfer} />}</> : <>{failures.get(id)?.message} It stays off here until you’ve seen it. <button className="chip" onClick={() => {
+            const why = failures.get(id)
+            void (why instanceof Larger ? look(id, why.size) : look())
+          }}>{failures.get(id) instanceof Larger ? 'Get it' : 'Try again'}</button></>}</p>}
         </section>
       ))}
       <Danger />
@@ -224,7 +238,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const here = known.find(({id}) => id === unsent.here)?.id ?? null
   const look = () => attempt(async () => {
     if (!name) throw new Error(NO_NAME)
-    checkReadable(source)
+    checkSize(source)
     setLooking(true)
   })
   /** One of a conversation that they'd have besides, as it is by now, which can be a newer version. */
@@ -298,6 +312,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {isFromAnother && <p className="error"><b>This new version is from somebody else.</b> {had.from ? <>The one you have is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'The one you have isn’t from a message of theirs, as far as achat knows.'}</p>}
         <Danger />
         {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
+        <Progress transfer={offering.transfer} />
         <div className="answers">
           {isSent ? <button className="secondary" disabled={isBusy} onClick={cancel}>Cancel</button> : <button className="secondary" disabled={isBusy} onClick={() => setLooking(false)}>Back</button>}
           {forWhom === 'all' ? <OfferButton offering={offering} label={updating && offering.there?.before ? 'Update' : undefined} onSent={() => onDone(null)} />

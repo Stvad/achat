@@ -1,18 +1,61 @@
-import {memo, useEffect, useRef, type ReactNode} from 'react'
+import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type Ref} from 'react'
 import type {ExtensionState} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
-import {countLines, inStretches, seen} from './code'
+import {everyCharacterOf} from '@/chat/hash'
+import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
+import {useNearView} from '../useNearView'
+import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, MOST_DRAWN, MOST_MARKS, seen, type Stretch} from './code'
 
 /** Something written by whoever wrote the extension. Never in achat's own words, which it could imitate. */
-export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i}>{part.unseen}</mark>))
+export const Theirs = ({text}: {text: string}) => seen(text).map((part, i) => (typeof part === 'string' ? part : <mark key={i} data-is={part.is}>{part.name}{part.endsLine && '\n'}</mark>))
 const MOST_OF_ERROR = 300
+/** In characters. With more, a text box takes too long for each letter. */
+const MOST_TO_TYPE = 1_000_000
 
-export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => (
-  <figure>
-    <figcaption>{title}, {countLines(source)} lines</figcaption>
-    <pre>{inStretches(source).map((stretch, i) => <span key={i} className="stretch"><Theirs text={stretch} /></span>)}</pre>
-  </figure>
-))
+const Box = ({stretch: {text, rows, goesOn, blank}, box, children}: {stretch: Stretch; box?: Ref<HTMLSpanElement>; children: ReactNode}) => (
+  <span ref={box} className="stretch" data-goes-on={goesOn || undefined} style={{containIntrinsicBlockSize: `auto ${rows}lh`}}>{blank ? <mark data-is={text}>{blank}</mark> : children}</span>
+)
+/** Its characters that can't be seen are marked once it comes near the screen. Until then they're on the page as they are, like everything else. It stays so
+ *  afterwards, or what somebody has selected would be lost. */
+const MarkedLater = ({stretch}: {stretch: Stretch}) => {
+  const [box, isNear] = useNearView<HTMLSpanElement>()
+  return <Box stretch={stretch} box={box}>{isNear ? <Theirs text={stretch.text} /> : stretch.text}</Box>
+}
+/** Each stretch is a box, and browsers put a line end between two boxes. In the middle of a line that would be other code. Marks are copied as what they stand for. */
+const copyAsItIs = (event: ClipboardEvent<HTMLPreElement>) => {
+  const chosen = getSelection()
+  const range = chosen?.rangeCount === 1 ? chosen.getRangeAt(0) : null
+  if (!range || !event.currentTarget.contains(range.commonAncestorContainer)) return
+  const copied = range.cloneContents()
+  copied.querySelectorAll<HTMLElement>('mark[data-is]').forEach(mark => { mark.textContent = mark.dataset.is! })
+  event.clipboardData.setData('text/plain', copied.textContent)
+  event.preventDefault()
+}
+
+/** For what the browser draws only once it's near the screen. */
+export const LaterOnly = () => <span className="unseen">. A screen reader reads only what’s in sight there, so scroll on for the rest</span>
+
+/** All of it is on the page, for searching and copying, too. Of very long code, the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
+ *  buttons below it stay in reach. */
+export const Code = memo(({source, title = 'All of its code'}: {source: string; title?: string}) => {
+  const {unseen, lines, size, isOnPage, rows, boxes} = useMemo(() => {
+    const unseen = countUnseen(source)
+    return {unseen, lines: countLines(source), size: sizeOf(source), ...inBoxes(unseen > MOST_MARKS ? inMarkedStretches(source) : inStretches(source))}
+  }, [source])
+  return (
+    <figure>
+      <figcaption>{title}, {lines.toLocaleString('en')} lines{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      {boxes.map((stretches, nth) => (
+        <Fragment key={nth}>
+          {boxes.length > 1 && <p className="quiet">Part {nth + 1} of {boxes.length}</p>}
+          <pre onCopy={copyAsItIs} className={[!isOnPage && 'in-box', rows > MOST_DRAWN && 'drawn-later'].filter(Boolean).join(' ') || undefined} tabIndex={isOnPage ? undefined : 0}>
+            {stretches.map((stretch, i) => (unseen > MOST_MARKS ? <MarkedLater key={i} stretch={stretch} /> : <Box key={i} stretch={stretch}>{unseen ? <Theirs text={stretch.text} /> : stretch.text}</Box>))}
+          </pre>
+        </Fragment>
+      ))}
+    </figure>
+  )
+})
 
 export const WORDS = {
   new: 'Off, until you turn it on.',
@@ -67,9 +110,56 @@ export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p classNam
 
 export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
 export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
-export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => (
-  <label>Its code<textarea rows={6} value={source} onChange={e => onChange(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
-)
+export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => {
+  const [problem, setProblem] = useState('')
+  /** A file can take a while to be there. It's for nothing once somebody has gone on without it. */
+  const reading = useRef<object | null>(null)
+  useEffect(() => () => { reading.current = null }, [])
+  const mayReplace = () => !source.trim() || confirm('Put something else in the place of the code that’s here?')
+  const change = (next: string) => {
+    reading.current = null
+    setProblem('')
+    onChange(next)
+  }
+  const isLong = source.length > MOST_TO_TYPE
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const [pasted, {value, selectionStart, selectionEnd}] = [event.clipboardData.getData('text/plain'), event.currentTarget] // its `value` counts line ends as it does
+    if (pasted.length <= MOST_TO_TYPE) return
+    event.preventDefault()
+    change(value.slice(0, selectionStart) + pasted + value.slice(selectionEnd))
+  }
+  const read = async (file: File) => {
+    const now = reading.current = {}
+    const isCurrent = () => reading.current === now
+    try {
+      checkSize(file)
+    } catch (why) {
+      return setProblem((why as Error).message)
+    }
+    try {
+      const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
+      if (isCurrent() && mayReplace()) change(code)
+    } catch {
+      if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
+    }
+  }
+  return (
+    <>
+      {isLong ? <Code source={source} title="Its code" />
+        : <label>Its code<textarea rows={6} value={source} onPaste={paste} onChange={event => change(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>}
+      {isLong && <p className="quiet">That’s too long for changing it here. Change it in an editor, and take the file.</p>}
+      <div className="choices">
+        <label className="chip">Take it from a file<input type="file" accept=".js,.mjs,text/javascript" onChange={event => {
+          const [file] = event.target.files ?? []
+          event.target.value = '' // or the same one couldn't be taken again after a change
+          if (file) void read(file)
+        }} /></label>
+        {isLong && <button className="chip" onClick={() => { if (mayReplace()) change('') }}>Begin anew</button>}
+      </div>
+      {problem && <p className="error" role="alert">{problem}</p>}
+    </>
+  )
+}
 
 /** About code that's written and not added yet. */
 export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>

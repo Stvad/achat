@@ -32,7 +32,7 @@ const [LOOK_EVERY_MS, MOST_LOOKS] = [10_000, 12]
  *  file, too. Only what's so small that it nearly always gets through waits no longer than usual, or a dead connection would hold it up. */
 const [LARGE, MOST_LOOKS_AFTER_LARGE] = [500_000, 60]
 /** WebKit says it thousands of times for one file. */
-const TELL_EVERY_MS = 100
+export const TELL_EVERY_MS = 100
 const HAS_NO_BODY = new Set([204, 205, 304])
 
 const IS_UPLOAD = /\/media\/.*upload/

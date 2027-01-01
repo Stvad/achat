@@ -23,7 +23,7 @@ const isSafeStart = () => new URLSearchParams(location.search).has('safe')
  */
 export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: {runtime: FacetRuntime; userId: string; safe?: boolean; load?: Load}) => {
   let disposed = false
-  const runner = createRunner(runtime, load, (key, roomId) => own.answers.as(key, roomId))
+  const runner = createRunner(runtime, load, (key, roomId) => own.answers.as(key, roomId), key => own.stop([key]))
   const stuck = takeStuck() // first, because what starts now makes a note of its own
   const own = createOwn({userId, runner, safe, isOver: () => disposed})
   own.stop(stuck)
