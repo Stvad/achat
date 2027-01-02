@@ -36,7 +36,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
   await painter.close()
 
   const makeRoom = async name => {
-    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], initial_state: [encryption], power_level_content_override: {users: {[bob.getUserId()]: 100, [alice.getUserId()]: 100}}})
+    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], initial_state: [encryption], power_level_content_override: {users: {[alice.getUserId()]: 100}}})
     await alice.joinRoom(id)
     return id
   }
