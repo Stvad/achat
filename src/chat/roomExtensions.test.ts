@@ -70,6 +70,7 @@ it('reads what a room carries once it’s open, and follows what others change',
   expect(eventsRaw, 'nobody opened this room').not.toHaveBeenCalled()
   expect(events()).toEqual([])
   extensions.open(ROOM)
+  expect(extensions.isSettled(ROOM), 'nobody has answered').toBe(false)
   await settle()
   const list = extensions.list(ROOM)
   expect(list).toEqual([code, {...code, id: 'b', eventId: '$2'}])

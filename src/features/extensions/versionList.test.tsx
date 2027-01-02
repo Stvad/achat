@@ -489,6 +489,7 @@ describe('below the message of a version', () => {
     await act(() => vi.advanceTimersByTimeAsync(2000))
     expect(page.textContent).toContain('This chat uses another version.')
     await act(() => vi.advanceTimersByTimeAsync(60_000))
+    list = [...list] // so that it's drawn again
     await tell()
     expect(page.textContent, 'it doesn’t go and come back once the message is older').toContain('This chat uses another version.')
   })
