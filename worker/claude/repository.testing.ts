@@ -36,6 +36,9 @@ export const createRepository = () => {
     return {filename, status: {A: 'added', D: 'removed'}[letter] ?? 'modified', patch: patch.slice(patch.indexOf('\n@@') + 1)}
   })
 
+  /** What GitHub's page of a pull request shows: it compares with a commit that both have. */
+  const pageOf = (from: string, to: string) => between(git(['merge-base', from, to]), to)
+
   git(['init', '-q', '--bare'])
   const start = commit({}, [])
   const refs = new Map([[MAIN, start]])
@@ -62,10 +65,11 @@ export const createRepository = () => {
   }
   const github = connectGitHub({everyday: () => Promise.resolve('a'), forWorkflows: () => Promise.resolve(null)}, 'https://github.example')
   return {
-    start, commit, between,
+    start, commit, mergeInto, between, pageOf,
     main: () => refs.get(MAIN)!,
-    /** The commits that main has since then. */
-    since: (then: string) => linesOf(git(['rev-list', `${then}..${refs.get(MAIN)}`])),
+    read: (sha: string, path: string) => git(['show', `${sha}:${path}`]),
+    /** The commits that `sha`, or main, has since then. */
+    since: (then: string, sha = refs.get(MAIN)) => linesOf(git(['rev-list', `${then}..${sha}`])),
     /** What they say. */
     wordsSince: (then: string) => git(['log', '--format=%B', `${then}..${refs.get(MAIN)}`]),
     fetch: (url: string, {method = 'GET', body}: RequestInit = {}) => Promise.resolve(answer(url.replace(/^.*\/repos\/[^/]+\/[^/]+\//, ''), method, body ? JSON.parse(String(body)) as Record<string, string> : {})),
