@@ -177,6 +177,18 @@ describe('once a conversation tells of a change', () => {
     expect(extensions.isSettled(ROOM)).toBe(true)
   })
 
+  it('isn’t settled by an answer that one’s own change came after', async () => {
+    const {extensions, gap, answer, events} = await opened()
+    gap()
+    const removing = extensions.remove(ROOM, 'a')
+    await vi.advanceTimersByTimeAsync(0)
+    await answer(0, pointer('a', '$3'), pointer('b', '$2'))
+    expect([events(), extensions.isSettled(ROOM)]).toEqual([['$2'], false])
+    await answer(1, pointer('b', '$2'))
+    await removing
+    expect([events(), extensions.isSettled(ROOM)]).toEqual([['$2'], true])
+  })
+
   it('says at once that one is gone after all which seemed to have another version, and has nothing of a room that this person left', async () => {
     const {extensions, conversationTells, changed, leave} = await opened()
     conversationTells('a', '$3')

@@ -108,7 +108,7 @@ const nothingYet = (): Carried => ({
   list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, doubted: -1, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
 })
 
-const isSettled = ({answered, settled, doubted}: Carried) => answered > 0 && settled > doubted
+const isSettled = ({answered, settled, doubted, told}: Carried) => answered > 0 && settled > doubted && !told.size
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
   const {engine, changed, rooms, onDispose} = core
