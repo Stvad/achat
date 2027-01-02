@@ -4,6 +4,7 @@ import {standIn} from '@/chat/chat.testing'
 import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {readClaims} from '../../../shared/extension'
 import {textLinksFacet} from '../extensionPoints'
 import {createExtensions} from './running'
 
@@ -51,7 +52,7 @@ export const createAccount = () => {
     need()
     const source = inRoom.get(eventId)
     if (source === undefined) throw new Error('not there')
-    return {source, name: source, hash: await hashOf(source), version: `version ${eventId}`, size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
+    return {source, name: readClaims(source).name ?? source, hash: await hashOf(source), version: `version ${eventId}`, size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
   }
   const chat = standIn({
     subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),

@@ -1,8 +1,10 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {RoomExtension} from '@/chat/api'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
 import {insteadIdOf} from './agree'
 import {createAccount} from './own.testing'
+import {createExtensions} from './running'
 
 // A yes to one version, for all places where the person has one with its name.
 
@@ -451,4 +453,273 @@ it('may go on replying with what the person allowed for this code, whichever one
   await put(page, FIRST)
   const as = (roomId: string) => page.own.answers.as(page.own.keyOf('mine'), roomId)
   expect([as(ROOM), as(OTHER)]).toEqual(['Poll', null])
+})
+
+describe('a no that somebody says meanwhile', () => {
+  const INSTEAD = insteadIdOf({roomId: ROOM, id: 'x'})
+  /** The tablet says it without having heard of the yes on the phone, which opens first again. */
+  const without = async (say: (page: Page) => unknown) => {
+    const {device: phone} = await inBoth()
+    const tablet = account.createDevice()
+    await follow(await tablet.open())
+    await enter(await phone.open(), ROOM, OTHER)
+    account.server.online = false
+    const there = await tablet.open()
+    await enter(there, ROOM, OTHER)
+    await say(there)
+    account.close()
+    account.server.online = true
+    await put(await phone.open(), SECOND, ['!c:x'])
+    const pages = []
+    for (const device of [tablet, phone, tablet]) {
+      const page = await device.open()
+      await enter(page, ROOM, OTHER)
+      pages.push([page.runs(ROOM), page.runs(OTHER), page.runs('!c:x')])
+    }
+    return {phone, pages}
+  }
+
+  it.each([
+    ['in one chat', (page: Page) => page.extensions.turnOff(ROOM, inRoom(ROOM)), [SECOND]],
+    ['to all of them', (page: Page) => page.own.removeAll('poll'), []],
+  ])('counts for what takes the place of a chat’s, too: %s', async (_, say, inOther) => {
+    const {phone, pages} = await without(say)
+    expect(pages).toEqual([1, 2, 3].map(() => [[], inOther, [SECOND]]))
+    const page = await phone.open()
+    await page.own.turnOn(page.own.list().find(({id}) => id === INSTEAD)!)
+    await settle()
+    expect(page.runs(ROOM), 'until somebody who knows of it says yes').toEqual([SECOND])
+  })
+  it('ends nothing if they turned it on again there', async () => {
+    const {pages} = await without(async page => {
+      page.extensions.turnOff(ROOM, inRoom(ROOM))
+      await yes(page, ROOM, FIRST)
+    })
+    expect(pages.at(-1)).toEqual([[SECOND], [SECOND], [SECOND]])
+  })
+  it('isn’t a no to theirs if it’s only about the chat’s one, which they saw was off', async () => {
+    const {device: phone, page} = await inBoth()
+    await put(page, SECOND, ['!c:x'])
+    page.extensions.turnOff(ROOM, inRoom(ROOM))
+    await settle()
+    const tablet = await account.createDevice().open()
+    await follow(tablet)
+    await enter(tablet, ROOM)
+    const again = await phone.open()
+    await enter(again, ROOM)
+    expect([tablet.runs(ROOM), again.runs(ROOM)]).toEqual([[SECOND], [SECOND]])
+  })
+
+  /** They say yes, and then no before the server has answered what the chats have. */
+  const saysNoMeanwhile = async (say: () => unknown, no: () => void) => {
+    const answer = Promise.withResolvers<void>()
+    const {look} = account.chat.roomExtensions
+    const asked = vi.spyOn(account.chat.roomExtensions, 'look').mockImplementation(async (...about) => answer.promise.then(() => look(...about)))
+    const done = expect(say()).rejects.toThrow('changed while you were looking')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+    no()
+    answer.resolve()
+    await done
+  }
+  it.each([
+    ['off', (page: Page) => page.own.turnOff('mine')],
+    ['removed', (page: Page) => page.own.remove('mine')],
+  ])('holds while a new version of theirs waits for what the chats have: %s', async (_, no) => {
+    const {page} = await inBoth()
+    await put(page, FIRST, ['!c:x'])
+    await saysNoMeanwhile(() => page.own.put(own(THIRD, ['!c:x']), 'mine'), () => no(page))
+    expect(page.runs('!c:x')).toEqual([])
+  })
+  it.each([
+    ['an off', (page: Page) => page.extensions.turnOff(ROOM, inRoom(ROOM, 2)), []],
+    ['“Keep mine”', (page: Page) => page.own.ofRooms.keep(ROOM, inRoom(ROOM, 2)), [FIRST]],
+  ])('holds while a yes in a chat waits: %s', async (_, no, then) => {
+    const {page} = await inBoth()
+    post(ROOM, THIRD, 2)
+    await enter(page, ROOM)
+    await saysNoMeanwhile(() => page.extensions.turnOn(ROOM, inRoom(ROOM, 2), THIRD), () => no(page))
+    expect([page.runs(ROOM), page.runs(OTHER)]).toEqual([then, [FIRST]])
+  })
+  it('holds while going back from a version that came by itself waits', async () => {
+    const {page} = await inBoth()
+    page.extensions.turnOff(OTHER, inRoom(OTHER))
+    await page.own.ofRooms.taking.allow(ROOM, inRoom(ROOM), {source: FIRST, version: `version ${inRoom(ROOM).eventId}`, people: ['@bob:x']})
+    post(ROOM, SECOND, 2)
+    await enter(page, ROOM)
+    await put(page, SECOND, ['!c:x'])
+    const [news] = page.own.ofRooms.taking.news()
+    post(OTHER, SECOND, 2)
+    await enter(page, OTHER)
+    await yes(page, OTHER, SECOND, 2)
+    await saysNoMeanwhile(() => page.own.ofRooms.taking.goBack(ROOM, news, news.came), () => page.extensions.turnOff(ROOM, inRoom(ROOM, 2)))
+    expect(page.runs(ROOM)).toEqual([])
+  })
+})
+
+describe('what other devices hear while the file of one of theirs is on its way', () => {
+  const LONG = `${FIRST}${' '.repeat(50_000)}`
+  const uploading = async () => {
+    post(ROOM, LONG)
+    const phone = account.createDevice()
+    const page = await phone.open()
+    await enter(page, ROOM)
+    await yes(page, ROOM, LONG)
+    await page.own.ofRooms.taking.allow(ROOM, inRoom(ROOM), {source: LONG, version: `version ${inRoom(ROOM).eventId}`, people: ['@bob:x']})
+    const tablet = account.createDevice()
+    await follow(await tablet.open())
+    const again = await phone.open()
+    await enter(again, ROOM)
+    vi.spyOn(account.chat.ownExtensions, 'save').mockReturnValue(new Promise(() => {}))
+    return {page: again, tablet}
+  }
+  const told = () => account.server.lists.at(-1)!.items
+  it.each([[LONG, 'the same'], [`${SECOND}${' '.repeat(50_000)}`, 'another']])('is that new versions have to ask again (%#)', async source => {
+    const {page, tablet} = await uploading()
+    await page.own.put(own(source, ['!c:x']), 'mine')
+    await vi.waitFor(() => expect(told()[0].asks).toBeDefined())
+    post(ROOM, THIRD, 2)
+    const there = await tablet.open()
+    await enter(there, ROOM)
+    expect([there.runs(ROOM), tablet.ran.has(THIRD), told().length]).toEqual([[LONG], false, 1])
+  })
+  it('isn’t which version they have by now, but that the next one asks', async () => {
+    const {page, tablet} = await uploading()
+    const next = `${SECOND}${' '.repeat(50_000)}`
+    post(ROOM, next, 2)
+    account.server.about.set(inRoom(ROOM, 2).eventId, {trustIssue: {level: 'warning', text: 'Nobody knows who'}}) // so it doesn't come by itself
+    await enter(page, ROOM)
+    await page.own.put(own(next, ['!c:x']), 'mine')
+    await vi.waitFor(() => expect(told()[0].asks).toBeDefined())
+    account.server.about.delete(inRoom(ROOM, 2).eventId)
+    account.server.about.set(inRoom(ROOM, 2).eventId, {after: `version ${inRoom(ROOM).eventId}`, afterId: inRoom(ROOM).eventId})
+    const there = await tablet.open()
+    await enter(there, ROOM)
+    expect([page.own.whole()[0].hash === told()[0].hash, tablet.ran.has(next), told().length]).toEqual([false, false, 1])
+  })
+  it('is that they keep the version that they have', async () => {
+    const {page, tablet} = await uploading()
+    await page.own.put(own(LONG, ['!c:x']), 'mine')
+    post(ROOM, THIRD, 2)
+    page.extensions.follow(ROOM, [inRoom(ROOM, 2)])
+    page.own.ofRooms.keep(ROOM, inRoom(ROOM, 2))
+    await vi.waitFor(() => expect(told()[0].kept).toBe(inRoom(ROOM, 2).eventId))
+    const there = await tablet.open()
+    await enter(there, ROOM)
+    expect([there.runs(ROOM), kind(there, ROOM, 2)]).toEqual([[LONG], 'kept'])
+  })
+})
+
+describe('one from before names were kept', () => {
+  /** A device that has neither its name nor its code. */
+  const nameless = async () => {
+    const {device} = await inBoth()
+    account.close()
+    for (const item of account.server.lists.at(-1)!.items as unknown as {name: string}[]) item.name = ''
+    const page = await account.createDevice().open()
+    await follow(page)
+    return {device, page}
+  }
+  it('gets the yes, too, in chats that this device never opened', async () => {
+    const {page} = await nameless()
+    expect(page.own.placesOf('Poll')).toEqual([])
+    await put(page, SECOND, ['!c:x'])
+    await enter(page, ROOM, OTHER)
+    expect([page.runs(ROOM), page.runs(OTHER)]).toEqual([[SECOND], [SECOND]])
+  })
+  it('gets a yes to one that’s there already', async () => {
+    const {page} = await nameless()
+    const look = vi.spyOn(account.chat.roomExtensions, 'look').mockRejectedValue(new Error('not now'))
+    await put(page, SECOND, ['!c:x'])
+    look.mockRestore()
+    const isSaid = page.own.setRooms('mine', ['!c:x', '!d:x'])
+    page.own.turnOff('mine')
+    await expect(isSaid, 'unless it’s off by then').rejects.toThrow('changed while you were looking')
+    await page.own.turnOn(page.own.list()[0])
+    await settle()
+    await enter(page, ROOM, OTHER)
+    expect([page.runs(ROOM), page.runs(OTHER)]).toEqual([[SECOND], [SECOND]])
+  })
+  it('isn’t called what a message with other code says', async () => {
+    const {page} = await nameless()
+    for (const roomId of [ROOM, OTHER]) account.server.inRoom.set(inRoom(roomId).eventId, `${FIRST} // the server has other code by now`)
+    await put(page, SECOND, ['!c:x'])
+    expect(page.own.placesOf('Poll').map(({id}) => id)).toEqual(['mine'])
+  })
+  it('can be gone back to', async () => {
+    const {device} = await inBoth()
+    account.close()
+    const place = 'achat.extension own @me:x'
+    const stored = JSON.parse(device.stored.get(place)!) as {extensions: {name: string}[]}
+    stored.extensions.forEach(each => { each.name = '' })
+    device.stored.set(place, JSON.stringify(stored))
+    for (const item of account.server.lists.at(-1)!.items as unknown as {name: string}[]) item.name = ''
+    const page = await device.open()
+    await enter(page, ROOM)
+    await put(page, SECOND, ['!c:x'])
+    await page.own.goBack(insteadIdOf({roomId: ROOM, id: 'x'}))
+    await settle()
+    expect([page.runs(ROOM), page.runs('!c:x')]).toEqual([[FIRST], [FIRST]])
+  })
+})
+
+it.each([['one', 'two'], ['two', 'one']])('runs once in a chat that two of theirs with the same code have in common: %s first', async (first, second) => {
+  const page = await account.createDevice().open()
+  await put(page, FIRST, [ROOM, OTHER], first)
+  await put(page, FIRST, [OTHER, '!c:x'], second)
+  const [{hash}] = page.own.list()
+  page.own.answers.allow(second, OTHER, {hash, name: 'Poll', isOpen: false})
+  const {layers} = page.extensions
+  const from = () => [ROOM, OTHER, '!c:x'].map(roomId => layers.read(textLinksFacet, roomId).flatMap(layers.broughtBy))
+  expect(from()).toEqual([first, first, second].map(id => [page.own.keyOf(id)]))
+  expect(page.own.answers.as(page.own.keyOf(first), OTHER), 'whichever one it is').toBe('Poll')
+  page.own.turnOff(first)
+  await settle()
+  expect(from()).toEqual([[], [page.own.keyOf(second)], [page.own.keyOf(second)]])
+})
+
+it('doesn’t run beside theirs once one comes back to its chat', async () => {
+  const {device} = await inBoth()
+  const page = await device.open()
+  account.server.carried.set(OTHER, [])
+  await put(page, FIRST, ['!c:x'])
+  await put(page, SECOND, ['!c:x'])
+  await page.own.setRooms('mine', null)
+  await settle()
+  post(OTHER, FIRST)
+  await enter(page, OTHER)
+  expect(page.runs(OTHER)).toEqual([SECOND])
+})
+
+it('leaves one alone that took the place of a chat’s, and has another name by now', async () => {
+  const {page} = await inBoth()
+  await put(page, SECOND, ['!c:x'])
+  const INSTEAD = {roomId: ROOM, id: 'x'}
+  const renamed = '/** @name Survey */'
+  await page.own.put({name: 'Survey', source: renamed, rooms: [ROOM]}, insteadIdOf(INSTEAD))
+  await yes(page, ROOM, FIRST)
+  await put(page, THIRD, ['!c:x'])
+  expect([page.runs(ROOM), page.own.list().flatMap(({id, rooms}) => (rooms?.includes(ROOM) ? [id] : []))]).toEqual([[THIRD, renamed].sort(), [insteadIdOf(INSTEAD), insteadIdOf(INSTEAD, 2)]])
+})
+
+it('waits for no storage that hangs', async () => {
+  const {device} = await inBoth()
+  account.close()
+  const place = 'achat.extension own @me:x'
+  const stored = JSON.parse(device.stored.get(place)!) as {known?: unknown}
+  delete stored.known
+  device.stored.set(place, JSON.stringify(stored))
+  vi.stubGlobal('caches', {open: async () => ({put: async () => {}, delete: async () => true, match: () => new Promise(() => {})})})
+  const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+  const disconnect = extensions.connect(account.chat)
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  const done = extensions.own.put(own(SECOND), 'mine')
+  let isDone = false
+  void done.then(() => { isDone = true })
+  while (!isDone) {
+    await new Promise(resolve => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(500)
+  }
+  expect(extensions.own.list().map(({id}) => id)).toEqual(['mine'])
+  disconnect()
+  extensions.dispose()
 })
