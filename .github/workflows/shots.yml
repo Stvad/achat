@@ -1,0 +1,37 @@
+name: Shots
+on:
+  push:
+    branches: [claude/extension-who-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [who]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: claude/extension-${{ matrix.of }}
+          fetch-depth: 0
+      - run: git checkout "$GITHUB_SHA" -- scripts/browser/extension-who-shots.scenario.mjs
+      - uses: ./.github/actions/setup
+        with:
+          browser: chromium
+      - run: pnpm build
+      - run: mkdir -p out && node scripts/browser-test.mjs chromium --only extension-who-shots --shots out 2>&1 | tee out/log.txt
+      - if: always()
+        env:
+          OF: ${{ matrix.of }}
+        run: |
+          mv out /tmp/out
+          git config user.name shots && git config user.email shots@localhost
+          for i in 1 2 3 4 5; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git checkout -qf FETCH_HEAD && rm -rf "shots/$OF" && mkdir -p shots && cp -r /tmp/out "shots/$OF"
+            git add -f shots && git commit -qm "Shots from $OF" -- shots && git push -q origin "HEAD:refs/heads/$GITHUB_REF_NAME" && break
+            sleep $((i * 3))
+          done
