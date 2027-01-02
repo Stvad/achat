@@ -13,4 +13,4 @@
 /* A picture is no row. */
 .sheet .add-here > .yours .extension-pictures li > button { width: auto; margin: 0; padding: 0; }
 .add-here .for-whom-here { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .2rem; }
-.add-here > .send-extension { padding-top: 0; }
+.add-here > .send-extension { padding: 0 1.25rem 1rem; }
