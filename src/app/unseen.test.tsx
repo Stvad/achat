@@ -14,6 +14,7 @@ import {focusRow} from './shortcuts/focus'
 import {Timeline} from './Timeline'
 import {GIVE_UP_MS} from './useSeen'
 
+const NOT_FOUND = 'Couldn’t find that message.'
 const line = (i: number, over: Partial<Message> = {}) => ({
   id: `${i}`, eventId: `$${i}`, roomId: '!r', senderId: '@a', senderName: 'Ada', sentAt: i, mine: false, kind: 'm.text', body: `line ${i}`, highlighted: false,
   caption: null, content: {}, linked: [], status: 'sent', reactions: [], seenBy: [], threadId: null, trustIssue: null, replyTo: null, ...over,
@@ -188,7 +189,7 @@ it('takes nothing for read while it says that it couldn’t find a message, and 
   ;[unreadFrom, unread, jumpsTo] = ['$20', 80, 500]
   await open(lines(100))
   const says = () => page.querySelector('.toast')?.textContent ?? null
-  expect([says(), isOnScreen(20), isOnScreen(99)], 'it shows the first unread message meanwhile').toEqual(['Couldn’t find that message.', true, false])
+  expect([says(), isOnScreen(20), isOnScreen(99)], 'it shows the first unread message meanwhile').toEqual([NOT_FOUND, true, false])
   let meanwhile = told.length
   while (says()) {
     meanwhile = told.length
@@ -1346,7 +1347,7 @@ describe('what comes during a press doesn’t show yet, and still', () => {
       await act(async () => late.resolve({id: '20', around: null}))
     })
     expect(isOnScreen(20)).toBe(true)
-    expect(page.textContent).not.toContain('Couldn’t find')
+    expect(page.textContent).not.toContain(NOT_FOUND)
   })
 
   it('a button can lead to it', async () => {

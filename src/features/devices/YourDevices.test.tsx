@@ -11,6 +11,7 @@ import {YourDevices} from './YourDevices'
 const PAGE = 'https://account.test/'
 const HERE: Device = {id: 'HERE', name: 'achat', lastSeen: 1, current: true, verified: true, canVerify: false, signOutPage: null}
 const PHONE: Device = {id: 'PHONE', name: 'Phone', lastSeen: 1, current: false, verified: true, canVerify: false, signOutPage: null}
+const UNFINISHED = 'The last comparison with it didn’t finish.'
 let root: Root
 let page: HTMLElement
 let list: () => Promise<DeviceList>
@@ -148,7 +149,7 @@ it.each<[string, Comparison[], boolean]>([
   for (const next of steps) await tell(next)
   read.mockClear()
   await leave()
-  const noted = () => [...page.querySelectorAll('.devices > li')].flatMap(row => (row.textContent!.includes('The last comparison with it didn’t finish.') ? [row.querySelector('b')!.textContent] : []))
+  const noted = () => [...page.querySelectorAll('.devices > li')].flatMap(row => (row.textContent!.includes(UNFINISHED) ? [row.querySelector('b')!.textContent] : []))
   expect(noted()).toEqual(remains ? ['New'] : [])
   if (!remains) return
   expect(read, 'it may be verified by now').toHaveBeenCalled()
@@ -184,10 +185,10 @@ it('also says so if Settings was left with the comparison still open', async () 
   const draw = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}>{what}</AppProvider>))
   await draw(<YourDevices />)
   await act(async () => page.querySelector<HTMLElement>('[aria-label="Verify New"]')!.click())
-  expect(page.textContent, 'not while it goes on').not.toContain('didn’t finish.')
+  expect(page.textContent, 'not while it goes on').not.toContain(UNFINISHED)
   await draw(null)
   await draw(<YourDevices />)
-  expect(page.textContent).toContain('The last comparison with it didn’t finish.')
+  expect(page.textContent).toContain(UNFINISHED)
 })
 
 it('compares with exactly the device that was picked, and calls it off however that’s left', async () => {

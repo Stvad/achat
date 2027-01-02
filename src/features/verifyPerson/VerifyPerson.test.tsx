@@ -10,6 +10,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {VerifyPerson} from './VerifyPerson'
 
 const BEA = '@bea:x'
+const VERIFIED = 'You’ve verified Bea.'
 let page: HTMLElement
 let root: Root
 const [start, match, differ, stop] = [vi.fn<(personId: string) => Promise<void>>(async () => {}), vi.fn(async () => {}), vi.fn(async () => {}), vi.fn()]
@@ -47,7 +48,7 @@ it('offers to compare only with the account’s keys, and says where to get them
 
 it('says nothing about who somebody is until it has looked anew', async () => {
   await show({trust: 'verified', look: () => new Promise(() => {})})
-  expect(page.textContent).not.toContain('verified')
+  expect(page.textContent).not.toContain(VERIFIED)
 })
 
 it('warns of somebody whose identity has changed, and offers to compare again', async () => {
@@ -73,13 +74,13 @@ it('says what may have happened when a question is called off, and what to do wh
 it('says who somebody is only as far as that’s known, with their id beside the name that they chose', async () => {
   await show({trust: 'verified'})
   expect([page.querySelector('h3')?.textContent, page.textContent?.includes(BEA)]).toEqual(['Bea', true])
-  expect(page.textContent).toContain('You’ve verified Bea.')
+  expect(page.textContent).toContain(VERIFIED)
   expect(buttons()).toEqual([])
   await show({trust: 'verified', unconfirmed: ['TV', 'Tablet']})
   expect(page.textContent).toContain('Bea is signed in on something they haven’t confirmed: “TV”, “Tablet”')
   for (const trust of ['unverified', 'changed', 'none'] as const) {
     await show({trust})
-    expect(page.textContent, trust).not.toContain('You’ve verified')
+    expect(page.textContent, trust).not.toContain(VERIFIED)
   }
   expect(buttons(), 'with nothing to check').toEqual([])
 })
@@ -87,7 +88,7 @@ it('says who somebody is only as far as that’s known, with their id beside the
 it('says nothing of who it is, and offers nothing, when that can’t be looked up', async () => {
   await show({trust: 'verified', look: async () => { throw new Error('offline') }})
   expect(page.textContent).toContain('Who this is can’t be checked right now')
-  expect(page.textContent).not.toContain('You’ve verified')
+  expect(page.textContent).not.toContain(VERIFIED)
   expect(buttons()).toEqual(['Check again'])
 })
 

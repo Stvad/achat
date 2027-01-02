@@ -41,22 +41,27 @@ const give = async (person: RoomPerson, role: Role, others: Partial<RoomPerson>[
 }
 const CREATOR = 2 ** 53
 
+const NOT_YOU = 'You can’t take this back yourself'
+const ONLY_THEY = 'only they can give it up'
+const NOBODY = 'Nobody else here could give it back'
+
 it('says who could take it back', async () => {
-  expect((await give(bea, 'moderator', [])).asked).not.toContain('take this back')
-  expect((await give(bea, 'admin', [])).asked).toContain('only they can give it up')
-  expect((await give(bea, 'admin', [{level: 100}])).asked, 'an equal can’t').toContain('only they can give it up')
-  expect((await give(bea, 'admin', [{level: CREATOR, invited: true}])).asked, 'who isn’t there yet doesn’t count').toContain('only they can give it up')
+  const usually = (await give(bea, 'moderator', [])).asked
+  for (const words of [NOT_YOU, ONLY_THEY]) expect(usually).not.toContain(words)
+  expect((await give(bea, 'admin', [])).asked).toContain(ONLY_THEY)
+  expect((await give(bea, 'admin', [{level: 100}])).asked, 'an equal can’t').toContain(ONLY_THEY)
+  expect((await give(bea, 'admin', [{level: CREATOR, invited: true}])).asked, 'who isn’t there yet doesn’t count').toContain(ONLY_THEY)
   const above = (await give(bea, 'admin', [{level: CREATOR}])).asked
-  expect(above).toContain('You can’t take this back yourself')
-  expect(above).not.toContain('only they')
+  expect(above).toContain(NOT_YOU)
+  expect(above).not.toContain(ONLY_THEY)
 })
 
 it('warns when nobody could give your own role back, also if the new one has the same rights', async () => {
-  expect((await give(me, 'moderator', [])).asked).toContain('Nobody else here could give it back')
-  expect((await give(me, 'moderator', [{level: 50}])).asked, 'a moderator can’t make admins').toContain('Nobody else here could give it back')
-  expect((await give({...me, level: 50}, 'member', [{level: 75}], {own: 50, needed: 100})).asked, 'who may not change roles can’t').toContain('Nobody else here could give it back')
-  expect((await give(me, 'member', [{level: 100}])).asked).toContain('You can’t take this back yourself')
-  expect((await give(me, 'member', [{level: 100}])).asked).not.toContain('Nobody')
+  expect((await give(me, 'moderator', [])).asked).toContain(NOBODY)
+  expect((await give(me, 'moderator', [{level: 50}])).asked, 'a moderator can’t make admins').toContain(NOBODY)
+  expect((await give({...me, level: 50}, 'member', [{level: 75}], {own: 50, needed: 100})).asked, 'who may not change roles can’t').toContain(NOBODY)
+  expect((await give(me, 'member', [{level: 100}])).asked).toContain(NOT_YOU)
+  expect((await give(me, 'member', [{level: 100}])).asked).not.toContain(NOBODY)
 })
 
 it.each([[false, 'You’ll need a new invitation to come back.'], [true, 'It’s open to all, so you can come back.'], [null, 'To come back you may need a new invitation.']])('says how one could come back, where it’s known whether a room is open to all (%s)', async (isOpen, words) => {

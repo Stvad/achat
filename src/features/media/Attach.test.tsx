@@ -198,8 +198,12 @@ it('says nothing about checking, and can’t be cancelled, once the file goes ou
 it('says at once that a file is too large, and nothing about keeping it', async () => {
   const {chat} = await open({refused: 'a.mp4 is too large.'})
   expect([...page.querySelectorAll('[role=alert]')].map(({textContent}) => textContent)).toEqual(['a.mp4 is too large.'])
-  await act(async () => void stagingOf(chat).add('!r', [Object.defineProperty(new File(['x'], 'b.mp4'), 'size', {value: 200_000_000})]))
-  expect(page.textContent).not.toContain('kept on this device')
+  const addLarge = (to: typeof chat) => act(async () => void stagingOf(to).add('!r', [Object.defineProperty(new File(['x'], 'b.mp4'), 'size', {value: 200_000_000})]))
+  const unkept = 'too large to be kept on this device'
+  await addLarge(chat)
+  expect(page.textContent).not.toContain(unkept)
+  await addLarge((await open()).chat)
+  expect(page.textContent, 'if the server takes it').toContain(unkept)
 })
 
 it('says beside the caption that it isn’t kept on a full device, for as long as that’s so', async () => {

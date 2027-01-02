@@ -14,6 +14,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {pinsFeature} from '.'
 
 const ROOM = '!r:x'
+const UNPIN = 'Unpin'
 const runtime = resolveFacetRuntimeSync(pinsFeature)
 const [{Component: Line}] = runtime.read(roomLinesFacet)
 const [{Component: Panel}] = runtime.read(panelsFacet)
@@ -135,7 +136,7 @@ it('lists all of them, and lets only who may unpin, also what’s gone', async (
   const clock = startTapping()
   list = [quote('$b'), quote('$a', gone)]
   await show('panel')
-  expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual(['Beawords of $bUnpin', 'This message isn’t availableUnpin'])
+  expect([...page.querySelectorAll('li')].map(({textContent}) => textContent)).toEqual([`Beawords of $b${UNPIN}`, `This message isn’t available${UNPIN}`])
   const button = page.querySelectorAll('li .chip')[1]
   await clock.tap(button)
   expect(unpin, 'too soon after they came').not.toHaveBeenCalled()
@@ -144,7 +145,7 @@ it('lists all of them, and lets only who may unpin, also what’s gone', async (
   expect(unpin).toHaveBeenCalledWith({roomId: ROOM, eventId: '$a'})
   mayChange = false
   await show('panel')
-  expect(page.textContent).not.toContain('Unpin')
+  expect(page.textContent).not.toContain(UNPIN)
 })
 
 it('drops a tap right after words came that moved the buttons, and says why unpinning failed', async () => {

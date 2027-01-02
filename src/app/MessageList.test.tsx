@@ -7,6 +7,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {groupingFeature} from '@/features/grouping'
 import {happeningsFeature} from '@/features/happenings'
 import {mediaFeature} from '@/features/media'
+import {formatTime} from './dates'
 import {AppProvider} from './context'
 import {messageExtrasFacet, messageRenderersFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
@@ -193,6 +194,6 @@ it('says in place of the time that a message isn’t sent yet, as when it’s he
   }
   expect(await said('waiting')).toContain('Not sent yet. Trying again…')
   expect(await said('sending')).toContain('Sending…')
-  expect(await said('sent')).not.toMatch(/sen[dt]/i)
+  expect(await said('sent')).toBe(formatTime(1))
   await act(async () => root.unmount())
 })
