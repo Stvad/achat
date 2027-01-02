@@ -1942,6 +1942,21 @@ describe('new versions in a conversation that needn’t ask', () => {
       }
     })
 
+    it('keeps that “Keep mine” also if the other device says meanwhile that they’ve looked at it', async () => {
+      const {phone, tablet} = await waiting()
+      await enter(await phone.open(), 3)
+      account.close()
+      told(await tablet.open())
+      await settle()
+      account.server.online = false
+      const page = await phone.open()
+      await enter(page, 3)
+      const [, pressed] = [account.server.online = true, use(page), await account.tell()]
+      await pressed
+      await settle()
+      expect(page.own.ofRooms.state(ROOM, version(3))).toEqual({kind: 'kept', theirs: {kind: 'on', problems: []}})
+    })
+
     it('doesn’t take the place of what they decide about it while they press', async () => {
       const {phone} = await waiting()
       const page = await phone.open()
