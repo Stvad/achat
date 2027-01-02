@@ -22,6 +22,7 @@ const quiet = (): ChatApi => ({
   rooms: none,
   room: none,
   messages: none,
+  oneMessage: none,
   happenings: none,
   sendText: none,
   media: none,

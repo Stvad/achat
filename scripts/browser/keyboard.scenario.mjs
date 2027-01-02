@@ -352,7 +352,7 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await mine.getByRole('button', {name: 'Add an extension'}).click()
   await mine.getByRole('textbox', {name: 'Code'}).fill(OWN)
   await press(mine.getByRole('button', {name: 'Next'}))
-  await press(mine.getByRole('button', {name: 'Turn on'}))
+  await press(mine.getByRole('button', {name: 'Add', exact: true}))
   await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
   await keyboard.press(`${mod}+1`)
   await isIn('Anchor')

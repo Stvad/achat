@@ -43,7 +43,8 @@ const useSameCode = (id: string | undefined, here: {roomId: string; extension: R
     isOther: id !== undefined && itsId !== null && itsId !== id,
   }
 }
-/** For comparing with somebody else, beside the code. achat itself compares all of it. `here` is where that code is from. */
+/** For comparing with somebody else, beside the code. achat itself compares all of it. `here` is where that code is from. Without that it's the person's own, and the page says
+ *  already in which chats they have it. */
 export const CodeId = ({source, here}: {source: string; here?: {roomId: string; extension: RoomExtension}}) => {
   const id = useCodeIdOf(source)
   const {nameOf} = useRoomNames()
@@ -53,7 +54,7 @@ export const CodeId = ({source, here}: {source: string; here?: {roomId: string; 
     <div className="code-id quiet">
       <p>Code ID <code>{id === undefined ? '…' : isAll ? allOf(id) : shortOf(id)}</code> <button className="chip" disabled={id === undefined} aria-expanded={isAll} onClick={() => setAll(!isAll)}>{isAll ? 'Show less' : 'Show all'}</button></p>
       <p>If somebody else’s is different, their code is different.</p>
-      {rooms.length > 0 && <p>The same code as in <Theirs text={rooms.map(nameOf).join(', ')} />.</p>}
+      {here && rooms.length > 0 && <p>The same code as in <Theirs text={rooms.map(nameOf).join(', ')} />.</p>}
       {isOther && <p>Different code from yours.</p>}
     </div>
   )
@@ -219,18 +220,11 @@ export const Versions = ({roomId, extension}: {roomId: string; extension: RoomEx
 
 /** A new version is sent first, and only then the chat is told that it has it. So what has just been sent isn't called another one right away. */
 const [JUST_SENT_MS, UNTIL_TOLD_MS] = [60_000, 5000]
-/** Under the message of a version that isn't the chat's any more. Never that the other one is newer: nobody has looked at how they follow each other. */
-export const AnotherNow = ({message}: {message: Message}) => {
-  const {roomExtensions} = useWholeChat()
+/** Under the message of a version of `id` that isn't the chat's any more. Never that the other one is newer: nobody has looked at how they follow each other. */
+export const AnotherNow = ({message, id}: {message: Message; id: string}) => {
   const {own} = useExtensions()
-  const {kind, roomId, eventId, body, sentAt} = message
-  const [id, setId] = useState<string | null>(null)
-  useEffect(() => {
-    let left = false
-    roomExtensions.putBy({kind, roomId, eventId, body}).then(found => left || setId(found), error => console.warn('Which extension a message is about isn’t known', error))
-    return () => { left = true }
-  }, [roomExtensions, kind, roomId, eventId, body])
-  const now = useChatData(chat => (id === null ? undefined : chat.roomExtensions.list(roomId).find(each => each.id === id)), [roomId, id])
+  const {roomId, eventId, sentAt} = message
+  const now = useChatData(chat => chat.roomExtensions.list(roomId).find(each => each.id === id), [roomId, id])
   const isAnother = useLasting(now !== undefined && now.eventId !== eventId, Date.now() - sentAt < JUST_SENT_MS ? UNTIL_TOLD_MS : 0)
   if (!now || !isAnother) return null
   const state = own.ofRooms.state(roomId, now)

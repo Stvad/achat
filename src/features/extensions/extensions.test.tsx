@@ -255,7 +255,8 @@ it('makes one of a chat the person’s own, too, and runs it once there', async 
   expect(page.textContent).toContain('Sent byAnn@ann:x')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
   expect(page.textContent).toContain('So far, achat gave “Links” only this chat. Now it gets all your chats.')
-  await press('Turn on')
+  expect(page.textContent).not.toContain('You don’t have this yet')
+  await press('Add')
   expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: null, from: {id: '@ann:x', isSure: false}}])
   expect([extensions.own.ofRooms.on().length, extensions.own.ofRooms.worksAs(ROOM, one('b', '$1'))]).toEqual([1, extensions.own.list()[0].id])
   await showPanel()
@@ -303,7 +304,7 @@ it('takes the place of what’s on there by then, also of another version, and o
   await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
   await goToOwn()
   expect(page.textContent).toContain('This updates yours, wherever you have it.')
-  await press('Turn on')
+  await press('Add')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({id}) => id)]).toEqual(['off', ['c']])
   await showPanel()
   expect(page.textContent).toContain('This is another version. You’re still using yours.')
@@ -337,8 +338,8 @@ it('turns nothing off once there’s other code in its place', async () => {
   await type(code('Weather', '\nforecast()'))
   await press('Next')
   expect(page.textContent).not.toContain('This updates yours')
-  expect(page.textContent).not.toContain('Sent by')
-  await press('Turn on')
+  expect(page.querySelector('.to-read')!.textContent).not.toContain('Sent by')
+  await press('Add')
   expect(extensions.own.ofRooms.on()).toHaveLength(1)
 })
 
@@ -381,7 +382,7 @@ it('isn’t an update when one of a chat becomes their own for everywhere, also 
   await press('Use it everywhere')
   await goToOwn()
   expect(page.textContent).toContain('So far, achat gave “Links” only this chat. Now it gets all your chats.')
-  await press('Update')
+  await press('Add')
   expect(extensions.own.list()).toMatchObject([{id: 'mine', rooms: null}])
 })
 
@@ -762,7 +763,8 @@ describe('a new version in a conversation', () => {
   })
 
   const write = async (source: string) => {
-    await press('New version')
+    await press('Edit the code')
+    expect([page.querySelector('textarea')!.value, button('Next')!.disabled], 'it begins with what’s there, and sends nothing that the chat has').toEqual([expect.stringContaining('@name Links'), true])
     await act(async () => {
       const field = page.querySelector('textarea')!
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, source)
@@ -1188,7 +1190,7 @@ describe('offering for everyone', () => {
     expect(box()!.checked).toBe(true)
   })
   it('comes, like the button for removing one for everyone, once achat knows what this person may do, and stays when that can’t be read for a moment', async () => {
-    const shown = () => [box() !== null, button('Remove for everyone') !== undefined]
+    const shown = () => [box() !== null, button('Remove for everyone here') !== undefined]
     await openAgain()
     expect(shown()).toEqual([false, false])
     everyone = {isOn: false, mayDecide: true}
@@ -1361,16 +1363,16 @@ describe('what leads to extensions, and what the pages say while there’s somet
 
   it('says who added it, and removes it for everyone only for who may, and once they say so', async () => {
     says('Shared by Ann.')
-    expect(button('Remove for everyone')).toBeUndefined()
+    expect(button('Remove for everyone here')).toBeUndefined()
     const remove = vi.fn(async () => {})
     Object.assign(chat.roomExtensions, {remove})
     mayChange = true
     await act(async () => root.render(null))
     await showPanel()
-    await press('Remove for everyone')
+    await press('Remove for everyone here')
     expect(await answer('Cancel')).toMatch(/^Remove .* for everyone in this chat\?\nIt stops for everyone who uses it from here\. People who also have it for themselves keep theirs\.$/)
     expect(remove).not.toHaveBeenCalled()
-    await press('Remove for everyone')
+    await press('Remove for everyone here')
     await answer('Remove')
     expect(remove).toHaveBeenCalledExactlyOnceWith(ROOM, 'b')
   })

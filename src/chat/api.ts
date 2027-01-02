@@ -660,6 +660,9 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
+  /** One message given the server's id, also in a thread, or one that isn't loaded: as on the screen if it's there, or else the server is asked. It doesn't change any
+   *  more, and has nothing of what others did to it. Rejects if it isn't there (src/chat/oneMessage.ts). */
+  oneMessage(roomId: string, eventId: string): Promise<Message>
   /** Who came and went, and the like, among what `messages` has loaded (src/chat/happenings.ts). Nothing in a thread. */
   happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */

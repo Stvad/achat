@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import {messageExtrasFacet, panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
+import {screenHref, useRoute} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {ExtensionAbout, ExtensionPicture, Message} from '@/chat/api'
@@ -18,7 +19,13 @@ import {findPictures} from './usePictures'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component
-const Page = runtime.read(screensFacet)[0].Component
+const screens = runtime.read(screensFacet)
+/** Whichever page the address leads to. */
+const Page = () => {
+  const {screen, argument} = useRoute()
+  const found = screens.find(({id}) => id === screen)
+  return found ? <found.Component key={argument} argument={argument} /> : null
+}
 const Panel = runtime.read(panelsFacet)[0].Component
 const CODE = '/** @name Quiet */\nexport default () => []\n// End\n'
 const NEWER = CODE.replace('[]', '[0]')
@@ -42,8 +49,8 @@ const until = (isSo: () => void) => vi.waitFor(async () => {
 })
 const button = (name: string) => [...page.querySelectorAll('button')].find(one => (one.getAttribute('aria-label') ?? one.textContent) === name)!
 const press = async (name: string) => {
-  passTime(SECOND_TAP_MS)
   await until(() => expect(button(name)?.disabled, name).toBe(false))
+  passTime(SECOND_TAP_MS)
   await act(async () => button(name).click())
   await settle()
 }
@@ -60,7 +67,7 @@ const codeOf = async (eventId: string) => {
   return {source, name: readClaims(source).name, hash: await hashOf(source), size: 9, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, version: eventId, after: null, afterId: null, isAsWritten: true, ...about}
 }
 const chat = standIn({
-  rooms: () => [room], room: () => room, sendText, ownExtensions: {list: () => null}, people: {inRoom: async () => []},
+  rooms: () => [room], room: () => room, oneMessage: async () => onScreen, sendText, ownExtensions: {list: () => null}, people: {inRoom: async () => []},
   identities: {of: () => ({trust: 'verified', unconfirmed: []}), look: async () => ({trust: 'verified', unconfirmed: []})},
   roomExtensions: {list: () => LIST, current: async () => [], mayChange: async () => true, forEveryone: async () => ({isOn: false, mayDecide: false}), put, load: (_, {eventId}) => codeOf(eventId), look: (_, {eventId}) => codeOf(eventId)},
   extensionPictures: {in: async () => inMessage, load, send, copy: async (pictures, roomId) => pictures.filter(({hash}) => !lost.includes(hash)).map(picture => ({...picture, url: `mxc://copy/${roomId.slice(1, 2)}`, file: undefined}))},
@@ -71,12 +78,21 @@ const draw = async (what: React.ReactNode) => {
   await settle()
 }
 const message = (code = CODE, over: Partial<Message> = {}) => ({id: code, eventId: `$${code}`, roomId: ROOM, kind: 'm.text', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body: `\`\`\`\n${code}\`\`\``, ...over}) as Message
+/** The last one that was drawn. */
+let onScreen: Message
 const shown = () => [...page.querySelectorAll<HTMLElement>('.extension-pictures')]
 const drawn = () => [...page.querySelectorAll('.extension-pictures img')].map(img => img.getAttribute('alt'))
-const addFrom = async (code: string, label: string) => {
-  await draw(<InMessage message={message(code)} />)
-  await press(label)
-  await draw(<Page argument={null} />)
+/** From the button under its message on. */
+const addFrom = async (code: string) => {
+  onScreen = message(code)
+  await draw(<InMessage message={onScreen} />)
+  await act(async () => { location.hash = page.querySelector('.extension-version a')!.getAttribute('href')! })
+  await draw(<Page />)
+  await until(() => expect(button('Edit the code')).toBeDefined())
+}
+const showOwn = async () => {
+  await act(async () => { location.hash = screenHref('extensions') })
+  await unfold()
 }
 
 beforeEach(async () => {
@@ -112,29 +128,33 @@ afterEach(async () => {
 describe('pictures from the author', () => {
   it('are on the message’s card, on the page for adding it, and with the one that somebody has then', async () => {
     await draw(<InMessage message={message()} />)
-    expect([shown()[0].dataset.small, drawn()]).toEqual(['true', ['Seeds in a row', 'Picture 2 of 2 from the author']])
-    await addFrom(CODE, 'Look at this extension')
+    expect([shown()[0].dataset.small, drawn()], 'the first one').toEqual(['true', ['Seeds in a row']])
+    await addFrom(CODE)
     expect(shown()).toHaveLength(1)
     expect(shown()[0].textContent).toBe('Pictures from the authorSeeds in a row')
-    await press('Turn on')
-    await until(() => expect(page.textContent).toContain('Turn off'))
+    await press('Add')
+    await until(() => expect(extensions.own.list()).toHaveLength(1))
+    await showOwn()
     expect(await extensions.own.pictures(extensions.own.list()[0])).toEqual(inMessage)
     expect(drawn()).toEqual(['Seeds in a row', 'Picture 2 of 2 from the author'])
   })
 
   it('stay with a version that has none, which says so before and after it’s added', async () => {
-    await addFrom(CODE, 'Look at this extension')
-    await press('Turn on')
+    await addFrom(CODE)
+    await press('Add')
     inMessage = []
-    await addFrom(NEWER, 'Update “Quiet”')
+    await addFrom(NEWER)
     await until(() => expect(shown()[0]?.textContent).toBe('Pictures from the author From an earlier versionSeeds in a row'))
+    const [{hash}] = extensions.own.list()
     await press('Update')
-    await until(() => expect(page.textContent).toContain('Turn off'))
+    await until(() => expect(extensions.own.list()[0].hash).not.toBe(hash))
+    await showOwn()
+    await until(() => expect(shown()).toHaveLength(1))
     expect(shown()[0].textContent).toContain('From an earlier version')
   })
 
   it('are of an earlier version once somebody has changed the code themselves', async () => {
-    await addFrom(CODE, 'Look at this extension')
+    await addFrom(CODE)
     await press('Edit the code')
     await act(async () => {
       const field = page.querySelector('textarea')!
@@ -142,8 +162,9 @@ describe('pictures from the author', () => {
       field.dispatchEvent(new Event('input', {bubbles: true}))
     })
     await press('Next')
+    await until(() => expect(shown()).toHaveLength(1))
     expect(shown()[0].textContent).toContain('From an earlier version')
-    await press('Turn on')
+    await press('Add')
     await until(() => expect(extensions.own.list()).toHaveLength(1))
     expect((await extensions.own.pictures(extensions.own.list()[0])).map(({isEarlier}) => isEarlier)).toEqual([true, true])
   })
@@ -151,9 +172,9 @@ describe('pictures from the author', () => {
   it('open large with a tap, and one that’s lost says so in its place, without keeping anything else away', async () => {
     lost = [inMessage[1].hash]
     HTMLDialogElement.prototype.showModal = function () { this.open = true }
-    await addFrom(CODE, 'Look at this extension')
+    await addFrom(CODE)
     await until(() => expect(shown()[0].textContent).toContain('This picture couldn’t be loaded.'))
-    expect([drawn(), button('Turn on').disabled]).toEqual([['Seeds in a row'], false])
+    expect([drawn(), button('Add').disabled]).toEqual([['Seeds in a row'], false])
     await press('Seeds in a row')
     expect(page.querySelector('dialog img')!.getAttribute('src')).toBe('blob:x')
   })
@@ -163,28 +184,15 @@ describe('pictures from the author', () => {
     isNear = false
     await draw(<InMessage message={message()} />)
     expect(asked).not.toHaveBeenCalled()
-    await press('Look at this extension') // that asks
-    await draw(<Page argument={null} />)
+    await addFrom(CODE) // that asks
     expect(shown()).toHaveLength(1)
     expect(load).not.toHaveBeenCalled()
   })
 
-  it('don’t take anybody back who has gone elsewhere while they were asked for', async () => {
-    let answer = (_: readonly ExtensionPicture[]) => {} // eslint-disable-line @typescript-eslint/no-unused-vars
-    vi.spyOn(chat.extensionPictures, 'in').mockReturnValue(new Promise(resolve => { answer = resolve }))
-    await draw(<InMessage message={message()} />)
-    passTime(SECOND_TAP_MS)
-    await act(async () => button('Look at this extension').click())
-    location.hash = '#/elsewhere'
-    await act(async () => answer(inMessage))
-    await settle()
-    expect(location.hash).toBe('#/elsewhere')
-  })
-
   it('are nobody’s loss if the server doesn’t say which there are', async () => {
     vi.spyOn(chat.extensionPictures, 'in').mockRejectedValue(new Error('offline'))
-    await addFrom(CODE, 'Look at this extension')
-    expect([shown(), button('Turn on').disabled]).toEqual([[], false])
+    await addFrom(CODE)
+    expect([shown(), button('Add').disabled]).toEqual([[], false])
   })
 })
 
@@ -222,9 +230,10 @@ const unfold = async () => {
 
 describe('sharing', () => {
   const turnOn = async () => {
-    await addFrom(CODE, 'Look at this extension')
-    await press('Turn on')
-    await unfold()
+    await addFrom(CODE)
+    await press('Add')
+    await until(() => expect(extensions.own.list()).toHaveLength(1))
+    await showOwn()
     HTMLDialogElement.prototype.showModal = function () { this.open = true }
     HTMLDialogElement.prototype.close = function () { this.open = false }
   }
@@ -258,16 +267,15 @@ describe('sharing', () => {
     await tick(box())
     await press('Send')
     lost = inMessage.map(({hash}) => hash)
-    await draw(null)
-    await draw(<Page argument={null} />)
-    await unfold()
+    await showOwn()
+    await draw(<Page />)
     await begin('Send a copy')
     await press('Send')
     expect([sendText.mock.calls.length, send.mock.calls.length]).toEqual([2, 0])
   })
 
   it.each([[true, [{url: 'mxc://copy/g'}, {url: 'mxc://copy/g'}]], [false, undefined]])('with a conversation takes them along only if that’s ticked: %s', async (isTicked, pictures) => {
-    await addFrom(CODE, 'Look at this extension')
+    await addFrom(CODE)
     await tick([...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith('Everyone in a chat'))!.querySelector('input')!)
     await until(() => expect(box()).toBeTruthy())
     if (!isTicked) await tick(box())

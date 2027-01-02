@@ -2,6 +2,7 @@ import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEven
 import {useAsk, type Question} from '@/app/ask'
 import type {ExtensionState, StateOfOne} from '@/app/context'
 import type {CodePart} from '@/app/extensionPoints'
+import {dropSecondTap} from '@/app/settled'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
@@ -106,6 +107,10 @@ export const Danger = () => (
 export const DangerAsBefore = () => <p><b>Like the version you have, it can do anything you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
+/** The person's own page, for all that they have. */
+export const SCREEN = 'extensions'
+/** The page for what a message brings. */
+export const LOOK = 'extension'
 /** Where the version that's asked about isn't on. They can still have another one on (`isInUse`). */
 export const OFF = ['new', 'changed', 'kept', 'off', 'stuck']
 /** Of the version that they decided about last, whichever one the chat has. */
@@ -139,6 +144,29 @@ export const Heading = ({isNext = false, children}: {isNext?: boolean; children:
   return <h3 ref={heading} tabIndex={isNext ? -1 : undefined}>{children}</h3>
 }
 export const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Heading isNext={isNext}>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</Heading>
+
+/** In rows, about as many as a phone shows. */
+const A_SCREEN = 30
+/** What there is to read, and below it the buttons, with every warning about whose it is: “Skip to the end” leads there past all the rest. `rows` says how long the code or the
+ *  comparison in there is. */
+export const ToDecide = ({rows, decision, children}: {rows: number; decision: ReactNode; children: ReactNode}) => {
+  const end = useRef<HTMLDivElement>(null)
+  return (
+    <>
+      <div className="to-read">
+        {children}
+        {rows > A_SCREEN && <div className="then-decide">
+          <button className="chip" onClick={event => {
+            dropSecondTap(event) // the button that says yes can come right under it
+            end.current!.focus()
+            end.current!.scrollIntoView()
+          }}>Skip to the end</button>
+        </div>}
+      </div>
+      <div className="decision" tabIndex={-1} ref={end}>{decision}</div>
+    </>
+  )
+}
 
 /** Its id is on a line of its own, where no name can pass for it. */
 export const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (

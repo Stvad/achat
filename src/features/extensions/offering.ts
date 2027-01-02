@@ -17,7 +17,12 @@ export interface Offered {
 }
 interface Before {
   id: string
+  /** The message that the chat has it from. */
+  eventId: string
   by: string | null
+  hash: string
+  /** Null for what's only known by its hash. */
+  source: string | null
 }
 /** What a conversation has that matters for offering one there. */
 export interface There {
@@ -30,13 +35,16 @@ export interface There {
   /** How many it has whose code couldn't be read. One of those can have this name too. */
   unread: number
   all: readonly RoomExtension[]
+  /** Whether the person may change that. */
+  mayChange: boolean
 }
 
 const ANSWER_MS = 30_000
 /** More than any text of a message has, in bytes. */
 const IN_TEXT = 65_536
 
-export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => {
+/** Also for somebody who may not change it. */
+export const lookAt = async (chat: Chat, room: Room, {name, source}: Pick<Offered, 'name' | 'source'>): Promise<There> => {
   const {roomExtensions} = chat
   const [all, found] = await inTime((async () => {
     const all = await roomExtensions.current(room.id)
@@ -49,19 +57,29 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
   const sourceOf = async ({extension, hash: its, size}: (typeof sameName)[number]) => (its === hash ? await roomExtensions.isLost(room.id, extension).catch(() => false) ? null : source : size > IN_TEXT ? null : (await inTime(roomExtensions.load(room.id, extension), ANSWER_MS).catch(() => null))?.source ?? null)
   const codes = await Promise.all(sameName.map(async each => ({extension: each.extension, version: each.version, source: await sourceOf(each)})))
   const same = codes.find((code): code is typeof code & {source: string} => code.source?.trim() === source.trim()) ?? null
-  if (!same && !await inTime(roomExtensions.mayChange(room.id), ANSWER_MS)) throw new Error(`You can’t change extensions in “${room.name}”. An admin can allow it for everyone there, on the chat’s page “Extensions”.`)
-  const theirs = same ? [] : sameName.map(({extension: {id}, writer, writtenBy}) => ({id, by: writer.mine ? null : writtenBy}))
-  return {same, before: theirs.length === 1 ? theirs[0] : null, several: theirs.length > 1 ? theirs : [], unread: found.length - readable.length, all}
+  const theirs = same ? [] : sameName.map(({extension: {id, eventId}, writer, writtenBy, hash}, i) => ({id, eventId, by: writer.mine ? null : writtenBy, hash, source: codes[i].source}))
+  return {
+    same, before: theirs.length === 1 ? theirs[0] : null, several: theirs.length > 1 ? theirs : [], unread: found.length - readable.length, all,
+    mayChange: await inTime(roomExtensions.mayChange(room.id), ANSWER_MS),
+  }
+}
+export const lookIn = async (chat: Chat, room: Room, offered: Pick<Offered, 'name' | 'source'>): Promise<There> => {
+  const there = await lookAt(chat, room, offered)
+  if (!there.same && !there.mayChange) throw new Error(`You can’t change extensions in “${room.name}”. An admin can allow it for everyone there, on the chat’s page “Extensions”.`)
+  return there
 }
 
-/** `there` is what the person was told. `follow` runs what can take long and be called off. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, from, pictures = []}: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
+/** Sends it there, unless the chat has it. `there` is what the person was told. It's on for nobody by that. */
+export const post = async (chat: Chat, room: Room, {name, source, pictures = []}: Omit<Offered, 'from'>, there: There, following: Following): Promise<RoomExtension & {version: string}> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('The extensions in this chat just changed. Go back, and look again.')
   const {same} = there
   if (there.several.length && !there.before) throw new Error('Choose first which one this replaces.')
-  const added = same ? {...same.extension, version: same.version} : await follow(async following => {
-    const copies = pictures.length ? await chat.extensionPictures.copy(pictures, room.id, following) : []
-    return chat.roomExtensions.put(room.id, {name, source, ...(copies.length && {pictures: copies})}, there.before?.id, there.all, following)
-  })
-  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {from, version: added.version, isNext: !same})
+  if (same) return {...same.extension, version: same.version}
+  const copies = pictures.length ? await chat.extensionPictures.copy(pictures, room.id, following) : []
+  return chat.roomExtensions.put(room.id, {name, source, ...(copies.length && {pictures: copies})}, there.before?.id, there.all, following)
+}
+/** And turns it on there for the person. `follow` runs what can take long and be called off. */
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, offered: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
+  const added = await follow(following => post(chat, room, offered, there, following))
+  await own.ofRooms.turnOn(room.id, added, there.same?.source ?? offered.source, {from: offered.from, version: added.version, isNext: !there.same})
 }

@@ -57,6 +57,17 @@ export const useElsewhere = (name: string | null, source: string, id?: string): 
   const codes = useCodes(others.map(({hash}) => hash))
   return !others.length ? null : others.every(({hash}) => isSameCode(codes?.get(hash) ?? '', source)) ? 'stays' : 'updated'
 }
+/** Ids of the chats that were opened and have one with this name. Undefined until that's known, and none without a name. */
+export const useOpenedWith = (name: string | null): readonly string[] | undefined => {
+  const {roomExtensions} = useWholeChat()
+  const {own} = useExtensions()
+  const all = name === null ? [] : [...own.ofRooms.opened()].flatMap(([roomId, carried]) => carried.map(each => JSON.stringify([roomId, each])))
+  const found = useEach(all, async one => {
+    const [roomId, extension] = JSON.parse(one) as [string, RoomExtension]
+    return {roomId, name: (await roomExtensions.look(roomId, extension)).name}
+  })
+  return found && [...new Set(all.flatMap(one => (isSameName(found.get(one)?.name ?? null, name) ? [found.get(one)!.roomId] : [])))]
+}
 /** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
 export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {
   const {own} = useExtensions()

@@ -115,7 +115,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   useEffect(() => workshop.askAgain(), [])
   if (where !== 'in') return <>
     <WhyNot where={where} />
-    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: “Use it everywhere”, and then “Send a copy”.</p>}
+    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: first “Use it everywhere”, then open it in “Your extensions” and choose “Edit the code”.</p>}
   </>
   if (isChoosing || !room) return (
     <>

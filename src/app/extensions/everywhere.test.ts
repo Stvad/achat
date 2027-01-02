@@ -119,6 +119,63 @@ it('keeps what’s off at the same version, and off', async () => {
   expect([page.runs(ROOM), page.runs('!c:x')]).toEqual([[SECOND], [SECOND]])
 })
 
+describe('a version that they’ve sent to chats themselves', () => {
+  /** The chat has it, and this page hasn't heard of that yet. */
+  const sent = (roomId: string, source: string, n: number) => ({roomId, extension: post(roomId, source, n), version: `version ${inRoom(roomId, n).eventId}`})
+  const offs = (page: Page) => page.own.whole().map(each => [each.id, page.own.isOn(each), each.carried?.eventId])
+
+  it('is the chats’ own one for them, in one step, also where the chat hasn’t told of it', async () => {
+    const {page} = await inBoth()
+    await page.own.putInAll({name: 'Poll', source: SECOND, from: null, posted: [sent(ROOM, SECOND, 2), sent(OTHER, SECOND, 2)]})
+    expect(offs(page)).toEqual([[`${ROOM} x`, true, `$2 ${ROOM}`], [`${OTHER} x`, true, `$2 ${OTHER}`]])
+    await enter(page, ROOM, OTHER)
+    expect([page.runs(ROOM), page.runs(OTHER), kind(page, ROOM, 2), page.own.list()]).toEqual([[SECOND], [SECOND], 'on', []])
+  })
+
+  it('takes the place of the chat’s where that didn’t get it', async () => {
+    const {page} = await inBoth()
+    await page.own.putInAll({name: 'Poll', source: SECOND, from: null, posted: [sent(ROOM, SECOND, 2)]})
+    await enter(page, ROOM, OTHER)
+    expect([page.runs(ROOM), page.runs(OTHER), page.own.list().map(({id}) => id)]).toEqual([[SECOND], [SECOND], [insteadIdOf({roomId: OTHER, id: 'x'})]])
+    await page.own.putInAll({name: 'Poll', source: SECOND, from: null, posted: [sent(OTHER, SECOND, 2)]})
+    await enter(page, OTHER)
+    expect([page.runs(OTHER), kind(page, OTHER, 2)], 'and goes on as theirs once the chat has it, too').toEqual([[SECOND], 'off'])
+  })
+
+  it('stays off where it was off, and starts nowhere', async () => {
+    const {page} = await inBoth()
+    page.extensions.turnOff(OTHER, inRoom(OTHER))
+    await put(page, FIRST, [ROOM])
+    page.own.turnOff('mine')
+    const [mine] = page.own.list()
+    await page.own.put({...own(SECOND, [ROOM]), isOff: true, posted: [sent(ROOM, SECOND, 2), sent(OTHER, SECOND, 2), sent('!c:x', SECOND, 2)]}, 'mine', mine)
+    await enter(page, ROOM, OTHER, '!c:x')
+    expect([page.runs(ROOM), page.runs(OTHER), page.runs('!c:x')]).toEqual([[SECOND], [], []])
+    expect([ROOM, OTHER, '!c:x'].map(roomId => kind(page, roomId, 2)), 'nobody is asked about what they’ve said no to').toEqual(['on', 'off', 'new'])
+  })
+
+  it('is on in a chat where their own works and they had decided nothing', async () => {
+    const page = await account.createDevice().open()
+    await put(page, FIRST)
+    post(ROOM, FIRST)
+    await enter(page, ROOM)
+    await page.own.put({...own(SECOND), posted: [sent(ROOM, SECOND, 2)]}, 'mine')
+    await enter(page, ROOM)
+    expect([page.runs(ROOM), kind(page, ROOM, 2)]).toEqual([[SECOND], 'own'])
+  })
+
+  it('asks as always where only another one works, or theirs works only elsewhere', async () => {
+    const page = await account.createDevice().open()
+    await page.own.put({...own(FIRST.replace('Poll', 'Other')), name: 'Other'}, 'other')
+    await put(page, FIRST, [OTHER])
+    post(ROOM, FIRST)
+    await enter(page, ROOM)
+    await page.own.put({...own(SECOND, [OTHER]), posted: [sent(ROOM, SECOND, 2)]}, 'mine')
+    await enter(page, ROOM)
+    expect(kind(page, ROOM, 2)).toBe('new')
+  })
+})
+
 it('doesn’t start one again that was removed from its chat, and leaves one alone that nobody knows about', async () => {
   const {device} = await inBoth()
   for (const isOnline of [true, false]) {

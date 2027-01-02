@@ -9,9 +9,9 @@ export const showFromTop = (step: HTMLElement | null) => {
   if (sheet) sheet.scrollTop = 0
 }
 
-/** First which conversation, and then what will happen there. Closing it at any time is a no. */
-export const InSteps = ({title, onClose, children}: {title: string; onClose: () => void; children: (roomId: string, onOther: () => void, close: () => void) => ReactNode}) => {
-  const [roomId, setRoomId] = useState<string | null>(null)
+/** First which conversation, unless it begins with one (`to`), and then what will happen there. Closing it at any time is a no. */
+export const InSteps = ({title, to = null, onClose, children}: {title: string; to?: string | null; onClose: () => void; children: (roomId: string, onOther: () => void, close: () => void) => ReactNode}) => {
+  const [roomId, setRoomId] = useState(to)
   const settled = useSettled<HTMLDivElement>()
   return (
     <Sheet label={title} wide onClose={onClose}>{close => (

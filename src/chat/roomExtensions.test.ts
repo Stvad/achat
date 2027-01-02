@@ -799,6 +799,28 @@ it('adds one extension, not two, when someone tries again after an error', async
   expect(another, 'the same code again, on purpose').not.toBe(first)
 })
 
+it('sends no second message when trying again after the chat couldn’t be told of the first, unless there’s another version by then', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  const seen = await extensions.current(ROOM)
+  const put = async (source = 'x') => extensions.put(ROOM, {name: 'Links', source}, 'a', await extensions.current(ROOM))
+  sendRawEvent.mockResolvedValueOnce('$first').mockResolvedValueOnce('$other code').mockResolvedValueOnce('$after theirs')
+  sendEvent.mockRejectedValue(new Error('offline'))
+  await expect(put()).rejects.toThrow('offline')
+  await expect(put('y')).rejects.toThrow('offline')
+  fullState.mockResolvedValue([pointer('a', '$theirs', '@bob:x')])
+  await expect(put()).rejects.toThrow('offline')
+  fullState.mockResolvedValue([pointer('a')])
+  expect(await extensions.current(ROOM)).toEqual(seen)
+  takesWhatIsSent({sendEvent, fullState})
+  const onOut = vi.fn()
+  const added = await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen, {onOut})
+  expect([added.eventId, sendRawEvent.mock.calls.length, onOut.mock.calls.length]).toEqual(['$first', 3, 1])
+  sendRawEvent.mockResolvedValueOnce('$again')
+  fullState.mockResolvedValue([pointer('a')])
+  expect((await put()).eventId, 'the same code again, on purpose').toBe('$again')
+})
+
 it.each([
   ['a level of its own', 50, {[TYPE]: 60}, false], ['that level reached', 60, {[TYPE]: 60}, true], ['none, so as for most settings', 0, {}, false],
   ['one for the name only', 0, {'m.room.name': 0, 'm.room.topic': 0, 'm.room.avatar': 0}, false], ['one that everybody has', 0, {[TYPE]: 0, 'm.room.name': 50}, true],

@@ -31,37 +31,38 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await unlock()
   await openRoom(page, /Secret plans/)
   await bob.sendTextMessage(roomId, `\`\`\`\n${LONG}\n\`\`\``)
-  const look = page.getByRole('button', {name: 'Look at this extension'})
+  const look = page.getByRole('link', {name: 'Take a look'})
   await look.waitFor()
-  const mine = page.getByRole('region', {name: 'Your extensions'})
-  const turnOn = mine.getByRole('button', {name: 'Turn on'})
+  const looking = page.getByRole('region', {name: 'Add an extension'})
+  const add = looking.getByRole('button', {name: 'Add', exact: true})
   for (const [width, height] of SIZES) {
     const size = `${width} × ${height}`
     await page.setViewportSize({width, height})
     await look.press('Enter')
-    await mine.getByRole('heading', {name: 'Long one'}).waitFor()
-    await mine.locator('[data-settling]').waitFor({state: 'detached'})
-    const toTheEnd = mine.getByRole('button', {name: 'Skip to the end'})
-    const pre = mine.locator('pre').first()
-    await press(mine.getByRole('button', {name: 'Show code'}))
-    assert.deepEqual([await lies(toTheEnd), await lies(turnOn.first())], [true, false], `the way past long code is in sight, ${size}`)
+    await looking.getByRole('heading', {name: 'Add “Long one”?'}).waitFor()
+    await looking.locator('[data-settling]').waitFor({state: 'detached'})
+    const toTheEnd = looking.getByRole('button', {name: 'Skip to the end'})
+    const pre = looking.locator('pre').first()
+    await press(looking.getByRole('button', {name: 'Show code'}))
+    assert.deepEqual([await lies(toTheEnd), await lies(add)], [true, false], `the way past long code is in sight, ${size}`)
     assert.equal((await pre.innerText()).trim(), LONG, 'and nothing of the code is hidden')
     if (width === 1200) assert.ok((await pre.boundingBox()).width > 700, `its lines have room, ${size}`)
     await shot(`long-${width}-${height}`)
     await clickThere(page, toTheEnd)
     await until(`the warnings to be in sight, the one about who sent it too, ${size}`, async () => {
       // The second if his key came later than the message, by way of another device.
-      const [who, danger] = await Promise.all([mine.getByText(/^(You haven’t verified|Unlocked later)/).first().boundingBox(), mine.locator('.danger').first().boundingBox()])
+      const [who, danger] = await Promise.all([looking.getByText(/^(You haven’t verified|Unlocked later)/).first().boundingBox(), looking.locator('.danger').first().boundingBox()])
       return who.y >= 0 && who.y < danger.y && danger.y < height
     })
-    await mine.getByRole('button', {name: 'Cancel'}).focus() // as Tab does
-    await until('the button to be in sight', () => lies(turnOn.first()))
-    await mine.getByRole('button', {name: 'Cancel'}).click()
+    await looking.getByRole('button', {name: 'Not now'}).focus() // as Tab does
+    await until('the button to be in sight', () => lies(add))
+    await looking.getByRole('button', {name: 'Not now'}).click()
     await look.waitFor()
   }
   step('with long code, the way past it stays in sight, and one press leads to what there is to decide')
 
   await addExtension(page, app, CODE)
+  const mine = page.getByRole('region', {name: 'Your extensions'})
   const sheet = page.getByRole('dialog', {name: 'Share with a chat'})
   const offerButton = sheet.getByRole('button', {name: 'Share'})
   const assertInside = async (what, height, when) => {
@@ -71,7 +72,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const offerIt = async () => {
     const line = mine.getByRole('button', {name: /^“Quiet”/})
     if (await line.getAttribute('aria-expanded') === 'false') await press(line)
-    await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Change', exact: true}).click()
+    await mine.getByRole('button', {name: 'Change', exact: true}).click()
     await page.getByRole('dialog', {name: 'Who should have it?'}).getByRole('button', {name: 'Everyone in a chat'}).click()
   }
   /** Picks a conversation from the end of the list, as with a mouse. */
@@ -127,7 +128,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await there.getByRole('status').getByText('On.', {exact: true}).waitFor()
   step('and a click where the button is offers it')
 
-  await there.getByRole('button', {name: 'New version', exact: true}).click()
+  await there.getByRole('button', {name: 'Edit the code', exact: true}).click()
   await there.getByRole('textbox', {name: 'Code'}).fill(CODE.replace(LAST_LINE, `// א 1 ב 2\n${LAST_LINE}`))
   await there.getByRole('button', {name: 'Next'}).click()
   const places = await there.locator('.changes ins', {hasText: 'א'}).evaluate(line => {
