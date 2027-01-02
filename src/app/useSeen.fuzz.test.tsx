@@ -347,6 +347,7 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         // It says that they're done with all of it, and achat may tell the server at once.
         owed = []
         jumpedOver.clear()
+        said.forEach((_, n) => scrolledPast.add(n)) // also for what they jump to later
         await press(/newest|jumped over/)
       } else if (now.act === 'leaveUpThere') {
         if (visible !== 'visible' || isCovered || !isLive || isBehind || hidden.size) continue
@@ -550,6 +551,11 @@ it.each<[string, Story]>([
   ['somebody finds on coming back what came while nobody was there, and leaves again at once', {
     before: [both], readAtFirst: 0, gap: [0, 0], isThereAtFirst: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [both]}, {act: 'arrive', kinds: [both, mention, both, both], isDrawn: false}, {act: 'leaveUpThere', to: 0, waits: false, kinds: [both]}],
+  }],
+  ['somebody goes to the newest, which says that they’re done with all of it, and jumps back and forth after that', {
+    before: [both, both, both, both, mention], readAtFirst: 0, gap: [.0007, 0], isKnown: false, isThereAtFirst: false,
+    steps: [{act: 'answer', pick: 0, ok: false}, {act: 'missAgain', answers: 1, missing: [both, both, both, both, other, both], kinds: [both, own, other], finds: 1, isFilled: false}, {act: 'fill', isDrawn: false}, {act: 'startOver', keeps: 3}, {act: 'cover', isCovered: false}, {act: 'arrived'}, {act: 'readElsewhere', upTo: .0284, isDrawn: false},
+      {act: 'newest'}, {act: 'draw'}, {act: 'jump', to: .4905}, {act: 'cutOff', isDrawn: false}, {act: 'answer', pick: 0, ok: true}, {act: 'jump', to: .9908}, {act: 'answer', pick: 0, ok: true}, {act: 'letGo', how: 'click'}, {act: 'draw'}],
   }],
 ])('nothing is lost when %s', (_, story) => play(story))
 
