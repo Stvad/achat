@@ -235,6 +235,18 @@ it('takes a small change to code on one line for a small one', async () => {
   expect(page.textContent).toContain('You changed this. The original was sent by')
 })
 
+it('has nothing to look at where the address leads to no extension, or to several', async () => {
+  for (const [body, argument] of [['Hello', '!a:x $m'], [`${block(CODE)}\n${block(NEWER)}`, '!a:x $m'], [block(CODE), '!a:x'], [block(CODE), null]] as const) {
+    const draw = await showMessage(body)
+    location.hash = screenHref('extension', argument ?? undefined)
+    await draw(<Page />)
+    await vi.waitFor(async () => {
+      await settle()
+      expect(page.textContent).toMatch(argument === '!a:x $m' ? /^There’s no extension in this message\. Try again$/ : /^There’s nothing here\.$/)
+    })
+  }
+})
+
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
   expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
 })

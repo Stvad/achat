@@ -635,8 +635,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const forAll = async ({name, hash, from, at, posted = []}: Pick<Yes, 'name' | 'hash' | 'from' | 'at' | 'posted'>, id: string | null, except?: string): Promise<Yes> => {
     await learning
     const [asking, same] = [chat, new Map<string, {eventId: string; version: string}>()]
-    const isPosted = ({roomId, id}: Carried) => posted.find(each => each.roomId === roomId && each.extension.id === id)
-    const others = named(name).flatMap(each => (each.carried && !isPosted(each.carried) && each.id !== id && each.id !== except && isOn(each) && !isSameVersion(each.hash, hash) ? [each.carried] : []))
+    const others = named(name).flatMap(each => (each.carried && each.id !== id && each.id !== except && isOn(each) && !isSameVersion(each.hash, hash) ? [each.carried] : []))
     if (asking && others.length) {
       const look = async (carried: Carried) => {
         if (!inOpened(carried)) await lookIn(carried.roomId)
@@ -647,8 +646,6 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       await within(LOOKED_WITHIN_MS, Promise.allSettled(others.map(look)), 'The server doesn’t answer.').catch(() => {}) // then theirs takes the place of what's there
     }
     const there = (carried: Carried): There => {
-      const sent = isPosted(carried)
-      if (sent) return {is: 'same', extension: sent.extension, version: sent.version} // whatever the chat has told of it so far
       const [now, found] = [inOpened(carried) ?? inHeard(carried), same.get(idOf(carried.roomId, carried))]
       if (now) return found?.eventId === now.eventId ? {is: 'same', extension: now, version: found.version} : {is: 'other'}
       return {is: idsIn(carried.roomId)?.includes(carried.id) ? 'other' : isGone(carried) ? 'gone' : 'unknown'}

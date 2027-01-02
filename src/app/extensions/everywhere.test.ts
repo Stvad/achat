@@ -163,6 +163,17 @@ describe('a version that they’ve sent to chats themselves', () => {
     await enter(page, ROOM)
     expect([page.runs(ROOM), kind(page, ROOM, 2)]).toEqual([[SECOND], 'own'])
   })
+
+  it('asks as always where only another one works, or theirs works only elsewhere', async () => {
+    const page = await account.createDevice().open()
+    await page.own.put({...own(FIRST.replace('Poll', 'Other')), name: 'Other'}, 'other')
+    await put(page, FIRST, [OTHER])
+    post(ROOM, FIRST)
+    await enter(page, ROOM)
+    await page.own.put({...own(SECOND, [OTHER]), posted: [sent(ROOM, SECOND, 2)]}, 'mine')
+    await enter(page, ROOM)
+    expect(kind(page, ROOM, 2)).toBe('new')
+  })
 })
 
 it('doesn’t start one again that was removed from its chat, and leaves one alone that nobody knows about', async () => {

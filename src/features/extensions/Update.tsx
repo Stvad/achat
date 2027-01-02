@@ -101,15 +101,14 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
     if (!left.length) await say()
     else await transfer.follow(async following => {
       for (const each of left) {
-        following.signal.throwIfAborted()
         try {
           const posted = await sendTo(chat, each, {name, source, pictures: sendsPictures ? pictures : []}, following)
           if (posted) unsaid.current = [...unsaid.current, posted]
           setSent(new Map(got.set(each.roomId, posted)))
         } catch (why) {
-          following.signal.throwIfAborted() // called off before anybody got it
           failed.set(each.roomId, {chat: each, why: why as Error})
         }
+        following.signal.throwIfAborted() // called off before anybody got it
       }
       await say()
     })

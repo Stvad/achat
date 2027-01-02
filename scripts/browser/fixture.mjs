@@ -883,7 +883,7 @@ export const addExtension = async (page, app, code) => {
   await mine.getByRole('button', {name: 'Add an extension'}).click()
   await mine.getByRole('textbox', {name: 'Code'}).fill(code)
   await mine.getByRole('button', {name: 'Next'}).click()
-  await mine.getByRole('button', {name: 'Turn on'}).click()
+  await mine.getByRole('button', {name: 'Add', exact: true}).click()
   await mine.getByRole('status').getByText('On.', {exact: true}).first().waitFor() // those of conversations are listed below
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }

@@ -30,7 +30,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   await page.goto(app)
   await signIn()
   await unlock()
-  const mine = page.getByRole('region', {name: 'Your extensions'})
+  const mine = page.getByRole('region', {name: 'Add an extension'})
   const timed = async act => {
     const began = performance.now()
     await act()
@@ -47,20 +47,22 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
 
   /** Which of them has run on this page. Its code says so before it does anything else. */
   const ran = () => page.evaluate(() => globalThis.baked ?? null)
-  /** From the button under its message on. */
-  const take = async (code, words, name, {lookAs, turnOnAs, before = async () => {}, shown = async () => {}}) => {
+  /** From the link under its message on. */
+  const take = async (code, words, name, {lookAs, there, turnOnAs, before = async () => {}, open = async () => {}, shown = async () => {}}) => {
     await write(code)
     await page.goto(`${app}/#/room/${encodeURIComponent(roomId)}`)
-    const look = page.getByRole('button', {name: lookAs}).last()
+    const look = page.getByRole('link', {name: lookAs}).last()
     await look.waitFor()
     const ranBefore = await ran()
     await look.scrollIntoViewIfNeeded()
-    await before(look)
+    await look.click()
+    const download = mine.getByRole('button', {name: 'Download'})
+    await before(download)
     const took = await timed(async () => {
-      await look.click()
-      await mine.getByRole('button', {name: 'Show code'}).first().waitFor()
+      await press(download)
+      await there.waitFor()
     })
-    await press(mine.getByRole('button', {name: 'Show code'}).first())
+    await open()
     assert.ok(await shownCode() === code, 'all of the new code is shown')
     await shown()
     await shot(name)
@@ -82,27 +84,30 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   }
   await openRoom(page, /Secret plans/)
   const first = cake('🍰 a slice', LARGE)
-  const opened = await take(first, '🍰 a slice', 'first', {shown: async () => assert.ok(await mine.locator('pre').count() > 1, 'it takes more than one box'), lookAs: 'Look at this extension', turnOnAs: 'Turn on', before: async look => {
+  const opened = await take(first, '🍰 a slice', 'first', {shown: async () => assert.ok(await mine.locator('pre').count() > 1, 'it takes more than one box'), lookAs: 'Take a look', there: mine.getByRole('button', {name: 'Show code'}), open: () => press(mine.getByRole('button', {name: 'Show code'})), turnOnAs: 'Add', before: async download => {
     const letThrough = hold(gate, 'downloadsHeld')
-    await look.click()
-    const cancel = page.getByRole('button', {name: 'Cancel'})
+    await press(download)
+    const cancel = mine.getByRole('button', {name: 'Cancel'})
     await cancel.waitFor()
     await cancel.scrollIntoViewIfNeeded()
     await shot('getting')
     await cancel.click()
-    await page.getByText('Cancelled.').waitFor()
+    await mine.getByText('Cancelled.').waitFor()
     letThrough()
+    await press(mine.getByRole('button', {name: 'Try again'}))
   }})
   step(`${LARGE / 1e6} MB from a message: called off, then shown after ${opened}, and it runs once it’s turned on`)
 
   const second = first.replaceAll('🍰 a slice', '🧁 a cupcake').replace('// 10\n', '// Another 10\n')
-  const compared = await take(second, '🧁 a cupcake', 'compared', {lookAs: /^Update “Birthday cake”/, turnOnAs: 'Update', shown: async () => {
-    if (first.length + second.length > 50_000_000) { // `MOST_TO_COMPARE`
-      // Not by its text: Playwright would copy all of the page's for that, and run out of memory.
-      return until('it to say so', () => page.evaluate(() => [...document.querySelectorAll('.extensions p')].some(one => one.textContent.startsWith('Too much is different'))))
-    }
+  // By few elements: for the text of all, Playwright would copy the code, and with 50 MB it runs out of memory.
+  const onlyChanged = mine.getByRole('button', {name: 'Show only what changed'})
+  const compared = await take(second, '🧁 a cupcake', 'compared', {lookAs: 'See what changed', there: onlyChanged.or(mine.locator('.to-read > p', {hasText: 'Too much is different'})), turnOnAs: 'Update', shown: async () => {
+    if (first.length + second.length > 50_000_000) return // `MOST_TO_COMPARE`
+    await press(onlyChanged)
     await mine.locator('ins').first().waitFor()
     assert.equal(await mine.locator('ins').count(), 3, 'only the lines that changed are new')
+    await press(mine.getByRole('button', {name: 'Show all the code'}))
+    await mine.locator('pre').last().waitFor()
   }})
   step(`a new version, compared with that: shown after ${compared}, and it runs in its place`)
 

@@ -39,6 +39,8 @@ let has: Map<string, readonly RoomExtension[]>
 let messages: Map<string, {source: string; by: string}>
 let closed: readonly string[]
 let unreachable: readonly string[]
+/** What a chat waits for before it answers. */
+let answering: Promise<void>
 let message: Message
 let seeds: Awaited<ReturnType<typeof pictureOf>>[]
 let nth: number
@@ -77,6 +79,7 @@ const about = async (roomId: string, {eventId}: RoomExtension) => {
   return {source, name: readClaims(source).name, hash: await hashOf(source), size: source.length, version: `v${eventId}`, writtenBy: by === '@me:x' ? 'Me' : 'Tom', writer: {id: by, mine: by === '@me:x'}, encrypted: true, after: null, afterId: null, trustIssue: null}
 }
 const current = async (roomId: string) => {
+  await answering
   need(roomId)
   return has.get(roomId) ?? []
 }
@@ -119,6 +122,7 @@ beforeEach(() => {
   localStorage.clear()
   put.mockClear()
   copy.mockClear()
+  answering = Promise.resolve()
   ;[has, messages, closed, unreachable, seeds, nth] = [new Map(), new Map(), [], [], [], 0]
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: ({textLinksFacet}) => textLinksFacet.of({id: 'seeds', find: () => []})})})
   page = document.body.appendChild(document.createElement('main'))
@@ -228,8 +232,10 @@ it('names the chat that failed, tries only that one again, and sends no second m
   await press('Try Pond again')
   await until(() => expect(button('Try Pond again')!.disabled).toBe(false))
   unreachable = []
+  const yes = vi.spyOn(extensions.own, 'putInAll')
   await press('Try Pond again')
   await until(() => expect(page.textContent).toContain('Garden club and Pond have it.'))
+  expect(yes.mock.lastCall![0].posted.map(({roomId}) => roomId), 'the rest of it was said before').toEqual([POND])
   expect([sentTo(), page.querySelector('[role=alert]')]).toEqual([['Garden club', 'Pond'], null])
   await press('Close')
   expect(location.hash).toBe(roomHref(WORKSHOP))
@@ -247,6 +253,34 @@ it('sends nothing to a chat that got it, though that looked like a failure', asy
   await press('Try Garden club again')
   await until(() => expect(page.textContent).toContain('Garden club has it.'))
   expect(sentTo()).toEqual(['Garden club'])
+})
+
+it('goes on with theirs where the chat has the same, but for blank space at its ends', async () => {
+  await everywhere()
+  const before = await sharedWith(GARDEN)
+  await open()
+  put.mockImplementationOnce(async (roomId, {source}, id) => {
+    send(roomId, `\n${source}`, '@me:x', id)
+    throw new Error('That’s done, but achat can’t show it yet.')
+  })
+  await press('Update')
+  await press('Try Garden club again')
+  await until(() => expect(page.textContent).toContain('Garden club has it.'))
+  const there = extensions.own.whole().find(({carried}) => carried)!
+  expect([there.carried!.eventId, extensions.own.isOn(there), await ownCode()], 'nobody has said yes to exactly that').toEqual([before.eventId, false, [[null, NEW]]])
+})
+
+it('waits with the button until it’s known which chats have it', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  const {promise, resolve} = Promise.withResolvers<void>()
+  answering = promise
+  const opened = open()
+  await vi.waitFor(() => expect(page.textContent).toContain('Checking which chats have it…'))
+  expect(button('Update')!.disabled).toBe(true)
+  resolve()
+  await opened
+  expect([button('Update')!.disabled, ticked()]).toEqual([false, [['Garden clubHas the version you have now.', true]]])
 })
 
 it('doesn’t take the place of a version that came while they were reading', async () => {
@@ -267,14 +301,16 @@ it('goes on with the yes if that failed after the chats had got it, and sends no
   await press('Update')
   await until(() => expect(page.textContent).toContain('This device is full.'))
   expect([await ownCode(), page.textContent!.includes('Update “Seeds”?')], 'theirs goes on').toEqual([[[null, OLD]], true])
+  unreachable = [GARDEN] // it has it, so nobody asks it again
   await press('Update')
   await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
   expect([sentTo(), await codeThere(GARDEN)]).toEqual([['Garden club'], [has.get(GARDEN)![0].eventId, NEW]])
+  await until(() => expect(location.hash).toBe(roomHref(WORKSHOP)))
 })
 
 it('can be called off before the first chat has it, and changes nothing then', async () => {
   await everywhere()
-  for (const roomId of [GARDEN, POND]) await sharedWith(roomId)
+  await sharedWith(GARDEN)
   await open()
   let following!: Following
   put.mockImplementationOnce((...[, , , , given]) => new Promise((_, reject) => {
@@ -289,7 +325,7 @@ it('can be called off before the first chat has it, and changes nothing then', a
   expect([page.textContent!.includes('Cancelled.'), sentTo(), await ownCode()]).toEqual([true, ['Garden club'], [[null, OLD]]])
   await press('Update')
   await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
-  expect(sentTo()).toEqual(['Garden club', 'Garden club', 'Pond'])
+  expect(sentTo()).toEqual(['Garden club', 'Garden club'])
 })
 
 it('does all of it once a chat has it, also if they leave, and takes them nowhere then', async () => {
