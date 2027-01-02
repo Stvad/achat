@@ -4,6 +4,11 @@ import react from '@vitejs/plugin-react'
 import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs'
 import {basename, join} from 'node:path'
 import {defineConfig, type Plugin} from 'vite'
+import {isPacked} from './worker/packed'
+// @ts-expect-error A script without types.
+import {pack, packedName} from './scripts/packed.mjs'
+// @ts-expect-error A script without types.
+import {checkSizes} from './scripts/sizes.mjs'
 // @ts-expect-error A script without types.
 import {SPEECH_DIR, SPEECH_PATH} from './scripts/speech-fetch.mjs'
 
@@ -66,6 +71,27 @@ const startParts: Plugin = {
   },
 }
 
+/** Leaves the engine only compressed in the build, as it's uploaded (docs/decisions/0034-the-engine-compressed.md). */
+const packEngine: Plugin = {
+  name: 'pack-engine',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const engine = Object.values(bundle).find(({fileName}) => isPacked(`/${fileName}`))
+    if (engine?.type !== 'asset') throw new Error('The build has no engine')
+    delete bundle[engine.fileName]
+    this.emitFile({type: 'asset', fileName: packedName(engine.fileName), source: pack(Buffer.from(engine.source))})
+  },
+}
+
+/** After everything is there, also what's in public/. */
+const sizes: Plugin = {
+  name: 'sizes',
+  enforce: 'post',
+  writeBundle({dir}) {
+    checkSizes(dir!, (text: string) => console.warn(`${process.env.GITHUB_ACTIONS ? '::warning::' : ''}${text}`))
+  },
+}
+
 /** The page on which the owner merges, apart from the app and exactly as it was written (merge/serve.ts). */
 const mergePage: Plugin = {
   name: 'merge-page',
@@ -76,7 +102,7 @@ const mergePage: Plugin = {
 }
 
 export default defineConfig({
-  plugins: [react(), speechModel, licenses, versionFile, mergePage, startParts],
+  plugins: [react(), speechModel, licenses, versionFile, mergePage, startParts, packEngine, sizes],
   resolve: {alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}},
   define: {__ENGINE_BYTES__: statSync('src/engine/generated/sable_wasm_bg.wasm', {throwIfNoEntry: false})?.size ?? 0, __APP_VERSION__: JSON.stringify(version('--short')), __SPEECH_MODEL__: JSON.stringify(`${SPEECH_PATH}/manifest.json`)},
   // The desktop app assigns PORT. An exact port, because vite would otherwise move to the next
