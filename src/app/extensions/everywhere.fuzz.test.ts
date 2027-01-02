@@ -10,7 +10,7 @@ const ROOMS = ['!a:x', '!b:x'] as const
 /** Capitals make no difference. */
 const SOURCES = ['a', 'b', 'c', 'd'].map(letter => `/** @name ${letter < 'c' ? 'Poll' : 'POLL'} */ // ${letter}`)
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'add in', 'add in', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'add in', 'add in', 'leave', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
   device: fc.nat(1), room: fc.nat(1), source: fc.nat(3), isEverywhere: fc.boolean(),
 })
 
@@ -90,6 +90,10 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         const one = all[n % (all.length || 1)]
         const shown = one && await own.code(one.hash)
         if (shown) await say(() => own.addIn(roomId, one, shown), [roomId])
+      } else if (act === 'leave') {
+        own.leave(roomId, 'poll')
+        const isEverywhere = own.list().some(each => own.isOn(each) && !each.rooms)
+        if (!isEverywhere) expect(own.list().filter(each => own.isOn(each) && each.rooms?.includes(roomId)), 'none of theirs there').toEqual([])
       } else if (act === 'yes') {
         if (!there) continue
         const shown = server.inRoom.get(there.eventId)!
@@ -123,7 +127,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       else if (act === 'remove') { if (mine) own.remove(mine.id) }
       else if (act === 'new version') post(room, source)
       else inRoom[room] = null
-      if (!server.online && ['off', 'remove', 'no', 'keep', 'allow'].includes(act)) isApart = true
+      if (!server.online && ['off', 'remove', 'leave', 'no', 'keep', 'allow'].includes(act)) isApart = true
       await settle()
       if (isYes) {
         const after = running()

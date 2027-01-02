@@ -2,7 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {panelsFacet} from '@/app/extensionPoints'
+import {panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {SECOND_TAP_MS} from '@/app/settled'
@@ -25,6 +25,7 @@ const [HERE, THERE] = ['!here:x', '!there:x']
 const NAMES: Record<string, string> = {[HERE]: 'Garden club', [THERE]: 'Balcony'}
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const [{Component: Panel}] = runtime.read(panelsFacet)
+const {Component: YourExtensions} = runtime.read(screensFacet).find(({id}) => id === 'extensions')!
 const code = (name: string, more = '') => `/** @name ${name}\n * @description What ${name} does. */${more}`
 const TEA = code('Tea timer')
 const ANN = {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}
@@ -48,7 +49,10 @@ const codeOf = async (eventId: string): Promise<ExtensionCode> => ({source: sour
 const load = vi.fn(async (_: string, {eventId}: {eventId: string}) => codeOf(eventId))
 const look = vi.fn(async (_: string, {eventId}: {eventId: string}) => codeOf(eventId))
 const room = (id: string) => ({id, name: NAMES[id], encrypted: true, invited: false})
+/** Goes up with each change. */
+let version = 0
 const makeChat = () => standIn({
+  version: () => version,
   drafts: createDevice().reopen(), rooms: () => [HERE, THERE].map(room), room, ownExtensions: {list: () => null, pictures: async () => []}, people: {inRoom: async () => []},
   identities: {of: () => null, look: async () => ({trust: 'none', unconfirmed: []})},
   extensionPictures: {copy, load: async () => new Blob()},
@@ -63,7 +67,8 @@ const until = (isSo: () => void) => vi.waitFor(async () => {
   isSo()
 })
 const sheet = () => page.querySelector('dialog')
-const button = (name: string) => [...(sheet() ?? page).querySelectorAll<HTMLButtonElement>('button')].find(({textContent}) => textContent?.startsWith(name))
+const button = (name: string) => [...(sheet() ?? page).querySelectorAll<HTMLButtonElement>('button')].find(each => (each.getAttribute('aria-label') ?? each.textContent).startsWith(name))
+const [JUST_ME, EVERYONE] = ['Just me: “Tea timer”', 'Everyone here: “Tea timer”']
 const press = async (name: string) => {
   await until(() => expect(button(name)?.disabled, name).toBe(false))
   passTime(SECOND_TAP_MS)
@@ -77,15 +82,27 @@ const post = (roomId: string, id: string, source: string) => {
   has[roomId] = [...has[roomId], extension]
   return extension
 }
+/** The chat's page, again if it's there already. */
+let chat: ReturnType<typeof makeChat>
+const draw = () => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><div className="room"><Panel roomId={HERE} argument={null} onClose={() => {}} /></div></AppProvider>))
 const open = async () => {
   extensions.follow(HERE, has[HERE])
-  const chat = makeChat()
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><div className="room"><Panel roomId={HERE} argument={null} onClose={() => {}} /></div></AppProvider>))
+  chat = makeChat()
+  await draw()
   await press('Add an extension')
   await until(() => expect(sheet()!.textContent).toContain('Something new'))
 }
-const rows = () => [...sheet()!.querySelectorAll('.actions')].at(0)!.querySelectorAll('button')
-const justMine = () => [...page.querySelectorAll('section')].map(({textContent}) => textContent!).filter(text => text.includes('Just for you.'))
+const rows = () => [...sheet()!.querySelectorAll('.yours > li')]
+const row = (name = 'Tea timer') => rows().find(each => each.querySelector('b')!.textContent === name)!.textContent
+const justMine = () => [...page.querySelectorAll('.just-for-you .where')].map(({textContent}) => textContent)
+/** Somebody else adds one to this chat meanwhile. */
+const meanwhile = async (name = 'Cake') => {
+  post(HERE, name, code(name))
+  version++
+  await act(async () => extensions.follow(HERE, has[HERE]))
+  await draw()
+  await settle()
+}
 /** Where each of theirs is, and whether it's on. */
 const places = (name = 'Tea timer') => extensions.own.placesOf(name).map(({rooms, isOn}) => [rooms, isOn])
 
@@ -98,7 +115,7 @@ beforeEach(() => {
   look.mockImplementation(async (_, {eventId}) => codeOf(eventId))
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   ;[has, sources, mayChange] = [{[HERE]: [], [THERE]: []}, {}, true]
-  extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+  extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: ({textLinksFacet}) => textLinksFacet.of({id: 'x', find: () => []})})})
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
 })
@@ -123,7 +140,7 @@ it('begins with those that they have and this chat doesn’t, with what each doe
   await open()
   expect(sheet()!.getAttribute('aria-label')).toBe('Add an extension to “Garden club”')
   await until(() => expect([...rows()].map(({textContent}) => textContent)).toEqual([
-    'Tea timerWhat Tea timer does.On in Balcony.', 'ColoursWhat Colours does.On for you already. Share it with everyone here?', 'Big photosWhat Big photos does.Off.', 'Seed counterWhat Seed counter does.On in Balcony.',
+    'Tea timerWhat Tea timer does.On in Balcony.Just meEveryone here', 'ColoursWhat Colours does.On for you already.Everyone here', 'Big photosWhat Big photos does.Off.Just meEveryone here', 'Seed counterWhat Seed counter does.On in Balcony.Just meEveryone here',
   ]))
 })
 
@@ -135,7 +152,7 @@ it('leaves out what was only of this chat and is gone there, and what they have 
   await mine('Colours', null, 'colours')
   look.mockRejectedValue(new Error('The server doesn’t answer.'))
   await open()
-  expect([...rows()].map(({firstChild}) => firstChild!.textContent)).toEqual(['Colours'])
+  expect(rows().map(each => each.querySelector('b')!.textContent)).toEqual(['Colours'])
 })
 
 it('has only something new for whoever has none', async () => {
@@ -155,8 +172,46 @@ it('lists their own that are on here, once each, and none that the chat has too'
   await mine('Cake', null, 'cake')
   post(HERE, 'cake', code('CAKE', ' // theirs'))
   await open()
-  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open', '“Colours”Just for you.Open']))
-  expect(page.querySelector('.where a')!.getAttribute('href')).toBe('#/screen/extensions')
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Turn off hereOpen', '“Colours” is on in every chat.Your extensions']))
+  expect(page.querySelector('.just-for-you h3')!.textContent).toBe('Also on here, just for you')
+  expect([...page.querySelectorAll('.just-for-you a')].map(each => each.getAttribute('href'))).toEqual(['#/screen/extensions/tea', '#/screen/extensions/colours'])
+  await mine('Big photos', null, 'big')
+  await draw()
+  await until(() => expect(justMine()[1]).toBe('“Colours” and “Big photos” are on in every chat.Your extensions'))
+  expect(page.querySelector('.just-for-you .where:last-of-type a')!.getAttribute('href')).toBe('#/screen/extensions')
+})
+
+it('says of theirs on the chat’s page and in the list why it doesn’t work, also of one that’s on in every chat', async () => {
+  await mine('Tea timer', [THERE, HERE], 'tea')
+  await mine('Colours', null, 'colours')
+  await mine('Elsewhere', [THERE], 'elsewhere')
+  vi.spyOn(extensions.own, 'state').mockReturnValue({kind: 'slow'})
+  await open()
+  const slow = 'Stopped for being too slow. It starts again the next time you open achat.'
+  await until(() => expect(justMine()).toEqual([`“Tea timer”${slow}Turn off hereOpen`, `“Colours”On in every chat. ${slow}Open`]))
+  expect(row('Elsewhere')).toContain(`On in Balcony. ${slow}`)
+  expect(row('Colours')).toContain(`On for you already. ${slow}`)
+})
+
+it('turns one of theirs off only in this chat', async () => {
+  await mine('Tea timer', [THERE, HERE], 'tea')
+  await mine('Colours', [HERE], 'colours')
+  await open()
+  await act(async () => sheet()!.dispatchEvent(new Event('close')))
+  await until(() => expect(justMine()).toHaveLength(2))
+  await press('Turn off here: “Tea timer”')
+  await press('Turn off here: “Colours”')
+  await until(() => expect(justMine()).toEqual([]))
+  expect([places(), places('Colours')]).toEqual([[[[THERE], true]], [[[HERE], false]]])
+})
+
+it('leads to its line in “Your extensions”, which is open there', async () => {
+  await mine('Tea timer', [HERE], 'tea')
+  await mine('Colours', [HERE], 'colours')
+  chat = makeChat()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><YourExtensions argument="colours" /></AppProvider>))
+  await settle()
+  expect([...page.querySelectorAll('.extension-line')].map(each => [each.textContent, each.getAttribute('aria-expanded')])).toEqual([['“Tea timer”On in Garden club.', 'false'], ['“Colours”On in Garden club.', 'true']])
 })
 
 const paste = async (source: string) => {
@@ -168,7 +223,7 @@ const paste = async (source: string) => {
   })
   await press('Next')
 }
-const heading = () => page.querySelector('h3')!.textContent
+const heading = () => (sheet() ?? page).querySelector('h3')!.textContent
 it('begins with everyone here for pasted code that they don’t have, and they can keep it to themselves', async () => {
   await open()
   await paste(TEA)
@@ -178,7 +233,7 @@ it('begins with everyone here for pasted code that they don’t have, and they c
   passTime(SECOND_TAP_MS)
   await act(async () => page.querySelectorAll<HTMLInputElement>('input[name=for-whom]')[1].click())
   await press('Add')
-  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open']))
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Turn off hereOpen']))
   expect([places(), put.mock.calls]).toEqual([[[[HERE], true]], []])
 })
 
@@ -193,33 +248,98 @@ it('shares pasted code with this chat, also if they have one with its name only 
   expect(put.mock.calls.map(each => each.slice(0, 2))).toEqual([[HERE, {name: 'Tea timer', source: code('Tea timer', ' // better')}]])
 })
 
+it('lets whoever may not share here keep pasted code to themselves, in this chat', async () => {
+  mayChange = false
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  await paste(code('Cake'))
+  expect(heading()).toBe('Add “Cake”?')
+  expect(page.querySelectorAll<HTMLInputElement>('input[name=for-whom]')[1].checked).toBe(true)
+  expect(page.textContent).toContain('Just for you, only in Garden club.')
+  await press('Add')
+  await until(() => expect(places('Cake')).toEqual([[[HERE], true]]))
+  expect(put).not.toHaveBeenCalled()
+})
+
+it('never shows them the page for sharing, also not for code with the name of one that they have', async () => {
+  mayChange = false
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  await paste(code('Tea timer', ' // better'))
+  await until(() => expect(page.textContent).toContain('What changed since'))
+  expect(heading()).toBe('Update “Tea timer”?')
+  expect(button('Share')).toBeUndefined()
+})
+
 it('adds it here just for them in one press, and nobody is told', async () => {
   await mine('Tea timer', [THERE], 'tea')
   await open()
-  await press('Tea timer')
-  expect(sheet()!.textContent).toContain('Who should have “Tea timer” in “Garden club”?')
-  expect(sheet()!.textContent).toContain('You’ve said yes to this code before, so there’s nothing new to read.')
-  await press('Just me')
-  await until(() => expect(places()).toEqual([[[THERE, HERE], true]]))
-  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open']))
+  let done = () => {}
+  const addIn = extensions.own.addIn
+  vi.spyOn(extensions.own, 'addIn').mockImplementation(async (...about) => {
+    await new Promise<void>(resolve => { done = resolve })
+    await addIn(...about)
+  })
+  await press(JUST_ME)
+  await until(() => expect([button(JUST_ME)!.textContent, button(JUST_ME)!.disabled, button(EVERYONE)!.disabled]).toEqual(['One moment…', true, true]))
+  done()
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Turn off hereOpen']))
   expect([sheet(), put.mock.calls]).toEqual([null, []])
+})
+
+it('says why one couldn’t be added, and goes on saying it when the chat gets another one', async () => {
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  vi.spyOn(extensions.own, 'addIn').mockRejectedValue(new Error('Your device is full.'))
+  await press(JUST_ME)
+  await until(() => expect(row()).toContain('Your device is full.'))
+  let answer = () => {}
+  look.mockImplementation(async (_, {eventId}) => {
+    await new Promise<void>(resolve => { answer = resolve })
+    return codeOf(eventId)
+  })
+  await meanwhile()
+  expect(row(), 'while it’s read').toContain('Your device is full.')
+  answer()
+  await settle()
+  expect(row()).toContain('Your device is full.')
 })
 
 it('adds one of another chat just for them, and it goes on there', async () => {
   await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
   await open()
-  await press('Tea timer')
-  await press('Just me')
+  await press(JUST_ME)
   await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
 })
 
+it('says before the press that another place ends updating without asking', async () => {
+  await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
+  await open()
+  const says = 'Once it’s here too, it asks you again before it updates in Balcony.'
+  expect(row()).not.toContain(says)
+  vi.spyOn(extensions.own.ofRooms.taking, 'people').mockReturnValue(['@ann:x'])
+  await draw()
+  expect(row()).toContain(says)
+})
+
+it('says why it isn’t on, in the list and on the page after it', async () => {
+  await mine('Tea timer', [THERE], 'tea')
+  extensions.own.stop([extensions.own.keyOf('tea')])
+  await open()
+  const froze = 'Off, because achat froze while it was running.'
+  expect(row()).toContain(froze)
+  await press(EVERYONE)
+  expect(sheet()!.textContent).toContain(froze)
+})
+
+const isUnseen = () => vi.spyOn(extensions.own, 'versionsOf').mockReturnValue([])
 it('shows the code before a yes if it came without asking and they haven’t looked', async () => {
   await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
-  vi.spyOn(extensions.own, 'versionsOf').mockReturnValue([])
+  isUnseen()
   await open()
-  await press('Tea timer')
-  expect(sheet()!.textContent).not.toContain('You’ve said yes')
-  await press('Just me')
+  await press(JUST_ME)
+  await until(() => expect(sheet()!.textContent).toContain('You haven’t looked at this version yet.'))
   expect(places(), 'not yet').toEqual([[[THERE], true]])
   expect(sheet()!.textContent).toContain('Add “Tea timer” to “Garden club”?')
   await until(() => expect(sheet()!.querySelector('pre, .changes')).not.toBeNull())
@@ -230,23 +350,40 @@ it('shows the code before a yes if it came without asking and they haven’t loo
 
 it('shows that code before it goes to everyone, too', async () => {
   await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
-  vi.spyOn(extensions.own, 'versionsOf').mockReturnValue([])
+  isUnseen()
   await open()
-  await press('Tea timer')
-  await press('Everyone here')
+  await press(EVERYONE)
   await until(() => expect(sheet()!.querySelector('.danger')).not.toBeNull())
   expect(sheet()!.textContent).toContain('You haven’t looked at this version yet.')
+})
+
+it('says that it updates theirs where they have another version, in the list and before the yes', async () => {
+  const updates = 'This updates yours, wherever you have it.'
+  await mine('Tea timer', [THERE], 'tea')
+  const [one] = extensions.own.list()
+  await open()
+  await until(() => expect(row()).toContain('What Tea timer does.'))
+  expect(row()).not.toContain(updates)
+  vi.spyOn(extensions.own, 'placesOf').mockReturnValue([{...one, isOn: true}, {id: 'other', carried: null, rooms: [THERE], hash: 'other', isOn: true}])
+  await draw()
+  await until(() => expect(row()).toContain(updates))
+  isUnseen()
+  await draw()
+  await press(JUST_ME)
+  await until(() => expect(button('Add')).toBeDefined())
+  expect(sheet()!.textContent).toContain(updates)
 })
 
 it('shows what’s sent before everyone gets it, and sends it with its pictures unless they say no', async () => {
   const picture = await pictureOf(new Uint8Array([1]))
   await extensions.own.put({name: 'Tea timer', source: TEA, rooms: null, from: ANN, pictures: [picture]}, 'tea')
   await open()
-  await press('Tea timer')
+  await press(EVERYONE)
   expect(sheet()!.textContent).toContain('Share “Tea timer” with “Garden club”?')
   await until(() => expect(sheet()!.textContent).toContain('Check the code first. It can contain private things'))
   await until(() => expect(sheet()!.textContent).toContain('Send the pictures along'))
   expect(sheet()!.textContent).toContain('They’ll see that you shared it, but not that it came from Ann.')
+  expect(sheet()!.textContent).not.toContain('Part of this works only in your own extensions')
   expect(button('Show code')).toBeDefined()
   expect(put).not.toHaveBeenCalled()
   await press('Share')
@@ -256,21 +393,65 @@ it('shows what’s sent before everyone gets it, and sends it with its pictures 
   expect(places(), 'theirs stays').toEqual([[null, true], [[HERE], true]])
 })
 
-it('says who may share here, and lets everybody else add it just for themselves', async () => {
+it('stays on the page that they’re on when the chat gets another one, also with the same name, and keeps what went wrong', async () => {
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  await press(EVERYONE)
+  put.mockRejectedValueOnce(new Error('The server doesn’t answer.'))
+  await press('Share')
+  await until(() => expect(sheet()!.textContent).toContain('The server doesn’t answer.'))
+  await meanwhile()
+  await meanwhile('Tea timer')
+  expect(heading()).toBe('Share “Tea timer” with “Garden club”?')
+  expect(sheet()!.textContent).toContain('The server doesn’t answer.')
+  await press('Back')
+  await until(() => expect(sheet()!.textContent).not.toContain('One of yours'))
+})
+
+it('says what works only as one’s own, where the code has such a thing', async () => {
+  await mine('Tea timer', [THERE], 'tea', code('Tea timer', '\nexport default ({overlaysFacet}) => overlaysFacet.of({id: \'x\'})'))
+  await open()
+  await press(EVERYONE)
+  await until(() => expect(sheet()!.textContent).toContain('Part of this works only in your own extensions, and not in a chat’s. Its page there says what.'))
+})
+
+it('says once who may share here, and lets everybody else add it just for themselves', async () => {
   mayChange = false
   await mine('Tea timer', [THERE], 'tea')
   await mine('Colours', null, 'colours')
   await open()
-  await until(() => expect(rows()).toHaveLength(2))
-  const only = 'Only people whose role allows it can share extensions here.'
-  expect([button('Colours')!.disabled, button('Colours')!.textContent!.endsWith(only), button('Paste code')!.disabled, button('Paste code')!.textContent!.endsWith(only)]).toEqual([true, true, true, true])
-  await press('Tea timer')
-  expect([button('Everyone here')!.disabled, button('Everyone here')!.textContent]).toEqual([true, `Everyone here${only}`])
-  await press('Just me')
-  await until(() => expect(places()).toEqual([[[THERE, HERE], true]]))
+  await until(() => expect(button(EVERYONE)).toBeUndefined())
+  expect(sheet()!.textContent!.split('Only people whose role allows it can share extensions here.')).toHaveLength(2)
+  expect(rows().map(each => each.querySelectorAll('button').length), 'on already').toEqual([1, 0])
+  await press(JUST_ME)
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
 })
 
-it('asks first which version they want if they have two', async () => {
+it('says on a device that doesn’t follow their list yet that some may be missing', async () => {
+  await open()
+  const link = () => [...sheet()!.querySelectorAll('a')].find(({textContent}) => textContent === 'Review them')
+  expect(link()).toBeUndefined()
+  vi.spyOn(extensions.own, 'asking').mockReturnValue({id: 'list', revision: 1, items: []})
+  await draw()
+  expect(link()!.getAttribute('href')).toBe('#/screen/extensions')
+  expect(sheet()!.textContent).toContain('This device doesn’t use your extensions yet, so some may be missing here.')
+})
+
+it('takes no tap for a moment when a row grows', async () => {
+  let give: (pictures: readonly ExtensionPicture[]) => void = () => {}
+  await mine('Tea timer', [THERE], 'tea')
+  vi.spyOn(extensions.own, 'pictures').mockReturnValue(new Promise(resolve => { give = resolve }))
+  await open()
+  const list = sheet()!.querySelector('.add-here')!
+  await until(() => expect(row()).toContain('What Tea timer does.'))
+  passTime(SECOND_TAP_MS)
+  list.removeAttribute('data-settling')
+  give([await pictureOf(new Uint8Array([1]))])
+  await until(() => expect(sheet()!.querySelector('.extension-pictures')).not.toBeNull())
+  expect(list.hasAttribute('data-settling')).toBe(true)
+})
+
+it('asks first which version they want if they have two, under what they pressed, and there’s a way back', async () => {
   await mine('Tea timer', [THERE], 'tea')
   await open()
   const [one] = extensions.own.list()
@@ -279,27 +460,34 @@ it('asks first which version they want if they have two', async () => {
     two.mockReturnValue([one])
     await extensions.own.setRooms('tea', [THERE])
   })
-  await press('Tea timer')
+  await press(EVERYONE)
+  expect(heading()).toBe('Share “Tea timer” with “Garden club”?')
+  await press('Back')
+  await press(JUST_ME)
+  expect(heading()).toBe('Add “Tea timer” to “Garden club”?')
   expect(sheet()!.textContent).toContain('You have two versions of this. Which one do you want?')
-  expect(button('Just me')).toBeUndefined()
+  expect(button('Add')).toBeUndefined()
   await press('Yours in Balcony')
-  await until(() => expect(button('Just me')).toBeDefined())
+  await press('Add')
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
   expect(agree).toHaveBeenCalledExactlyOnceWith('tea', one.hash)
-  await press('Just me')
-  await until(() => expect(places()).toEqual([[[THERE, HERE], true]]))
 })
 
-it('gets code that isn’t on this device first, and a large one only on a press', async () => {
+it('gets code that isn’t on this device first, and a large one only on a press, with a way back meanwhile', async () => {
   await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
   vi.spyOn(extensions.own, 'code').mockResolvedValue(null)
-  const ask = vi.spyOn(extensions.own, 'codeAsked').mockRejectedValueOnce(new Larger(12_000_000)).mockResolvedValue(TEA)
+  const ask = vi.spyOn(extensions.own, 'codeAsked').mockRejectedValueOnce(new Larger(12_000_000)).mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(TEA)
   await open()
-  await press('Tea timer')
+  await press(JUST_ME)
   await until(() => expect(sheet()!.textContent).toContain('Its code is 12 MB.'))
-  expect(button('Just me')!.disabled).toBe(true)
+  expect(heading()).toBe('Add “Tea timer” to “Garden club”?')
   await press('Download')
-  await until(() => expect(button('Just me')!.disabled).toBe(false))
-  expect(ask.mock.calls.map(([, following]) => following!.most)).toEqual([expect.any(Number), 12_000_000])
+  await until(() => expect(sheet()!.textContent).toContain('Loading its code…'))
+  await press('Back')
+  await press(JUST_ME)
+  await press('Add')
+  expect(ask.mock.calls.map(([, following]) => following!.most)).toEqual([expect.any(Number), 12_000_000, expect.any(Number)])
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
 })
 
 it('asks Claude about this chat, for those whom Claude listens to', async () => {

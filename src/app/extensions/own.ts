@@ -6,7 +6,7 @@ import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
 import {beginningOf, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {inAllPlaces, insteadIdOf, type Posted, type There, type Yes} from './agree'
+import {inAllPlaces, insteadIdOf, justInId, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
 import {hasAgreedCode, hasNews, hasPlace, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type Previous} from './kept'
 import {createLooks} from './looks'
@@ -841,18 +841,24 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const now = copy.extensions.find(each => each.id === id)
       return now && mayRunHere(now) ? decideForAll(id, change) : decide(id, change)
     },
-    /** Only for themselves in one more chat, with the version that this one has (`hash`, as it was on the screen), whose code they've looked at now or before. One of
-     *  their own that's on in some chats gets this one, too. Where it's off, or a chat's, that stays as it is, and there's another one: nothing else may start. */
+    /** Only for themselves in one more chat, with the version that this one has (`hash`, as it was on the screen), whose code they've looked at now or before. Each chat
+     *  gets one of its own: nothing else may start, one chat can be left without the others, and two devices can add different ones while they're apart. */
     addIn: async (roomId: string, {id, hash}: Pick<OwnExtension, 'id' | 'hash'>, source: string): Promise<void> => {
       const one = copy.extensions.find(each => each.id === id)
       if (one?.hash !== hash) throw new Error(CHANGED)
       const name = nameOf(one)
       const mine = named(name).filter(isOwn)
-      const some = mine.find(each => each.rooms && mayRunHere(each) && isSameVersion(each.hash, hash))
-      if (some) return decideForAll(some.id, ({rooms, changes}) => ({rooms: rooms && [...new Set([...rooms, roomId])], changes: changes + 1}))
+      const isHere = mine.find(each => mayRunHere(each) && isSameVersion(each.hash, hash) && (each.rooms?.includes(roomId) ?? true))
+      if (isHere) return decideForAll(isHere.id, () => ({}))
       const wasHere = mine.find(({rooms}) => rooms?.length === 1 && rooms[0] === roomId)
-      await put({name, source, rooms: [roomId], from: one.from, pictures: await picturesSoon(one)}, wasHere?.id, wasHere)
+      await put({name, source, rooms: [roomId], from: one.from, pictures: await picturesSoon(one)}, wasHere?.id ?? justInId(copy.extensions, roomId, name), wasHere)
     },
+    /** Takes what they have with this name, only for themselves, out of one chat. One that's on everywhere stays. */
+    leave: (roomId: string, name: string) => decideAll(() => copy.extensions.map(each => {
+      const {rooms, changes} = each
+      if (!isOwn(each) || !rooms?.includes(roomId) || !isSameName(each.name, name)) return each
+      return rooms.length > 1 ? {...each, rooms: rooms.filter(other => other !== roomId), changes: changes + 1} : {...each, ...off(each)}
+    }), null, {}, {}),
     remove: (id: string) => decide(id, gone),
     /** Their own ones with this name, and it stops for them in the chats that have it. */
     removeAll: (name: string) => {

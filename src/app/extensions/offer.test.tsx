@@ -10,7 +10,7 @@ import {AppProvider, RoomProvider, useFacet} from '../context'
 import {actionsFacet, backSignsFacet, composerSuggestersFacet, messageExtrasFacet, messageRenderersFacet, pickRenderer, type About, type ActionOn, type BackSign, type MessageAction, type Place, type Subjects} from '../extensionPoints'
 import {createGuard} from './guard'
 import {createLayers} from './layers'
-import {bring, type Extension} from './offer'
+import {bring, usesOwnOnly, type Extension} from './offer'
 import {createExtensions} from './running'
 
 const [ROOM, OTHER] = ['!a:x', '!b:x']
@@ -581,4 +581,11 @@ it.each<[string, Extension, string]>([
 ])('refuses %s, and says what’s wrong', async (_, extension, why) => {
   const {state} = await start(extension)
   expect(state()).toMatchObject({kind: 'failed', why: expect.stringContaining(why) as string})
+})
+
+it.each([
+  [true, '({overlaysFacet: points}) => points.of({id: \'x\'})'], [true, '({actionsFacet}) => actionsFacet.of({about: "room", id: \'x\'})'],
+  [false, '({actionsFacet}) => actionsFacet.of({about: \'openRoom\', id: \'x\'})'], [false, '({messageExtrasFacet}) => messageExtrasFacet.of({id: \'x\'})'], [false, '({about: \'room\'})'],
+])('tells whether code uses what only one’s own can: %s for %s', (isSo, source) => {
+  expect(usesOwnOnly(source)).toBe(isSo)
 })

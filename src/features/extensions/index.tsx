@@ -251,7 +251,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
     const {name} = readClaims(source)
     if (!name) throw new Error(NO_NAME)
     checkSize(source)
-    setLooking(replacing === null && !extensions.own.placesOf(name).some(({carried, isOn}) => !carried || isOn) ? 'new' : 'here')
+    setLooking(replacing === null && (unsent.forWhom === 'one' || !extensions.own.placesOf(name).some(({carried, isOn}) => !carried || isOn)) ? 'new' : 'here')
   })
   /** One that somebody else put there meanwhile, which the person has to see before theirs takes its place. */
   const transfer = useTransfer()
@@ -348,7 +348,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange && unsent !== undefined} onReplace={(source, isToEdit) => setUnsent({source, replacing: extension.id, onto: extension.eventId, ...(isToEdit && source && {isUntouched: true})})} />)}
       <JustForYou roomId={roomId} carried={carried} />
       {unsent === undefined ? <StillWaiting {...waiting} /> : may !== undefined && <button className="secondary" onClick={() => adding.open(true)}>Add an extension</button>}
-      {adding.what && <AddHere key={`add ${adding.nth}`} roomId={roomId} carried={carried} mayShare={mayChange} onPaste={() => setUnsent({source: '', replacing: null})} onClose={adding.close} />}
+      {adding.what && <AddHere key={`add ${adding.nth}`} roomId={roomId} carried={carried} mayShare={mayChange} onPaste={() => setUnsent({source: '', replacing: null, ...(!mayChange && {forWhom: 'one', rooms: [roomId]})})} onClose={adding.close} />}
       <div className="after" {...settledAfter}>{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
         <Untold />

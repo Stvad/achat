@@ -96,3 +96,7 @@
 .extensions .chats-too label { flex: 1; min-width: 0; }
 .extensions .chats-too input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; translate: 0 .2rem; accent-color: var(--accent); }
 .extensions .chats-too .chip { flex: none; display: grid; place-items: center; min-height: 40px; }
+/* Names can be long, and the ways out stay below them on a phone. */
+.extensions .just-for-you .where { flex-wrap: wrap; }
+.extensions .just-for-you .where p { flex: 1 1 10rem; min-width: 0; }
+.extensions .just-for-you small { display: block; color: var(--quiet); font-size: .85rem; }

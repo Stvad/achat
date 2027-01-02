@@ -1,4 +1,5 @@
 import type {OwnExtension, RoomExtension} from '@/chat/api'
+import {isSameName, keyOfName} from '../../../shared/extension'
 import {hasAgreedCode, hasNews, idOf, isThere, previousFor, UNKNOWN, type Kept} from './kept'
 import {isOn, switchedOff, switchedOn} from './merge'
 
@@ -33,6 +34,13 @@ export interface Yes {
 
 /** The id of their own one that takes the place of a chat's, only there. The same on all devices, or two that hear the same yes would make two. */
 export const insteadIdOf = (carried: Pick<Carried, 'roomId' | 'id'>) => `instead of ${idOf(carried.roomId, carried)}`
+
+/** The id of their own one that they've added to just one chat. The same on all devices, or two that add it while they're apart would make two, and an off would end
+ *  one of them. Not that of one that has another name by now. */
+export const justInId = (all: readonly Kept[], roomId: string, name: string, nth = 1): string => {
+  const id = `just${nth > 1 ? ` (${nth})` : ''} in ${roomId} ${keyOfName(name)}`
+  return all.some(each => each.id === id && isThere(each) && !isSameName(each.name, name)) ? justInId(all, roomId, name, nth + 1) : id
+}
 
 /** One that only an older list brought waits until they've decided about it. */
 const isOnThere = (extension: Kept) => isOn(extension) && hasAgreedCode(extension) && !extension.unseen

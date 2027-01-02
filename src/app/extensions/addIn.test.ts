@@ -33,22 +33,108 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('adds the chat to where one of theirs is on, once', async () => {
+it('goes on where it is, and is in the new chat once, however often they add it', async () => {
   await put([OTHER])
   await addIn(ROOM)
   await addIn(ROOM)
-  expect([places(), runs()]).toEqual([[[[OTHER, ROOM], true]], [1, 1, 0]])
+  expect([places(), runs()]).toEqual([[[[OTHER], true], [[ROOM], true]], [1, 1, 0]])
 })
 
-it('starts nothing where it’s off, neither everywhere nor in other chats, and leaves it there as it is', async () => {
-  for (const [rooms, id] of [[null, 'all'], [[OTHER], 'other']] as const) {
-    await put(rooms, id)
-    page.own.turnOff(id)
-    await settle()
-    await addIn(ROOM, id)
-    expect([places(), runs()]).toEqual([[[rooms, false], [[ROOM], true]], [1, 0, 0]])
-    page.own.list().forEach(each => page.own.remove(each.id))
-  }
+it('adds nothing where one of theirs has that code already, apart from what sending puts in', async () => {
+  const sent = `${FIRST}\n// End\n`
+  await put([ROOM, THIRD])
+  const carried = {id: 'x', eventId: '$1', addedBy: '@bob:x'}
+  account.server.inRoom.set('$1', sent)
+  account.server.carried.set(OTHER, [carried])
+  page.extensions.follow(OTHER, [carried])
+  await page.extensions.turnOn(OTHER, carried, sent, {from: ANN})
+  await settle()
+  await page.own.addIn(ROOM, page.own.whole().find(each => each.id === `${OTHER} x`)!, sent)
+  await settle()
+  expect([places(), runs()]).toEqual([[[[ROOM, THIRD], true], ['from there', true]], [1, 1, 1]])
+})
+
+it('is one for the same chat though two devices add it while they’re apart, and an off on either ends it', async () => {
+  await put([OTHER])
+  const tablet = account.createDevice()
+  page = await tablet.open()
+  await page.own.accept(page.own.asking()!, new Set(['mine']))
+  account.server.online = false
+  await addIn(ROOM)
+  await addIn(THIRD)
+  const phone = account.createDevice()
+  account.server.online = true
+  page = await phone.open()
+  await page.own.accept(page.own.asking()!, new Set(['mine']))
+  await addIn(ROOM)
+  page = await tablet.open()
+  await settle()
+  expect([places(), runs()]).toEqual([[[[OTHER], true], [[ROOM], true], [[THIRD], true]], [1, 1, 1]])
+  page.own.leave(ROOM, 'Poll')
+  await settle()
+  page = await phone.open()
+  await settle()
+  expect(runs()).toEqual([0, 1, 1])
+})
+
+it('is a yes for all places, also where it’s there already', async () => {
+  const [phone, tablet] = [account.createDevice(), account.createDevice()]
+  page = await phone.open()
+  await put([OTHER])
+  page = await tablet.open()
+  await page.own.accept(page.own.asking()!, new Set(['mine']))
+  account.server.online = false
+  await put([THIRD], 'late', SECOND)
+  account.server.online = true
+  page = await phone.open()
+  await put([ROOM], 'here')
+  page = await tablet.open()
+  const versions = () => [ROOM, OTHER, THIRD].map(roomId => page.runs(roomId))
+  expect(versions(), 'two versions').toEqual([[FIRST], [SECOND], [SECOND]])
+  await addIn(ROOM, 'here')
+  expect(versions()).toEqual([[FIRST], [FIRST], [FIRST]])
+})
+
+it('doesn’t take the place of one that they’ve given another name meanwhile', async () => {
+  await put([OTHER])
+  await addIn(ROOM)
+  const added = page.own.list().find(({rooms}) => rooms?.[0] === ROOM)!
+  await page.own.put({name: 'Vote', source: FIRST.replace('Poll', 'Vote'), rooms: [THIRD]}, added.id)
+  await settle()
+  await addIn(ROOM)
+  expect(page.own.list().map(({name, rooms}) => [name, rooms])).toEqual([['Poll', [OTHER]], ['Vote', [THIRD]], ['Poll', [ROOM]]])
+})
+
+it('gets a new version with the others', async () => {
+  await put([OTHER])
+  await addIn(ROOM)
+  await put([OTHER], 'mine', SECOND)
+  expect([ROOM, OTHER].map(roomId => page.runs(roomId))).toEqual([[SECOND], [SECOND]])
+  await put([OTHER], 'mine', FIRST)
+  const [, added] = page.own.list()
+  await page.own.agree(added.id, added.hash)
+  await settle()
+  expect([ROOM, OTHER].map(roomId => page.runs(roomId))).toEqual([[FIRST], [FIRST]])
+})
+
+it('leaves one chat, and goes on in the others and everywhere', async () => {
+  await put([OTHER, ROOM])
+  await put([ROOM], 'again')
+  page.own.leave(ROOM, 'POLL')
+  await settle()
+  expect([places(), runs()]).toEqual([[[[OTHER], true], [[ROOM], false]], [0, 1, 0]])
+  await put(null, 'all')
+  page.own.leave(ROOM, 'poll')
+  await settle()
+  expect([places().at(-1), runs()]).toEqual([[null, true], [1, 1, 1]])
+})
+
+it.each([['everywhere', null], ['in another chat', [OTHER]]])('starts nothing %s where it’s off, and leaves it there as it is', async (_, rooms) => {
+  await put(rooms)
+  page.own.turnOff('mine')
+  await settle()
+  await addIn(ROOM)
+  expect([places(), runs()]).toEqual([[[rooms, false], [[ROOM], true]], [1, 0, 0]])
 })
 
 it('turns on again what’s off only for that chat, and makes no second one', async () => {
@@ -76,5 +162,17 @@ it('adds nothing once there’s another version than the one that was on the scr
   const [shown] = page.own.list()
   await put([OTHER], 'mine', SECOND)
   await expect(page.own.addIn(ROOM, shown, FIRST)).rejects.toThrow('This changed while you were looking.')
+  expect(runs()).toEqual([0, 1, 0])
+})
+
+it('adds nothing once the one that was only for that chat is for another one', async () => {
+  await put([OTHER])
+  await put([ROOM], 'here', SECOND)
+  const [one] = page.own.list()
+  page.own.turnOff('here')
+  const adding = page.own.addIn(ROOM, one, FIRST)
+  await page.own.setRooms('here', [THIRD])
+  await expect(adding).rejects.toThrow('This changed while you were looking.')
+  await settle()
   expect(runs()).toEqual([0, 1, 0])
 })

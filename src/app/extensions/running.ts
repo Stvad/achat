@@ -1,6 +1,7 @@
 import type {ChatApi, RoomExtension} from '@/chat/api'
 import type {FacetRuntime} from '@/facets/facet.js'
 import type {Contributed} from '../extensionPoints'
+import {usesOwnOnly} from './offer'
 import {createOwn} from './own'
 import {createRunner, type Load, type RunState} from './runner'
 import {takeStuck} from './watch'
@@ -61,6 +62,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
     /** Call when a room opens, and whenever what it carries changes. */
     follow,
     state, hasRun, turnOn, turnOff, approved, isSwapped,
+    usesOwnOnly,
     dispose: () => {
       disposed = true
       runner.dispose()

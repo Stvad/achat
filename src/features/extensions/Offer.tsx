@@ -63,8 +63,9 @@ type Offering = ReturnType<typeof useOffer>
 
 /** `writer` is somebody else whose code it is, as far as achat knows. */
 export const WhatHappens = ({offering: {room, there, error, choose, isSending, sendsPictures, setSendsPictures}, offered: {name, source, pictures}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
-  const {own} = useExtensions()
+  const {own, usesOwnOnly} = useExtensions()
   const elsewhere = useElsewhere(name, source, there?.before && room ? own.ofRooms.idOf(room.id, there.before) : undefined)
+  const isLess = useMemo(() => usesOwnOnly(source), [usesOwnOnly, source])
   if (!there || !room) return !error && <p className="quiet" role="status">Checking what this chat has…</p>
   const {same, before, several, unread} = there
   return (
@@ -78,7 +79,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
           : several.length ? 'The chat gets a message. Everyone who uses that one is asked.' : 'The chat gets a message. Each person decides whether to turn it on.'}</p>
       <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ' This updates yours, wherever you have it.'}</p>
       {unread > 0 && <p>achat can’t read {unread === 1 ? 'one of this chat’s extensions. If it’s' : `${unread} extensions in this chat. If one of them is`} “<Theirs text={name} />” too, the chat will have it twice.</p>}
-      <p className="quiet">Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work.</p>
+      {isLess && <p>Part of this works only in your own extensions, and not in a chat’s. Its page there says what.</p>}
       {!same && <>
         {writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
         {!!pictures?.length && <SendPictures isOn={sendsPictures} disabled={isSending} onChange={setSendsPictures} />}

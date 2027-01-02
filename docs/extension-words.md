@@ -246,7 +246,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | For you it’s on at once, and works only there. The one that’s only yours goes, on all of your devices. | Why does mine go? | For you it’s on there right away. Yours stays as it is. | 3 |
 | This conversation has several with this name already. Yours is added as another one. |  | This chat has “X” twice. Choose which one this replaces. | 3 |
 | 2 extensions of this conversation couldn’t be read. If one of those has this name, there will be two. |  | achat can’t read 2 extensions in this chat. If one of them is “X” too, the chat will have it twice. |  |
-| In a conversation an extension can do less than one that’s only yours. Its page there says what has no effect. | You hear of it after you’ve shared | Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work. |  |
+| In a conversation an extension can do less than one that’s only yours. Its page there says what has no effect. | You hear of it after you’ve shared | (Only if the code uses such a thing) Part of this works only in your own extensions, and not in a chat’s. Its page there says what. |  |
 | They see that you added it, and not that it’s from a message of X. |  | They’ll see that you shared it, but not that it came from X. |  |
 | Read it first. Code can have private things in it, such as the name or the address of a conversation. |  | Check the code first. It can contain private things, such as the name or address of a chat. |  |
 | This is sent to “X”, and nothing else. Everyone there can read it. | Nothing else is sent, or to nobody else? | All of this code is sent to “X”, and nothing else. (Then the same three endings as today: Everyone there can read it. / It isn’t encrypted: everyone there and its server can read it. / achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.) |  |
@@ -254,13 +254,15 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed. Choose the chat again. |  |
 | Line in the chat: Added the extension “X” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves. |  | Shared the extension “X” with this chat. In achat, everyone can look at it and decide whether to turn it on. |  |
 | Line in the chat: Changed the extension “X” of this conversation. … | Same text as for a new one. And it’s sent before anybody has the new version, so “changed” isn’t true yet | Shared a new version of the extension “X” with this chat. In achat, everyone can look at it and decide whether to update. |  |
-| (Adding one of yours that’s on everywhere) | You can’t pick it there today | On for you already. Share it with everyone here? | 5 |
+| (Yours that’s on everywhere, in the sheet) | You can’t pick it there today | On for you already. [Everyone here] | 5 |
 | (The sheet “Add an extension”) |  | Add an extension to “X” / One of yours / Something new: Ask Claude to make one. Paste code or choose a file | 5 |
-| (After picking one of yours) |  | Who should have “Y” in “X”? Just me: on right away. Nobody else is told. / Everyone here: the chat gets a message, and each person decides for themselves. | 5 |
-| (Just me, and it’s on or was on) |  | You’ve said yes to this code before, so there’s nothing new to read. (Not if it came without asking and you haven’t looked at it: then the code is shown first.) | 5 |
+| (Each of yours, in the sheet) |  | Y / what its author says / On in Garden club. / [Just me] [Everyone here]. While it’s added: One moment… | 5 |
+| (One of yours that came without asking, and you haven’t looked at it) |  | Add “Y” to “X”? You haven’t looked at this version yet. [Back] [Add] | 5 |
+| (One of yours that updates without asking in another chat) | It ends, and nothing says so before | Once it’s here too, it asks you again before it updates in Garden club. | 5 |
+| (A device that doesn’t follow your list yet) |  | This device doesn’t use your extensions yet, so some may be missing here. [Review them] | 5 |
 | (Headings) |  | Share “Y” with “X”? / Add “Y” to “X”? | 4 |
-| (Yours that are on in a chat, on its page) | Nothing there says so | “Y”. Just for you. [Open] | 5 |
-| (No role) | Found out only after choosing | Everyone here (off): Only people whose role allows it can share extensions here. | 5 |
+| (Yours that are on in a chat, on its page) | Nothing there says so | Also on here, just for you: “Y” [Turn off here] [Open] / “Y” and “Z” are on in every chat. [Your extensions] | 5 |
+| (No role) | Found out only after choosing | Only people whose role allows it can share extensions here. You can add one just for yourself. | 5 |
 
 ## Sending a copy
 

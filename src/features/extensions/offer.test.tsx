@@ -56,7 +56,7 @@ beforeEach(async () => {
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
   const own = {ofRooms: {turnOn, idOf: (roomId: string, {id}: RoomExtension) => `${roomId} ${id}`}, placesOf: () => mine, hasCode: () => true, code: async () => CODE}
-  const extensions = {own, subscribe: () => () => {}, version: () => 0, layers: createLayers(runtime)} as unknown as Extensions
+  const extensions = {own, subscribe: () => () => {}, version: () => 0, usesOwnOnly: () => false, layers: createLayers(runtime)} as unknown as Extensions
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" load={async () => CODE} onClose={closed} /></AppProvider>))
   await press('Lunch')
 })
