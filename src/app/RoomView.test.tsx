@@ -52,6 +52,8 @@ const show = async (of: Partial<RoomSummary>, {threadId = null, panel = null, ar
   await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([...peopleFeature, roomLinesFacet.of({id: 'line', Component: () => <p>a line</p>}), ...PAGES])} extensions={extensions}><RoomView around={null} roomId="!r" threadId={threadId} isThreadInstead={false} panel={panel} argument={argument} /></AppProvider>))
 }
 const headers = () => [...page.querySelectorAll('header')].map(header => header.textContent)
+/** With the sign that stands beside it, if any. */
+const name = () => page.querySelector('header h2')!.textContent
 const linkWith = (words: string, within: Element) => [...within.querySelectorAll('header a')].find(({textContent}) => textContent?.includes(words))?.getAttribute('href')
 const about = () => [...page.querySelectorAll('.room-details .about p')].map(({textContent}) => textContent)
 
@@ -71,8 +73,7 @@ it('watches the people of an open chat, but not of an invitation, where nobody c
 
 it('says nothing there when the chat is encrypted', async () => {
   await show({encrypted: true})
-  expect(headers()[0]).toContain('Garden')
-  expect(headers()[0]).not.toContain('ncrypted')
+  expect(name()).toBe('Garden')
 })
 
 it('says only that it isn’t sure while it isn’t known', async () => {
@@ -84,7 +85,7 @@ it('warns on an invitation, too, but only when it’s known', async () => {
   await show({encrypted: false, invited: true})
   expect(headers()[0]).toContain('Not encrypted')
   await show({encrypted: null, invited: true})
-  expect(headers()[0]).not.toContain('ncrypted')
+  expect(name()).toBe('Garden')
 })
 
 it('keeps signs that look like those for trust out of the name beside it', async () => {

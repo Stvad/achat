@@ -10,6 +10,7 @@ import {verifyHref} from './route'
 import {plainName, TrustSign} from './TrustSign'
 
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
+const IS_IT_BEA = 'Is this still Bea?'
 const page = document.createElement('div')
 const show = async (what: React.ReactNode, {identity = null as Identity | null, doubts = [] as Doubt[]} = {}) => {
   const chat = standIn({identities: {of: () => identity, doubts: () => doubts}})
@@ -35,10 +36,10 @@ it.each([['Bea ✅', 'Bea'], ['✔️ Bea 🛡️', 'Bea'], ['Bea', 'Bea'], ['Zo
 
 const doubt = (over: Partial<Doubt>): Doubt => ({person: {id: '@bea:x', name: 'Bea', me: false, picture: null}, trust: 'verified', unconfirmed: [], ...over})
 it('asks whether someone whose identity changed is still the same', async () => {
-  expect(await show(<Doubts roomId="!r" />, {doubts: [doubt({trust: 'changed'})]})).toContain('Is this still Bea?')
+  expect(await show(<Doubts roomId="!r" />, {doubts: [doubt({trust: 'changed'})]})).toContain(IS_IT_BEA)
   const html = await show(<Doubts roomId="!r" />, {doubts: [doubt({unconfirmed: ['TV']})]})
   expect(html).toContain('a device they haven’t confirmed')
-  expect(html).not.toContain('Is this still')
+  expect(html).not.toContain(IS_IT_BEA)
 })
 
 it('warns of everybody there is something to say about, by a name without signs of their own, and leads to each', async () => {

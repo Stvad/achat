@@ -70,6 +70,12 @@ vi.mock('@/engine/engine', () => ({
     }}
   },
 }))
+// Texts that are there in one test and must not be in another.
+const FILE_IS_LOST = 'won’t get there'
+const UNSENT_IS_LOST = 'haven’t sent is deleted too'
+const SOME_MAY_BE_LEFT = 'may still be on this device'
+/** Only the page for signing in does. */
+const asksForServer = () => page.textContent!.includes('Server')
 const extensions = vi.hoisted(() => ({haveRun: false}))
 const delivering = vi.hoisted(() => ({isOne: false}))
 vi.mock('./extensions/running', async original => ({...await original<object>(), hasRunExtensions: () => extensions.haveRun}))
@@ -358,7 +364,7 @@ describe('when syncing gets into trouble', () => {
     await open('#/screen/settings')
     delivering.isOne = true
     await press('Sign out')
-    expect(await answer('Cancel')).toContain('won’t get there')
+    expect(await answer('Cancel')).toContain(FILE_IS_LOST)
     delivering.isOne = false
   })
 
@@ -369,9 +375,9 @@ describe('when syncing gets into trouble', () => {
     await press('Sign out')
     await vi.waitFor(() => expect(asked()).not.toBeNull())
     delivering.isOne = true
-    expect(await answer('Sign out')).not.toContain('won’t get there')
+    expect(await answer('Sign out')).not.toContain(FILE_IS_LOST)
     await settle()
-    expect(await answer('Cancel')).toMatch(/This has changed since you were asked[^]*won’t get there/)
+    expect(await answer('Cancel')).toMatch(new RegExp(`This has changed since you were asked[^]*${FILE_IS_LOST}`))
     delivering.isOne = false
     expect(localStorage.getItem('achat.erasing')).toBeNull()
   })
@@ -384,11 +390,11 @@ describe('when syncing gets into trouble', () => {
     const {stayOpen} = await import('./stayOpen')
     const sent = waiting.length ? () => {} : stayOpen({unsent: true})
     await press('Sign out')
-    expect(await answer('Cancel')).toContain('haven’t sent is deleted too')
+    expect(await answer('Cancel')).toContain(UNSENT_IS_LOST)
     sent()
     waiting.length = 0
     await press('Sign out')
-    expect(await answer('Cancel')).not.toContain('haven’t sent')
+    expect(await answer('Cancel')).not.toContain(UNSENT_IS_LOST)
   })
 
   it.each([[true, 'come back when you sign in again and enter your recovery key'], [false, 'aren’t in your backup yet.*keep achat open']])(
@@ -452,7 +458,7 @@ describe('when syncing gets into trouble', () => {
       await act(async () => engines.at(-1)!.tell.forEach(listener => listener({type: 'session_ended', reason: 'signed_out'})))
       await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce(), 5000)
       account.wasSignedOut = true
-      expect(page.textContent).not.toContain('Server')
+      expect(asksForServer()).toBe(false)
     })
   })
 
@@ -810,7 +816,7 @@ describe('erasing this device in a browser whose storage process ends over it, s
     vi.stubGlobal('indexedDB', {databases: async () => { throw new Error('broken') }})
     localStorage.setItem('achat.erasing', '1')
     await start()
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching('may still be on this device')), 8000)
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining(SOME_MAY_BE_LEFT)), 8000)
     expect(reload).toHaveBeenCalledTimes(wanted ? 1 : 0)
     expect(localStorage.getItem('achat.erasing')).toBe('1')
   })
@@ -841,7 +847,7 @@ describe('erasing this device in a browser whose storage process ends over it, s
     localStorage.setItem('achat.erasing', '1')
     await start()
     await vi.waitFor(() => expect(page.textContent).toContain('are erased from this device'), 8000)
-    expect(page.textContent).not.toContain('may still be')
+    expect(page.textContent).not.toContain(SOME_MAY_BE_LEFT)
   })
 
   it('stays on the same page in any other browser', async () => {
@@ -950,7 +956,7 @@ describe('what isn’t on the device when achat can’t go on', () => {
     await endLogin()
     await press('Sign in again')
     await act(async () => finish(lake))
-    expect([page.textContent!.includes('Server'), offered()]).toEqual([true, ['Hidden photo']])
+    expect([asksForServer(), offered()]).toEqual([true, ['Hidden photo']])
   })
 
   it('isn’t held on to after this device was erased, also what comes while the app goes away', async () => {
@@ -1062,7 +1068,6 @@ describe('signing in again after the server ended the login', () => {
     await act(async () => root.render(<App key={Math.random()} callback={null} />))
     await settle()
   }
-  const asksForServer = () => page.textContent!.includes('Server')
 
   it('happens on the same page', async () => {
     await start()

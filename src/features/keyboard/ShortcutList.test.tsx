@@ -7,7 +7,7 @@ import {createGuard} from '@/app/extensions/guard'
 import {createLayers} from '@/app/extensions/layers'
 import {bring} from '@/app/extensions/offer'
 import type {Extensions} from '@/app/extensions/running'
-import {keyOf} from '@/app/extensionPoints'
+import {actionsFacet, keyOf} from '@/app/extensionPoints'
 import {roomHref} from '@/app/route'
 import {useShortcuts} from '@/app/shortcuts'
 import {shellShortcuts} from '@/app/shortcuts/shell'
@@ -19,15 +19,15 @@ it('lists every shortcut once, the way around first', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const page = document.body.appendChild(document.createElement('div'))
   const root = createRoot(page)
-  await act(async () => root.render(
-    <AppProvider chat={standIn()} runtime={resolveFacetRuntimeSync([...features, shellShortcuts])}><ShortcutList /></AppProvider>,
-  ))
+  const runtime = resolveFacetRuntimeSync([...features, shellShortcuts])
+  await act(async () => root.render(<AppProvider chat={standIn()} runtime={runtime}><ShortcutList /></AppProvider>))
   const groups = [...page.querySelectorAll('section')].map(section => [section.querySelector('h3')!.textContent, [...section.querySelectorAll('dt')].map(({textContent}) => textContent)] as const)
   expect(groups.map(([title]) => title)).toEqual(['Getting around', 'On a message', 'Writing', 'Reading'])
   expect(groups[0][1].slice(0, 2)).toEqual(['Go to a conversation, person or message', 'This list'])
   expect(groups[0][1]).toContain('Point at something to change it')
   expect(groups[1][1]).toContain('Edit')
-  expect(groups[1][1]).not.toContain('Edit caption')
+  const caption = runtime.read(actionsFacet).find(({id}) => id === 'edit-caption')!
+  expect(groups[1][1], 'which has the same keys').not.toContain(caption.label)
   const all = groups.flatMap(([, labels]) => labels)
   expect(new Set(all).size).toBe(all.length)
   await act(async () => root.unmount())
