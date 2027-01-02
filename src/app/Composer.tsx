@@ -1,8 +1,9 @@
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
 import {wordsToSend} from './beforeSending'
 import {Contributions} from './Boundary'
+import type {OutgoingText} from '@/chat/api'
 import {useChat, useComposers, useDraft, useFacet} from './context'
-import {beforeSendingFacet, composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {beforeSendingFacet, composerActionsFacet, composerModesFacet, sentAlongFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
 import {hasComeBack, routeNow} from './route'
@@ -69,6 +70,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     box.current!.value = value
   }, [])
   const changes = useFacet(beforeSendingFacet)
+  const along = useFacet(sentAlongFacet)
   const typed = text.trim()
   const threadId = chat.threads.here
   const [isAnswer, isChange] = [!!mode?.replyTo, !!mode && !mode.replyTo]
@@ -83,9 +85,10 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     setError('')
     composers.send(roomId, (now, about) => {
       // Nothing that didn't come from these words.
-      const outgoing = instead !== null && !asTyped && now.body === typed ? {...now, body: instead} : now
+      const body = instead !== null && !asTyped && now.body === typed ? instead : now.body
+      const outgoing = Object.assign({...now, body}, ...(isChange ? [] : along.map(one => one.add(body, {roomId, chat})))) as OutgoingText
       return about ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat) : chat.sendText(roomId, outgoing)
-    }).catch(error => {
+    }).then(() => along.forEach(one => one.sent({roomId, chat})), error => {
       const isBack = composers.read(roomId).text.includes(typed)
       setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
     })

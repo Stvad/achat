@@ -67,6 +67,9 @@ export interface Engine {
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
   /** Puts a file on the server as it is, and gives its address. For pictures of rooms and people, and the code of extensions (src/chat/codeFiles.ts). */
   upload(file: Blob): Promise<string>
+  /** Has the engine put the picture of a link's preview on the server, encrypted if the chat is, and gives the address by which it finds it again
+   *  for a message (linkPictures.ts). If that fails, the message goes without the picture. */
+  uploadLinkPicture(roomId: string, picture: Uint8Array<ArrayBuffer>): Promise<string>
   /** Whether the server has the file at this address. Null if that can't be found out. */
   hasMedia(address: string): Promise<boolean | null>
   /** A file as it is on the server, past the engine's own memory (largeFiles.ts). Rejects if it has more than `most` bytes. */
@@ -265,6 +268,7 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
+    uploadLinkPicture: (roomId, bytes) => ask('linkPicture', {kind: 'linkPicture', roomId, bytes}, [bytes.buffer]),
     hasMedia: address => ask('hasMedia', {kind: 'hasMedia', address}),
     getFile: (address, most, how = {}) => follow('getFile', {kind: 'getFile', address, most}, how),
     putFile: (bytes, how = {}) => follow('putFile', {kind: 'putFile', bytes}, how, [bytes.buffer]),

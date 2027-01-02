@@ -5,7 +5,7 @@ import {isEncryptedSource} from './attachments'
 import type {ChatCore} from './core'
 import {addressOf, type QuotedPicture} from './quotedPictures'
 import {fieldsOf} from './raw'
-import {cutShort, linksShownIn, plainLine} from './words'
+import {linksShownIn, previewWords} from './words'
 
 /** What a message brings along to show of a page that it links to. Its sender wrote all of it, and nobody asked that page. So only `url`
  *  says where it leads, whatever the rest claims. */
@@ -20,9 +20,6 @@ export interface LinkPreview {
 }
 
 const MOST = 3
-const [LONGEST_TITLE, LONGEST_DESCRIPTION] = [150, 300]
-
-const words = (value: unknown, longest: number): string => cutShort((typeof value === 'string' && plainLine(value)) || '', longest)
 
 const toPicture = (roomId: string, source: string): QuotedPicture =>
   ({kind: 'm.image', roomId, address: addressOf(source), content: {source}, attachment: null})
@@ -30,7 +27,7 @@ const toPicture = (roomId: string, source: string): QuotedPicture =>
 /** Null if there would be nothing to see but the address. `source` is as the engine has it for files. */
 const toPreview = (roomId: string, given: {url: unknown; title: unknown; description: unknown; source: string | null}): LinkPreview | null => {
   const url = webAddress(given.url)
-  const [title, description] = [words(given.title, LONGEST_TITLE), words(given.description, LONGEST_DESCRIPTION)]
+  const {title, description} = previewWords(given)
   return url !== null && (title || description || given.source !== null) ? {url, title, description, picture: given.source === null ? null : toPicture(roomId, given.source)} : null
 }
 

@@ -50,6 +50,7 @@ type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? ne
 export const ACCESS = {
   subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', limit: 'open', smallerPhotos: 'open', send: 'tap', preview: 'message', tiny: 'message', blur: 'open'},
+  linkPreviews: 'closed',
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', hasNewer: 'open', loadNewer: 'open', loadBackTo: 'open', find: 'open'},
   around: {here: 'open', in: 'open'},
@@ -139,6 +140,7 @@ const NOTHING: {readonly not: readonly []} = {not: []}
 export const SCOPE = {
   subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, happenings: NOTHING, media: 'later', sendText: 'later',
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', limit: 'any', smallerPhotos: 'any', send: 'later', preview: 'later', tiny: 'later', blur: {not: null}},
+  linkPreviews: 'never',
   places: {of: {not: null}, send: 'later'},
   history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', hasNewer: NO, loadNewer: 'later', loadBackTo: 'later', find: 'later'},
   around: {here: 'any', in: itsAround},
