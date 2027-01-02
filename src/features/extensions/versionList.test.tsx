@@ -94,8 +94,13 @@ const press = async (name: string) => {
   await settle()
 }
 const said = () => [...page.querySelectorAll('.versions > li > p')].map(({textContent}) => textContent!)
-const days = () => [...page.querySelectorAll('.versions > li > .choices')].map(({textContent}) => textContent)
+const days = () => [...page.querySelectorAll('.versions > li > .choices > b')].map(({textContent}) => textContent)
 /** The list, from the version in that message. */
+/** Shows or hides the one from then. */
+const pressOne = async (day: string) => {
+  const line = [...page.querySelectorAll('.versions > li > .choices')].find(each => each.querySelector('b')!.textContent === day)!
+  await act(async () => line.querySelector('button')!.click())
+}
 const open = async (eventId: string) => {
   await act(async () => root.render(null))
   await draw(<Versions roomId={GARDEN} extension={one(eventId)} />)
@@ -287,7 +292,7 @@ describe('one of them', () => {
 
   it('shows what its author says, what changed, and all of its code, folded, and nothing to turn it on', async () => {
     await open('$3')
-    await press(dayOf(2))
+    await pressOne(dayOf(2))
     const shown = page.querySelector('.version')!
     expect(shown.querySelector('.claim')!.textContent).toBe('What the author saysCounts 2 seeds')
     expect(figures()).toEqual(['What the author says', 'What changed since the version before: 2 lines added, 2 removed', expect.stringMatching(/^Code, 3 lines/)])
@@ -299,11 +304,11 @@ describe('one of them', () => {
   it('says nothing of changes in the first one, and that there are none in the same code', async () => {
     messages.$2 = made(2, {source: `${code(1)}\n// End\n`})
     await open('$3')
-    await press(dayOf(1))
+    await pressOne(dayOf(1))
     expect(figures()).toEqual(['What the author says', expect.stringMatching(/^Code/)])
     expect(page.textContent).not.toContain('the version before')
-    await press(dayOf(1))
-    await press(dayOf(2))
+    await pressOne(dayOf(1))
+    await pressOne(dayOf(2))
     expect(page.textContent).toContain('It has the same code as the version before.')
   })
 
@@ -311,7 +316,7 @@ describe('one of them', () => {
     messages.$3 = made(3, {trustIssue: {text: 'This wasn’t encrypted', level: 'warning'}})
     delete messages.$2
     await open('$3')
-    await press(dayOf(3))
+    await pressOne(dayOf(3))
     expect(page.textContent).toContain('achat can’t show what changed, because it can’t read the version before.')
     expect(page.querySelector('.version .error')!.textContent).toBe('This wasn’t encrypted. Someone else could have written this, including the code.')
     expect(figures().at(-1)).toMatch(/^Code/)
@@ -321,7 +326,7 @@ describe('one of them', () => {
     files = {$3: 300_000}
     await open('$3')
     messages.$3 = made(3, {version: 'swapped', source: code('bad')})
-    await press(dayOf(3))
+    await pressOne(dayOf(3))
     expect(page.textContent).toContain('The server now gives other code for this.')
     expect(page.querySelector('.version figure')).toBeNull()
   })
@@ -330,15 +335,15 @@ describe('one of them', () => {
     files = {$2: 300_000, $3: LARGE + 1, $1: LARGE + 1}
     await open('$3')
     expect([said().length, fetched, page.textContent!.includes('Code ID')]).toEqual([3, [], false])
-    await press(dayOf(3))
+    await pressOne(dayOf(3))
     expect([fetched, page.textContent!.includes('Its code is 5 MB. Download')]).toEqual([[], true])
     look.mockClear()
     await press('Download')
     expect([fetched, figures().some(words => words.startsWith('What changed'))]).toEqual([['$3', '$2'], true])
     expect(look, 'the list has the one before').not.toHaveBeenCalled()
-    await press(dayOf(3))
+    await pressOne(dayOf(3))
     fetched = []
-    await press(dayOf(2))
+    await pressOne(dayOf(2))
     expect(fetched).toEqual(['$2'])
     expect(page.textContent).toContain('achat hasn’t compared it with the version before. Its code is 5 MB. Download')
     await press('Download')
@@ -350,7 +355,7 @@ describe('one of them', () => {
     await turnOn(3)
     await open('$3')
     expect(said().map(words => words.includes('Code ID'))).toEqual([true, false, true])
-    await press(dayOf(3))
+    await pressOne(dayOf(3))
     expect(fetched).toEqual(['$2'])
   })
 })
