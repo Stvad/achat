@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
-import type {OwnExtension} from '@/chat/api'
+import type {OwnExtension, RoomExtension} from '@/chat/api'
+import {isSameCode, isSameName} from '../../../shared/extension'
 import {inTime, SOON_MS} from './inTime'
 
 /** Reads something about each of these, again when they're others, or for another `version`. Undefined until all of it is there, and null for what
@@ -36,11 +37,26 @@ export const useAgreed = (id: string | undefined): string | null | undefined => 
   const codes = useCodes(hash === null ? [] : [hash])
   return codes && (hash === null ? null : codes.get(hash) ?? null)
 }
+/** What a yes to this code does where they have one with its name besides the one that it's said about (`id`): `updated` if that's another version somewhere. Null
+ *  if they have none. */
+export const useElsewhere = (name: string | null, source: string, id?: string): 'updated' | 'stays' | null => {
+  const {own} = useExtensions()
+  const others = own.placesOf(name).filter(({id: its, carried, isOn}) => its !== id && (!carried || isOn))
+  const codes = useCodes(others.map(({hash}) => hash))
+  return !others.length ? null : others.every(({hash}) => isSameCode(codes?.get(hash) ?? '', source)) ? 'stays' : 'updated'
+}
 /** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
 export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {
   const {own} = useExtensions()
   const all = JSON.stringify(on.map(({roomId, eventId}) => [roomId, eventId]))
   useEffect(() => void own.ofRooms.look((JSON.parse(all) as [string, string][]).map(([roomId]) => roomId)), [own, all])
+}
+/** Names that several of a chat's extensions have, with who shared each. `by` is null for oneself. Two people can add the same one at the same moment. */
+export const useTwice = (roomId: string, carried: readonly RoomExtension[]): readonly {name: string; by: readonly (string | null)[]}[] => {
+  const {roomExtensions} = useWholeChat()
+  const found = useEach(carried.length > 1 ? carried.map(each => JSON.stringify(each)) : [], async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
+  const all = [...found?.values() ?? []].flatMap(about => (about?.name ? [{name: about.name, by: about.writer.mine ? null : about.writtenBy}] : []))
+  return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i).map(({name}) => ({name, by: all.filter(each => isSameName(each.name, name)).map(({by}) => by)})).filter(({by}) => by.length > 1)
 }
 /** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])

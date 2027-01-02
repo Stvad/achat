@@ -3,6 +3,7 @@ import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, type Extensions} from '@/app/context'
 import {createLayers} from '@/app/extensions/layers'
+import type {Place} from '@/app/extensions/own'
 import {startTapping} from '@/app/settled.testing'
 import type {RoomExtension, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -17,6 +18,8 @@ let clock: ReturnType<typeof startTapping>
 let answer: (all: readonly RoomExtension[]) => void
 const put = vi.fn(async (roomId: string) => ({id: 'q', eventId: `$new in ${roomId}`, addedBy: '@me:x'}))
 const turnOn = vi.fn(async () => {})
+/** Where they have it. */
+let mine: readonly Partial<Place>[]
 const runtime = resolveFacetRuntimeSync([])
 const closed = vi.fn()
 const rooms = [{id: '!a:x', name: 'Lunch', encrypted: true, lastActivity: 1, unread: 0, preview: '', picture: null}] as unknown as RoomSummary[]
@@ -37,6 +40,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.clearAllMocks()
   clock = startTapping()
+  mine = [{id: 'mine', carried: null, hash: 'hash', isOn: true}]
   let known: Promise<readonly RoomExtension[]> | undefined
   const inMessage = async (_: string, {id}: RoomExtension) => {
     if (id === 'lost') throw new Error('achat can’t read its code.')
@@ -51,8 +55,9 @@ beforeEach(async () => {
   })
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
-  const extensions = {own: {ofRooms: {turnOn}}, subscribe: () => () => {}, version: () => 0, layers: createLayers(runtime)} as unknown as Extensions
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" insteadOf={{id: 'mine', hash: 'hash'}} load={async () => CODE} onClose={closed} /></AppProvider>))
+  const own = {ofRooms: {turnOn, idOf: (roomId: string, {id}: RoomExtension) => `${roomId} ${id}`}, placesOf: () => mine, hasCode: () => true, code: async () => CODE}
+  const extensions = {own, subscribe: () => () => {}, version: () => 0, layers: createLayers(runtime)} as unknown as Extensions
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" load={async () => CODE} onClose={closed} /></AppProvider>))
   await press('Lunch')
 })
 afterEach(async () => {
@@ -78,15 +83,25 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   expect(put).not.toHaveBeenCalled()
   await press('Share')
   expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, expect.objectContaining({signal: expect.any(AbortSignal)}) as object]])
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined, version: undefined, isNext: true})
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')
 })
 
-it('says so if it’s added beside several with its name', async () => {
+it('asks which one it replaces if the chat has several with its name', async () => {
   await there([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}])
-  expect(page.textContent).toContain('This chat has several with this name already. Yours is added as another one.')
-  expect(page.textContent).not.toContain('This replaces')
+  expect(page.textContent).toContain('This chat has “Quiet” twice. Which one should this replace?')
+  expect([page.textContent!.includes('This replaces'), button('Share').disabled]).toEqual([false, true])
+  await clock.pass(1000)
+  await act(async () => page.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+  expect(page.textContent).toContain('This replaces the version that’s there, sent by Bob.')
+  await press('Share')
+  expect(put.mock.calls[0][2 as never]).toBe('r')
+})
+
+it('says that theirs stays as it is', async () => {
+  await there([])
+  await vi.waitFor(() => expect(page.textContent).toContain('For you it’s on there right away. Yours stays as it is.'))
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {

@@ -114,6 +114,13 @@ export const Taking = ({offered, ...about}: About & {offered: Offered | null}) =
   )
 }
 
+/** Why one that needn't have asked does so now. */
+export const AsksNow = ({roomId, id, name}: {roomId: string; id: string; name: string}) => {
+  const {own} = useExtensions()
+  const {nameOf} = useRoomNames()
+  return own.ofRooms.taking.hasEnded(roomId, {id}) && <p>“<Theirs text={name} />” asks you before it updates now, because you also have it outside “<Theirs text={nameOf(roomId)} />”.</p>
+}
+
 type News = ReturnType<Own['ofRooms']['taking']['news']>[number]
 /** One that came before the last. Its code ran, too. */
 const Between = ({roomId, id, version}: {roomId: string; id: string; version: CameVersion}) => {

@@ -240,7 +240,9 @@ describe('a new version', () => {
     state.mockRestore()
     await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
     expect(await draw(CODE)).toBe('You have this version. It’s off.Open')
-    await act(async () => extensions.own.put({name: 'Quiet', source: 'other', rooms: null}))
+    const all = [...extensions.own.whole()]
+    const other = {...all[0], id: 'other', hash: 'h'}
+    vi.spyOn(extensions.own, 'whole').mockImplementation(() => [...all, other])
     expect(await draw(NEWER, {sentAt: 11}), 'of which one?').toBe('Look at this extension')
     expect(await draw(CODE), 'that’s still so').toContain('You have this version')
   })
@@ -312,14 +314,6 @@ describe('a new version', () => {
     expect(extensions.own.isOn(extensions.own.list()[0])).toBe(true)
   })
 
-  it('can become another one beside it', async () => {
-    await have()
-    await show(block(NEWER), {...ANN, sentAt: 11})
-    await press('Add it as another one')
-    expect(button('Update')).toBeUndefined()
-    await press('Turn on')
-    expect(extensions.own.list()).toHaveLength(2)
-  })
   it.each<[string, Partial<Message>]>([['oneself, who can have pasted it', {mine: true, senderId: '@me:x'}]])('isn’t one step from %s', async (_, given) => {
     keepCopies()
     await show(block(CODE), {...ANN, ...given})
@@ -474,7 +468,7 @@ describe('a new version', () => {
       leave()
     })
 
-    it('turns that one off for whoever takes the new version only for themselves', async () => {
+    it('takes its place for whoever takes the new version only for themselves', async () => {
       await show(block(NEWER), {...ANN, sentAt: 11})
       const choose = async (label: string) => {
         passTime(SECOND_TAP_MS)
@@ -482,7 +476,7 @@ describe('a new version', () => {
         await settle()
       }
       await choose('Just me, everywhere in achat')
-      expect(page.textContent).toContain('is turned off for you then, or you’d have it twice there')
+      expect(page.textContent).toContain('This updates yours, wherever you have it.')
       await press('Turn on')
       expect([extensions.own.list().length, extensions.own.ofRooms.on()]).toEqual([1, []])
     })

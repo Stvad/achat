@@ -239,18 +239,27 @@ it('keeps what an extension says apart from what achat says', async () => {
 const goToOwn = async () => {
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Own argument={null} /></AppProvider>))
   await settle()
+  await unfold()
 }
-it('makes one of a conversation the person’s own, and turns that one off for them', async () => {
+/** Everything behind the lines of those that they have. */
+const unfold = async () => {
+  passTime(SECOND_TAP_MS)
+  for (const line of page.querySelectorAll<HTMLButtonElement>('.extension-line[aria-expanded=false]')) await act(async () => line.click())
+  await settle()
+}
+it('makes one of a chat the person’s own, too, and runs it once there', async () => {
   await press('Turn on')
-  await press('Make it yours')
+  await press('Use it everywhere')
   expect(location.hash).toContain('#/screen/extensions')
   await goToOwn()
   expect(page.textContent).toContain('Sent byAnn@ann:x')
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
-  expect(page.textContent).toContain('is turned off for you then')
+  expect(page.textContent).toContain('So far, achat gave “Links” only this chat. Now it gets all your chats.')
   await press('Turn on')
   expect(extensions.own.list()).toMatchObject([{name: 'Links', rooms: null, from: {id: '@ann:x', isSure: false}}])
-  expect(extensions.state(ROOM, one('b', '$1')).kind).toBe('off')
+  expect([extensions.own.ofRooms.on().length, extensions.own.ofRooms.worksAs(ROOM, one('b', '$1'))]).toEqual([1, extensions.own.list()[0].id])
+  await showPanel()
+  expect(button('Use it everywhere')).toBeUndefined()
 })
 
 it('has a change suggested to one whether or not they may change it, with the code that’s shown', async () => {
@@ -263,7 +272,7 @@ it('has a change suggested to one whether or not they may change it, with the co
 it('goes by how the conversation was when its code came, not by what it is since', async () => {
   encrypted = true
   await roomHas(...list)
-  await press('Make it yours')
+  await press('Use it everywhere')
   await goToOwn()
   expect(page.textContent).toContain('isn’t encrypted, so its server could have changed the code')
 })
@@ -285,30 +294,29 @@ const showPanel = async () => {
   await settle()
 }
 
-it('turns off what’s on there by then, also a newer version, and no other one', async () => {
+it('takes the place of what’s on there by then, also of another version, and of no other one', async () => {
   await roomHas(one('b', '$1'), one('c', '$3'))
-  await act(async () => extensions.turnOn('!else:x', one('b', '$1'), sources.$1))
   await act(async () => extensions.turnOn(ROOM, one('c', '$3'), sources.$3))
   await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
-  await press('Make it yours')
+  await press('Use it everywhere')
+  await roomHas(one('b', '$2'), one('c', '$3'))
   await act(async () => extensions.turnOn(ROOM, one('b', '$2'), sources.$2))
   await goToOwn()
-  expect(page.textContent).toContain('is turned off for you then')
+  expect(page.textContent).toContain('This updates yours, wherever you have it.')
   await press('Turn on')
-  expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({roomId, id}) => [roomId, id])]).toEqual(['off', [['!else:x', 'b'], [ROOM, 'c']]])
+  expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({id}) => id)]).toEqual(['off', ['c']])
+  await showPanel()
+  expect(page.textContent).toContain('This is another version. You’re still using yours.')
+  expect(page.textContent).toContain('This updates yours, wherever you have it.')
+  await press('Use this version')
+  expect([extensions.own.ofRooms.on().length, await extensions.own.code(extensions.own.list()[0].hash)]).toEqual([2, sources.$2])
 })
 
-it('turns off what another device turned on there while one’s own was being saved', async () => {
-  await press('Turn on')
-  await press('Make it yours')
-  await goToOwn()
-  const put = extensions.own.put
-  vi.spyOn(extensions.own, 'put').mockImplementationOnce(async (...given) => {
-    await put(...given)
-    await extensions.turnOn(ROOM, one('b', '$2'), sources.$2)
-  })
-  await press('Turn on')
-  expect([extensions.own.ofRooms.on(), extensions.state(ROOM, one('b', '$2')).kind]).toEqual([[], 'off'])
+it('says that they have the version that a chat got, if it’s on as their own', async () => {
+  await act(async () => extensions.own.put({name: 'Links', source: sources.$1, rooms: null}))
+  await settle()
+  expect([page.querySelector('[role=status]')!.textContent, button('Turn on') !== undefined]).toEqual(['You have this version.', true])
+  expect(page.textContent).not.toContain('This updates yours')
 })
 
 it('turns nothing off once there’s other code in its place', async () => {
@@ -317,12 +325,12 @@ it('turns nothing off once there’s other code in its place', async () => {
   await act(async () => root.render(null))
   await showPanel()
   await press('Turn on')
-  await press('Make it yours')
+  await press('Use it everywhere')
   await goToOwn()
   await press('Edit the code')
   await type(code('Weather', '\nforecast()'))
   await press('Next')
-  expect(page.textContent).not.toContain('is turned off for you then')
+  expect(page.textContent).not.toContain('This updates yours')
   expect(page.textContent).not.toContain('Sent by')
   await press('Turn on')
   expect(extensions.own.ofRooms.on()).toHaveLength(1)
@@ -333,46 +341,23 @@ it('takes the warning about its message along', async () => {
   encrypted = true
   await act(async () => root.render(null))
   await showPanel()
-  await press('Make it yours')
+  await press('Use it everywhere')
   await goToOwn()
   expect(page.textContent).toContain('Sent from a device its owner hasn’t verified. Someone else could have written this')
   expect(page.textContent).not.toContain('can’t tell who wrote this')
 })
 
-it('leaves the conversation’s one on if one’s own isn’t for there, and says nothing of one that’s off', async () => {
-  await press('Make it yours')
-  await goToOwn()
-  expect(page.textContent).not.toContain('is turned off for you then')
-  await press('Turn on')
-  expect(extensions.state(ROOM, one('b', '$1')).kind, 'they never said no to it').toBe('new')
-  await act(async () => extensions.turnOn(ROOM, one('b', '$1'), sources.$1))
-  await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x']))
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={ROOM} argument={null} onClose={() => {}} /></AppProvider>))
-  await settle()
-  await press('Make it yours')
-  await goToOwn()
-  expect(page.textContent).not.toContain('is turned off for you then')
-  await press('Update')
-  expect(extensions.own.ofRooms.on()).toHaveLength(1)
-  await act(async () => extensions.own.setRooms(extensions.own.list()[0].id, ['!else:x', ROOM]))
-  await act(async () => root.render(null))
-  await showPanel()
-  await press('Make it yours')
-  await goToOwn()
-  expect(page.textContent, 'it counts there by now').toContain('is turned off for you then')
-})
-
 it('offers that only for exactly what the conversation has', async () => {
   await press('Turn on')
-  expect(button('Make it yours')).toBeDefined()
+  expect(button('Use it everywhere')).toBeDefined()
   await roomHas(one('b', '$2'))
-  expect(button('Make it yours')).toBeUndefined()
+  expect(button('Use it everywhere')).toBeUndefined()
   await roomHas(one('b', '$1'))
   sources.$1 = sources.$2
   await act(async () => root.render(null))
   await showPanel()
   expect(page.textContent).toContain('The server now gives other code for this')
-  expect(button('Make it yours')).toBeUndefined()
+  expect(button('Use it everywhere')).toBeUndefined()
 })
 
 // A button that moves between a finger's touch and its lift gets no tap.
@@ -420,6 +405,7 @@ it('says after a while that other devices don’t know, and lets nothing move du
 
 it('turns on nothing that came under the finger, which still sees the old code', async () => {
   await showOwn()
+  await unfold()
   await press('Turn off')
   await press('Show code')
   const {id} = extensions.own.list()[0]
@@ -439,14 +425,16 @@ it('leaves each extension in its place, whichever is changed', async () => {
   await showOwn()
   await act(async () => extensions.own.put({name: 'Other', source: sources.$3, rooms: null}))
   await settle()
-  const names = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
+  const names = () => [...page.querySelectorAll('.extension-line span')].map(({textContent}) => textContent)
   expect(names()).toEqual(['“Links”', '“Other”'])
+  await unfold()
   await press('Turn off')
   expect(names()).toEqual(['“Links”', '“Other”'])
 })
 
 it('stays as it is during a tap, also when one starts to run', async () => {
   await showOwn()
+  await unfold()
   await press('Turn off')
   const hasRun = vi.spyOn(extensions.own, 'hasRunOther').mockReturnValue(false)
   await roomHas(...list) // draws it again
@@ -589,7 +577,7 @@ describe('a new version in a conversation', () => {
     passTime(SECOND_TAP_MS)
     await act(async () => button('Turn off')!.click())
     passTime(1)
-    await act(async () => button('Make it yours')!.click())
+    await act(async () => button('Use it everywhere')!.click())
     await settle()
     expect(location.hash, 'what came up under the finger').toBe(before)
     page.remove()
@@ -1396,7 +1384,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
 
   describe('the person’s own page, and the conversation', () => {
     const Setting = runtime.read(settingsFacet)[0].Component
-    const names = () => [...page.querySelectorAll('h3')].map(({textContent}) => textContent)
+    const places = () => page.querySelectorAll('h4').length
     /** Turned on in a conversation that wasn't opened here since. */
     const turnedOn = async (...all: RoomExtension[]) => {
       for (const each of all) await act(async () => extensions.turnOn('!else:x', each, sources[each.eventId]))
@@ -1413,7 +1401,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
       const {leave} = await turnedOn(one('old', '$1'), one('new', '$2'))
       theirs['!else:x'] = [one('new', '$2')]
       await goToOwn()
-      expect(names()).toEqual(['“Links”'])
+      expect(places()).toBe(1)
       expect(await showSetting()).toContain('1 is on.')
       leave()
     })
@@ -1422,11 +1410,11 @@ describe('what leads to extensions, and what the pages say while there’s somet
       const {leave} = await turnedOn(one('old', '$1'), one('new', '$2'))
       const ask = vi.spyOn(chat.roomExtensions, 'ask').mockRejectedValueOnce(new Error('offline'))
       await goToOwn()
-      expect(names()).toEqual(['“Links”', '“Links”'])
+      expect(places()).toBe(2)
       ask.mockResolvedValue([one('new', '$2')])
       await act(async () => root.render(null))
       await goToOwn()
-      expect(names()).toEqual(['“Links”'])
+      expect(places()).toBe(1)
       leave()
     })
 
@@ -1440,7 +1428,8 @@ describe('what leads to extensions, and what the pages say while there’s somet
       }
       await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Shell /></AppProvider>))
       await settle()
-      expect(names()).toEqual(['“Links”'])
+      await unfold()
+      expect(places()).toBe(1)
     })
 
     it('agree on what only came while the page was open', async () => {
@@ -1449,7 +1438,8 @@ describe('what leads to extensions, and what the pages say while there’s somet
       theirs['!else:x'] = [one('new', '$2')]
       for (const each of [one('old', '$1'), one('new', '$2')]) await act(async () => extensions.turnOn('!else:x', each, sources[each.eventId]))
       await settle()
-      expect(names()).toEqual(['“Links”'])
+      await unfold()
+      expect(places()).toBe(1)
       leave()
     })
 
@@ -1474,7 +1464,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
       await goToOwn()
       says('The chat has another version. You’re still using yours.')
       await press('Turn off')
-      expect([names(), extensions.state('!else:x', one('b', '$2')).kind]).toEqual([[], 'off'])
+      expect([places(), extensions.state('!else:x', one('b', '$2')).kind]).toEqual([0, 'off'])
       leave()
     })
   })
@@ -1482,7 +1472,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
   it('has those of conversations on the person’s own page, and turns one off there, also once they’ve left', async () => {
     await press('Turn on')
     await goToOwn()
-    expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent)).toEqual(['“Links”'])
+    expect([...page.querySelectorAll('.extension-line span')].map(({textContent}) => textContent)).toEqual(['“Links”'])
     says('In a conversation you’re not in any more, shared with everyone there')
     const off = page.querySelector<HTMLElement>('[aria-label^="Turn off the extension from"]')!
     passTime(SECOND_TAP_MS)

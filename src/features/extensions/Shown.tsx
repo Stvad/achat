@@ -92,7 +92,7 @@ export const WORDS = {
   missing: 'On, but this device doesn’t have its code yet.',
   lost: 'On, but the server lost its code. Open achat on another device that has it, and it comes back by itself. If none has it, add it again from where you got it.',
   on: 'On.',
-  own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
+  own: 'On.',
 }
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (

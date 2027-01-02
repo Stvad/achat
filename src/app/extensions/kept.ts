@@ -22,6 +22,10 @@ export interface Kept extends OwnExtension {
    *  it waits here until they've looked at it, wherever that is. */
   waits: string | null
 }
+export interface Known {
+  name: string
+  bare: string
+}
 export interface Copy {
   /** This device's name among the person's devices, for what's switched off here. */
   device: string
@@ -38,9 +42,13 @@ export interface Copy {
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
+  /** What this device has read in code, by its hash: what it calls itself, and the hash of it without what sending adds (`withoutEnd`). Older entries of chats'
+   *  extensions don't have their name, and one that an older achat changed can have that of another version. Not told to other devices: it would count as a
+   *  change, and weigh as much as a decision. */
+  known: Readonly<Record<string, Known>>
 }
 export const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, leftOver: []}
+const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, leftOver: [], known: {}}
 /** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
 export const toStore = (copy: Copy): string => JSON.stringify({...copy, code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !copy.longCode[hash]))})
 
@@ -79,8 +87,6 @@ export const stillAnswering = (extension: Kept): Kept['answers'] => {
   const left = answers.rooms.filter(roomId => rooms === null || rooms.includes(roomId))
   return left.length === answers.rooms.length ? answers : left.length ? {...answers, rooms: left} : null
 }
-/** One that goes because another takes its place, and the hash of its code as the person saw it. */
-export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
 export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, stuckIn: null, unseen: false, answers: null, previous: null, waits: null}
 /** What becomes the version before once there's other code. Never code that they hadn't agreed to, and for one of a room the last one
  *  that they know. */

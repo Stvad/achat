@@ -260,7 +260,7 @@ const hangs = () => {
 
 it('leaves off what achat got stuck in at the last start, however late, and only that', async () => {
   let stuck = () => {}
-  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
+  programs = {good: linking(), 'good, too': linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
   const both = [one(), one('$2', 'a\nb')]
   const page = start()
   page.extensions.follow(ROOM, both)
@@ -275,7 +275,7 @@ it('leaves off what achat got stuck in at the last start, however late, and only
   await settle()
   expect([next.state(both[0]), next.state(both[1])]).toEqual(['on', 'stuck'])
   expect(load).toHaveBeenCalledOnce()
-  await next.extensions.turnOn(ROOM, both[1], 'good')
+  await next.extensions.turnOn(ROOM, both[1], 'good, too')
   await settle()
   expect(next.state(both[1])).toBe('on')
 })

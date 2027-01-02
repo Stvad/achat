@@ -3,7 +3,7 @@ import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
 import type {Fetching, Message, TrustIssue} from '@/chat/api'
 import {inMB, LARGE} from '../../../shared/codeFile'
-import {besidesQuotes, extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
+import {besidesQuotes, extensionsIn, isSameCode, isSameName, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
 import {Back} from './Back'
@@ -31,15 +31,15 @@ const useStanding = ({name, isSame}: Brought, message: Message) => {
   const {own} = useExtensions()
   /** Also while the conversation has another version, because theirs goes on. Not once it has none. */
   const inRooms = own.ofRooms.on().filter(carried => own.ofRooms.has(carried.roomId, carried) ?? true)
-  const all = own.whole().filter(({name: its, carried, removed}) => (carried ? inRooms.includes(carried) : !removed && its === name))
+  const all = own.whole().filter(({name: its, carried, removed}) => (carried ? inRooms.includes(carried) : !removed && isSameName(its, name)))
   const codes = useCodes(all.map(({hash}) => hash))
-  const named = codes ? all.filter(({carried, hash}) => !carried || readClaims(codes.get(hash) ?? '').name === name) : []
+  const named = codes ? all.filter(({carried, hash}) => !carried || isSameName(readClaims(codes.get(hash) ?? '').name, name)) : []
   useKnownRooms(named.flatMap(({carried}) => carried ?? []))
   const theirOwn = named.filter(({carried}) => !carried)
   const sameName = theirOwn.length ? theirOwn : named
   const isIt = ({hash}: {hash: string}) => isSame(hash, codes?.get(hash) ?? null)
   const same = named.find(isIt)
-  const extension = same ?? (sameName.length === 1 ? sameName[0] : null) // with several, there's no telling which one this is a version of
+  const extension = same ?? (new Set(sameName.map(({hash}) => hash)).size === 1 ? sameName[0] : null) // with several versions, there's no telling which one this is a version of
   const may = useMayChange(extension?.carried && !same ? extension.carried.roomId : null)
   if (!all.length) return null
   if (!codes || may === undefined) return undefined
@@ -78,7 +78,7 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   const there = carried && <> in “<Theirs text={nameOf(carried.roomId)} />”</>
   if (standing === 'newer' || standing === 'unsure') return <p className="extension-version">{button(<>{standing === 'newer' ? 'Update' : 'Look at this version of'} “<Theirs text={name} />”{there}</>)}{problem}</p>
   const isSame = standing === 'same'
-  const endsMore = own.answers.rooms(id).length > 0 || own.waitingIn(id).length > 0 // which only their page says
+  const endsMore = own.answers.rooms(id).length > 0 // which only their page says
   return (
     <p className="extension-version">
       <span>{WORDS[standing]}{there}{isSame && OFF.includes(state) ? '. It’s off' : isSame && NOT_WORKING.includes(state) ? ', but it isn’t working' : ''}.</span>
