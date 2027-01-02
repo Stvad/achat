@@ -1,6 +1,6 @@
 // Scratch, not for main: pictures of the pages about extensions, with made-up people, chats and extensions.
 import {createHash} from 'node:crypto'
-import {press} from './fixture.mjs'
+import {encryption, press, uploadEncrypted} from './fixture.mjs'
 
 const hashOf = data => createHash('sha256').update(data).digest('hex')
 const code = (name, about, version) => `/**
@@ -25,23 +25,23 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
     await painter.setViewportSize({width: w, height: h})
     await painter.setContent(`<body style="margin:0;font:600 20px system-ui;background:${colour};color:#234;padding:24px;box-sizing:border-box;height:100vh"><h1 style="font-size:28px;margin:0 0 20px">${title}</h1>${lines.map(line => `<p style="background:#fff;border-radius:16px;padding:14px;margin:0 0 12px">${line}</p>`).join('')}</body>`)
     const bytes = await painter.screenshot()
-    return {url: (await bob.uploadContent(new Blob([bytes]), {type: 'image/png'})).content_uri, hash: hashOf(bytes), size: bytes.length, w, h, mimetype: 'image/png', ...(caption && {caption})}
+    return {file: await uploadEncrypted(bob, bytes), hash: hashOf(bytes), size: bytes.length, w, h, mimetype: 'image/png', ...(caption && {caption})}
   }
   const seeds = [
-    await paint('Garden club', ['We sowed 40 carrots<br>🌱 40', 'And 12 beans<br>🌱 52 so far'], 390, 844, '#dff0d8', 'How many seeds there are so far, below each message'),
-    await paint('Seeds this year', ['Carrots: 40', 'Beans: 12', 'Peas: 30'], 390, 844, '#fdf3d0', 'All of them together'),
-    await paint('On a computer', ['Carrots, beans and peas in one row'], 900, 560, '#d8e8f5'),
+    await paint('Garden club', ['We sowed 40 carrots<br>🌱 40', 'And 12 beans<br>🌱 52 so far', 'Mira brings peas', 'Here they are: 30<br>🌱 82 so far', 'Who waters them?', 'I do, on Friday', 'Three sunflowers<br>🌱 85 so far'], 390, 844, '#dff0d8', 'How many seeds there are so far, below each message'),
+    await paint('Seeds this year', ['🥕 Carrots: 40', '🫘 Beans: 12', '🫛 Peas: 30', '🌻 Sunflowers: 3', '🥬 Lettuce: 25', '🍅 Tomatoes: 8', '🫑 Peppers: 6', '🌽 Corn: 16'], 390, 844, '#fdf3d0', 'All of them together'),
+    await paint('On a computer', ['🥕 40 &nbsp; 🫘 12 &nbsp; 🫛 30 &nbsp; 🌻 3 &nbsp; 🥬 25', 'Mira: I do, on Friday', 'Tom: Three sunflowers<br>🌱 85 so far', 'Ana: Nice!'], 900, 560, '#d8e8f5'),
   ]
-  const tea = [await paint('Tea timer', ['Green tea<br>⏲ 2 minutes left', 'Camomile<br>⏲ 6 minutes left'], 390, 844, '#f3e0e6', 'The time that’s left')]
+  const tea = [await paint('Tea timer', ['Green tea<br>⏲ 2 minutes left', 'Camomile<br>⏲ 6 minutes left', 'Who wants a cup?', 'Me, please', 'Black tea<br>⏲ 3 minutes left', 'It’s ready!'], 390, 844, '#f3e0e6', 'The time that’s left')]
   await painter.close()
 
   const makeRoom = async name => {
-    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()]})
+    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], initial_state: [encryption]})
     await alice.joinRoom(id)
     return id
   }
   const [garden, party, balcony] = [await makeRoom('Garden club'), await makeRoom('Street party'), await makeRoom('Balcony')]
-  const say = (words, source, pictures) => bob.sendEvent(garden, 'm.room.message', {msgtype: 'm.text', body: `${words}\n\n\`\`\`js\n${source}\n\`\`\``, ...(pictures && {'dev.achat.extension.file': {pictures}})})
+  const say = (words, source, pictures) => bob.sendEvent(garden, 'm.room.message', {msgtype: 'm.text', body: `${words}\n\n\`\`\`js\n${source}\n\`\`\``, format: 'org.matrix.custom.html', formatted_body: `<p>${words}</p><pre><code class="language-js">${source.replaceAll('<', '&lt;')}\n</code></pre>`, ...(pictures && {'dev.achat.extension.file': {pictures}})})
   const last = new Map()
   const put = async (room, id, source, name, pictures) => {
     const before = last.get(room + id)
@@ -52,15 +52,15 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
     await bob.sendStateEvent(room, 'dev.achat.room.extension', {event: eventId}, id)
     return eventId
   }
+  await page.goto(app)
+  await signIn()
+  await unlock()
   await say('This counts our seeds:', code(...SEEDS, '🌱 40'), seeds)
   await put(party, 'tea', code(...TEA, '⏲ 2 minutes'), TEA[0], tea)
   await put(party, 'tea', code(...TEA, '⏲ 3 minutes'), TEA[0])
   const newest = await put(party, 'tea', code(...TEA, '⏲ 4 minutes'), TEA[0], tea)
   await put(balcony, 'tea', code(...TEA, '⏲ 2 minutes'), TEA[0])
 
-  await page.goto(app)
-  await signIn()
-  await unlock()
   const go = async hash => {
     await page.goto(`${app}/#/`)
     await page.goto(`${app}/#/${hash}`)
@@ -102,7 +102,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
     await all('1-message', figure)
   })
   await part('before turning on', async () => {
-    await press(button('Look at this extension'))
+    await press(button(/^(Look at this extension|Take a look)$/))
     await page.locator('.extensions .extension-pictures').first().waitFor()
     await page.waitForTimeout(1500)
     await all('2-before')
@@ -127,7 +127,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
   await part('an update without pictures', async () => {
     await say('Now it counts peas, too:', code(...SEEDS, '🌱 70'))
     await go(room(garden))
-    await press(button(/^Update “Seed counter”/))
+    await press(button(/^Update “Seed counter”|^See what changed/))
     await page.waitForTimeout(2500)
     await all('4-update')
     await press(button(/^Update/))
