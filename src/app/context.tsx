@@ -12,7 +12,7 @@ import {aroundHref, goInstead, hrefNow, routeNow, threadHref} from './route'
 import {createSheets, type Sheets} from './sheets'
 import {stayOpen} from './stayOpen'
 
-export type {Extensions, ExtensionState} from './extensions/running'
+export type {Extensions, ExtensionState, StateOfOne} from './extensions/running'
 export type {Composers} from './composers'
 
 interface App {

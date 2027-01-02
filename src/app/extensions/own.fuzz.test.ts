@@ -192,3 +192,79 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
     vi.restoreAllMocks()
   }
 }))
+
+/** Some have a file of their own, and where that is counts as a change, too. */
+const COMING = Array.from({length: 8}, (_, i) => [`$${i + 1}`, `/** @name v${i + 1} */${i % 3 === 1 ? ` // ${'x'.repeat(50_000)}` : ''}`] as const)
+const coming = fc.record({act: fc.constantFrom('go to', 'go to', 'connection', 'lost answer', 'new version', 'new version', 'enter', 'enter', 'enter', 'keep', 'keep', 'told'), device: fc.nat(2)})
+
+fuzz('a version that somebody said no to on any device runs on none only because it came to one by itself', 40, fc.asyncProperty(fc.array(coming, {maxLength: 30}), async steps => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {server, createDevice, settle, close} = createAccount()
+  COMING.forEach(([eventId, source], i) => {
+    server.inRoom.set(eventId, source)
+    if (i > 0) server.about.set(eventId, {after: `version ${COMING[i - 1][0]}`, afterId: COMING[i - 1][0]})
+  })
+  const sourceOf = (eventId: string) => COMING.find(([id]) => id === eventId)![1]
+  try {
+    /** `refused`: what somebody said no to there before it had ever run there. */
+    const devices = [0, 1, 2].map(() => ({...createDevice(), refused: new Set<string>()}))
+    /** What somebody said no to on any device, and what they kept instead. That can have come by itself, too. */
+    const [refused, wanted] = [new Set<string>(), new Set<string>()]
+    let newest = 0
+    const carried = () => ({id: 'poll', eventId: COMING[newest][0], addedBy: '@bob:x'})
+    let [now, page] = [devices[0], await devices[0].open()]
+    const open = async (device: typeof now) => { [now, page] = [device, await device.open()] }
+    const enter = async () => {
+      page.extensions.follow(ROOM, [carried()])
+      await settle()
+    }
+    await enter()
+    await page.extensions.turnOn(ROOM, carried(), COMING[0][1], {version: 'version $1'})
+    await page.own.ofRooms.taking.allow(ROOM, carried(), {source: COMING[0][1], version: 'version $1', people: ['@bob:x']})
+    await settle()
+    for (const device of devices.slice(1)) {
+      await open(device)
+      await page.own.accept(page.own.asking()!, new Set([`${ROOM} poll`]))
+      await enter()
+    }
+    for (const {act, device} of steps) {
+      const {ofRooms, ofRooms: {taking}} = page.own
+      if (act === 'go to') await open(devices[device])
+      else if (act === 'connection') server.online = !server.online
+      else if (act === 'lost answer') server.losesAnswer = true
+      else if (act === 'new version') newest = Math.min(newest + 1, COMING.length - 1)
+      else if (act === 'enter') await enter()
+      else if (act === 'told') taking.news().forEach(each => taking.told(ROOM, each, each.came))
+      else {
+        try { ofRooms.keep(ROOM, carried()) } catch { continue } // there's nothing to say no to
+        const no = sourceOf(carried().eventId)
+        refused.add(no)
+        wanted.add(sourceOf(ofRooms.on()[0].eventId))
+        if (!now.ran.has(no)) now.refused.add(no)
+      }
+      await settle()
+      expect([...now.refused].filter(no => now.ran.has(no) && !wanted.has(no)), 'came where they had said no').toEqual([])
+    }
+    server.online = true
+    server.losesAnswer = false
+    for (const device of [...devices, ...devices]) {
+      await open(device)
+      await enter()
+      const {taking} = page.own.ofRooms
+      taking.news().filter(({isWaiting}) => !isWaiting).forEach(each => taking.told(ROOM, each, each.came)) // until somebody has looked, what came and was kept waits elsewhere
+      await settle()
+    }
+    const running = page.runs(ROOM)
+    expect([running.length, running.filter(each => refused.has(each) && !wanted.has(each))]).toEqual([1, []])
+    for (const device of devices) {
+      await open(device)
+      await enter()
+      expect(page.runs(ROOM), 'the same on every device').toEqual(running)
+      expect([...now.refused].filter(no => now.ran.has(no) && !wanted.has(no)), 'came where they had said no').toEqual([])
+    }
+  } finally {
+    close()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  }
+}))

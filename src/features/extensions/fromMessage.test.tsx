@@ -434,6 +434,19 @@ describe('a new version', () => {
       expect(await draw(CODE)).toBe('Look at this extension')
     })
 
+    it('goes on saying so while the conversation is getting another version, and nobody knows yet which', async () => {
+      let [replaced, has] = [['x'], [{...there, eventId: '$2'}]]
+      const leave = extensions.connect(standIn({
+        subscribe: () => () => {}, ownExtensions: {list: () => undefined, update: async () => { throw new Error('not now') }},
+        roomExtensions: {list: () => [], replaced: () => replaced, ask: async () => has},
+      }))
+      extensions.follow(GARDEN.id, [])
+      expect(await draw(CODE)).toBe('You have this version in “Garden club”.Open')
+      ;[replaced, has] = [[], []]
+      expect(await draw(CODE)).toBe('Look at this extension')
+      leave()
+    })
+
     it('goes by the one that’s there if another with this name was removed, also before the conversation is opened', async () => {
       const gone = {id: 'gone', eventId: '$0', addedBy: '@me:x'}
       await extensions.own.ofRooms.turnOn('!unopened:x', gone, CODE, {from})

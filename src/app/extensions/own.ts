@@ -34,6 +34,9 @@ const LOST = 'The server lost this code. Someone who has it on and may change ex
 type Carried = NonNullable<OwnExtension['carried']>
 /** After so many versions that nobody looked at, the next one asks. */
 const MOST_UNTOLD = 10
+/** More than devices can have counted by themselves without hearing of a person's no: each version that came, once more for where its code is by now, and that
+ *  for the version before them. So the no outweighs whatever came meanwhile (`merge`). */
+const OUTWEIGHS_WHAT_CAME = 2 * (MOST_UNTOLD + 1)
 
 /**
  * The person's own extensions on this device, and what they decided about those of rooms. That counts here at once,
@@ -73,8 +76,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Somebody removed it there. What the person decided stays, in case it comes back. Only the server's word counts for that: a room that was just opened, or
    *  left, seems to have none. */
   const isGone = (carried: Carried) => !inOpened(carried) && isHeard(carried) && !inHeard(carried)
-  /** Only about what the room still carries: once that's removed there, every version of it stops. But not while it's only unknown which one comes next. */
-  const decidedIn = (roomId: string) => [...carriedBy.get(roomId) ?? [], ...(chat?.roomExtensions.replaced(roomId) ?? []).map(id => ({id}))].flatMap(extension => lastDecision(roomId, extension) ?? [])
+  /** The ids of what the room has, also of one that's just getting another version, while it's only unknown which. Undefined for a room that wasn't opened. */
+  const idsIn = (roomId: string): readonly string[] | undefined => {
+    const carried = carriedBy.get(roomId)
+    return carried && [...new Set([...carried.map(({id}) => id), ...(chat?.roomExtensions.replaced(roomId) ?? [])])]
+  }
+  /** Only about what the room still has: once that's removed there, every version of it stops. */
+  const decidedIn = (roomId: string) => (idsIn(roomId) ?? []).flatMap(id => lastDecision(roomId, {id}) ?? [])
   /** The person's own of exactly this code that's on there. Then the room's one waits, or they'd have everything twice. */
   const ownThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
     copy.extensions.find(each => isOwn(each) && each.hash === hash && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
@@ -768,11 +776,15 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       alsoIn: (id: string): readonly string[] => copy.extensions.filter(each => {
         if (!each.carried || !mayRunHere(each)) return false
         const {roomId, id: there} = each.carried
-        const isStillThere = carriedBy.get(roomId)?.some(one => one.id === there) ?? true // not known before it was opened
+        const isStillThere = idsIn(roomId)?.includes(there) ?? true // not known before it was opened
         return isStillThere && !isGone(each.carried) && ownThere(roomId, each)?.id === id
       }).map(({carried}) => carried!.roomId),
       hasRun: (roomId: string, extension: RoomExtension) => runner.hasRun(keyOf(idOf(roomId, extension))),
       hasRunOther: (roomId: string, extension: RoomExtension) => runner.hasRunOther(keyOf(idOf(roomId, extension))),
+      /** Whether the room has it, or is just getting another version. Undefined before the room was opened. */
+      has: (roomId: string, {id}: Pick<RoomExtension, 'id'>): boolean | undefined => idsIn(roomId)?.includes(id),
+      /** Theirs, where the room is getting another version and nobody knows yet which one that is. */
+      betweenVersions: (roomId: string): readonly RoomExtension[] => decidedIn(roomId).flatMap(({carried}) => (inOpened(carried!) ? [] : {id: carried!.id, eventId: carried!.eventId, addedBy: ''})),
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
       /** Runs what the room carries and the person agreed to, and nothing else there. */
@@ -785,13 +797,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         void sync()
       },
       /** What they have on while the room has this version, to compare it with: the last code that they know. Null if that was off, or they
-       *  never looked at it. `isOwn` if their own of that code works there, and goes on. `isLast` unless others came since. */
+       *  never looked at it. `isOwn` if their own of that code works there, and goes on. `isLast` if that's the code that they have now, and not one from before others came. */
       agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; hash: string; isOwn: boolean; isLast: boolean} | null> => {
         const decision = lastDecision(roomId, extension)
         if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision)) return null
         const hash = knownHash(decision)
         const source = hash && await codeOf(hash)
-        return source ? {eventId: decision.carried!.eventId, source, hash: hash!, isOwn: ownThere(roomId, {hash: hash!}) !== undefined, isLast: !hasNews(decision)} : null
+        return source ? {eventId: decision.carried!.eventId, source, hash: hash!, isOwn: ownThere(roomId, {hash: hash!}) !== undefined, isLast: hash === decision.hash} : null
       },
       /** Whether they said no to it, or had turned it off, in any version. */
       isRefused: (roomId: string, extension: Pick<RoomExtension, 'id'>): boolean => {
@@ -814,10 +826,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       }),
       turnOff: turnOffIn,
       /** No to the version that the room has, which the person was shown, and only to that one. Theirs goes on, and new ones have to ask again: another
-       *  could come by itself otherwise, made from this one. */
+       *  could come by itself otherwise, made from this one. It also counts on a device that took this one by itself meanwhile. */
       keep: (roomId: string, extension: RoomExtension) => decide(idOf(roomId, extension), now => {
         if (!mayRunHere(now) || now.carried!.eventId === extension.eventId || !hasVersion(roomId, extension)) throw new Error('This has changed meanwhile. Look at it again.')
-        return {...askingAgain(now), kept: extension.eventId, changes: now.changes + 1}
+        return {...askingAgain(now), kept: extension.eventId, changes: now.changes + OUTWEIGHS_WHAT_CAME}
       }, {}, {keepFirst: true}),
       /** New versions that needn't ask, for one that's on. */
       taking: {

@@ -14,7 +14,7 @@ import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, PANEL, SafeStart, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -393,26 +393,32 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return looking ? review() : write()
 }
 
-/** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
- *  here too. */
-const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
+/** What the code that they have of a conversation's extension is called, by the id of their decision. Empty as long as it isn't here. */
+export const useNameOfTheirs = (id: string): string => {
   const {own} = useExtensions()
-  const {nameOf} = useRoomNames()
-  const {error, attempt} = useAttempt()
   const [name, setName] = useState('')
-  const {roomId} = carried
-  const id = own.ofRooms.idOf(roomId, carried)
   const hash = own.whole().find(each => each.id === id)?.hash
   useEffect(() => {
     let left = false
     if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
     return () => { left = true }
   }, [own, hash])
+  return name
+}
+
+/** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
+ *  here too. */
+const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
+  const {own} = useExtensions()
+  const {nameOf} = useRoomNames()
+  const {error, attempt} = useAttempt()
+  const {roomId} = carried
+  const name = useNameOfTheirs(own.ofRooms.idOf(roomId, carried))
   const now = own.ofRooms.now(carried)
   // Together, or a tap could be about another version than the words on the button.
   const {extension, state} = useStill({extension: now, state: own.ofRooms.state(roomId, now)})
-  const theirs = 'theirs' in state ? state.theirs : state
-  const label = state.kind === 'changed' && !isInUse(state) ? 'No, thanks' : 'Turn off'
+  const theirs = stateOfTheirs(state)
+  const label = offLabelOf(state)
   return (
     <section>
       {name ? <Named name={name} /> : <h3>An extension from <Theirs text={nameOf(roomId)} /></h3>}
@@ -421,7 +427,7 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
       <p className="quiet">In <Theirs text={nameOf(roomId)} />, shared with everyone there.{['on', 'own', 'starting'].includes(theirs.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' Replies by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' Updates without asking.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" aria-label={`${label === 'Turn off' ? label : `${label}: leave off`} the extension from ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
+        <button className="chip" aria-label={`${label}${label === 'Turn off' ? '' : label === 'No, thanks' ? ': leave off' : ':'} the extension from ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
         <a className="chip" href={panelHref(roomId, PANEL)}>Open in <Theirs text={nameOf(roomId)} /></a>
       </div>
     </section>
