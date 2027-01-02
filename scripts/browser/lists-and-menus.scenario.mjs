@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs'
 import {account, addExtension, encryption, menuOf, openRoom, openSettings, plainText, post, pressLong, until, verify} from './fixture.mjs'
 import {boxOf, lies} from './inSight.mjs'
 import {contrastOfSigns} from './signs.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 export const everyFewHours = 'what’s in sight: a fault shows at once'
 
@@ -97,11 +98,11 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   step('while what lies over the conversation takes no taps, they don’t reach what’s behind it')
 
   await waits.click()
-  const there = page.getByRole('region', {name: 'Extensions', exact: true})
+  const there = page.getByRole('region', {name: texts.extensions, exact: true})
   const colourOf = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
   const before = await colourOf('body')
-  await there.getByRole('button', {name: 'Turn on'}).click()
-  await there.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await there.getByRole('button', {name: texts.turnOn}).click()
+  await there.getByRole('status').getByText(texts.states.on, {exact: true}).waitFor()
   await there.getByRole('button', {name: 'Back to the conversation'}).click()
   await until('the new colours', async () => await colourOf('.room') === 'rgb(251, 238, 224)')
   assert.equal(await colourOf('body'), before, 'only in the room')
@@ -111,7 +112,7 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await shot('evening-dark')
   const coloursOf = locator => locator.evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
   assert.deepEqual(await coloursOf(page.locator('.conversation .trust.warning').first()), ['rgb(240, 160, 142)', 'rgba(0, 0, 0, 0)'], 'that it isn’t encrypted stands on the header, in achat’s own red where that can be read')
-  assert.deepEqual(await coloursOf(page.getByRole('link', {name: 'Extensions in this chat'})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
+  assert.deepEqual(await coloursOf(page.getByRole('link', {name: texts.extensionsHere})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
   const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
   assert.notEqual(await bars('.timeline'), await bars('html'), 'in the scrollbar, too')
   await page.emulateMedia({colorScheme: null})
@@ -256,7 +257,7 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await bob.sendEvent(roomId, 'm.room.message', answering('his answer'))
   await alice.sendEvent(roomId, 'm.room.message', answering('her answer'))
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.notice', body: 'four', 'dev.achat.by_extension': {name: 'Sums'}})
-  await page.getByText('Sent by an extension “Sums”').waitFor()
+  await page.getByText(texts.sentByExtension('Sums')).waitFor()
   gate.sendsToForbid = 1
   await message.fill('this can’t go out')
   await page.getByRole('button', {name: 'Send', exact: true}).click()

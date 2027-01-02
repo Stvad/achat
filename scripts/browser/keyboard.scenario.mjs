@@ -2,6 +2,7 @@
 // in shortcuts.test.tsx, Jump.test.tsx, typeAnywhere.test.tsx and useSuggestions.test.tsx.
 import assert from 'node:assert/strict'
 import {fillSignIn, inConversation, PASSWORD, plainText, post, press, until} from './fixture.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 export const everyFewHours = 'which key does what, and which chat has the text box, has fast tests, and all of it works without keys'
 
@@ -349,12 +350,12 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   step('one writes on after a key in a menu that a mouse opened, the search, the settings and the list of all keys')
 
   await page.evaluate(() => { location.hash = '#/screen/extensions' })
-  const mine = page.getByRole('region', {name: 'Your extensions'})
-  await mine.getByRole('button', {name: 'Add an extension'}).click()
-  await mine.getByRole('textbox', {name: 'Code'}).fill(OWN)
-  await press(mine.getByRole('button', {name: 'Next'}))
-  await press(mine.getByRole('button', {name: 'Add', exact: true}))
-  await mine.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  const mine = page.getByRole('region', {name: texts.yourExtensions})
+  await mine.getByRole('button', {name: texts.addAnExtension}).click()
+  await mine.getByRole('textbox', {name: texts.code}).fill(OWN)
+  await press(mine.getByRole('button', {name: texts.next}))
+  await press(mine.getByRole('button', {name: texts.add, exact: true}))
+  await mine.getByRole('status').getByText(texts.states.on, {exact: true}).waitFor()
   await keyboard.press(`${mod}+1`)
   await isIn('Anchor')
   await inConversation(page, 'Hello Bob').waitFor()

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {hold, openRoom, press, until, untilNextPress, uploadEncrypted} from './fixture.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 /** In bytes. `LARGE=48000000` tries one that's nearly as large as achat and the test server take. */
 const LARGE = Number(process.env.LARGE ?? 6_000_000)
@@ -30,14 +31,14 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   await page.goto(app)
   await signIn()
   await unlock()
-  const mine = page.getByRole('region', {name: /^(Add an extension|Update)$/})
+  const mine = page.getByRole('region', {name: texts.addAnExtension, exact: true}).or(page.getByRole('region', {name: texts.update, exact: true}))
   const timed = async act => {
     const began = performance.now()
     await act()
     return `${Math.round(performance.now() - began)} ms`
   }
   const write = async code => bob.sendEvent(roomId, 'm.room.message', {
-    msgtype: 'm.file', body: 'An extension for achat: “Birthday cake”', filename: 'Birthday cake.js', info: {mimetype: 'text/javascript', size: Buffer.byteLength(code)}, file: await uploadEncrypted(bob, Buffer.from(code)),
+    msgtype: 'm.file', body: texts.forAchat('Birthday cake'), filename: 'Birthday cake.js', info: {mimetype: 'text/javascript', size: Buffer.byteLength(code)}, file: await uploadEncrypted(bob, Buffer.from(code)),
     'dev.achat.extension.file': {hash: createHash('sha256').update(code).digest('hex'), name: 'Birthday cake'},
   })
   /** What it does, and not the same words in its code. */
@@ -56,7 +57,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
     const ranBefore = await ran()
     await look.scrollIntoViewIfNeeded()
     await look.click()
-    const download = mine.getByRole('button', {name: 'Download'})
+    const download = mine.getByRole('button', {name: texts.download})
     await before(download)
     const took = await timed(async () => {
       await press(download)
@@ -69,7 +70,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
     await mine.locator('pre').last().scrollIntoViewIfNeeded()
     await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(drawn))))) // what comes into sight is drawn a frame later
     await shot(`${name}-code`)
-    await press(mine.getByRole('button', {name: 'Skip to the end'}))
+    await press(mine.getByRole('button', {name: texts.skipToEnd}))
     const pressedAt = Date.now()
     const button = mine.getByRole('button', {name: turnOnAs, exact: true})
     await until('the button to be in sight', () => button.evaluate(element => element.getBoundingClientRect().bottom <= innerHeight))
@@ -84,29 +85,29 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   }
   await openRoom(page, /Secret plans/)
   const first = cake('🍰 a slice', LARGE)
-  const opened = await take(first, '🍰 a slice', 'first', {shown: async () => assert.ok(await mine.locator('pre').count() > 1, 'it takes more than one box'), lookAs: 'Take a look', there: mine.getByRole('button', {name: 'Show code'}), open: () => press(mine.getByRole('button', {name: 'Show code'})), turnOnAs: 'Add', before: async download => {
+  const opened = await take(first, '🍰 a slice', 'first', {shown: async () => assert.ok(await mine.locator('pre').count() > 1, 'it takes more than one box'), lookAs: texts.takeALook, there: mine.getByRole('button', {name: texts.showCode}), open: () => press(mine.getByRole('button', {name: texts.showCode})), turnOnAs: texts.add, before: async download => {
     const letThrough = hold(gate, 'downloadsHeld')
     await press(download)
-    const cancel = mine.getByRole('button', {name: 'Cancel'})
+    const cancel = mine.getByRole('button', {name: texts.cancel})
     await cancel.waitFor()
     await cancel.scrollIntoViewIfNeeded()
     await shot('getting')
     await cancel.click()
-    await mine.getByText('Cancelled.').waitFor()
+    await mine.getByText(texts.cancelled).waitFor()
     letThrough()
-    await press(mine.getByRole('button', {name: 'Try again'}))
+    await press(mine.getByRole('button', {name: texts.tryAgain}))
   }})
   step(`${LARGE / 1e6} MB from a message: called off, then shown after ${opened}, and it runs once it’s turned on`)
 
   const second = first.replaceAll('🍰 a slice', '🧁 a cupcake').replace('// 10\n', '// Another 10\n')
   // By few elements: for the text of all, Playwright would copy the code, and with 50 MB it runs out of memory.
-  const onlyChanged = mine.getByRole('button', {name: 'Show only what changed'})
-  const compared = await take(second, '🧁 a cupcake', 'compared', {lookAs: 'See what changed', there: onlyChanged.or(mine.locator('.to-read > p', {hasText: 'Too much is different'})), turnOnAs: 'Update', shown: async () => {
+  const onlyChanged = mine.getByRole('button', {name: texts.onlyWhatChanged})
+  const compared = await take(second, '🧁 a cupcake', 'compared', {lookAs: texts.seeWhatChanged, there: onlyChanged.or(mine.locator('.to-read > p', {hasText: texts.tooDifferentSoAll})), turnOnAs: texts.update, shown: async () => {
     if (first.length + second.length > 50_000_000) return // `MOST_TO_COMPARE`
     await press(onlyChanged)
     await mine.locator('ins').first().waitFor()
     assert.equal(await mine.locator('ins').count(), 3, 'only the lines that changed are new')
-    await press(mine.getByRole('button', {name: 'Show all the code'}))
+    await press(mine.getByRole('button', {name: texts.showAllCode}))
     await mine.locator('pre').last().waitFor()
   }})
   step(`a new version, compared with that: shown after ${compared}, and it runs in its place`)
