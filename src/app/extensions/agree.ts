@@ -60,7 +60,7 @@ export const inAllPlaces = (all: readonly Kept[], {name, from, hash, at, isNamed
   const isMeant = (each: Kept) => each.id !== id && !isSame(each.hash) && isNamed(each)
   const moved = all.map((each): Kept => {
     if (!isMeant(each)) return each
-    const next = {...each, name, from, hash, changes: each.changes + (each.carried ? BY_HAND : 1), stuck: each.stuckIn === hash}
+    const next = {...each, name, from, hash, changes: each.changes + (each.carried ? 2 * BY_HAND : 1), stuck: each.stuckIn === hash}
     if (!each.carried) return isThere(each) ? {...next, at, previous: previousFor(each, {hash, carried: null})} : each
     const now = isOnThere(each) ? there(each.carried) : null
     return now?.is !== 'same' ? each
