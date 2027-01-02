@@ -6,7 +6,7 @@ import {inWords} from '@/chat/words'
 import {fuzz} from '@/fuzz.testing'
 import {Formatted, isOnlyWords, mentionsOf} from './Formatted'
 
-vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
+vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}}), useRoomFacet: () => []}))
 vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => ({threadId: null})}))
 const draw = (html: string) => new DOMParser().parseFromString(renderToStaticMarkup(<Formatted roomId="!r" html={html} />), 'text/html').body
 

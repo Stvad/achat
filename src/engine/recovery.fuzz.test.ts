@@ -135,7 +135,9 @@ fuzz('a key doesn’t count as unsaved when nothing changed, and does when it ma
       await settle()
     }
     const outcome = await network.answerUntil(works, settle)
-    if (outcome) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, false])
+    // Whether the key opens the reminders, too, is asked twice. If both answers get lost, it goes on counting as unsaved.
+    const mayStayUnsaved = wasUnsaved && answers.filter(([, ok]) => !ok).length > 1
+    if (outcome) expect([account.opens(key), isKeyUnsaved('@me:x') && !mayStayUnsaved]).toEqual([true, false])
     else if (outcome === null) expect(!opened || account.opens(key) || isKeyUnsaved('@me:x')).toBe(true)
     else if (opened) expect([account.opens(key), isKeyUnsaved('@me:x')]).toEqual([true, wasUnsaved])
   }))

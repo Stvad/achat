@@ -171,6 +171,7 @@ class World {
       return {ok: true, json: async () => (code ? {access_token: 'token'} : {user_id: `@${this.user}:x`})}
     })
     window.name = ''
+    vi.stubGlobal('confirm', () => this.agrees) // what a page that can’t draw asks
     outside.canStillDraw = () => {
       const page = this.browser.current!
       return wait().then(() => !this.blind.has(page))
@@ -777,6 +778,16 @@ it('starts no engine in another tab while this one still forgets what is kept ou
   expect(world.engines.length).toBe(before)
   await world.browser.as(page, done)
   await goOn(world, other, 'Sign out')
+}))
+
+it.each([[true, 3], [false, 2]])('loads a page that can’t draw once by itself, and again only if somebody wants that: %s', (agrees, opened) => inWorld(async world => {
+  world.agrees = agrees
+  for (let i = 0; i < 2; i++) {
+    const page = world.browser.pages.at(-1)!
+    world.blind.add(page)
+    for (let steps = 0; steps < 100 && !page.ended && await world.step(0); steps++);
+  }
+  expect(world.browser.pages.at(-1)!.id).toBe(opened)
 }))
 
 it.each(['awake', 'frozen'])('starts no engine beside that of a tab that took over while this one looked whether it can still draw, %s', how => inWorld(async world => {
