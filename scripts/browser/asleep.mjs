@@ -1,7 +1,7 @@
 // A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed, and nothing moves for who was reading.
 // Every other order of that is in src/app (opening, unseen, steadyScroll.fuzz and keepPlace). What's here needs real heights, or the real engine together with the screen.
 import assert from 'node:assert/strict'
-import {assertStill, hold, inTens, inThread, onScreen, openRoom, plainText, receiptsIn, rowsInSight, until} from './fixture.mjs'
+import {assertStill, goOffline, goOnline, hold, inTens, inThread, onScreen, openRoom, plainText, receiptsIn, rowsInSight, until} from './fixture.mjs'
 
 /** More than one answer of the server brings, which is twenty, and more than fits on the screen. */
 const MANY = 30
@@ -50,10 +50,9 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
   /** `isAsleep` as a phone is: nobody can look, and there's no connection either. */
   const missMany = async (what, {isAsleep = false} = {}) => {
     if (isAsleep) await look('hidden')
-    await context.setOffline(true)
-    gate.cutOff() // or the first ones could still come on a request from before, and the next answer bring all the others
+    await goOffline(context, gate)
     await say(what, MANY)
-    await context.setOffline(false)
+    await goOnline(context, gate)
     if (isAsleep) await look('visible')
     await text(`${what} ${MANY - 1}.`).waitFor({state: 'attached'})
   }
