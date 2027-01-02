@@ -59,7 +59,8 @@ it('asks the other one and leaves him his until he takes it, comes without askin
   await update('4')
   await robin.untilIn(garden, 'changed')
   await soon(() => expect(links()).toEqual([[`${HREF}4`], [`${HREF}3`]]))
-  robin.own.ofRooms.keep(garden, robin.only(garden))
+  // What runs hears of the new version a moment after the chat shows it, and refuses a “Keep mine” until then.
+  await soon(() => robin.own.ofRooms.keep(garden, robin.only(garden)))
   expect([robin.stateIn(garden), links()[1]]).toEqual(['kept', [`${HREF}3`]])
   expect(robin.ran).not.toContain(cake('4').source)
 
