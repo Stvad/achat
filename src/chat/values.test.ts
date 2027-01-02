@@ -404,6 +404,22 @@ it('keeps what achat says out where extensions need the room', async () => {
   expect(sent()[0]).toEqual({...Object.fromEntries(Object.keys(full).map(name => [name, {[ME]: 'x'.repeat(1000)}])), n: {[ME]: 1, [BEA]: 1}})
 })
 
+it('asks right before it goes out whether that’s still to be, and sends the others without it', async () => {
+  const ours = 'dev.achat.extensions'
+  const {values, of, sent} = open()
+  await values.put(ROOM, 'n', 1)
+  let may = true
+  const refused = expect(values.put(ROOM, ours, 'a $1', () => may)).rejects.toThrow('any more')
+  may = false
+  await vi.advanceTimersByTimeAsync(5000)
+  await refused
+  expect([sent(), of(ours)]).toEqual([[{n: {[ME]: 1}}], []])
+  const both = [values.put(ROOM, ours, 'a $1', () => may), values.put(ROOM, 'n', 2)]
+  await vi.advanceTimersByTimeAsync(5000)
+  await Promise.all(both)
+  expect([sent().at(-1), of(ours)]).toEqual([{n: {[ME]: 2}}, []])
+})
+
 it('lets achat say nothing while one’s own can’t be read, because it would take the place of that', async () => {
   const ours = 'dev.achat.extensions'
   const locked = {type: 'm.room.encrypted', sender: ME, content: {}}

@@ -18,7 +18,7 @@ const calm = {invited: false, replaced: false, unreadInRoom: 0, quietNews: false
 let room: typeof calm | null
 /** What the conversations know of this person, by room. Null while that isn't known. */
 let said: Record<string, On> | null
-const tell = vi.fn(async (roomId: string, on: ReadonlyMap<string, string>) => { said = {...said, [roomId]: Object.fromEntries(on)} })
+const tell = vi.fn(async (roomId: string, on: ReadonlyMap<string, string>, _may: () => boolean) => { said = {...said, [roomId]: Object.fromEntries(on)} })
 const whoHasIn = vi.fn((roomId: string) => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : []))
 const toMap = (on: On) => new Map(Object.entries(on))
 const ends: (() => void)[] = []
@@ -78,14 +78,20 @@ it('tells a chat that wasn’t opened only what was decided here, also for the f
   expect([told(), toTell]).toEqual([[[BALCONY, {seeds: '$2'}]], []])
 })
 
-it('tells of what changes by itself, or on another device, in a chat that was opened', async () => {
+it('tells of what changes by itself in a chat that was opened, or on another device if that doesn’t tell it', async () => {
   const {look} = start()
   for (const on of [{seeds: '$1'}, {seeds: '$2'}, {seeds: null}, {seeds: null, poll: '$3'}] as On[]) {
     inUse = {[GARDEN]: on}
     look()
-    await pass()
+    await pass(10_000)
   }
   expect(told()).toEqual([{seeds: '$1'}, {seeds: '$2'}, {}, {poll: '$3'}].map(on => [GARDEN, on]))
+  inUse = {[GARDEN]: {seeds: '$4'}}
+  look()
+  await pass(9000)
+  said = {[GARDEN]: {seeds: '$4'}}
+  await pass(5000)
+  expect(told(), 'the other one did').toHaveLength(4)
 })
 
 it('says nothing where none was ever on, and where one is only gone', () => {
@@ -170,6 +176,56 @@ it('tells after a restart what was decided before, also for whoever reads in pri
   start().look()
   await pass()
   expect([told(), toTell]).toEqual([[[GARDEN, {}]], []])
+})
+
+it('corrects what another device tells that isn’t so any more, but not for ever', async () => {
+  const {look} = start()
+  look()
+  await pass()
+  for (let i = 0; i < 6; i++) {
+    said = {[GARDEN]: {seeds: '$0'}}
+    look()
+    await pass(9999)
+    expect(told(), 'not at once').toHaveLength(Math.min(1 + i, 3))
+    await pass(1)
+  }
+  expect(told()).toEqual(Array(3).fill([GARDEN, {seeds: '$1'}]))
+  inUse = {[GARDEN]: {seeds: '$2'}}
+  look()
+  await pass(10_000)
+  expect(told().at(-1)).toEqual([GARDEN, {seeds: '$2'}])
+})
+
+it('asks once more right before it goes out, and goes on once that’s read', async () => {
+  const {look} = start()
+  decide(GARDEN, {seeds: '$1'})
+  tell.mockImplementationOnce(async (_, __, may) => {
+    room = {...calm, unreadInRoom: 1}
+    if (!may()) throw new Error('not any more')
+  })
+  look()
+  await pass(MINUTE_MS)
+  expect([told().length, toTell]).toEqual([1, [GARDEN]])
+  tell.mockImplementationOnce(async () => { room = {...calm, unreadInRoom: 1} }) // it went out with something else, and without this
+  room = calm
+  look()
+  await pass(MINUTE_MS)
+  expect([told().length, toTell]).toEqual([2, [GARDEN]])
+  room = calm
+  look()
+  await pass()
+  expect([told().length, toTell, said]).toEqual([3, [], {[GARDEN]: {seeds: '$1'}}])
+})
+
+it('doesn’t go on with what there’s no room for', async () => {
+  tell.mockImplementation(async () => {})
+  decide(GARDEN, {seeds: '$1'})
+  ;[opened, room] = [[], calm]
+  const {look} = start()
+  look()
+  await pass(MINUTE_MS)
+  expect([told().length, toTell]).toEqual([1, []])
+  tell.mockReset().mockImplementation(async (roomId, on) => { said = {...said, [roomId]: Object.fromEntries(on)} })
 })
 
 it('tells what they decide while it’s telling the one before', async () => {

@@ -1,4 +1,5 @@
 import type {ChatApi} from './api'
+import type {createValues} from './values'
 
 /** What each person's achat says of them in `dev.achat.value`, beside what extensions share (`values.ts`, which lets no extension near this name). */
 const NAME = 'dev.achat.extensions'
@@ -15,7 +16,7 @@ export const fromWords = (words: unknown): ReadonlyMap<string, string> | null =>
 }
 
 /** Who has which of a conversation's extensions on, as far as their achat has said so. When it does is up to `telling.ts`. */
-export const createWhoHas = ({of, put}: ChatApi['values']): ChatApi['whoHas'] => {
+export const createWhoHas = ({of, put}: Pick<ReturnType<typeof createValues>, 'of' | 'put'>): ChatApi['whoHas'] => {
   const read = new WeakMap<object, ReturnType<ChatApi['whoHas']['in']>>()
   return {
     in: roomId => {
@@ -28,6 +29,6 @@ export const createWhoHas = ({of, put}: ChatApi['values']): ChatApi['whoHas'] =>
       read.set(all, known)
       return known
     },
-    tell: (roomId, on) => put(roomId, NAME, toWords(on)),
+    tell: (roomId, on, may) => put(roomId, NAME, toWords(on), may),
   }
 }

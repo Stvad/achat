@@ -91,6 +91,7 @@ beforeEach(() => {
   localStorage.clear()
   ;[version, list, people, said] = [0, [one('$3')], [ME, ...['Mira', 'Tom', 'Ana', 'Claude'].map(name => person(name))], {}]
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+  vi.spyOn(extensions.own, 'isFollowing').mockReturnValue(true)
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
 })
@@ -190,6 +191,10 @@ it('goes by what the chat knows of oneself while this device waits for a word ab
   await show()
   await press('Who has it')
   expect(names()).toEqual(['Not known: You | Mira'])
+  vi.mocked(extensions.own.ofRooms.inUse).mockReturnValue(new Map())
+  vi.mocked(extensions.own.isFollowing).mockReturnValue(false)
+  await hear()
+  expect(names(), 'nor before it follows the account’s list').toEqual(['Not known: You | Mira'])
   said = {'@me:x': '$3'}
   await hear()
   expect([count(), names()]).toEqual(['On for at least 1 of 2 people here.', ['This chat’s version: You', 'Not known: Mira']])

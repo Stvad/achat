@@ -156,11 +156,17 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     refuses = false
     dispatchEvent(new Event('online'))
     for (const {reconnect} of devices) await reconnect()
+    /** What was decided on the other device is told once that had the time to. */
+    const realNow = Date.now
+    let later = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + later)
     let quiet = 0
     for (let round = 0; round < 60 && quiet < 4; round++) {
       const before = saved.length + timesTold
       await hearAll()
       for (const {own} of devices) await own.settled()
+      later += 10_000
+      for (const {reconnect} of devices) await reconnect()
       quiet = saved.length + timesTold === before ? quiet + 1 : 0
     }
     expect(quiet, 'quiet at last').toBe(4)

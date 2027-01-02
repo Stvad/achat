@@ -42,13 +42,13 @@ const usePeople = (roomId: string, isWanted: boolean): readonly RoomPerson[] | n
   return people
 }
 /** Who has a chat's extension on, as each person's achat says of them. Of oneself it's what was decided, which the chat may not have heard yet, unless this device waits for a
- *  word about that. Null while it isn't known. */
+ *  word about that, or for the account's list. Null while it isn't known. */
 export const useWhoHas = (roomId: string, {id}: Pick<RoomExtension, 'id'>): Who | null => {
   const {own} = useExtensions()
   const said = useChatData(chat => chat.whoHas.in(roomId), [roomId])
   const people = usePeople(roomId, said !== null)
   const here = own.ofRooms.inUse().get(roomId)
-  const [isUnsure, mine] = [here === null, here?.get(id) ?? null]
+  const [isUnsure, mine] = [here === null || (!here?.has(id) && !own.isFollowing()), here?.get(id) ?? null]
   return useStill(useMemo(() => {
     if (!said || !people) return null
     const versionOf = ({id: personId, me}: RoomPerson) => (me && !isUnsure ? mine : said.get(personId)?.get(id) ?? null)

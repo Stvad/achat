@@ -132,7 +132,7 @@ interface Room {
   /** After a failure, before it's tried again by itself. */
   isWaiting: boolean
   /** This person's own that aren't sent yet. */
-  own: Map<string, {value: Value}>
+  own: Map<string, {value: Value; may?: () => boolean}>
   /** Everything put until it begins goes out with it. */
   next: Promise<void> | null
   last: Promise<void>
@@ -140,7 +140,10 @@ interface Room {
 }
 const NONE: readonly PersonValue[] = handOut([])
 
-export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId: string): void; heard(roomId: string, items: readonly TimelineItemView[]): void} => {
+/** `may` is asked right before it goes out, which can be a while after. If it says no, that one stays unsent. */
+type Put = (...given: [...Parameters<ChatApi['values']['put']>, may?: () => boolean]) => Promise<void>
+
+export const createValues = (core: ChatCore): Pick<ChatApi['values'], 'of'> & {put: Put; opened(roomId: string): void; heard(roomId: string, items: readonly TimelineItemView[]): void} => {
   const {engine, userId, changed, onDispose, onGap} = core
   const {messages, timeline, widgets} = engine.rpc
   const rooms = new Map<string, Room>()
@@ -228,10 +231,12 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
   }))
 
   const send = async (roomId: string, room: Room) => {
-    const sent = [...room.own] // now, because what's put from here on goes out with the next one
+    const put = [...room.own] // now, because what's put from here on goes out with the next one
     try {
       while (!room.isKnown) await (room.looking ?? look(roomId, room)) // or it could go back to something older
       if (isOver) throw new Error('achat was closed or signed out.')
+      const sent = put.filter(([, {may}]) => may?.() ?? true)
+      if (!sent.length) throw new Error('This isn’t to be sent any more.')
       // It would take the place of that one, and what's only in there would be lost. What the person does is worth that, but not what achat tells by itself.
       if (room.isOwnLocked && sent.every(([name]) => isOurs(name))) {
         room.isKnown = false // the key may come
@@ -250,7 +255,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       learnFrom(room.values, {type: VALUE, sender: userId, content})
     } finally {
       // Unless there's a newer one meanwhile. After a failure, what was there before shows again.
-      for (const [name, put] of sent) if (room.own.get(name) === put) room.own.delete(name)
+      for (const [name, each] of put) if (room.own.get(name) === each) room.own.delete(name)
       show(room)
     }
   }
@@ -270,11 +275,11 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       }))
       return room.shown.get(name) ?? NONE
     },
-    put: async (roomId, name, value) => {
+    put: async (roomId, name, value, may) => {
       if (!isName(name)) throw new Error(`A value needs a name of at most ${LONGEST_NAME} characters.`)
       if (!isValueOf(name, value)) throw new Error(`Only a number, true, false or a text of at most ${longestOf(name)} characters can be shared.`)
       const room = follow(roomId)
-      room.own.set(name, {value})
+      room.own.set(name, {value, may})
       show(room)
       room.next ??= room.last.then(() => {
         room.next = null
@@ -293,7 +298,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
 }
 
 /** What extensions get of it: all but what achat says itself. */
-export const withoutOurs = ({of, put}: ChatApi['values']): ChatApi['values'] => ({
+export const withoutOurs = ({of, put}: Pick<ReturnType<typeof createValues>, 'of' | 'put'>): ChatApi['values'] => ({
   of: (roomId, name) => {
     const there = of(roomId, name)
     return there && isOurs(name) ? NONE : there

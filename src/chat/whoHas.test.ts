@@ -16,9 +16,10 @@ it('reads for each person what they have on, and nothing where nobody can know',
 it('tells it, also that nothing is on', async () => {
   const put = vi.fn(async () => {})
   const {tell} = createWhoHas({of: () => null, put})
-  await tell(ROOM, new Map([['seeds', '$1'], ['poll', '$2']]))
-  await tell(ROOM, new Map())
-  expect(put.mock.calls).toEqual([[ROOM, 'dev.achat.extensions', 'seeds $1 poll $2'], [ROOM, 'dev.achat.extensions', '']])
+  const may = () => true
+  await tell(ROOM, new Map([['seeds', '$1'], ['poll', '$2']]), may)
+  await tell(ROOM, new Map(), may)
+  expect(put.mock.calls).toEqual([[ROOM, 'dev.achat.extensions', 'seeds $1 poll $2', may], [ROOM, 'dev.achat.extensions', '', may]])
 })
 
 it('leaves out what can’t be one', () => {

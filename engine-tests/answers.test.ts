@@ -31,7 +31,7 @@ const away = async () => {
       return state.kind === 'on' ? state.problems : state.kind
     },
     /** As Bob's app has them. */
-    answers: () => eventsIn(bob, room).filter(event => event.getSender() === alice.getUserId() && event.getContent()['dev.achat.by_extension'])
+    answers: () => eventsIn(bob, room).filter(event => event.getSender() === alice.getUserId() && event.getContent()['dev.achat.by_extension']?.name)
       .map(event => ({...event.getContent(), thread: (event.getWireContent()['m.relates_to'] as {event_id?: string} | undefined)?.event_id})),
   }
 }

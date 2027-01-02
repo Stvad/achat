@@ -1186,8 +1186,9 @@ export interface ChatApi {
     /** By the person: the extensions of the conversation that they have on, by their ids, each with the message that has their version. The same object until
      *  something changes. Somebody who isn't in there has never said anything, and may use another app. Null while it isn't known. */
     in(roomId: string): ReadonlyMap<string, ReadonlyMap<string, string>> | null
-    /** Says it of oneself, in place of what was said before. Nobody is notified. */
-    tell(roomId: string, on: ReadonlyMap<string, string>): Promise<void>
+    /** Says it of oneself, in place of what was said before. Nobody is notified. `may` is asked right before it goes out, which can be a while after. If it says no, or there's
+     *  no room for it, `in` doesn't have it then. */
+    tell(roomId: string, on: ReadonlyMap<string, string>, may: () => boolean): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

@@ -17,7 +17,8 @@ Asked for by the owner, 2027-01-02: "stats on how many people have it enabled in
 **When** (`src/app/extensions/telling.ts`):
 
 - **After something was decided here:** on, off or updated, whichever page that was on, also in chats that aren't open. That's kept on the device until it's told.
-- **When a chat is opened for the first time since achat started,** and when something changes by itself there while it's open, such as where new versions needn't ask. That's how those count who had one on before there was this.
+- **When a chat is opened for the first time since achat started.** That's how those count who had one on before there was this.
+- **When a chat that was opened knows something else than what's so,** after ten seconds: a new version came without asking, or another device of theirs told something old, or never told. At most three times for the same, so that two devices that never hear of each other don't go on for ever.
 - **Only what's other than what the chat knows.** So a restart, or another device of the same person, doesn't tell it again. All devices go by the list in the account, and a device that doesn't follow it yet tells nothing.
 - **Once the chat is read.** To the others, whatever somebody sends looks as if they had read all before it. That goes for other apps as well, so nothing that's told can prevent it. For the person's own count of unread messages, the engine gets the mark that answers of extensions have, and now every shared value has it.
 - **Whoever reads in private** isn't told of for only opening a chat, nor for what comes by itself there. What they turn on, off or update is told. If the chat has something unread by then, that's once they've read it, so the others could tell when that was.
@@ -46,4 +47,4 @@ Asked for by the owner, 2027-01-02: "stats on how many people have it enabled in
 - achat asks the server for the newest hundred values of a chat. Where extensions share much more than that, somebody who told it long ago is "not known" to whoever opens achat anew, until they open the chat or decide something there.
 - A chat that somebody doesn't open, and where they decide nothing, hears nothing of them. Nor does it from somebody who reads in private and had one on from before.
 - While a device waits for a look at one extension of a chat, it tells nothing of the others there either.
-- Two devices that are open at once can both tell the same.
+- Two devices that are open at once can both tell the same. Mostly that doesn't happen: the one where nothing was decided waits ten seconds first.
