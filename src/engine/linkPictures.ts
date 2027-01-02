@@ -23,13 +23,13 @@ export const answerForLinkPictures = (send: typeof fetch) => {
       const answer = picture ? new Response(picture, {headers: {'content-type': 'image/jpeg'}}) : Response.json({errcode: 'M_NOT_FOUND', error: 'It isn’t here'}, {status: 404})
       return Object.defineProperty(answer, 'url', {value: href}) // the engine crashes without an address
     }) as typeof fetch,
-    /** Lends the picture to the engine until `use` is done. What the engine has uploaded by then, it knows by this address. */
-    lend: async (picture: Uint8Array<ArrayBuffer>, use: (address: string) => Promise<unknown>): Promise<string> => {
+    /** Lends the picture to the engine until `whileThere` is done. What the engine has uploaded by then, it knows by this address. */
+    lend: async (picture: Uint8Array<ArrayBuffer>, whileThere: (address: string) => Promise<unknown>): Promise<string> => {
       const id = crypto.randomUUID()
       const address = START + id
       pictures.set(id, picture)
       try {
-        await use(address)
+        await whileThere(address)
       } finally {
         pictures.delete(id)
       }

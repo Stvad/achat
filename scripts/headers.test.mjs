@@ -14,10 +14,10 @@ it('only the worker that looks at links may ask other addresses, and it may do n
 })
 
 it('takes no other header away from it', () => {
-  const {'content-security-policy': _, ...others} = headersFor('/assets/linkReader-abcd1234.js')
-  const {'content-security-policy': __, ...usual} = headersFor('/assets/index-abcd1234.js')
+  const withoutPolicy = path => Object.entries(headersFor(path)).filter(([name]) => name !== 'content-security-policy')
+  const [others, usual] = ['/assets/linkReader-abcd1234.js', '/assets/index-abcd1234.js'].map(withoutPolicy)
   expect(others).toEqual(usual)
-  expect(others).toMatchObject({'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer'})
+  expect(Object.fromEntries(others)).toMatchObject({'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer'})
 })
 
 it('adds up what several rules say, as Cloudflare does', () => {

@@ -4,7 +4,7 @@ import {isPublic, readLink, type Asked, type Told} from './reader'
 const AT = 'https://example.org/post'
 interface Served {body: string | Uint8Array<ArrayBuffer> | ReadableStream; type?: string; status?: number; url?: string}
 /** What's on the internet. */
-const world = (served: Record<string, Served>) => vi.fn(async (address: RequestInfo | URL, _?: RequestInit) => {
+const world = (served: Record<string, Served>) => vi.fn<typeof fetch>(async address => {
   const found = served[address as string]
   if (!found) throw new TypeError('Failed to fetch')
   const {body, type = 'text/html', status = 200, url = address as string} = found

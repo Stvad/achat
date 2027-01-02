@@ -18,7 +18,7 @@ beforeEach(() => {
 /** achat, started on that device. */
 const open = () => {
   const asked: {address: string; tell: (found: Found) => void}[] = []
-  const uploadPicture = vi.fn(async (..._: [string, Blob]) => 'mxc://achat.invalid/1')
+  const uploadPicture = vi.fn<(roomId: string, picture: Blob) => Promise<string>>(async () => 'mxc://achat.invalid/1')
   const cards = createCards({drafts: device.reopen(), linkPreviews: {linkIn, uploadPicture}}, {isOn: () => isOn, look: async ({address}, tell) => void asked.push({address, tell})})
   const see = (text: string, room = ROOM) => cards.see(room, text, SITES)
   return {...cards, see, asked, uploadPicture}
