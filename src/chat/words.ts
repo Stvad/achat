@@ -84,6 +84,11 @@ export const plainLine = (name: string): string | null => {
   const line = name.replace(REORDERING, '').replace(GAPS, ' ').trim()
   return line.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim() ? line : null
 }
+/** So many characters of it at most, and one that says so. */
+export const cutShort = (line: string, longest: number): string => {
+  const characters = [...line]
+  return characters.length > longest ? `${characters.slice(0, longest).join('').trimEnd()}…` : line
+}
 const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
   if (caption === null || typeof html !== 'string') return caption
   return shownIn(html).trim() && onOneLine(shownIn(html, '…'))

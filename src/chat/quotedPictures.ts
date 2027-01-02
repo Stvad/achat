@@ -12,7 +12,7 @@ export interface QuotedPicture extends FileOf {
   address: string
 }
 
-const addressOf = (source: string): string => (isEncryptedSource(source) && /"url":"([^"]+)"/.exec(source)?.[1]) || source
+export const addressOf = (source: string): string => (isEncryptedSource(source) && /"url":"([^"]+)"/.exec(source)?.[1]) || source
 
 const WITH_PICTURE = ['m.image', 'm.video', 'm.sticker']
 /** Null for anything else, for what its sender hid, and if there's nothing small to show. */

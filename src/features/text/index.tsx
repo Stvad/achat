@@ -27,7 +27,8 @@ const Words = ({message, message: {roomId, content: {html}}, plain}: {message: M
   const formatted = <Formatted roomId={roomId} html={html} find={find} isLoud={isLoud} />
   return isOnlyWords(html) ? <span className="words">{formatted}</span> : formatted
 }
-const endsInWords = ({content: {html, jumbo}}: Message) => typeof jumbo !== 'number' && (typeof html !== 'string' || isOnlyWords(html))
+/** The time then stands beside the last of them. Cards come between the two. */
+const endsInWords = ({content: {html, jumbo}, linkPreviews}: Message) => !linkPreviews.length && typeof jumbo !== 'number' && (typeof html !== 'string' || isOnlyWords(html))
 
 const Text = ({message, message: {kind, body, senderName, content}}: {message: Message}) => (
   <div className={`text${kind === 'm.notice' ? ' quiet' : ''}${typeof content.jumbo === 'number' ? ' jumbo' : ''}`} data-ends-in-words={endsInWords(message) || undefined}>
