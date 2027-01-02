@@ -57,6 +57,7 @@ const bodyOf = (name: string, isNew: boolean) => (isNew ? `Shared the extension 
 /** What's in older messages, which go on counting. */
 const formerBodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
 const WORDS = [bodyOf, formerBodyOf]
+const isBodyFor = (name: string | null, body: unknown, {isNew}: {isNew: boolean}) => name !== null && WORDS.some(words => body === words(name, isNew))
 /** Whether it's one of these, whatever the name in it. */
 const isBody = (body: string) => WORDS.some(words => [true, false].some(isNew => {
   const [before, after] = words('\n', isNew).split('\n')
@@ -65,7 +66,7 @@ const isBody = (body: string) => WORDS.some(words => [true, false].some(isNew =>
 const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)
   const mentionsNobody = JSON.stringify(mentions) === '{}' // the engine puts that into every message
-  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && WORDS.some(words => [true, false].some(isNew => content.body === words(name, isNew)))
+  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && [true, false].some(isNew => isBodyFor(name, content.body, {isNew}))
 }
 
 interface Carried {
@@ -319,7 +320,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
     const pictures = parsePictures(shown)
     const itsName = code.file ? code.name : readClaims(code.source).name
-    const isFirst = id === asked && after === null && itsName !== null && WORDS.some(words => content!.body === words(itsName, true))
+    const isFirst = id === asked && after === null && isBodyFor(itsName, content!.body, {isNew: true})
     const about = {
       name: itsName, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),

@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import type {ExtensionAbout, ExtensionPicture, OwnExtension, RoomExtension} from '@/chat/api'
+import {versionBefore} from '../../../shared/extension'
 import {inTime} from './inTime'
 
 type Pictures = readonly ExtensionPicture[]
@@ -31,13 +32,10 @@ export const useOwnPictures = (extension: Pick<OwnExtension, 'at' | 'hash'> | nu
 
 /** Those of a conversation's version, or else the last ones from before it. Each version has to be the one that the next one names. */
 export const findPictures = async (look: (eventId: string) => Promise<ExtensionAbout>, about: ExtensionAbout): Promise<Pictures> => {
-  let now = about
-  for (let back = 0; !now.pictures?.length && back < MOST_BACK && now.after && now.afterId; back++) {
-    const before = await look(now.afterId)
-    if (before.version !== now.after) return NONE
-    now = before
-  }
-  return now === about ? now.pictures ?? NONE : asEarlier(now.pictures ?? NONE)
+  let now: ExtensionAbout | null = about
+  for (let back = 0; now && !now.pictures?.length && back < MOST_BACK; back++) now = await versionBefore(look, now)
+  const pictures = now?.pictures ?? NONE
+  return now === about ? pictures : asEarlier(pictures)
 }
 export const useRoomPictures = (roomId: string, extension: RoomExtension, about: ExtensionAbout | undefined): Pictures => {
   const {roomExtensions} = useWholeChat()

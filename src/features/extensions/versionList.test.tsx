@@ -16,9 +16,10 @@ import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {LARGE, Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
+import {CodeId} from './ShowCodeId'
 import {codeIdOf, shortOf} from './codeId'
 import {extensionsFeature} from './index'
-import {CodeId, Versions} from './VersionList'
+import {Versions} from './VersionList'
 
 const [GARDEN, BALCONY] = ['!garden:x', '!balcony:x']
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
@@ -331,8 +332,10 @@ describe('one of them', () => {
     expect([said().length, fetched, page.textContent!.includes('Code ID')]).toEqual([3, [], false])
     await press(dayOf(3))
     expect([fetched, page.textContent!.includes('Its code is 5 MB. Download')]).toEqual([[], true])
+    look.mockClear()
     await press('Download')
     expect([fetched, figures().some(words => words.startsWith('What changed'))]).toEqual([['$3', '$2'], true])
+    expect(look, 'the list has the one before').not.toHaveBeenCalled()
     await press(dayOf(3))
     fetched = []
     await press(dayOf(2))

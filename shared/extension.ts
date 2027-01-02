@@ -91,3 +91,17 @@ export const isSameName = (one: string | null, other: string | null): boolean =>
   const [a, b] = [one, other].map(name => name?.normalize('NFC').toLocaleLowerCase('en'))
   return !!a && a === b
 }
+
+/** What a version says of itself and the one before (`ExtensionAbout`). */
+interface Followed {
+  version: string
+  after: string | null
+  afterId: string | null
+}
+/** The version that this one took the place of. The hashes say so: the server can name an older version again, and any message for any id. Null if there's
+ *  none, or if it's surely another one that the message has now. */
+export const versionBefore = async <About extends Followed>(read: (eventId: string) => Promise<About>, {after, afterId}: Pick<Followed, 'after' | 'afterId'>): Promise<About | null> => {
+  if (after === null || afterId === null) return null
+  const before = await read(afterId)
+  return before.version === after ? before : null
+}

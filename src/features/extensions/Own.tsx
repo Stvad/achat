@@ -31,7 +31,7 @@ import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {asEarlier, useOwnPictures} from './usePictures'
 import {dayOfMessage, fromOf, isFromSame} from './versions'
-import {CodeId} from './VersionList'
+import {CodeId} from './ShowCodeId'
 
 export const SCREEN = 'extensions'
 /** Where code waits that isn't added yet. */

@@ -14,7 +14,7 @@ import {InMessagePictures} from './Pictures'
 import {Progress, useTransfer} from './transfer'
 import {useCodes, useKnownRooms, useMayChange} from './useCodes'
 import {standingOf} from './versions'
-import {AnotherNow} from './VersionList'
+import {AnotherNow} from './AnotherNow'
 
 /** What a message brings. */
 interface Brought {
