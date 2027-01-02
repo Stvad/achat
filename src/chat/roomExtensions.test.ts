@@ -610,7 +610,7 @@ it('says so if you haven’t verified whoever sent the code', async () => {
 
 it.each([[{}], [{content: null}], [{content: {body: 'x'}}], [{content: {'dev.achat.extension': {source: 7}}}]])('has no code when the message is %j', async event => {
   const {extensions} = start({event: {content: {}, ...event}})
-  await expect(extensions.load(ROOM, code)).rejects.toThrow('can’t be read')
+  await expect(extensions.load(ROOM, code)).rejects.toThrow('achat can’t read its code')
 })
 
 it('sends the code as a message, lets the room point to it, and is done once that shows', async () => {
@@ -665,7 +665,13 @@ it('knows a message that’s nothing but what achat writes, from any that was pa
   const [first, second] = (sendRawEvent.mock.calls as unknown as [{content: Record<string, unknown>}][]).map(([{content}]) => content)
   const isAsWritten = async (content: object) => (await start({event: {content}}).extensions.load(ROOM, code)).isAsWritten
   expect([await isAsWritten(first), await isAsWritten(second), await isAsWritten({...first, 'm.mentions': {}})]).toEqual([true, true, true])
-  const others = [{body: 'Look at this'}, {'m.mentions': {user_ids: ['@ann:x']}}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
+  expect([first.body, second.body]).toEqual([
+    'Shared the extension “Links” with this chat. In achat, everyone can look at it and decide whether to turn it on.',
+    'Shared a new version of the extension “Links” with this chat. In achat, everyone can look at it and decide whether to update.',
+  ])
+  const sentBefore = ['Added', 'Changed'].map(did => `${did} the extension “Links” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`)
+  for (const body of sentBefore) expect(await isAsWritten({...second, body}), body).toBe(true)
+  const others = [{body: sentBefore[0].replace('Links', 'Other')}, {body: 'Look at this'}, {'m.mentions': {user_ids: ['@ann:x']}}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
   for (const other of others) expect(await isAsWritten({...first, ...other}), JSON.stringify(other)).toBe(false)
 })
 
@@ -720,10 +726,10 @@ it('leaves somebody else’s version that came while the code was being sent', a
     fullState.mockResolvedValue([pointer('a', '$theirs', '@bob:x')])
     return '$sent'
   })
-  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', seen)).rejects.toThrow('Someone else changed this chat’s extensions at the same moment')
   expect(sendEvent).not.toHaveBeenCalled()
   sendEvent.mockImplementationOnce(async () => {})
-  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a'), 'theirs came right after ours').rejects.toThrow('Somebody changed the extensions of this conversation at the same moment')
+  await expect(extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a'), 'theirs came right after ours').rejects.toThrow('Someone else changed this chat’s extensions at the same moment')
   takesWhatIsSent({sendEvent, fullState})
   expect(await extensions.put(ROOM, {name: 'Links', source: 'x'}, 'a', await extensions.current(ROOM))).toMatchObject({id: 'a', eventId: '$sent'})
   expect(sendEvent).toHaveBeenCalledTimes(2)
@@ -760,7 +766,7 @@ describe('code that’s too long for a message', () => {
     const {version} = await room.extensions.look(ROOM, code)
     expect(sentBy(room)[0]['dev.achat.extension']).toEqual({id: 'a', source: 'short', after: version, afterId: '$1'})
     expect(room.server.getFile).not.toHaveBeenCalled()
-    await expect(room.extensions.load(ROOM, code)).rejects.toThrow('isn’t on the server any more')
+    await expect(room.extensions.load(ROOM, code)).rejects.toThrow('doesn’t have its code any more')
   })
 
   it('has none if the file is other code than the message says, or the message makes no sense', async () => {
@@ -768,9 +774,9 @@ describe('code that’s too long for a message', () => {
     const extension = content['dev.achat.extension'] as {file: object}
     const other = await put({server})
     server.files.set((extension.file as {url: string}).url, server.files.get(((other.content['dev.achat.extension'] as typeof extension).file as {url: string}).url)!.map(byte => byte ^ 1))
-    await expect(reading(content, server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
-    await expect(reading({'dev.achat.extension': {...extension, name: 'Other'}}, (await put()).server).load(ROOM, code)).rejects.toThrow('isn’t what its message says')
-    for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('can’t be read')
+    await expect(reading(content, server).load(ROOM, code)).rejects.toThrow('doesn’t match its message')
+    await expect(reading({'dev.achat.extension': {...extension, name: 'Other'}}, (await put()).server).load(ROOM, code)).rejects.toThrow('doesn’t match its message')
+    for (const file of [7, {...extension.file, hash: 'x'}, {...extension.file, url: 'https://elsewhere.example/x'}]) await expect(reading({'dev.achat.extension': {...extension, file}}, server).load(ROOM, code)).rejects.toThrow('achat can’t read its code')
   })
 
   it('can be called off until others can see it, and says when that is', async () => {
@@ -789,7 +795,7 @@ describe('code that’s too long for a message', () => {
 
   it('is refused before anything is sent if it’s longer than achat takes', async () => {
     const {extensions, sendRawEvent, server} = start()
-    await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(50_000_001)})).rejects.toThrow('50.1 MB, and 50 MB is the most')
+    await expect(extensions.put(ROOM, {name: 'Links', source: 'x'.repeat(50_000_001)})).rejects.toThrow('50.1 MB. The limit is 50 MB.')
     expect([sendRawEvent.mock.calls.length, server.putFile.mock.calls.length]).toEqual([0, 0])
   })
 })

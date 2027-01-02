@@ -47,12 +47,15 @@ type InMessage = {source: string; file?: undefined} | {file: CodeFile; name: str
  *  hash, so a version can be told without fetching it, also once it's lost. */
 const versionOf = (id: string | null, {source, file}: InMessage, after: string | null) => hashOf(JSON.stringify([id, file ? {hash: file.hash} : source, after]))
 
-/** What other apps show of the message. */
-const bodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
+/** What other apps show of the message. An achat that doesn't know these words asks about the version (`isAsWritten`), also where it needn't. */
+const bodyOf = (name: string, isNew: boolean) => (isNew ? `Shared the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to turn it on.`
+  : `Shared a new version of the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to update.`)
+/** What's in older messages, which go on counting. */
+const formerBodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
 const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)
   const mentionsNobody = JSON.stringify(mentions) === '{}' // the engine puts that into every message
-  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [true, false].some(isNew => content.body === bodyOf(name, isNew))
+  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [bodyOf, formerBodyOf].some(words => [true, false].some(isNew => content.body === words(name, isNew)))
 }
 
 interface Carried {
@@ -257,7 +260,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     // The engine hears of it only later, and until then the old version would still be offered here.
     await askServer(roomId).catch(() => {
       plan(roomId, TRY_AGAIN_MS)
-      throw new Error('That’s done, but couldn’t be read back. Open this page again in a moment.')
+      throw new Error('That’s done, but achat can’t show it yet. Open this page again in a moment.')
     })
   }
 
@@ -283,7 +286,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const {id: itsId, source, file: given, name, after: before, afterId} = content?.[FIELD] ?? {}
     const file = parseCodeFile(given)
     const code = isText(source) ? {source} : file && isText(name) ? {file, name} : null
-    if (!isText(sender) || !code) throw new Error('Its code can’t be read. It was deleted, or this device has no key to that message.')
+    if (!isText(sender) || !code) throw new Error('achat can’t read its code. It was deleted, or this device doesn’t have the key to that message.')
     const [id, after] = [itsId, before].map(value => (isText(value) ? value : null))
     const [there, levels] = await Promise.all([people.inRoom(roomId), members.powerLevels({room_id: roomId})])
     const find = (id: string) => there.find(person => person.id === id)
@@ -315,7 +318,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const mayDecide = mayChangeRoles && withRole !== undefined && own >= Math.max(levelNeeded(levels), withRole)
       return {isOn, mayDecide: mayDecide && (isOn || everyoneMayWrite(roomId, levels))}
     },
-    setForEveryone: (roomId, isOn) => changeLevels(engine, roomId, 'everyone may offer extensions now', ({events, users_default, state_default}) => {
+    setForEveryone: (roomId, isOn) => changeLevels(engine, roomId, 'everyone can share and change extensions now', ({events, users_default, state_default}) => {
       // The server's own words, so also without what's usual, or with numbers as text.
       const usual = Number(users_default ?? 0)
       const level = isOn ? usual : levelWithRole({users_default: usual, state_default: Number(state_default ?? LEVEL.moderator)})
@@ -339,7 +342,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     load: async (roomId, extension, following) => {
       const {about, content, code} = await messageOf(roomId, extension)
       const source = code.file ? await files.load(code.file, following) : code.source
-      if (code.file && readClaims(source).name !== code.name) throw new Error('The file isn’t what its message says, so achat doesn’t show it.')
+      if (code.file && readClaims(source).name !== code.name) throw new Error('The file doesn’t match its message, so achat won’t show it.')
       return {...about, source, isAsWritten: isAsWritten(content, source)}
     },
     put: async (roomId, {name, source}, replacing, seen, following = {}) => {
@@ -357,7 +360,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const content = contentWith(code)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
-      const isOvertaken = () => new Error('Somebody changed the extensions of this conversation at the same moment. So yours was sent as a message, but the conversation doesn’t have it. Look at theirs first.')
+      const isOvertaken = () => new Error('Someone else changed this chat’s extensions at the same moment. Yours was sent as a message, but the chat isn’t using it. Look at theirs first.')
       if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen)) throw isOvertaken()
       await point(roomId, id, sent)
       if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()

@@ -1,7 +1,8 @@
 import {expect, it} from 'vitest'
+import {formatDate} from '@/app/dates'
 import type {ExtensionCode, OwnExtension} from '@/chat/api'
 import {isSameCode} from '../../../shared/extension'
-import {isFromSame, isNextOf, standingOf, type Standing} from './versions'
+import {isFromSame, isNextOf, nameOfBefore, standingOf, type Standing} from './versions'
 
 const CODE = '/** @name Quiet */\nexport default () => []\n// End\n'
 const sent = {senderId: '@claude:x', mine: false, sentAt: 10, edited: false}
@@ -29,6 +30,17 @@ it('takes only the same sender for the same, and only when both are sure', () =>
   expect(isFromSame(from, {...from, name: 'Claude, renamed'})).toBe(true)
   const others = [{...from, id: '@bob:x'}, {...from, isSure: false}, null]
   expect(others.flatMap(other => [isFromSame(from, other), isFromSame(other, from)])).toEqual([false, false, false, false, false, false])
+})
+
+it('names the version before by the day of its message, if that tells it from the one they have', () => {
+  const [day, later, now] = [new Date(2026, 11, 29, 9), new Date(2026, 11, 29, 22), new Date(2027, 0, 1)].map(Number)
+  const named = `the version from ${formatDate(day, now)}`
+  expect(named).toContain('29')
+  const sentOn = (sentAt: number | undefined, isChanged = false) => ({...from, sentAt, isChanged})
+  expect([sentOn(now), sentOn(undefined), null, undefined].map(theirs => nameOfBefore(sentOn(day), theirs, now))).toEqual(Array(4).fill(named))
+  expect([0, 8.65e15, NaN].map(at => nameOfBefore(sentOn(at), sentOn(now), now)), 'no day that anybody means').toEqual(Array(3).fill('the version you had before'))
+  const unclear = [nameOfBefore(sentOn(day), sentOn(later), now), nameOfBefore(sentOn(day, true), sentOn(now), now), nameOfBefore(sentOn(undefined), sentOn(now), now), nameOfBefore(null, sentOn(now), now)]
+  expect(unclear).toEqual(Array(4).fill('the version you had before'))
 })
 
 const old: ExtensionCode = {source: 'old', name: 'x', hash: 'old', version: 'v1', size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Ann', writer: {id: '@ann:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null}

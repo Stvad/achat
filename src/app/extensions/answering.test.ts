@@ -51,11 +51,11 @@ it('answers a message once, by its name', async () => {
 
 it('answers nothing without being allowed to, and says so', async () => {
   const {answer, send, tell} = start(null)
-  await expect(answer('at six')).rejects.toThrow('may not answer')
+  await expect(answer('at six')).rejects.toThrow('may not reply')
   expect(tell).toHaveBeenCalledWith(expect.stringContaining('wanted to answer'))
   const later = start()
   later.forbid()
-  await expect(later.answer('at six')).rejects.toThrow('may not answer')
+  await expect(later.answer('at six')).rejects.toThrow('may not reply')
   expect([send, later.send].flatMap(({mock}) => mock.calls)).toEqual([])
 })
 
@@ -84,7 +84,7 @@ it('can’t finish an answer once that isn’t allowed any more, or it’s too l
       else forbid()
       check()
     })
-    await expect(answer('at six')).rejects.toThrow(late ? 'too late' : 'may not answer')
+    await expect(answer('at six')).rejects.toThrow(late ? 'too late' : 'may not reply')
   }
 })
 

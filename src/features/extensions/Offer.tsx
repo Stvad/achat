@@ -7,7 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
-import {Code, NO_CODE, PANEL, Theirs} from './Shown'
+import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 
 /** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. */
@@ -56,28 +56,28 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
 type Offering = ReturnType<typeof useOffer>
 
 /** `writer` is somebody else whose code it is, as far as achat knows. */
-export const WhatHappens = ({offering: {room, there, error}, offered: {insteadOf}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
-  if (!there || !room) return !error && <p className="quiet" role="status">Looking at what this conversation has…</p>
+export const WhatHappens = ({offering: {room, there, error}, offered: {name, insteadOf}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
+  if (!there || !room) return !error && <p className="quiet" role="status">Checking what this chat has…</p>
   const {same, before, isAnother, unread} = there
   return (
     <>
-      <p>{same ? 'This conversation has exactly this one already, so nothing is sent.'
-        : before ? <><b>It takes the place of the one with this name that’s there</b>{before.by !== null && <>, by <Theirs text={before.by} /></>}. Whoever turned that on is asked again.</>
-          : 'A line in the chat says that it’s there. Everyone can look at it, and turns it on for themselves or doesn’t.'}</p>
+      <p>{same ? 'This chat already has this version, so nothing is sent.'
+        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, sent by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
+          : 'The chat gets a message. Each person decides whether to turn it on.'}</p>
       <p>For you it’s on at once, and works only there.{insteadOf && ' The one that’s only yours goes, on all of your devices.'}</p>
-      {isAnother && <p>This conversation has several with this name already. Yours is added as another one.</p>}
-      {unread > 0 && <p>{unread === 1 ? 'One extension' : `${unread} extensions`} of this conversation couldn’t be read. If one of those has this name, there will be two.</p>}
-      <p className="quiet">In a conversation an extension can do less than one that’s only yours. Its page there says what has no effect.</p>
+      {isAnother && <p>This chat has several with this name already. Yours is added as another one.</p>}
+      {unread > 0 && <p>achat can’t read {unread === 1 ? 'one of this chat’s extensions. If it’s' : `${unread} extensions in this chat. If one of them is`} “<Theirs text={name} />” too, the chat will have it twice.</p>}
+      <p className="quiet">Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work.</p>
       {!same && <>
-        {writer !== null && <p>They see that you added it, and not that it’s from a message of <Theirs text={writer} />.</p>}
-        <p>Read it first. Code can have private things in it, such as the name or the address of a conversation.</p>
-        <p><WhoReads room={room} /></p>
+        {writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
+        <p>{CHECK_FIRST}</p>
+        <p><WhoReads room={room} what="All of this code" /></p>
       </>}
     </>
   )
 }
 
-export const OfferButton = ({offering: {isSending, there, send}, label = 'Offer it', onSent}: {offering: Offering; label?: string; onSent: () => void}) => (
+export const OfferButton = ({offering: {isSending, there, send}, label = 'Share', onSent}: {offering: Offering; label?: string; onSent: () => void}) => (
   <button className="primary" disabled={isSending || !there} onClick={event => {
     dropSecondTap(event)
     void send(onSent)
@@ -106,7 +106,7 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={offering.transfer} />
         <div className="answers">
-          <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another conversation</button>
+          <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another chat</button>
           <OfferButton offering={offering} onSent={onSent} />
         </div>
       </div>
@@ -116,5 +116,5 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
 
 /** Moves an extension of one's own into a conversation, where each person decides about it. */
 export const Offer = ({onClose, ...about}: About & {onClose: () => void}) => (
-  <InSteps title="Offer it to a conversation" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} about={about} onOther={onOther} onSent={close} />}</InSteps>
+  <InSteps title="Share with a chat" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} about={about} onOther={onOther} onSent={close} />}</InSteps>
 )

@@ -62,10 +62,10 @@ describe('the field for code', () => {
   it('puts nothing in the place of what somebody wrote unless they say so', async () => {
     await draw(<Field start="mine" />)
     await take(new File(['theirs'], 'x.js'))
-    expect(await answer('Cancel')).toMatch(/^Replace the code here with “x.js”\?/)
+    expect(await answer('Cancel')).toMatch(/^Replace the code that’s here with “x.js”\?/)
     expect(changed).not.toHaveBeenCalled()
     await draw(<Field key="long" start={LONG} />)
-    await press('Begin anew')
+    await press('Start over')
     await answer('Cancel')
     expect(changed).not.toHaveBeenCalled()
   })
@@ -82,8 +82,8 @@ describe('the field for code', () => {
     await take(new File([LONG], 'x.js'))
     await vi.waitFor(() => expect(page.querySelector('textarea')).toBeNull())
     expect(page.querySelector('pre')!.textContent === LONG).toBe(true)
-    await press('Begin anew')
-    expect(await answer('Begin anew')).toMatch(/^Delete this code and begin anew\?/)
+    await press('Start over')
+    expect(await answer('Start over')).toMatch(/^Delete this code and start over\?/)
     expect([changed.mock.lastCall, page.querySelector('textarea')!.value]).toEqual([[''], ''])
   })
 
@@ -100,7 +100,7 @@ describe('the field for code', () => {
     expect(short.defaultPrevented, 'the browser does that, with a way to undo it').toBe(false)
   })
 
-  it.each([['too long', Object.defineProperty(new Blob(['x']), 'size', {value: MOST_IN_FILE + 1}), 'too long: 50.1 MB'], ['no text', new Blob([new Uint8Array([0xff, 0xfe, 0])]), 'has to be text']])('says so if a file is %s, and leaves what’s there', async (_, file, why) => {
+  it.each([['too long', Object.defineProperty(new Blob(['x']), 'size', {value: MOST_IN_FILE + 1}), 'too large: 50.1 MB'], ['no text', new Blob([new Uint8Array([0xff, 0xfe, 0])]), 'has to be plain text']])('says so if a file is %s, and leaves what’s there', async (_, file, why) => {
     await draw(<Field start="mine" />)
     await take(file)
     await vi.waitFor(() => expect(page.querySelector('[role=alert]')?.textContent).toContain(why))
@@ -201,10 +201,10 @@ describe('the colours of code', () => {
 
 it('says what can’t be seen in code also while that’s folded, and how much it is', async () => {
   await draw(<Code source={`a\u200b\n${'x'.repeat(5000)}`} isFolded />)
-  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'All of its code, 2 lines, 5 KB. One character in it can’t be seen, and is shown by its number'])
-  await press('Show its code')
-  expect([page.querySelector('pre')!.textContent.length, button('Hide its code')!.getAttribute('aria-expanded')]).toEqual([5008, 'true'])
-  await press('Hide its code')
+  expect([page.querySelector('pre'), page.querySelector('figcaption')!.textContent]).toEqual([null, 'Code, 2 lines, 5 KB. This code has 1 invisible character. It’s marked in the code by its number'])
+  await press('Show code')
+  expect([page.querySelector('pre')!.textContent.length, button('Hide code')!.getAttribute('aria-expanded')]).toEqual([5008, 'true'])
+  await press('Hide code')
   expect(page.querySelector('pre')).toBeNull()
 })
 
@@ -249,7 +249,7 @@ it('says how much there is before somebody scrolls, and copies blank space as it
   await act(async () => page.querySelector('pre')!.dispatchEvent(Object.assign(new Event('copy', {bubbles: true, cancelable: true}), {clipboardData: {setData}})))
   expect(setData.mock.calls[0][1] === source).toBe(true)
   await draw(<Code source={'x()\n'.repeat(25_000)} />)
-  expect(page.querySelector('figcaption')!.textContent).toContain('It has 0.1 MB and takes about 25,000 rows on a phone')
+  expect(page.querySelector('figcaption')!.textContent).toContain('The code is 0.1 MB, about 25,000 lines on a phone')
 })
 
 it('lets a long comparison scroll by itself, too', async () => {
@@ -258,7 +258,7 @@ it('lets a long comparison scroll by itself, too', async () => {
   await draw(<Changes before={before.join('\n')} now={now.join('\n')} />)
   expect([page.querySelectorAll('.changes > .in-box').length, page.textContent!.includes('Scroll in it')]).toEqual([1, true])
   await draw(<Changes before={before.join('\n')} now={[...before, 'x'].join('\n')} />)
-  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('1 line new')]).toEqual([0, true])
+  expect([page.querySelectorAll('.in-box').length, page.textContent!.includes('1 line added')]).toEqual([0, true])
 })
 
 describe('getting and sending', () => {
@@ -284,9 +284,9 @@ describe('getting and sending', () => {
     await draw(<Showing />)
     const {ended, following} = await begin()
     await act(async () => following.onProgress(12_000_000, 48_000_000))
-    expect([page.textContent, page.querySelector('progress')!.value]).toEqual(['12 MB of 48 MBCancel', 12_000_000])
+    expect([page.textContent, page.querySelector('progress')!.value]).toEqual(['12 of 48 MBCancel', 12_000_000])
     await press('Cancel')
-    expect([following.signal.aborted, await ended, page.textContent]).toEqual([true, 'You called that off.', ''])
+    expect([following.signal.aborted, await ended, page.textContent]).toEqual([true, 'Cancelled.', ''])
   })
 
   it('can’t be called off any more once others can see it, also by leaving', async () => {
@@ -307,9 +307,9 @@ describe('getting and sending', () => {
     await act(async () => following.onProgress(1000, 300_000))
     expect(page.textContent).toBe('')
     await draw(null)
-    expect([following.signal.aborted, await ended]).toEqual([true, 'You called that off.'])
+    expect([following.signal.aborted, await ended]).toEqual([true, 'Cancelled.'])
     const later = vi.fn(async () => {})
-    await expect(transfer.follow(later)).rejects.toThrow('called that off')
+    await expect(transfer.follow(later)).rejects.toThrow('Cancelled')
     expect(later).not.toHaveBeenCalled()
   })
 })
@@ -331,12 +331,12 @@ describe('comparing large code', () => {
 
   it('is done on a thread of its own, and says so until it’s ready', async () => {
     await draw(<ChangesOrAll before={BEFORE} now={NOW} />)
-    expect([page.textContent!.startsWith('Looking at what changed…'), page.querySelector('pre')!.textContent === NOW]).toEqual([true, true])
+    expect([page.textContent!.startsWith('Comparing…'), page.querySelector('pre')!.textContent === NOW]).toEqual([true, true])
     const [worker] = workers
     await act(async () => worker.onmessage!({data: changesIn(worker.asked!.before, worker.asked!.now)}))
     expect(page.querySelector('pre')!.textContent === NOW, 'nothing changes under a finger').toBe(true)
     await press('Show only what changed')
-    expect([page.textContent!.includes('1 line new, 1 line gone'), worker.ended, workers.length]).toEqual([true, true, 1])
+    expect([page.textContent!.includes('1 line added, 1 removed'), worker.ended, workers.length]).toEqual([true, true, 1])
   })
 
   it('leaves it to all of the code if that fails or takes too long, and ends with the page', async () => {
@@ -346,7 +346,7 @@ describe('comparing large code', () => {
     await act(async () => workers[0].onerror!({message: 'no memory'}))
     expect(page.textContent).toContain('Too much is different')
     await draw(<Changes before={NOW} now={BEFORE} otherwise="All of it" />)
-    expect(page.textContent).toBe('Looking at what changed…All of it')
+    expect(page.textContent).toBe('Comparing…All of it')
     await act(async () => workers[1].onmessage!({data: changesIn(NOW, BEFORE)}))
     expect(page.textContent, 'nothing goes away under a finger').toBe('Show only what changedAll of it')
     await draw(<Changes key="again" before={NOW} now={BEFORE} otherwise="All of it" />)
@@ -359,6 +359,6 @@ describe('comparing large code', () => {
 
   it('needs none for what’s done in a moment', async () => {
     await draw(<Changes before={lines(20)} now={lines(20, 7)} />)
-    expect([page.textContent!.includes('1 line new'), workers.length]).toEqual([true, 0])
+    expect([page.textContent!.includes('1 line added'), workers.length]).toEqual([true, 0])
   })
 })

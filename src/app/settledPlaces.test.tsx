@@ -150,17 +150,17 @@ describe('an extension that answers by itself', () => {
   it('is stopped in one conversation, not in the next one too', async () => {
     rooms = ['!a', '!b']
     await showIt(null)
-    await doubleTap('Stop this')
+    await doubleTap('Stop')
     expect(rooms).toEqual(['!b'])
     await pass(500)
-    await tap('Stop this')
+    await tap('Stop')
     expect(rooms).toEqual([])
   })
 
   it('isn’t allowed to by the same double tap that asks', async () => {
     rooms = []
     await showIt('!a')
-    await doubleTap('Let it answer by itself…', 'Allow')
+    await doubleTap('Let it reply by itself…', 'Allow')
     expect(allow).not.toHaveBeenCalled()
     await pass(500)
     await tap('Allow')

@@ -701,7 +701,7 @@ it('says so beside the code of an extension that such a session writes', async (
   await world.finishChecks('success')
   await news(1)
   await world.session({seen: 1, said: {id: 'x', text: 'Here:\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'}})
-  expect(world.last().body).toContain('Its session has read what an automatic review found, which can have somebody else’s words in it.')
+  expect(world.last().body).toContain('The session that wrote it also read an automatic review, which can contain someone else’s words.')
 })
 
 describe('when GitHub doesn’t say what was found', () => {

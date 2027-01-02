@@ -54,7 +54,7 @@ it('sends while its keys do something, and never when it’s only asked', async 
 })
 
 it('says that it was the extension when its keys didn’t work', async () => {
-  await expect(shortcutOf({run: () => { throw new Error('oops') }}).run(place())).rejects.toThrow(/comes from an extension.*oops/)
+  await expect(shortcutOf({run: () => { throw new Error('oops') }}).run(place())).rejects.toThrow(/An extension tried this.*oops/)
 })
 
 it('guards what it opens', async () => {

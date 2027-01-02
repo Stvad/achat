@@ -48,7 +48,7 @@ export const inLines = (n: number) => `${n.toLocaleString('en')} ${n === 1 ? 'li
 
 /** All of it is on the page, for searching and copying, too. Of very long code, the browser draws only what's near the screen. Long code scrolls in a box of its own, so that the
  *  buttons below it stay in reach. With `isFolded` it's one press away, with how much it is, and what can't be seen in it is said before that. */
-export const Code = memo(({source, title = 'All of its code', isFolded = false, mayFold = isFolded}: {source: string; title?: string; isFolded?: boolean; mayFold?: boolean}) => {
+export const Code = memo(({source, title = 'Code', isFolded = false, mayFold = isFolded, onFold}: {source: string; title?: string; isFolded?: boolean; mayFold?: boolean; onFold?: (isOpen: boolean) => void}) => {
   const [isOpen, setOpen] = useState(!isFolded)
   const {unseen, lines, size} = useMemo(() => ({unseen: countUnseen(source), lines: countLines(source), size: sizeOf(source)}), [source])
   const isMarkedLater = unseen > MOST_MARKS
@@ -59,8 +59,11 @@ export const Code = memo(({source, title = 'All of its code', isFolded = false, 
   let nthOfAll = 0
   return (
     <figure>
-      <figcaption>{title}, {inLines(lines)}{mayFold && `, ${formatSize(size)}`}{unseen > 0 && `. ${unseen === 1 ? 'One character' : `${unseen.toLocaleString('en')} characters`} in it can’t be seen, and ${unseen === 1 ? 'is' : 'are'} shown by ${unseen === 1 ? 'its number' : 'their numbers'}`}{!isOnPage && `. It has ${inMB(size)} and takes about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} rows on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
-      {mayFold && <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide its code' : 'Show its code'}</button></div>}
+      <figcaption>{title}, {inLines(lines)}{mayFold && `, ${formatSize(size)}`}{unseen > 0 && `. This code has ${unseen === 1 ? '1 invisible character. It’s marked in the code by its number' : `${unseen.toLocaleString('en')} invisible characters. They’re marked in the code by their numbers`}`}{!isOnPage && `. The code is ${inMB(size)}, about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} lines on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      {mayFold && <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => {
+        setOpen(!isOpen)
+        onFold?.(!isOpen)
+      }}>{isOpen ? 'Hide code' : 'Show code'}</button></div>}
       {boxes.map((stretches, nth) => (
         <Fragment key={nth}>
           {boxes.length > 1 && <p className="quiet">Part {nth + 1} of {boxes.length}</p>}
@@ -78,30 +81,30 @@ export const Code = memo(({source, title = 'All of its code', isFolded = false, 
 const NOT_SHOWN: ReturnType<typeof inBoxes> = {isOnPage: true, rows: 0, boxes: []}
 
 export const WORDS = {
-  new: 'Off, until you turn it on.',
+  new: 'Not on yet.',
   changed: 'This is a new version. It’s off until you turn it on.',
   off: 'Off.',
-  stuck: 'Off, because achat got stuck while it was running.',
-  safe: 'Off for now, because achat was started without extensions.',
-  slow: 'Off until achat starts again, because it took too long.',
-  broken: 'Off until achat starts again, because something it shows couldn’t be drawn.',
-  failed: 'On, but it couldn’t be started.',
+  stuck: 'Off, because achat froze while it was running.',
+  safe: 'Paused, because you started achat without extensions.',
+  slow: 'Stopped for being too slow. It starts again the next time you open achat.',
+  broken: 'Stopped, because something in it couldn’t be shown. It starts again the next time you open achat.',
+  failed: 'On, but it didn’t start.',
   starting: 'Starting…',
-  missing: 'On, but its code hasn’t arrived on this device yet.',
-  lost: 'On, but the server has lost its code. If one of your other devices has it, open achat there, and it comes back by itself. If not, get it again from where you had it.',
+  missing: 'On, but this device doesn’t have its code yet.',
+  lost: 'On, but the server lost its code. Open achat on another device that has it, and it comes back by itself. If none has it, add it again from where you got it.',
   on: 'On.',
   own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
 }
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (
   <div className="danger">
-    <p><b>This code can do everything that you can do in achat:</b> read all of your chats and what you type, also what you don’t send, pass it on, and write as you. That’s so on all of your devices.</p>
-    <p>achat’s rules, such as that it sends only when you tap something, keep honest code honest. They don’t stop code that means harm, and turning it off doesn’t undo what it did.</p>
+    <p><b>This code can do anything you can do in achat, on all your devices.</b> It can read all your chats and everything you type, even what you never send. It can pass that on, and write as you.</p>
+    <p>achat’s rules, such as sending only when you tap, don’t stop code that means harm. Turning it off doesn’t undo what it did.</p>
     <p><b>Only turn on code by someone you’d trust with all of your chats, and with your name.</b></p>
   </div>
 )
 /** For somebody who said yes to the version before, from the same person. */
-export const DangerAsBefore = () => <p><b>Like the one you have, it can do everything that you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
+export const DangerAsBefore = () => <p><b>Like the version you have, it can do anything you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
 export const OFF = ['new', 'changed', 'off', 'stuck']
@@ -120,16 +123,18 @@ export const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Head
 /** Its id is on a line of its own, where no name can pass for it. */
 export const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (
   <>
-    <Claim title={from.isChanged ? 'You changed what was in a message of' : 'From a message of'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
-    {isAdded && !from.isSure && <p className="quiet">achat couldn’t tell whether they really sent it.</p>}
+    <Claim title={from.isChanged ? 'You changed this. The original was sent by' : 'Sent by'}><Theirs text={from.name} /><small><Theirs text={from.id} /></small></Claim>
+    {isAdded && !from.isSure && <p className="quiet">achat can’t confirm that they sent it.</p>}
   </>
 )
 
 /** `isNewer` if it's on, but the version before it ran here, too. */
-export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can go on until achat is opened again. <button className="chip" onClick={() => location.reload()}>Open again now</button></p>
+export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can keep running until you reopen achat. <button className="chip" onClick={() => location.reload()}>Reopen achat</button></p>
 
-export const NO_CODE = 'Its code hasn’t arrived on this device yet.'
-export const NO_NAME = 'This has no name. An extension begins with a comment that has its @name and @description.'
+/** Wherever code is sent to a chat. */
+export const CHECK_FIRST = 'Check the code first. It can contain private things, such as the name or address of a chat.'
+export const NO_CODE = 'This device doesn’t have its code yet.'
+export const NO_NAME = 'This code has no name. It needs a comment at the top with a @name and a @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => {
   const [problem, setProblem] = useState('')
   /** A file can take a while to be there. It's for nothing once somebody has gone on without it. */
@@ -159,23 +164,23 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
     }
     try {
       const code = everyCharacterOf(new Uint8Array(await file.arrayBuffer()))
-      if (isCurrent() && await mayReplace({title: `Replace the code here with “${plainly(file.name)}”?`, yes: 'Replace it'})) change(code)
+      if (isCurrent() && await mayReplace({title: `Replace the code that’s here with “${plainly(file.name)}”?`, yes: 'Replace'})) change(code)
     } catch {
-      if (isCurrent()) setProblem('This file couldn’t be read. It has to be text, in UTF-8.')
+      if (isCurrent()) setProblem('achat can’t read this file. It has to be plain text (UTF-8).')
     }
   }
   return (
     <>
-      {isLong ? <Code source={source} title="Its code" />
-        : <label>Its code<textarea rows={6} value={source} onPaste={paste} onChange={event => change(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>}
-      {isLong && <p className="quiet">That’s too long for changing it here. Change it in an editor, and take the file.</p>}
+      {isLong ? <Code source={source} title="Code" />
+        : <label>Code<textarea rows={6} value={source} onPaste={paste} onChange={event => change(event.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>}
+      {isLong && <p className="quiet">This is too long to edit here. Edit it somewhere else, then choose the file.</p>}
       <div className="choices">
-        <label className="chip">Take it from a file<input type="file" accept=".js,.mjs,text/javascript" onChange={event => {
+        <label className="chip">Choose a file<input type="file" accept=".js,.mjs,text/javascript" onChange={event => {
           const [file] = event.target.files ?? []
           event.target.value = '' // or the same one couldn't be taken again after a change
           if (file) void read(file)
         }} /></label>
-        {isLong && <button className="chip" onClick={() => void mayReplace({title: 'Delete this code and begin anew?', yes: 'Begin anew'}).then(yes => { if (yes) change('') })}>Begin anew</button>}
+        {isLong && <button className="chip" onClick={() => void mayReplace({title: 'Delete this code and start over?', yes: 'Start over'}).then(yes => { if (yes) change('') })}>Start over</button>}
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
     </>
@@ -183,18 +188,18 @@ export const CodeField = ({source, onChange}: {source: string; onChange: (source
 }
 
 /** About code that's written and not added yet. */
-export const NotKept = () => <p className="error" role="alert">This code isn’t kept on this device, which may be full. Add it or copy it before you close achat.</p>
+export const NotKept = () => <p className="error" role="alert">achat couldn’t save this code on your device, which may be full. Add it or copy it before you close achat.</p>
 
 /** In place of the button for adding one, as long as it isn't known what waits there. */
 export const StillWaiting = ({isUnread, again, set}: {isUnread: boolean; again: () => void; set: (nothing: null) => void}) => {
   const ask = useAsk()
-  const forget = async () => { if (await ask({title: 'Forget the code that you haven’t added yet?', about: ['achat can’t read it at the moment, so it can’t show you what it is. It’s lost for good then.'], yes: 'Forget it', isForGood: true})) set(null) }
+  const forget = async () => { if (await ask({title: 'Delete the code you haven’t added yet?', about: ['achat can’t read it right now, so it can’t show you what it is. It’s lost for good then.'], yes: 'Delete', no: 'Keep it', isForGood: true})) set(null) }
   return !isUnread ? <p className="quiet" role="status">One moment…</p> : (
     <div className="asked">
-      <p role="alert">You have code here that you haven’t added yet, and achat can’t read it from this device at the moment.</p>
+      <p role="alert">You have unfinished code here, but achat can’t read it right now.</p>
       <div className="choices">
         <button className="chip" onClick={again}>Try again</button>
-        <button className="chip" onClick={() => void forget()}>Forget it</button>
+        <button className="chip" onClick={() => void forget()}>Delete it</button>
       </div>
     </div>
   )
@@ -204,9 +209,9 @@ export const StillWaiting = ({isUnread, again, set}: {isUnread: boolean; again: 
 export const Notes = ({state}: {state: ExtensionState}) => {
   if (state.kind === 'failed' || state.kind === 'broken') return <Claim title="What went wrong"><Theirs text={state.why.slice(0, MOST_OF_ERROR)} /></Claim>
   if (state.kind !== 'on' || !state.problems.length) return null
-  return <Claim title="What has no effect">{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</Claim>
+  return <Claim title="What doesn’t work">{state.problems.map(problem => <p key={problem}><Theirs text={problem} /></p>)}</Claim>
 }
 
 export const SafeStart = ({safe}: {safe: boolean}) => (safe
-  ? <>achat was started without extensions. <a href="/">Start it with them</a></>
-  : <>If achat doesn’t work any more: <a href="/?safe">start it without any extensions</a></>)
+  ? <>You started achat without extensions. <a href="/">Start it with them</a></>
+  : <>Doesn’t achat work properly? <a href="/?safe">Start it without extensions</a></>)

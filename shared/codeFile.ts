@@ -13,17 +13,18 @@ export const MOST_IN_FILE = 50_000_000
 export const LARGE = 5_000_000
 
 export const sizeOf = (text: string): number => new TextEncoder().encode(text).length
+export const megabytes = (bytes: number, round = Math.round): string => (round(bytes / 100_000) / 10).toLocaleString('en')
 /** What's too large is rounded up, or it would look as large as what it may be. */
-export const inMB = (bytes: number, round = Math.round): string => `${(round(bytes / 100_000) / 10).toLocaleString('en')} MB`
+export const inMB = (bytes: number, round = Math.round): string => `${megabytes(bytes, round)} MB`
 /** Throws if achat takes no code as long as this. So it's never turned on, and never sent. */
 export const checkSize = (source: string | File): void => {
   const size = typeof source === 'string' ? sizeOf(source) : source.size
-  if (size > MOST_IN_FILE) throw new Error(`This is too long: ${inMB(size, Math.ceil)}, and ${inMB(MOST_IN_FILE)} is the most.`)
+  if (size > MOST_IN_FILE) throw new Error(`This is too large: ${inMB(size, Math.ceil)}. The limit is ${inMB(MOST_IN_FILE)}.`)
 }
 
 /** For code that's more than somebody wanted to get without being asked. */
 export class Larger extends Error {
-  constructor(readonly size: number) { super(`Its code has ${inMB(size)}.`) }
+  constructor(readonly size: number) { super(`Its code is ${inMB(size)}.`) }
 }
 
 export const isHash = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)

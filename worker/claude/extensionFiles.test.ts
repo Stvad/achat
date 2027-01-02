@@ -30,14 +30,14 @@ describe('an extension that a session answers with', () => {
     const url = content.url as string
     expect(content).toMatchObject({msgtype: 'm.file', filename: 'Cake.js', info: {mimetype: 'text/javascript', size: Buffer.byteLength(CODE)}, [FIELD]: {hash, name: 'Cake'}, 'm.mentions': {user_ids: [OWNER]}, 'm.relates_to': {event_id: thread}})
     expect(Buffer.from(world.media[url.slice('mxc://'.length)]).toString()).toBe(CODE)
-    expect(body).toBe(`│ Here is a **cake**.\n${OWNER} asked for this extension. Nobody has checked its code: read it before you turn it on.`)
+    expect(body).toBe(`│ Here is a **cake**.\n${OWNER} asked for this. Nobody has checked the code, so read it before you turn it on.`)
     expect(content.formatted_body).toContain('<blockquote>Here is a <strong>cake</strong>.</blockquote>')
   })
 
   it('says who is behind it also for somebody else', async () => {
     await begin(FRIEND)
     await say(await world.handIn(CODE))
-    expect(world.last().body).toContain(`${FRIEND} asked for this extension. What it does follows their words`)
+    expect(world.last().body).toContain(`${FRIEND} asked for this. It follows their words`)
   })
 
   it('is posted though nobody is known to have asked for the turn', async () => {
@@ -75,7 +75,7 @@ describe('an extension that a session answers with', () => {
     const good = await world.handIn(CODE) as {id: number}
     for (const [i, odd] of [{id: good.id + 1}, {id: String(good.id)}, {id: null, url: 'mxc://x/other', hash}, {size: 50_000_001}, {size: 0}, {start: 'export default 1'}, {start: 7}].entries()) {
       await say({...good, ...odd}, {id: `odd${i}`})
-      expect(world.last().content).toMatchObject({msgtype: 'm.text', body: '│ (There’s an extension with this, but it didn’t get through.)\n│ \n│ Here is a **cake**.'})
+      expect(world.last().content).toMatchObject({msgtype: 'm.text', body: '│ (An extension belongs here, but it didn’t get through. Ask for it again.)\n│ \n│ Here is a **cake**.'})
       expect(world.last().content).not.toHaveProperty(FIELD)
     }
   })

@@ -287,7 +287,7 @@ it('sends it to the conversation where Claude is, without asking which that is, 
 
 it('still has what was written after achat was closed, until it’s sent', async () => {
   const device = createDevice()
-  const forEveryone = () => [...page.querySelectorAll('.change-this-ask label')].find(({textContent}) => textContent!.startsWith('For everyone'))!.querySelector('input')!
+  const forEveryone = () => [...page.querySelectorAll('.change-this-ask label')].find(({textContent}) => textContent!.startsWith('For everyoneClaude'))!.querySelector('input')!
   const point = async () => {
     await act(async () => root.render(null))
     await draw(<button id="here" />, [], null, {drafts: device.reopen()})
@@ -325,7 +325,7 @@ it('can go to another conversation, only this time, and says that Claude may not
     await tapOn(page.querySelector('#here')!)
   }
   await point()
-  await tapOn(named('Another conversation'))
+  await tapOn(named('Another chat'))
   await tapOn([...page.querySelectorAll('.pick')].find(({textContent}) => textContent!.includes('Friends'))!)
   expect(page.querySelector('figcaption')!.textContent).toBe('This is sent to “Friends”, and nothing else. It isn’t encrypted: everyone there and its server can read it. Claude may not be there to answer.')
   await write('bigger')
@@ -576,6 +576,14 @@ describe('for an extension that a conversation has', () => {
     expect(sent.mock.calls).toEqual([[CLAUDES, {body: shown}]])
   })
 
+  it('says where the new version has to be shared, by name if that’s known', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect(page.textContent).toContain('someone who may change the extensions of “Friends” shares it there.')
+    await act(async () => pointing.set({roomId: '!gone:x', id: 'cake', name: 'Cake', source: '/** @name Cake */'}))
+    expect(page.textContent).toContain('someone who may change the extensions of that chat shares it there.')
+  })
+
   it('doesn’t send what Claude would get only the beginning of', async () => {
     await draw(null)
     await suggest('/** @name Cake */')
@@ -626,7 +634,7 @@ describe('for an extension that a conversation has', () => {
     })
     await tapOn(send()!)
     const named = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
-    expect([named('Cancel') !== undefined, named('Another conversation')!.disabled]).toEqual([true, true])
+    expect([named('Cancel') !== undefined, named('Another chat')!.disabled]).toEqual([true, true])
     await act(async () => resolve())
     expect(sentFile.mock.calls).toEqual([[CLAUDES, {source, words}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
     expect(sent).not.toHaveBeenCalled()

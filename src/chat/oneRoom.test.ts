@@ -38,12 +38,12 @@ describe('a chat that has only one room', () => {
     expect(chat.messages(OTHER)).toEqual([])
     expect(chat.happenings(OTHER)).toEqual([])
     expect(chat.reactions.canReact(message(OTHER))).toBe(false)
-    await expect(chat.sendText(OTHER, {body: 'hi'})).rejects.toThrow('another conversation')
-    await expect(chat.media(message(OTHER))).rejects.toThrow('another conversation')
-    await expect(chat.reactions.toggle(message(OTHER), '👍')).rejects.toThrow('another conversation')
-    await expect(chat.people.inRoom(OTHER)).rejects.toThrow('another conversation')
+    await expect(chat.sendText(OTHER, {body: 'hi'})).rejects.toThrow('another chat')
+    await expect(chat.media(message(OTHER))).rejects.toThrow('another chat')
+    await expect(chat.reactions.toggle(message(OTHER), '👍')).rejects.toThrow('another chat')
+    await expect(chat.people.inRoom(OTHER)).rejects.toThrow('another chat')
     expect(chat.values.of(OTHER, 'n')).toBeNull()
-    await expect(chat.values.put(OTHER, 'n', 1)).rejects.toThrow('another conversation')
+    await expect(chat.values.put(OTHER, 'n', 1)).rejects.toThrow('another chat')
     chat.people.watch(OTHER, () => {})()
     expect(everything.people.watch).not.toHaveBeenCalled()
     expect(everything.sendText).not.toHaveBeenCalled()
@@ -99,7 +99,7 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
         act.mockClear()
         for (const other of [theirs, undefined, {}]) {
           const answer = new Promise(resolve => { resolve(at(only, path)(other, 'x')) })
-          if (scope === 'later') await expect(answer, path.join('.')).rejects.toThrow('another conversation')
+          if (scope === 'later') await expect(answer, path.join('.')).rejects.toThrow('another chat')
           else expect(await answer, path.join('.')).not.toBe('whole')
         }
         expect(act, path.join('.')).not.toHaveBeenCalled()
@@ -125,10 +125,10 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
     const {act, only} = all()
     const parts = only as unknown as Parts
     for (const {path, scope} of functionsOf(SCOPE)) {
-      if (scope === 'never') expect(() => at(parts, path)(HERE), path.join('.')).toThrow('only for some conversations')
-      if (scope === 'neverLater') await expect(at(parts, path)(HERE), path.join('.')).rejects.toThrow('only for some conversations')
+      if (scope === 'never') expect(() => at(parts, path)(HERE), path.join('.')).toThrow('only for some chats')
+      if (scope === 'neverLater') await expect(at(parts, path)(HERE), path.join('.')).rejects.toThrow('only for some chats')
     }
-    expect(at(parts, ['drafts'])).toThrow('only for some conversations')
+    expect(at(parts, ['drafts'])).toThrow('only for some chats')
     expect(act).not.toHaveBeenCalled()
   })
 
@@ -145,21 +145,21 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
     expect(only.rooms().map(({id}) => id)).toEqual([HERE, ALSO])
     const thread = only.threads.in(HERE, '$t')
     expect([thread.threads.here, thread.messages(HERE), thread.messages(OTHER), thread.rooms().length]).toEqual(['$t', ['in $t'], [], 2])
-    expect(() => only.threads.in(OTHER, '$t')).toThrow('another conversation')
+    expect(() => only.threads.in(OTHER, '$t')).toThrow('another chat')
     const older = only.around.in(HERE, '$o')
     expect([older.around.here, older.messages(HERE), older.messages(OTHER), older.rooms().length]).toEqual(['$o', ['around $o'], [], 2])
-    expect(() => only.around.in(OTHER, '$o')).toThrow('another conversation')
+    expect(() => only.around.in(OTHER, '$o')).toThrow('another chat')
     expect(only.reminders.list()?.map(({id}) => id)).toEqual(['mine'])
     await only.reminders.move('mine', 5)
     await only.reminders.remove('mine')
-    for (const act of [only.reminders.move('theirs', 5), only.reminders.remove('theirs'), only.search.messages('x', {roomId: OTHER})]) await expect(act).rejects.toThrow('another conversation')
+    for (const act of [only.reminders.move('theirs', 5), only.reminders.remove('theirs'), only.search.messages('x', {roomId: OTHER})]) await expect(act).rejects.toThrow('another chat')
     expect([move.mock.calls, remove.mock.calls]).toEqual([[['mine', 5]], [['mine']]])
     await expect(only.search.messages('x')).rejects.toThrow('in which one')
     await onlyRooms(chat, [ALSO]).search.messages('x')
     await only.search.messages('y', {roomId: HERE})
     expect(search.mock.calls).toEqual([['x', {roomId: ALSO}], ['y', {roomId: HERE}]])
     expect(only.joining.linkTo(message(HERE))).toBe('link')
-    expect(() => only.joining.linkTo(message(OTHER))).toThrow('another conversation')
+    expect(() => only.joining.linkTo(message(OTHER))).toThrow('another chat')
   })
 
   it('can be made of one that another extension’s limit has gone through', async () => {
@@ -169,7 +169,7 @@ describe('a chat that has only some rooms, for one of a person’s own', () => {
       for (const only of [onlyRooms(theirs, [HERE]), onlyRoom(theirs, HERE)]) {
         await only.sendText(HERE, {body: 'x'})
         expect(act).toHaveBeenLastCalledWith(HERE, {body: 'x'})
-        await expect(only.sendText(OTHER, {body: 'x'})).rejects.toThrow('another conversation')
+        await expect(only.sendText(OTHER, {body: 'x'})).rejects.toThrow('another chat')
       }
     }
   })

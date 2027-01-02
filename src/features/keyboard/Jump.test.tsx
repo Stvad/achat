@@ -253,7 +253,7 @@ const withExtension = () => {
 it('puts what a room’s extension adds last, under a heading of its own, and leaves Enter to the rest', async () => {
   await openOnMessage(withExtension().extensions)
   await type('hello')
-  const theirs = document.querySelector('[aria-label="From extensions of this conversation"]')!
+  const theirs = document.querySelector('[aria-label="From this chat’s extensions"]')!
   expect([...theirs.querySelectorAll('button')].map(({textContent}) => textContent)).toEqual(['GreetThis conversation'])
   expect(shownNames()).toEqual(['hello, all goneThe message, can’t be undone', 'GreetThis conversation', 'Found'])
   await type('greet')

@@ -28,8 +28,8 @@ describe.each([true, false])('encrypted: %s', isEncrypted => {
     const {keep, load, files} = setUp()
     const kept = await keep(CODE, isEncrypted)
     const other = await keep(CODE.replace('[]', '[0]'), isEncrypted)
-    await expect(load({...other, hash: kept.hash})).rejects.toThrow('isn’t what its message says')
-    await expect(load({...kept, size: kept.size + 1})).rejects.toThrow('isn’t what its message says')
+    await expect(load({...other, hash: kept.hash})).rejects.toThrow('doesn’t match its message')
+    await expect(load({...kept, size: kept.size + 1})).rejects.toThrow('doesn’t match its message')
     files.set([...files.keys()][0], new Uint8Array([0xff, 0xfe]))
     await expect(load(kept)).rejects.toThrow()
   })
@@ -47,14 +47,14 @@ it('says so if the file is gone, and not if only the connection is', async () =>
 it('sends nothing that’s longer than achat or the server takes', async () => {
   const {keep, engine, engine: {rpc: {messages: {mediaConfig}}}} = setUp()
   const most = `/** @name Long */${'x'.repeat(MOST_IN_FILE - 17)}`
-  await expect(keep(`${most}x`, false)).rejects.toThrow('This is too long: 50.1 MB, and 50 MB is the most.')
+  await expect(keep(`${most}x`, false)).rejects.toThrow('This is too large: 50.1 MB. The limit is 50 MB.')
   mediaConfig.mockResolvedValue({upload_size: 20_000_000})
-  await expect(keep(most, false)).rejects.toThrow('The server takes no file as large as this code, which has 50 MB. Its most is 20 MB.')
+  await expect(keep(most, false)).rejects.toThrow('This code is too large for your server: 50 MB. The limit is 20 MB.')
   expect(engine.putFile).not.toHaveBeenCalled()
   mediaConfig.mockRejectedValue(new Error('It doesn’t say.'))
   expect((await keep(most, false)).size).toBe(MOST_IN_FILE)
   engine.putFile.mockRejectedValueOnce(new EngineError('putFile', JSON.stringify({code: 'unavailable', report: {frames: [], http: {status: 413, errcode: 'M_TOO_LARGE'}}})))
-  await expect(keep(CODE, true)).rejects.toThrow('The server takes no file as large as this code.')
+  await expect(keep(CODE, true)).rejects.toThrow('This code is too large for your server.')
 })
 
 it('takes in no more than its message says, and nothing with a key that is none', async () => {
@@ -62,8 +62,8 @@ it('takes in no more than its message says, and nothing with a key that is none'
   const kept = await keep(CODE, true)
   await load(kept)
   expect(engine.getFile.mock.lastCall!.slice(0, 2)).toEqual([kept.file!.url, kept.size])
-  await expect(load({...kept, size: 3} as CodeFile)).rejects.toThrow('isn’t what its message says')
-  for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('isn’t what its message says')
+  await expect(load({...kept, size: 3} as CodeFile)).rejects.toThrow('doesn’t match its message')
+  for (const odd of [{key: {}}, {key: 7}, {iv: 'ü'}, {iv: ''}, {iv: 7}]) await expect(load({...kept, file: {...kept.file!, ...odd}} as CodeFile)).rejects.toThrow('doesn’t match its message')
 })
 
 it('never encrypts two files alike, and leaves half of the beginning for counting', async () => {
@@ -78,10 +78,10 @@ it('decrypts only the very file that the message names', async () => {
   const {keep, load, files} = setUp()
   const kept = await keep(CODE, true)
   const decrypt = vi.spyOn(crypto.subtle, 'decrypt')
-  await expect(load({...kept, file: {...kept.file!, hashes: {sha256: 'x'}}} as CodeFile)).rejects.toThrow('isn’t what its message says')
+  await expect(load({...kept, file: {...kept.file!, hashes: {sha256: 'x'}}} as CodeFile)).rejects.toThrow('doesn’t match its message')
   const [[address, bytes]] = files
   files.set(address, bytes.map((byte, i) => (i ? byte : byte ^ 1)))
-  await expect(load(kept)).rejects.toThrow('isn’t what its message says')
+  await expect(load(kept)).rejects.toThrow('doesn’t match its message')
   expect(decrypt).not.toHaveBeenCalled()
   files.set(address, bytes)
   expect(await load(kept)).toBe(CODE)

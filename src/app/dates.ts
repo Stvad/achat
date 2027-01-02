@@ -31,6 +31,9 @@ export const formatTime = (at: number) => format.time.format(at)
 /** Heads a day in a conversation. In the interface, use `Day`, which is still right tomorrow. */
 export const formatDay = (at: number, now: number) => nearDay(at, now) ?? (isSameYear(at, now) ? format.longDay : format.longDayWithYear).format(at)
 
+/** For the middle of a sentence. It stays right tomorrow. */
+export const formatDate = (at: number, now: number) => (isSameYear(at, now) ? format.day : format.dayWithYear).format(at)
+
 /** The name of a weekday is clear only for as long as there was no other since. */
 const NAMED_DAYS = 6
 /** As short as it can be, for a list. In the interface, use `When`, which is still right tomorrow. */
@@ -39,5 +42,5 @@ export const formatWhen = (at: number, now: number) => {
   const near = nearDay(at, now)
   if (near) return near === 'Today' ? format.time.format(at) : near
   if (at < now && at >= onDay(now, -NAMED_DAYS)) return format.weekday.format(at)
-  return (isSameYear(at, now) ? format.day : format.dayWithYear).format(at)
+  return formatDate(at, now)
 }

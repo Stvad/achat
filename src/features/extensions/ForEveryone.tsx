@@ -5,9 +5,9 @@ import {useAttempt} from '../useAttempt'
 import {useForEveryone} from './useCodes'
 
 const whetherToOpen = (name: string): Question => ({
-  title: `Let everyone in “${name}” offer extensions?`,
-  about: ['That includes people who join later. They can then also replace the extensions that are there, or remove them for everyone.', 'Each person still decides which code runs for them.'],
-  yes: 'Let everyone',
+  title: `Let everyone in “${name}” share and change extensions?`,
+  about: ['That includes people who join later. They can also replace extensions here, or remove them for everyone.', 'Each person still decides what runs for them.'],
+  yes: 'Allow',
 })
 
 /** Only for those who may decide it. */
@@ -30,8 +30,8 @@ export const ForEveryone = ({roomId}: {roomId: string}) => {
   return (
     <div className="for-everyone">
       <label className="switch"><input type="checkbox" checked={isOn} disabled={busy} onChange={({target: {checked}}) => void decide(checked)} />
-        Everyone here may offer extensions</label>
-      <p className="quiet">{isOn ? 'They may also replace and remove those that are here. Each person still decides which code runs for them.' : 'Only people whose role allows it, such as admins.'}</p>
+        Everyone here can share and change extensions</label>
+      <p className="quiet">{isOn ? 'That includes replacing and removing the ones here. Each person still decides what runs for them.' : 'Right now only people whose role allows it can, such as admins.'}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )

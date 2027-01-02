@@ -111,7 +111,7 @@ export const run = async ({page, app, gate, homeserver, me, alice, bob, roomId, 
   await shot('evening-dark')
   const coloursOf = locator => locator.evaluate(element => { const {color, backgroundColor} = getComputedStyle(element); return [color, backgroundColor] })
   assert.deepEqual(await coloursOf(page.locator('.conversation .trust.warning').first()), ['rgb(240, 160, 142)', 'rgba(0, 0, 0, 0)'], 'that it isn’t encrypted stands on the header, in achat’s own red where that can be read')
-  assert.deepEqual(await coloursOf(page.getByRole('link', {name: 'Extensions that are on'})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
+  assert.deepEqual(await coloursOf(page.getByRole('link', {name: 'Extensions in this chat'})), ['rgb(240, 168, 115)', 'rgba(0, 0, 0, 0)'], 'the way to the extensions stands on the header, in the colour of its other buttons')
   const bars = selector => page.locator(selector).first().evaluate(element => getComputedStyle(element).scrollbarColor)
   assert.notEqual(await bars('.timeline'), await bars('html'), 'in the scrollbar, too')
   await page.emulateMedia({colorScheme: null})
