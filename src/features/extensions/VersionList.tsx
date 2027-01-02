@@ -151,7 +151,7 @@ const One = ({isNow, yours, ...inList}: InList & {isNow: boolean; yours: string}
   return (
     <li>
       <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{momentOf(sentAt) ?? 'On an unknown day'}</button></div>
-      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <> Code ID <code>{shortOf(codeId)}</code></>}</p>
+      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
   )

@@ -4,8 +4,8 @@
 .extension-pictures ul { display: flex; gap: .6rem; margin: 0; padding: 0 0 .3rem; overflow-x: auto; list-style: none; }
 .extension-pictures li { --height: 16rem; flex: none; display: grid; gap: .3rem; align-content: start; min-width: 9rem; max-width: min(85%, 24rem); }
 .extension-pictures[data-small] li { --height: 7rem; min-width: 0; }
-/* The author says how large it is, and may be wrong. */
-.extension-pictures li > button { justify-self: start; width: auto; height: var(--height); min-width: 3rem; max-width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+/* The author says how large it is, and may be wrong. A wide one is as wide as there's room, and lower then. */
+.extension-pictures li > button { justify-self: start; width: calc(var(--height) * var(--ratio)); height: auto; max-height: var(--height); min-width: 3rem; max-width: 100%; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .extension-pictures li > button > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* As wide as the picture, however long it is. */
 .extension-pictures small { width: 0; min-width: 100%; color: var(--quiet); overflow-wrap: anywhere; }
