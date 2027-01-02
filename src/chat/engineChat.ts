@@ -32,6 +32,7 @@ import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createProvenRead} from './provenRead'
+import {createOneMessage} from './oneMessage'
 import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
@@ -409,6 +410,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
+    oneMessage: createOneMessage(core, (roomId, eventId) => {
+      const place = [...open.keys()].find(place => (place === roomId || place.startsWith(placeOf(roomId, '$'))) && open.get(place)!.items.some(({event_id}) => event_id === eventId))
+      const item = place !== undefined && open.get(place)!.items.find(({event_id}) => event_id === eventId)
+      return item ? readerOf(roomId).own(edits.shown(item)) : null
+    }),
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
